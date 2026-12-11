@@ -26,6 +26,7 @@ export type BookingPolicyTerms = {
   lateCancellationBasisPoints: number;
   noShowBasisPoints: number;
   trustedExempt: boolean;
+  cloudCashAllowed?: boolean;
   /** Completed visits after which a client counts as trusted; null or absent is manual only. */
   trustedAfterCompleted?: number | null;
 };

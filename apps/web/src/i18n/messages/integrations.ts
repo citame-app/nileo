@@ -1,4 +1,8 @@
 export const integrationsEn = {
+  "integrations.cloud":
+    "List your public profile and receive bookings through citame.app for €10 per month plus VAT per centre. Direct bookings remain free.",
+  "integrations.cloudAction": "Link or manage centre",
+  "integrations.cloudError": "Check that your public URL uses HTTPS and try again.",
   "integrations.title": "Integrations",
   "integrations.lead":
     "Secret keys let a phone assistant, your website or another system check prices and manage bookings.",
@@ -41,6 +45,10 @@ export const integrationsEn = {
 } as const;
 
 export const integrationsEs: Record<keyof typeof integrationsEn, string> = {
+  "integrations.cloud":
+    "Publica tu ficha y recibe reservas desde citame.app por 10 € al mes + IVA por centro. Las reservas directas siguen siendo gratuitas.",
+  "integrations.cloudAction": "Vincular o gestionar centro",
+  "integrations.cloudError": "Comprueba que la dirección pública usa HTTPS y vuelve a intentarlo.",
   "integrations.title": "Integraciones",
   "integrations.lead":
     "Las claves secretas permiten que una centralita, tu web u otro sistema consulten precios y gestionen citas.",

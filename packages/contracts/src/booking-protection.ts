@@ -9,6 +9,7 @@ export const bookingPolicyTermsSchema = z.object({
   cancellationWindowMinutes: z.number().int().min(0).max(43200),
   lateCancellationBasisPoints: z.number().int().min(0).max(10000),
   noShowBasisPoints: z.number().int().min(0).max(10000),
+  cloudCashAllowed: z.boolean().optional(),
   trustedExempt: z.boolean(),
   /** Clients with at least this many completed visits count as trusted; null keeps it manual. */
   trustedAfterCompleted: z.number().int().min(1).max(1000).nullable().optional(),

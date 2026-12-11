@@ -148,6 +148,7 @@ export async function createProtection(
   request: CreateAppointmentRequest,
   actor: Actor | undefined,
   now: Date,
+  cloud = false,
 ) {
   const policy = await getBookingPolicy(tx);
   if (!policy.enabled) return null;
@@ -174,8 +175,9 @@ export async function createProtection(
   const waived = trusted || explicitWaiver;
   if (
     !waived &&
-    (caller?.role !== "client" ||
-      client?.userId !== caller.id ||
+    ((cloud
+      ? caller?.role !== "owner"
+      : caller?.role !== "client" || client?.userId !== caller.id) ||
       request.protectionAcceptedVersion !== policy.version)
   )
     throw new DomainError(
@@ -321,7 +323,7 @@ export async function createProtection(
     cancellationCutoff: new Date(
       booking.startsAt.getTime() - policy.cancellationWindowMinutes * 60000,
     ),
-    acceptedBy: !waived ? actor?.userId : null,
+    acceptedBy: !waived && !cloud ? actor?.userId : null,
     acceptedAt: !waived ? now : null,
     waiverReason: explicitWaiver ? request.protectionWaiverReason : trusted ? TRUSTED_WAIVER : null,
   });
@@ -332,6 +334,7 @@ export async function createProtection(
     entityId: booking.id,
     metadata: {
       depositCents,
+      ...(cloud ? { source: "cloud" } : {}),
       policyVersion: policy.version,
       expiresAt: expiresAt.toISOString(),
       ...(explicitWaiver ? { reason: request.protectionWaiverReason } : {}),

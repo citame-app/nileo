@@ -28,6 +28,17 @@ export function Integrations() {
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
 
+  const cloud = useMutation({
+    mutationFn: async () => {
+      const response = await fetch("/api/admin/settings/cloud", { cache: "no-store" });
+      if (!response.ok) throw new Error("cloud");
+      const { origin, proof } = await response.json();
+      if (!origin.startsWith("https://")) throw new Error("https");
+      window.location.assign(
+        "https://citame.app/vincular#" + new URLSearchParams({ origin, proof }),
+      );
+    },
+  });
   const refresh = () => client.invalidateQueries({ queryKey });
   const create = useMutation({
     mutationFn: () =>
@@ -63,6 +74,17 @@ export function Integrations() {
         <p className="text-sm text-muted">{t("integrations.lead")}</p>
       </div>
 
+      <div className="space-y-3 rounded-xl border border-line bg-surface p-5">
+        <h3 className="flex items-center gap-2 font-semibold">
+          <img width="28" height="28" src="/citame.svg" alt="" />
+          Cítame Cloud
+        </h3>
+        <p className="text-sm text-muted">{t("integrations.cloud")}</p>
+        <Button variant="secondary" disabled={cloud.isPending} onClick={() => cloud.mutate()}>
+          {t("integrations.cloudAction")}
+        </Button>
+        {cloud.isError && <p role="alert">{t("integrations.cloudError")}</p>}
+      </div>
       {secret ? (
         <div className="space-y-3 rounded-xl border border-line bg-surface p-5">
           <h3 className="font-semibold">{t("integrations.secretTitle")}</h3>

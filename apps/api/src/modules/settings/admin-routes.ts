@@ -17,6 +17,7 @@ import type { AppEnv } from "../../auth/principal";
 import { DomainError } from "../../errors";
 import { parseOrThrow, readJson } from "../../http";
 import { getBookingPolicy, publishBookingPolicy } from "../booking-protection/policy";
+import { cloudProof } from "./cloud";
 import { readProfileCompleteness } from "./completeness";
 import { advanceInventoryNumbering, reviewInventoryNumbering } from "./inventory-numbering";
 import {
@@ -35,8 +36,17 @@ import {
 } from "./service";
 
 /** Owner-only salon settings, mounted at `/admin/settings` behind `requireAuth`. */
-export function settingsAdminRoutes({ db, config }: AppDeps) {
+export function settingsAdminRoutes({ db, config, now = () => new Date() }: AppDeps) {
   return new Hono<AppEnv>()
+    .get("/cloud", (c) => {
+      requireRole(c.get("principal"), "owner");
+      const origin = new URL(config.notifications.publicUrl).origin;
+      c.header("Cache-Control", "private, no-store");
+      return c.json({
+        origin,
+        proof: cloudProof(config.auth.secret, origin, now().getTime(), c.get("principal").userId),
+      });
+    })
     .get("/booking-policy", async (c) => {
       requireRole(c.get("principal"), "owner");
       return c.json(await getBookingPolicy(db));

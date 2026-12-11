@@ -252,6 +252,7 @@ export async function createAppointment(
   actor?: Actor,
   options: {
     now?: Date;
+    onlineIntegration?: boolean;
     sequentialContinuation?: boolean;
     desktopReviewed?: boolean;
     /** Ties the appointment to a group booking (`POST /appointments/group`). */
@@ -279,7 +280,12 @@ export async function createAppointment(
       await lockCalendars(tx, [request.staffId]);
       const settings = await getSalonSettings(tx, actor?.role === "client" ? "share" : undefined);
       assertOnlineBookingEnabled(settings, actor?.role);
-      const onlineCustomer = await assertOnlineServices(tx, request.serviceIds, actor?.userId);
+      const onlineCustomer =
+        (await assertOnlineServices(
+          tx,
+          request.serviceIds,
+          options.onlineIntegration ? undefined : actor?.userId,
+        )) || options.onlineIntegration;
       const selection = await resolveBookingSelection(tx, request);
       const { fixed } = selection;
       // A fixed combination has its own price; otherwise the chosen professional's applies.
@@ -474,7 +480,14 @@ export async function createAppointment(
         });
       }
       await applyBookingPromotion(tx, row, request, actor?.userId, now);
-      const protection = await createProtection(tx, row, request, actor, now);
+      const protection = await createProtection(
+        tx,
+        row,
+        request,
+        actor,
+        now,
+        options.onlineIntegration,
+      );
       // A zero-total promotional receipt cannot fulfill before its deposit policy exists.
       if (request.promotion) await refreshAppointmentCheckout(tx, row.id, now);
       // A booking waiting for the salon is confirmed to the client only once it is accepted.

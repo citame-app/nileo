@@ -17,6 +17,7 @@ import {
 
 export interface StripeConfig {
   /** Secret or restricted key (`sk_` / `rk_`); its prefix decides test or live. */
+  publishableKey?: string;
   secretKey: string;
   /** Endpoint signing secret (`whsec_...`) of the webhook pointing at `/api/payments/stripe/notify`. */
   webhookSecret: string;
@@ -135,13 +136,37 @@ export class StripeGateway implements PaymentGateway {
     return body;
   }
 
-  async checkout(input: {
-    order: string;
-    amountCents: number;
-    currency: string;
-    method: "card" | "bizum";
-    createMandate?: boolean;
-  }): Promise<HostedPaymentForm> {
+  get supportsEmbedded() {
+    return !!this.config.publishableKey?.startsWith("pk_" + this.environment + "_");
+  }
+  async embedded(input: Parameters<PaymentGateway["checkout"]>[0]) {
+    const publishableKey = this.config.publishableKey;
+    if (!publishableKey || !this.supportsEmbedded) throw Error("Missing publishable key");
+    const result = await this.session(input, true);
+    if (
+      typeof result.client_secret !== "string" ||
+      !result.client_secret.startsWith("cs_" + this.environment + "_")
+    )
+      throw Error("Missing embedded checkout");
+    return { publishableKey, clientSecret: result.client_secret };
+  }
+  async checkout(input: Parameters<PaymentGateway["checkout"]>[0]): Promise<HostedPaymentForm> {
+    const session = await this.session(input, false);
+    const url = typeof session.url === "string" ? session.url : "";
+    if (!url.startsWith("https://checkout.stripe.com/"))
+      throw new Error("Stripe did not return a checkout page");
+    return { action: url, method: "GET", fields: {} };
+  }
+  private async session(
+    input: {
+      order: string;
+      amountCents: number;
+      currency: string;
+      method: "card" | "bizum";
+      createMandate?: boolean;
+    },
+    embedded: boolean,
+  ) {
     if (!validOrder(input.order) || !validAmount(input.amountCents))
       throw new Error("Invalid payment order or amount");
     if (input.currency !== "EUR") throw new Error("Stripe payments are configured in EUR");
@@ -159,15 +184,12 @@ export class StripeGateway implements PaymentGateway {
       "line_items[0][price_data][product_data][name]": `Citame ${input.order}`,
       "payment_method_types[0]": "card",
       locale: "es",
-      success_url: result,
-      cancel_url: result,
+      ...(embedded
+        ? { ui_mode: "embedded", redirect_on_completion: "never" }
+        : { success_url: result, cancel_url: result }),
     });
     // Resuming the same order within Stripe's idempotency window returns the same session.
-    const session = await this.call("/checkout/sessions", params, `citame-checkout-${input.order}`);
-    const url = typeof session.url === "string" ? session.url : "";
-    if (!url.startsWith("https://checkout.stripe.com/"))
-      throw new Error("Stripe did not return a checkout page");
-    return { action: url, method: "GET", fields: {} };
+    return this.call("/checkout/sessions", params, `citame-checkout-${input.order}`);
   }
 
   async receive(request: NotificationRequest): Promise<ProviderNotification> {

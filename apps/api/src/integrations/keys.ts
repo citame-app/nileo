@@ -10,6 +10,7 @@ import { recordAudit } from "../audit";
 import { DomainError } from "../errors";
 
 export interface IntegrationKey {
+  cloud?: boolean;
   id: string;
   name: string;
   scopes: IntegrationScope[];
@@ -35,7 +36,12 @@ export async function listApiKeys(db: Database): Promise<ApiKey[]> {
   return rows.map(toApiKey);
 }
 
-export async function createApiKey(db: Database, userId: string, input: ApiKeyInput) {
+export async function createApiKey(
+  db: Database,
+  userId: string,
+  input: ApiKeyInput,
+  claimId?: string,
+) {
   // 256 random bits: a plain hash is enough to store it, there is nothing to brute-force.
   const secret = `${INTEGRATION_KEY_PREFIX}${Buffer.from(
     crypto.getRandomValues(new Uint8Array(32)),
@@ -44,6 +50,8 @@ export async function createApiKey(db: Database, userId: string, input: ApiKeyIn
     const [row] = await tx
       .insert(integrationApiKey)
       .values({
+        id: claimId,
+        cloud: !!claimId,
         name: input.name,
         prefix: secret.slice(0, 12),
         keyHash: hashOf(secret),
@@ -51,8 +59,9 @@ export async function createApiKey(db: Database, userId: string, input: ApiKeyIn
         createdBy: userId,
         expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
       })
+      .onConflictDoNothing({ target: integrationApiKey.id })
       .returning();
-    if (!row) throw new Error("API key insert returned no row");
+    if (!row) throw new DomainError("version_conflict", "This link has already been used");
     await recordAudit(tx, {
       actorUserId: userId,
       action: "integration.key_create",
@@ -108,6 +117,7 @@ export async function verifyApiKey(
       .where(eq(integrationApiKey.id, key.id));
   return {
     id: key.id,
+    cloud: key.cloud,
     name: key.name,
     scopes: key.scopes as IntegrationScope[],
     createdBy: key.createdBy,

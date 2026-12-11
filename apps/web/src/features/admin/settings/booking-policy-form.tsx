@@ -31,6 +31,7 @@ function policyFields(policy: BookingPolicy, locale: string) {
   return {
     enabled: policy.enabled,
     kind: policy.depositKind,
+    cash: policy.cloudCashAllowed === true,
     trusted: policy.trustedExempt,
     value: centsInput(policy.depositValue, locale),
     hold: String(policy.holdMinutes),
@@ -68,6 +69,7 @@ function PolicyEditor({ initial }: { initial: ReviewedBookingPolicy }) {
     cancellationWindowMinutes: Number(window),
     lateCancellationBasisPoints: inputCents(late),
     noShowBasisPoints: inputCents(noShow),
+    ...(fields.cash ? { cloudCashAllowed: true } : {}),
     trustedExempt: trusted,
     // Absent means manual only: the saved terms replace the previous ones entirely.
     ...(trustedAfter.trim() ? { trustedAfterCompleted: Number(trustedAfter) } : {}),
@@ -110,6 +112,7 @@ function PolicyEditor({ initial }: { initial: ReviewedBookingPolicy }) {
         const merged = {
           enabled: local.enabled === old.enabled ? remote.enabled : local.enabled,
           kind: keepDeposit ? local.kind : remote.kind,
+          cash: local.cash === old.cash ? remote.cash : local.cash,
           trusted: local.trusted === old.trusted ? remote.trusted : local.trusted,
           value: keepDeposit ? local.value : remote.value,
           hold: local.hold === old.hold ? remote.hold : local.hold,
@@ -153,6 +156,17 @@ function PolicyEditor({ initial }: { initial: ReviewedBookingPolicy }) {
             onChange={(e) => edit("enabled", e.target.checked)}
           />
           {t("protection.enabled")}
+        </label>
+        <label className="flex min-h-11 items-center gap-3">
+          <Checkbox
+            className="size-5 shrink-0 accent-accent"
+            checked={fields.cash}
+            onChange={(e) => edit("cash", e.target.checked)}
+          />
+          <span>
+            {t("protection.cloudCash")}
+            <span className="block text-sm text-muted">{t("protection.cloudCashHint")}</span>
+          </span>
         </label>
         <SelectField
           label={t("protection.kind")}

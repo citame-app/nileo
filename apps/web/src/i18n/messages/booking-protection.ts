@@ -9,6 +9,8 @@ export const bookingProtectionEn = {
   "protection.window": "Free cancellation notice (minutes)",
   "protection.late": "Late cancellation fee (% of service price)",
   "protection.noShow": "No-show fee (% of service price)",
+  "protection.cloudCash": "Accept cash at the salon for Cítame Cloud bookings",
+  "protection.cloudCashHint": "These bookings skip the deposit. Record payment at checkout.",
   "protection.trusted": "Exempt trusted customers",
   "protection.trustedAfter": "Trusted after completed visits",
   "protection.trustedAfterHint":
@@ -63,6 +65,9 @@ export const bookingProtectionEsES: Record<keyof typeof bookingProtectionEn, str
   "protection.window": "Antelación para cancelar gratis (minutos)",
   "protection.late": "Penalización por cancelación tardía (% del servicio)",
   "protection.noShow": "Penalización por ausencia (% del servicio)",
+  "protection.cloudCash": "Aceptar efectivo en el centro para reservas de Cítame Cloud",
+  "protection.cloudCashHint":
+    "Estas reservas quedan exentas de señal. Registra el cobro en caja cuando el cliente pague.",
   "protection.trusted": "Eximir a clientes de confianza",
   "protection.trustedAfter": "Cliente de confianza tras N citas completadas",
   "protection.trustedAfterHint":

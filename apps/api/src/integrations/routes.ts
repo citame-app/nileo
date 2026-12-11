@@ -30,10 +30,12 @@ import { centreHello, centreSummary } from "../modules/chain/service";
 import { issueSignInTicket } from "../modules/chain/sign-in";
 import { staffBusy } from "../modules/chain/staff-busy";
 import { getArrival, receiveArrival } from "../modules/chain/stock";
+import { gatewayFor } from "../modules/commerce/hosted-tenders";
 import { previewPeakSlot } from "../modules/peak-prices/service";
 import { listServices } from "../modules/services/service";
 import { getSalonSettings } from "../modules/settings/service";
 import { listStaff } from "../modules/staff/service";
+import { cloudCommand, cloudVisitCommand } from "./cloud";
 import {
   apiKeyFrom,
   createApiKey,
@@ -85,6 +87,8 @@ export function integrationRoutes(deps: AppDeps) {
     const secret = apiKeyFrom(c.req.header("authorization"));
     const key = secret ? await verifyApiKey(db, secret, now()) : null;
     if (!key) return c.json(errorBody("unauthorized", "A valid API key is required"), 401);
+    if (key.cloud && c.req.path.includes("/appointments"))
+      throw new DomainError("forbidden", "Use the Cloud visit protocol");
     c.set("apiKey", key);
     await next();
   });
@@ -161,6 +165,15 @@ export function integrationRoutes(deps: AppDeps) {
         await previewPeakSlot(db, input.serviceIds, input.startsAt, true, undefined, input.staffId),
       );
     })
+    .post("/cloud/visits", scope("bookings:write"), limit, async (c) =>
+      c.json(
+        await cloudVisitCommand(
+          context(c.get("apiKey")),
+          parseOrThrow(cloudCommand, await readJson(c)),
+          gatewayFor(deps),
+        ),
+      ),
+    )
     .get("/appointments", scope("bookings:read"), async (c) => {
       const ctx = context(c.get("apiKey"), c.req.header("x-customer-number"));
       return c.json({ appointments: await upcomingAppointments(ctx, c.req.query("phone")) });

@@ -511,7 +511,6 @@ main[data-area="admin"] {
   gap: var(--space-xs);
   padding: var(--space-md) 1.25rem;
   border: 1px solid color-mix(in srgb, var(--danger-fg) 35%, transparent);
-  border-left-width: 4px;
   border-radius: calc(0.875rem * var(--radius-scale, 1));
   background: var(--danger-soft);
   color: var(--danger-fg);

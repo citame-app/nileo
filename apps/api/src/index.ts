@@ -3,6 +3,7 @@ import { RedisClient } from "bun";
 import { createApp } from "./app";
 import { OAuthSigningKeyError } from "./auth/signing-readiness";
 import { loadConfig } from "./config";
+import { startCloudEvents } from "./integrations/cloud-events";
 import { startMaintenance } from "./maintenance";
 import { startApprovalExpiry } from "./modules/appointments/approval";
 import { startBookingExpiry } from "./modules/booking-protection/runtime";
@@ -52,6 +53,7 @@ const bookingExpiry = startBookingExpiry(db);
 const rewardsExpiry = startRewardsExpiry(db);
 const waitlist = startWaitlist(db);
 const calendarImport = startCalendarImport(db, config.auth.secret);
+const cloudEvents = startCloudEvents(db);
 const chainRefresh = startChainRefresh(db, config.auth.secret, config.auth.baseURL);
 const fiscalInvoicing = startFiscalInvoicing(db);
 
@@ -105,6 +107,7 @@ async function shutdown(signal: string) {
       waitlist.stop(),
       calendarImport.stop(),
       chainRefresh.stop(),
+      cloudEvents.stop(),
       fiscalInvoicing.stop(),
       membershipBilling?.stop(),
     ]);
