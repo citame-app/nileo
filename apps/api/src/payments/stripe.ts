@@ -18,6 +18,7 @@ import {
 export interface StripeConfig {
   /** Secret or restricted key (`sk_` / `rk_`); its prefix decides test or live. */
   publishableKey?: string;
+  linkEnabled?: boolean;
   secretKey: string;
   /** Endpoint signing secret (`whsec_...`) of the webhook pointing at `/api/payments/stripe/notify`. */
   webhookSecret: string;
@@ -148,7 +149,11 @@ export class StripeGateway implements PaymentGateway {
       !result.client_secret.startsWith("cs_" + this.environment + "_")
     )
       throw Error("Missing embedded checkout");
-    return { publishableKey, clientSecret: result.client_secret };
+    return {
+      publishableKey,
+      clientSecret: result.client_secret,
+      linkEnabled: !!this.config.linkEnabled,
+    };
   }
   async checkout(input: Parameters<PaymentGateway["checkout"]>[0]): Promise<HostedPaymentForm> {
     const session = await this.session(input, false);
@@ -188,6 +193,7 @@ export class StripeGateway implements PaymentGateway {
         ? { ui_mode: "embedded", redirect_on_completion: "never" }
         : { success_url: result, cancel_url: result }),
     });
+    if (embedded && this.config.linkEnabled) params.set("payment_method_types[1]", "link");
     // Resuming the same order within Stripe's idempotency window returns the same session.
     return this.call("/checkout/sessions", params, `citame-checkout-${input.order}`);
   }

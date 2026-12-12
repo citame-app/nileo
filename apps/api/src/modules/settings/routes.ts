@@ -2,8 +2,8 @@ import { idSchema } from "@sob/contracts";
 import { Hono } from "hono";
 import type { AppDeps } from "../../app";
 import { parseOrThrow } from "../../http";
+import { supportsCloudDeposit } from "../../integrations/cloud-payments";
 import { apiKeyFrom, createApiKey, verifyApiKey } from "../../integrations/keys";
-import { StripeGateway } from "../../payments/stripe";
 import { getBookingPolicy } from "../booking-protection/policy";
 import { gatewayFor } from "../commerce/hosted-tenders";
 import { checkCloudProof, cloudListing } from "./cloud";
@@ -54,11 +54,7 @@ export function salonRoutes(deps: AppDeps) {
         version: 1,
         origin,
         verified: !!proof,
-        listing: await cloudListing(
-          db,
-          now(),
-          gateway instanceof StripeGateway && gateway.supportsEmbedded,
-        ),
+        listing: await cloudListing(db, now(), supportsCloudDeposit(gateway)),
       });
     })
     .get("/booking-policy", async (c) => c.json(await getBookingPolicy(db)))

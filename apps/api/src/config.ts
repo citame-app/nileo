@@ -98,6 +98,7 @@ const envSchema = z.object({
   REDSYS_RECURRING_ENABLED: z.stringbool().default(false),
   PAYMENT_TOKEN_ENCRYPTION_KEY: z.string().optional(),
   STRIPE_PUBLISHABLE_KEY: z.string().optional(),
+  STRIPE_LINK_ENABLED: z.stringbool().default(false),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   ADDON_MERCHANT_ID: z.string().optional(),
@@ -415,6 +416,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
   ])
     ? {
         publishableKey: e.STRIPE_PUBLISHABLE_KEY,
+        linkEnabled: e.STRIPE_LINK_ENABLED,
         secretKey: e.STRIPE_SECRET_KEY ?? "",
         webhookSecret: e.STRIPE_WEBHOOK_SECRET ?? "",
         publicURL,

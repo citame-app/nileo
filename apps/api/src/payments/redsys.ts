@@ -100,13 +100,16 @@ export class RedsysGateway implements PaymentGateway {
     return this.form(input);
   }
   /** Synchronous signing, kept separate so the reference vectors can be tested directly. */
-  form(input: {
-    order: string;
-    amountCents: number;
-    currency: string;
-    method: "card" | "bizum";
-    createMandate?: boolean;
-  }): HostedPaymentForm & { method: "POST"; fields: RedsysFields } {
+  form(
+    input: {
+      order: string;
+      amountCents: number;
+      currency: string;
+      method: "card" | "bizum";
+      createMandate?: boolean;
+    },
+    cloud = false,
+  ): HostedPaymentForm & { method: "POST"; fields: RedsysFields } {
     if (!validOrder(input.order) || !validAmount(input.amountCents))
       throw new Error("Invalid payment order or amount");
     if (input.currency !== "EUR")
@@ -116,6 +119,7 @@ export class RedsysGateway implements PaymentGateway {
     if (input.createMandate && (!this.supportsRecurring || input.method !== "card"))
       throw new Error("Recurring card payments are not configured");
     const root = this.config.publicURL;
+    const result = cloud ? "https://citame.app/?cuenta=citas" : `${root}/payments/${input.order}`;
     return {
       method: "POST",
       action:
@@ -130,8 +134,8 @@ export class RedsysGateway implements PaymentGateway {
         DS_MERCHANT_MERCHANTCODE: this.config.merchantCode,
         DS_MERCHANT_TERMINAL: this.config.terminal,
         DS_MERCHANT_MERCHANTURL: `${root}/api/payments/redsys/notify`,
-        DS_MERCHANT_URLOK: `${root}/payments/${input.order}`,
-        DS_MERCHANT_URLKO: `${root}/payments/${input.order}`,
+        DS_MERCHANT_URLOK: result,
+        DS_MERCHANT_URLKO: result,
         ...(input.method === "bizum" ? { DS_MERCHANT_PAYMETHODS: "z" } : {}),
         ...(input.createMandate
           ? {

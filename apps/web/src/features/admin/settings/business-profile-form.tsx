@@ -28,6 +28,7 @@ const queryKey = ["admin", "settings", "profile"] as const;
 const fields = [
   { key: "category", maxLength: 80 },
   { key: "address", maxLength: 240, autoComplete: "address-line1" },
+  { key: "mapPin", maxLength: 64 },
   { key: "phone", maxLength: 32, type: "tel", autoComplete: "tel" },
   { key: "email", maxLength: 254, type: "email", autoComplete: "email" },
   { key: "website", maxLength: 500, type: "url" },
@@ -183,6 +184,8 @@ function ProfileEditor({ latest }: { latest: Snapshot }) {
             label={t(`settings.profile.${field.key}`)}
             value={form[field.key] ?? ""}
             maxLength={field.maxLength}
+            hint={field.key === "mapPin" ? t("settings.profile.mapPinHint") : undefined}
+            placeholder={field.key === "mapPin" ? "40.4168, -3.7038" : undefined}
             type={"type" in field ? field.type : undefined}
             autoComplete={"autoComplete" in field ? field.autoComplete : undefined}
             error={errors.has(field.key) ? t("settings.profile.invalid") : undefined}

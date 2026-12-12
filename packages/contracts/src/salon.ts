@@ -140,10 +140,25 @@ const businessDescription = z
   .transform((value) => value.trim() || null)
   .nullable();
 
+export function parsePublicMapPin(input?: string | null) {
+  if (!input || !/^-?\d{1,2}(?:\.\d+)? *, *-?\d{1,3}(?:\.\d+)?$/.test(input)) return undefined;
+  const [lat, lng] = input.split(",").map(Number);
+  if (lat === undefined || lng === undefined || Math.abs(lat) > 85.05112878 || Math.abs(lng) > 180)
+    return undefined;
+  return { lat, lng };
+}
+
 export const businessProfileContentSchema = z.strictObject({
   description: businessDescription,
   category: shortText(80),
   address: shortText(240),
+  mapPin: z
+    .string()
+    .trim()
+    .max(64)
+    .refine((value) => !!parsePublicMapPin(value))
+    .nullable()
+    .optional(),
   phone: phoneSchema.regex(/^[^\p{Cc}]+$/u).nullable(),
   email: z.string().trim().max(254).pipe(z.email()).nullable(),
   website: httpsLink,

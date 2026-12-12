@@ -299,9 +299,10 @@ export function previewDesktopVisit(
 
 /** Sequential hand-offs can start off the first treatment's public booking grid. */
 export async function findVisitAvailability(
-  db: Database,
+  db: Database | Tx,
   input: VisitAvailability,
   now: Date,
+  onlineOnly = false,
 ): Promise<VisitSlots> {
   const ids = input.parts.flatMap((part) => part.serviceIds);
   await assertOnlineServices(db, ids);
@@ -314,7 +315,7 @@ export async function findVisitAvailability(
       db,
       { ...part, date: input.date },
       now,
-      index ? { granularityMinutes: 1 } : {},
+      index ? { granularityMinutes: 1, onlineOnly } : { onlineOnly, online: onlineOnly },
     );
     const byStart = new Map<string, typeof result.slots>();
     for (const slot of result.slots)

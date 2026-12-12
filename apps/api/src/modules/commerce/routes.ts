@@ -37,6 +37,7 @@ import type { AppDeps } from "../../app";
 import type { AppEnv, Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
 import { errorBody, parseOrThrow, readJson } from "../../http";
+import { cloudPaymentOrder } from "../../integrations/cloud-payments";
 import { recurringSettings } from "../../payments/recurring-settings";
 import { InvalidBankNotificationError, isPaymentProvider } from "../../payments/types";
 import {
@@ -656,7 +657,8 @@ export function paymentNotificationRoutes(deps: AppDeps) {
           deps.now?.() ?? new Date(),
         );
       const reply = received.reply;
-      if (reply?.kind === "redirect") return c.html(returnPage(reply.order), 200);
+      if (reply?.kind === "redirect")
+        return c.html(returnPage(reply.order, await cloudPaymentOrder(deps.db, reply.order)), 200);
       return reply ? c.text(reply.body, 200) : c.json({ received: true }, 200);
     } catch (error) {
       // No provider payloads or error strings are logged: bank fields may contain personal data.
@@ -671,7 +673,9 @@ export function paymentNotificationRoutes(deps: AppDeps) {
 }
 
 /** Shown by hosted pages (Addon Payments) that display the merchant reply to the customer. */
-function returnPage(order: string) {
-  const target = `/payments/${encodeURIComponent(order)}`;
+function returnPage(order: string, cloud: boolean) {
+  const target = cloud
+    ? "https://citame.app/?cuenta=citas"
+    : `/payments/${encodeURIComponent(order)}`;
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Volver a Citame</title></head><body style="font-family:system-ui,sans-serif;margin:2rem"><p>Estamos comprobando tu pago.</p><p><a href="${target}" target="_top">Volver a Citame</a></p></body></html>`;
 }

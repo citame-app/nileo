@@ -1,17 +1,18 @@
 import { createHmac } from "node:crypto";
 import { appointment, cloudVisit, type Database, integrationApiKey, user } from "@sob/db";
-import { and, eq, gt, isNull, lt } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 
 export async function publishChanges(db: Database, send: typeof fetch = fetch) {
+  const version = sql<number>`coalesce((select sum(a.version)::int from appointment_visit_part vp join appointment a on a.id=vp.appointment_id where vp.visit_id=${appointment.id}),${appointment.version})`;
   const changes = await db
-    .select({ id: appointment.id, version: appointment.version, hash: integrationApiKey.keyHash })
+    .select({ id: appointment.id, version, hash: integrationApiKey.keyHash })
     .from(cloudVisit)
     .innerJoin(appointment, eq(appointment.id, cloudVisit.appointmentId))
     .innerJoin(integrationApiKey, eq(integrationApiKey.id, cloudVisit.keyId))
     .innerJoin(user, eq(integrationApiKey.createdBy, user.id))
     .where(
       and(
-        gt(appointment.version, cloudVisit.delivered),
+        sql`${version}>${cloudVisit.delivered}`,
         eq(integrationApiKey.cloud, true),
         isNull(integrationApiKey.revokedAt),
         eq(user.role, "owner"),

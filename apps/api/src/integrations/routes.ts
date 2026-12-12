@@ -15,6 +15,7 @@ import {
   integrationBookingSchema,
   integrationPhoneSchema,
   integrationQuoteSchema,
+  visitAvailabilitySchema,
 } from "@sob/contracts";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -36,6 +37,7 @@ import { listServices } from "../modules/services/service";
 import { getSalonSettings } from "../modules/settings/service";
 import { listStaff } from "../modules/staff/service";
 import { cloudCommand, cloudVisitCommand } from "./cloud";
+import { cloudQuote, cloudQuoteSchema, splitSlots } from "./cloud-plan";
 import {
   apiKeyFrom,
   createApiKey,
@@ -165,7 +167,26 @@ export function integrationRoutes(deps: AppDeps) {
         await previewPeakSlot(db, input.serviceIds, input.startsAt, true, undefined, input.staffId),
       );
     })
-    .post("/cloud/visits", scope("bookings:write"), limit, async (c) =>
+    .post("/cloud/availability", scope("catalog:read"), limit, async (c) => {
+      if (!c.get("apiKey").cloud) throw new DomainError("forbidden", "Cloud pairing required");
+      const input = parseOrThrow(visitAvailabilitySchema, await readJson(c));
+      return c.json(
+        await splitSlots(
+          db,
+          input.date,
+          input.parts.map((p) => {
+            if (!p.staffId) throw new DomainError("validation_error", "Select each professional");
+            return { ...p, staffId: p.staffId };
+          }),
+          now(),
+        ),
+      );
+    })
+    .post("/cloud/quote", scope("catalog:read"), limit, async (c) => {
+      if (!c.get("apiKey").cloud) throw new DomainError("forbidden", "Cloud pairing required");
+      return c.json(await cloudQuote(db, parseOrThrow(cloudQuoteSchema, await readJson(c))));
+    })
+    .post("/cloud/visits", scope("bookings:write"), bodyLimit({ maxSize: 524288 }), async (c) =>
       c.json(
         await cloudVisitCommand(
           context(c.get("apiKey")),

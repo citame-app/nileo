@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { parsePublicMapPin } from "@sob/contracts";
 import type { AppDeps } from "../../app";
 import { getBookingPolicy } from "../booking-protection/policy";
-import { applicableIntakeForms } from "../clients/intake";
 import { publicReviews } from "../reputation/reviews";
 import { listServices } from "../services/service";
 import { listStaff } from "../staff/service";
@@ -45,17 +45,10 @@ export async function cloudListing(db: AppDeps["db"], now: Date, embedded = fals
     listStaff(db),
     publicReviews(db, { limit: 1 }, now),
   ]);
-  const forms = (await applicableIntakeForms(db, catalog)).filter(
-    (f) => f.definition.requiredAtBooking,
-  );
-  if (forms.some((f) => f.definition.allServices)) return null;
-  const restricted = new Set(forms.flatMap((f) => f.definition.serviceIds));
   const services = catalog
     .filter(
       (s) =>
         !(deposit && (s.priceType === "hidden" || s.priceType === "variable")) &&
-        !restricted.has(s.id) &&
-        !(s.catalog?.kind === "variant" && restricted.has(s.catalog.parentServiceId)) &&
         staff.some((p) => p.serviceIds.includes(s.id)),
     )
     .filter((s) => s.catalog?.kind !== "addon" && s.currency.toUpperCase() === "EUR")
@@ -110,6 +103,7 @@ export async function cloudListing(db: AppDeps["db"], now: Date, embedded = fals
     timezone: salon.timezone,
     staff: staff.map(({ id, displayName, serviceIds }) => ({ id, displayName, serviceIds })),
     address: profile.address,
+    coordinates: parsePublicMapPin(profile.mapPin),
     category: profile.category,
     cover: cover ? { id: cover.id, version: cover.version } : null,
     rating: reviews.average,

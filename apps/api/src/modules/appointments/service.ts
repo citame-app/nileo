@@ -376,7 +376,7 @@ export async function createAppointment(
         actor?.userId,
         now,
         services,
-        options.desktopReviewed === true,
+        options.desktopReviewed === true || options.onlineIntegration === true,
       );
       const [row] = await tx
         .insert(appointment)
