@@ -9,6 +9,12 @@ export const bookingProtectionEn = {
   "protection.window": "Free cancellation notice (minutes)",
   "protection.late": "Late cancellation fee (% of service price)",
   "protection.noShow": "No-show fee (% of service price)",
+  "protection.continuity": "Cítame Cloud continuity",
+  "protection.continuityHelp":
+    "Accept provisional requests during outages. Set the wait to 0 to disable. No charge until the salon reconnects.",
+  "protection.wait": "Maximum wait (0–24 hours)",
+  "protection.margin": "Minimum notice (1–24 hours)",
+  "protection.alerts": "Email the billing contact during outages",
   "protection.cloudCash": "Accept cash at the salon for Cítame Cloud bookings",
   "protection.cloudCashHint": "These bookings skip the deposit. Record payment at checkout.",
   "protection.trusted": "Exempt trusted customers",
@@ -65,6 +71,12 @@ export const bookingProtectionEsES: Record<keyof typeof bookingProtectionEn, str
   "protection.window": "Antelación para cancelar gratis (minutos)",
   "protection.late": "Penalización por cancelación tardía (% del servicio)",
   "protection.noShow": "Penalización por ausencia (% del servicio)",
+  "protection.continuity": "Continuidad de Cítame Cloud",
+  "protection.continuityHelp":
+    "Admite solicitudes provisionales durante una caída. Usa 0 para desactivarlas. No se cobra hasta recuperar la conexión.",
+  "protection.wait": "Espera máxima (0–24 h)",
+  "protection.margin": "Antelación mínima (1–24 h)",
+  "protection.alerts": "Avisar por correo al contacto de facturación si se pierde la conexión",
   "protection.cloudCash": "Aceptar efectivo en el centro para reservas de Cítame Cloud",
   "protection.cloudCashHint":
     "Estas reservas quedan exentas de señal. Registra el cobro en caja cuando el cliente pague.",

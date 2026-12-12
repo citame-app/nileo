@@ -31,6 +31,9 @@ function policyFields(policy: BookingPolicy, locale: string) {
   return {
     enabled: policy.enabled,
     kind: policy.depositKind,
+    hours: String(policy.cloudContinuity?.hours ?? 6),
+    margin: String(policy.cloudContinuity?.margin ?? 2),
+    alerts: policy.cloudContinuity?.alerts ?? true,
     cash: policy.cloudCashAllowed === true,
     trusted: policy.trustedExempt,
     value: centsInput(policy.depositValue, locale),
@@ -69,6 +72,18 @@ function PolicyEditor({ initial }: { initial: ReviewedBookingPolicy }) {
     cancellationWindowMinutes: Number(window),
     lateCancellationBasisPoints: inputCents(late),
     noShowBasisPoints: inputCents(noShow),
+    ...(base.policy.cloudContinuity ||
+    fields.hours !== "6" ||
+    fields.margin !== "2" ||
+    !fields.alerts
+      ? {
+          cloudContinuity: {
+            hours: fields.hours.trim() ? Number(fields.hours) : NaN,
+            margin: Number(fields.margin),
+            alerts: fields.alerts,
+          },
+        }
+      : {}),
     ...(fields.cash ? { cloudCashAllowed: true } : {}),
     trustedExempt: trusted,
     // Absent means manual only: the saved terms replace the previous ones entirely.
@@ -112,6 +127,9 @@ function PolicyEditor({ initial }: { initial: ReviewedBookingPolicy }) {
         const merged = {
           enabled: local.enabled === old.enabled ? remote.enabled : local.enabled,
           kind: keepDeposit ? local.kind : remote.kind,
+          hours: local.hours === old.hours ? remote.hours : local.hours,
+          margin: local.margin === old.margin ? remote.margin : local.margin,
+          alerts: local.alerts === old.alerts ? remote.alerts : local.alerts,
           cash: local.cash === old.cash ? remote.cash : local.cash,
           trusted: local.trusted === old.trusted ? remote.trusted : local.trusted,
           value: keepDeposit ? local.value : remote.value,
@@ -168,6 +186,32 @@ function PolicyEditor({ initial }: { initial: ReviewedBookingPolicy }) {
             <span className="block text-sm text-muted">{t("protection.cloudCashHint")}</span>
           </span>
         </label>
+        <fieldset className="space-y-3 rounded-xl border border-line p-4">
+          <legend className="px-1 font-medium">{t("protection.continuity")}</legend>
+          <p className="text-sm text-muted">{t("protection.continuityHelp")}</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              label={t("protection.wait")}
+              inputMode="numeric"
+              value={fields.hours}
+              onChange={(e) => edit("hours", e.target.value)}
+            />
+            <TextField
+              label={t("protection.margin")}
+              inputMode="numeric"
+              value={fields.margin}
+              onChange={(e) => edit("margin", e.target.value)}
+            />
+          </div>
+          <label className="flex min-h-11 items-center gap-3">
+            <Checkbox
+              className="size-5 shrink-0 accent-accent"
+              checked={fields.alerts}
+              onChange={(e) => edit("alerts", e.target.checked)}
+            />
+            {t("protection.alerts")}
+          </label>
+        </fieldset>
         <SelectField
           label={t("protection.kind")}
           value={kind}

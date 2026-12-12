@@ -98,6 +98,7 @@ export async function cloudListing(db: AppDeps["db"], now: Date, embedded = fals
           },
         }
       : {}),
+    continuity: policy.cloudContinuity ?? { hours: 6, margin: 2, alerts: true },
     cash: policy.cloudCashAllowed === true,
     name: salon.name,
     timezone: salon.timezone,

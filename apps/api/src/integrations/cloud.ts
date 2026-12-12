@@ -34,6 +34,8 @@ const visit = z.object({ id: z.uuid(), subject });
 export const cloudCommand = z.discriminatedUnion("action", [
   integrationBookingSchema.extend({
     action: z.literal("create"),
+    expiresAt: z.iso.datetime({ offset: true }).optional(),
+    expectedCents: z.number().int().nonnegative().optional(),
     terms: z
       .object({ version: z.number().int().positive(), total: z.number().int().nonnegative() })
       .optional(),
@@ -143,7 +145,21 @@ export async function cloudVisitCommand(
       await lockScheduling(tx);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('booking-policy', 0))`);
       const policy = await getBookingPolicy(tx);
+      if (
+        input.expiresAt &&
+        (Date.parse(input.expiresAt) <= now.getTime() ||
+          policy.cloudContinuity?.hours === 0 ||
+          Date.parse(input.startsAt) <=
+            now.getTime() + (policy.cloudContinuity?.margin ?? 2) * 3600000)
+      )
+        throw new DomainError("version_conflict", "Provisional request expired");
       const { parts, forms, review, settings, services } = await planVisit(tx, input);
+      if (
+        input.expectedCents !== undefined &&
+        parts.flatMap((p) => p.price.services).reduce((sum, line) => sum + line.priceCents, 0) !==
+          input.expectedCents
+      )
+        throw new DomainError("version_conflict", "Price changed");
       if (
         (input.peakPriceReview ?? null) !== review ||
         (input.staffIds && policy.enabled && !input.cash)

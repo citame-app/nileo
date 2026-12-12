@@ -566,6 +566,14 @@ test("Cloud pairing requires an owner and exchanges each proof only once", async
     .update(bookingPolicy)
     .set({ terms: { ...terms, enabled: true, cloudCashAllowed: true } });
   expect((await cloud(input)).ok).toBe(false);
+  expect(
+    (await cloud({ ...input, cash: true, expiresAt: "2001-01-01T00:00:00Z", expectedCents: 1000 }))
+      .status,
+  ).toBe(409);
+  expect(
+    (await cloud({ ...input, cash: true, expiresAt: "2099-01-01T00:00:00Z", expectedCents: 1 }))
+      .status,
+  ).toBe(409);
   const created = await cloud({ ...input, cash: true });
   expect(created.status, await created.clone().text()).toBe(200);
   expect(await t.db.select().from(bookingProtection)).toMatchObject([

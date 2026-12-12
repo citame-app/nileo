@@ -173,3 +173,32 @@ test("clients can become trusted automatically after a number of completed visit
   fireEvent.click(screen.getByRole("checkbox", { name: "Exempt trusted customers" }));
   expect(screen.queryByLabelText("Trusted after completed visits")).toBeNull();
 });
+
+test("owner disables provisional requests and chooses the notice period and outage alerts", async () => {
+  const policy = {
+    enabled: false,
+    depositKind: "percent",
+    depositValue: 2500,
+    holdMinutes: 15,
+    cancellationWindowMinutes: 1440,
+    lateCancellationBasisPoints: 0,
+    noShowBasisPoints: 0,
+    trustedExempt: true,
+    version: 1,
+  };
+  const bodies: unknown[] = [];
+  globalThis.fetch = mock(async (_input, init) => {
+    if (init?.method === "PUT") bodies.push(JSON.parse(String(init.body)));
+    return Response.json({ policy, generation: "initial" });
+  }) as unknown as typeof fetch;
+  renderApp(<BookingPolicyForm />);
+  fireEvent.change(await screen.findByLabelText(/Maximum wait/), { target: { value: "0" } });
+  fireEvent.change(screen.getByLabelText(/Minimum notice/), { target: { value: "3" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /Email the billing/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save booking policy" }));
+  await waitFor(() =>
+    expect(bodies[0]).toMatchObject({
+      policy: { cloudContinuity: { hours: 0, margin: 3, alerts: false } },
+    }),
+  );
+});
