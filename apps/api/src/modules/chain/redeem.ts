@@ -13,6 +13,7 @@ import {
   chainCentre,
   chainPayment,
   chainRedemption,
+  checkoutRefund,
   type Database,
   giftCard,
   giftCardMovement,
@@ -28,7 +29,13 @@ import { requireRole } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
 import type { Tx } from "../../tx";
-import { getCheckout, saleRow, startPaymentInTransaction } from "../commerce/service";
+import {
+  getCheckout,
+  lockReceipt,
+  refreshStatus,
+  saleRow,
+  startPaymentInTransaction,
+} from "../commerce/service";
 import { giftCodeHash } from "../gift-cards/code";
 import { reportDateScope } from "../reports/service";
 import {
@@ -372,32 +379,41 @@ export async function payWithChain(
       );
     return paymentView(previous);
   }
-  const [centre] = await db.select().from(chainCentre).where(eq(chainCentre.id, input.centreId));
-  if (!centre?.scopes.includes("chain:redeem"))
-    throw new DomainError("not_found", "That centre does not take its balances here");
   const sale = await getCheckout(db, input.checkoutId, principal, now);
   if (sale.status !== "open" || input.amountCents > sale.balanceCents)
     throw new DomainError("invalid_state", "The amount is more than what is left to pay");
   if (sale.externalBalance)
     throw new DomainError("invalid_state", "Collect only the verified Booksy balance in money");
-  const [row] = await db
-    .insert(chainPayment)
-    .values({
-      id: crypto.randomUUID(),
-      centreId: centre.id,
-      centreName: centre.name,
-      checkoutId: input.checkoutId,
-      kind: input.kind,
-      requestedCents: input.amountCents,
-      idempotencyKey,
-      requestHash,
-      createdBy: principal.userId,
-      createdAt: now,
-      lastAttemptAt: now,
-      attempts: 1,
-    })
-    .onConflictDoNothing()
-    .returning();
+  if (input.kind === "gift_card" && sale.lines.some((line) => line.kind === "gift_card"))
+    throw new DomainError("invalid_state", "A gift card cannot buy another gift card");
+  const { centre, row } = await db.transaction(async (tx) => {
+    const [centre] = await tx
+      .select()
+      .from(chainCentre)
+      .where(eq(chainCentre.id, input.centreId))
+      .for("share");
+    if (!centre?.scopes.includes("chain:redeem"))
+      throw new DomainError("not_found", "That centre does not take its balances here");
+    const [row] = await tx
+      .insert(chainPayment)
+      .values({
+        id: crypto.randomUUID(),
+        centreId: centre.id,
+        centreName: centre.name,
+        checkoutId: input.checkoutId,
+        kind: input.kind,
+        requestedCents: input.amountCents,
+        idempotencyKey,
+        requestHash,
+        createdBy: principal.userId,
+        createdAt: now,
+        lastAttemptAt: now,
+        attempts: 1,
+      })
+      .onConflictDoNothing()
+      .returning();
+    return { centre, row };
+  });
   if (!row) return payWithChain(deps, principal, input);
   const target =
     input.kind === "gift_card"
@@ -421,14 +437,16 @@ export async function payWithChain(
       },
     },
   );
+  const pending = and(eq(chainPayment.id, row.id), eq(chainPayment.status, "pending"));
   if ("error" in found) {
     const code = errorCode(found);
     const [failed] = await db
       .update(chainPayment)
       .set({ status: code === "unreachable" ? "reversing" : "failed", lastError: code })
-      .where(eq(chainPayment.id, row.id))
+      .where(pending)
       .returning();
-    return paymentView(failed ?? row);
+    if (!failed) throw new DomainError("invalid_state", "The chain payment is no longer pending");
+    return paymentView(failed);
   }
   const value = Math.min(found.data.valueCents, input.amountCents);
   try {
@@ -451,8 +469,10 @@ export async function payWithChain(
           lastError: null,
           redeemedAt: now,
         })
-        .where(eq(chainPayment.id, row.id))
+        .where(pending)
         .returning();
+      if (!updated)
+        throw new DomainError("invalid_state", "The chain payment is no longer pending");
       await recordAudit(tx, {
         actorUserId: principal.userId,
         action: "chain.payment_recorded",
@@ -462,15 +482,15 @@ export async function payWithChain(
       });
       return updated;
     });
-    if (!recorded) throw new Error("Chain payment update failed");
     return paymentView(recorded);
   } catch (error) {
     // The other centre took the value but this receipt could not record it: give it back.
-    await db
+    const [reversing] = await db
       .update(chainPayment)
       .set({ status: "reversing", valueCents: value, lastError: "not_recorded" })
-      .where(eq(chainPayment.id, row.id));
-    await reverseOne(deps, row.id).catch(() => undefined);
+      .where(pending)
+      .returning({ id: chainPayment.id });
+    if (reversing) await reverseOne(deps, row.id).catch(() => undefined);
     throw error;
   }
 }
@@ -499,18 +519,43 @@ async function reverseOne(deps: ChainDeps, id: string) {
     chainReversalSchema,
     { method: "POST", body: { from: await ownIdentity(deps) } },
   );
-  if ("error" in done) {
+  const reversing = and(eq(chainPayment.id, id), eq(chainPayment.status, "reversing"));
+  if ("error" in done || done.data.id !== id) {
     await db
       .update(chainPayment)
-      .set({ lastError: errorCode(done) })
-      .where(eq(chainPayment.id, id));
+      .set({ lastError: "error" in done ? errorCode(done) : "invalid" })
+      .where(reversing);
     return false;
   }
-  await db
-    .update(chainPayment)
-    .set({ status: "reversed", reversedAt: now, lastError: null })
-    .where(eq(chainPayment.id, id));
-  return true;
+  return db.transaction(async (tx) => {
+    if (row.paymentId) await lockReceipt(tx, row.checkoutId);
+    const [reversed] = await tx
+      .update(chainPayment)
+      .set({ status: "reversed", reversedAt: now, lastError: null })
+      .where(reversing)
+      .returning({ id: chainPayment.id });
+    if (!reversed) return false;
+    if (row.paymentId) {
+      const [refund] = await tx
+        .update(checkoutRefund)
+        .set({ status: "succeeded" })
+        .where(
+          and(eq(checkoutRefund.paymentId, row.paymentId), eq(checkoutRefund.status, "dispatched")),
+        )
+        .returning({ id: checkoutRefund.id });
+      if (refund) {
+        await refreshStatus(tx, row.checkoutId, now);
+        await recordAudit(tx, {
+          actorUserId: null,
+          action: "commerce.refund_result",
+          entity: "checkout_refund",
+          entityId: refund.id,
+          metadata: { status: "succeeded", paymentId: row.paymentId, chainPaymentId: id },
+        });
+      }
+    }
+    return true;
+  });
 }
 
 /**

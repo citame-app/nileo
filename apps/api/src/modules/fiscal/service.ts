@@ -442,6 +442,11 @@ async function issueRefund(deps: FiscalDeps, refundId: string, createdBy: string
         .innerJoin(checkoutPayment, eq(checkoutPayment.id, checkoutRefund.paymentId))
         .where(eq(checkoutRefund.id, refundId));
       if (!refund || refund.status !== "succeeded") return null;
+      await tx
+        .select({ id: checkout.id })
+        .from(checkout)
+        .where(eq(checkout.id, refund.checkoutId))
+        .for("update");
       const [done] = await tx
         .select({ id: fiscalInvoice.id })
         .from(fiscalInvoice)
@@ -450,17 +455,18 @@ async function issueRefund(deps: FiscalDeps, refundId: string, createdBy: string
       const original = await originalOf(tx, refund.checkoutId);
       if (!original) return null;
       const target = await currentInvoice(tx, original);
-      const [corrected] = await tx
-        .select({ total: sql<number>`coalesce(sum(${fiscalInvoice.totalCents}), 0)::int` })
+      const corrections = await tx
+        .select({ lines: fiscalInvoice.lines })
         .from(fiscalInvoice)
         .where(
           and(eq(fiscalInvoice.checkoutId, refund.checkoutId), isNotNull(fiscalInvoice.refundId)),
         );
       // Refunds of a tip, or beyond what was invoiced, correct nothing.
-      const remaining = target.totalCents + Number(corrected?.total ?? 0);
+      const balances = breakdownOf([...target.lines, ...corrections.flatMap((row) => row.lines)]);
+      const remaining = balances.reduce((sum, b) => sum + b.baseCents + b.taxCents, 0);
       const amount = Math.min(refund.amountCents, remaining);
       if (amount <= 0) return null;
-      const rates = target.breakdown.filter((b) => b.baseCents + b.taxCents > 0);
+      const rates = balances.filter((b) => b.baseCents + b.taxCents > 0);
       const parts = allocate(
         amount,
         rates.map((b) => b.baseCents + b.taxCents),
@@ -468,7 +474,7 @@ async function issueRefund(deps: FiscalDeps, refundId: string, createdBy: string
       const lines: FiscalInvoiceLine[] = rates
         .map((b, i) => {
           const value = parts[i] ?? 0;
-          const tax = Math.round((value * b.taxBasisPoints) / (10000 + b.taxBasisPoints));
+          const tax = Math.round((value * b.taxCents) / (b.baseCents + b.taxCents));
           return {
             description: `Devolución de la factura ${target.fullNumber}`,
             quantity: 1,
@@ -526,7 +532,8 @@ export async function issuePendingInvoices(deps: FiscalDeps, batch = 50) {
     select r.id from checkout_refund r
     join checkout_payment p on p.id = r.payment_id
     where r.status = 'succeeded'
-      and exists (select 1 from fiscal_invoice i where i.checkout_id = p.checkout_id and i.kind in ('F1', 'F2'))
+      and (select sum(i.total_cents) from fiscal_invoice i
+           where i.checkout_id = p.checkout_id and (i.kind in ('F1', 'F2') or i.refund_id is not null)) > 0
       and not exists (select 1 from fiscal_invoice i where i.refund_id = r.id)
     order by r.updated_at, r.id limit ${batch}`);
   let issued = 0;

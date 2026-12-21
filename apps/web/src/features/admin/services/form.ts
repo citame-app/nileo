@@ -47,12 +47,7 @@ export function centsToInput(cents: number, locale: string): string {
 }
 
 export type FieldCode =
-  | "required"
-  | "positive"
-  | "nonNegative"
-  | "tooLong"
-  | "invalid"
-  | "currency";
+  "required" | "positive" | "nonNegative" | "tooLong" | "invalid" | "currency";
 export type ServiceFormErrors = Partial<Record<keyof ServiceFormValues, FieldCode>>;
 
 const MAX_MINUTES = 24 * 60;

@@ -185,6 +185,29 @@ describe("REST", () => {
     expect(audit[0]?.metadata).toMatchObject({ keyId: id });
   });
 
+  test("reused requestId rejects a changed booking while preserving equivalent retries", async () => {
+    const { secret } = await createKey();
+    const request = booking({ staffId: undefined });
+    expect((await call(secret, "/appointments", "POST", request)).status).toBe(201);
+    for (const change of [
+      { startsAt: "2026-03-09T15:00:00.000Z" },
+      { staffId: fx.anaId },
+      { serviceIds: [fx.colorId] },
+      { name: "Ana" },
+      { priceTermsAccepted: true },
+    ]) {
+      const r = await call(secret, "/appointments", "POST", { ...request, ...change });
+      expect(r.status).toBe(409);
+      expect(await r.json()).toMatchObject({ error: { code: "booking_intent_conflict" } });
+    }
+    const retry = await call(secret, "/appointments", "POST", {
+      ...request,
+      phone: "600 11 22 33",
+    });
+    expect(retry.status).toBe(200);
+    expect(await t.db.select().from(appointment)).toHaveLength(1);
+  });
+
   test("a returning caller keeps the same client record however the number was written", async () => {
     await t.db
       .update(clientProfile)

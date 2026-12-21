@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Appointment, AvailabilityResponse, HomeVisitZones } from "@sob/contracts";
-import { service, staffReservation } from "@sob/db";
-import { asc, eq, inArray } from "drizzle-orm";
+import { homeVisitZone, service, staffReservation } from "@sob/db";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import {
   type Actor,
   actor,
@@ -210,4 +210,78 @@ test("rescheduling a home visit keeps its trip", async () => {
     )
   ).json()) as AvailabilityResponse;
   expect(options.slots[0]?.startsAt).toBe(at("09:30"));
+});
+
+test("online home visits require current travel terms before booking", async () => {
+  const list = await zones();
+  await enableHome();
+  const client = await actor(t, "client", "home@test.local");
+  const quote = async () =>
+    (await t.app.request("/home-visits/quote?postcode=28013")).json() as Promise<
+      Record<string, unknown>
+    >;
+  const reviewed = await quote();
+  const submit = (terms: Record<string, unknown>) =>
+    call(
+      "/appointments",
+      {
+        staffId: f.anaId,
+        serviceIds: [f.haircutId],
+        startsAt: at("10:00"),
+        homeVisit: { ...HOME, ...terms },
+      },
+      "POST",
+      client,
+    );
+  expect(
+    (
+      await call(
+        `/admin/home-visits/zones/${list.zones[0]?.id}`,
+        {
+          name: "Centro",
+          postcodes: ["28013", "2801"],
+          feeCents: 2500,
+          travelMinutes: 30,
+          active: true,
+        },
+        "PUT",
+      )
+    ).status,
+  ).toBe(200);
+  expect((await submit(reviewed)).status).toBe(409);
+  expect((await submit({})).status).toBe(409);
+  const current = await quote();
+  expect((await submit({ ...current, travelMinutes: 15 })).status).toBe(409);
+  expect((await submit({ ...current, zoneName: "Madrid" })).status).toBe(409);
+  const result = await submit(current);
+  expect(result.status).toBe(201);
+  expect(await result.json()).toMatchObject({ homeVisit: { feeCents: 2500, travelMinutes: 30 } });
+});
+
+test("concurrent zone additions share the final place", async () => {
+  const zone = (n: number) => ({
+    name: `Zone ${n}`,
+    postcodes: [String(28000 + n)],
+    feeCents: 1000,
+    travelMinutes: 15,
+    active: true,
+  });
+  await t.db
+    .insert(homeVisitZone)
+    .values(Array.from({ length: 49 }, (_, i) => ({ ...zone(i), sortOrder: i })));
+  let both!: Promise<Response[]>;
+  await t.db.transaction(async (tx) => {
+    await tx.execute(sql`lock table ${homeVisitZone} in share mode`);
+    both = Promise.all([49, 50].map((i) => call("/admin/home-visits/zones", zone(i))));
+    for (let i = 0; i < 200; i++) {
+      const waiting = await t.db.execute(
+        sql`select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock'`,
+      );
+      if (waiting.length >= 2) return;
+      await Bun.sleep(10);
+    }
+    throw Error("Both additions must reach the lock");
+  });
+  expect((await both).map((r) => r.status).sort()).toEqual([201, 409]);
+  expect(await t.db.select().from(homeVisitZone)).toHaveLength(50);
 });

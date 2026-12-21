@@ -24,8 +24,7 @@ import { centsInput, inputCents } from "../commerce/money";
 import { UnsavedGuard } from "../unsaved-guard";
 
 type Packet =
-  | { kind: "create"; input: CombinationCreate }
-  | { kind: "update"; input: CombinationUpdate };
+  { kind: "create"; input: CombinationCreate } | { kind: "update"; input: CombinationUpdate };
 export function CombinationEditor({
   initial,
   catalog,

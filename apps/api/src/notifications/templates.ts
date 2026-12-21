@@ -1,11 +1,7 @@
 export type Locale = "en" | "es-ES";
 export const LOCALES: readonly Locale[] = ["en", "es-ES"];
 export type MessageKind =
-  | "confirmation"
-  | "reminder_24h"
-  | "reminder_2h"
-  | "cancellation"
-  | "rescheduled";
+  "confirmation" | "reminder_24h" | "reminder_2h" | "cancellation" | "rescheduled";
 
 /**
  * Everything a message may say. It is built from the recipient's own appointment only: no

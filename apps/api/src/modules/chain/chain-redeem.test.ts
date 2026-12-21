@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { ChainCentre, ChainClientSearch, ChainPayment, ChainSettlement } from "@sob/contracts";
-import { chainRedemption, giftCard, passUnit, service } from "@sob/db";
+import { chainCentre, chainRedemption, checkoutRefund, giftCard, passUnit, service } from "@sob/db";
 import { eq } from "drizzle-orm";
 import type { Hono } from "hono";
 import {
@@ -21,13 +21,22 @@ import { settleChainPayments } from "./redeem";
 let t: ApiTest;
 let owner: Actor;
 let marta: Actor;
-let mode: "ok" | "down";
+let mode: "ok" | "down" | "late";
 let clock: Date;
 const lookup = async () => ["93.184.216.34"];
 async function remote(url: string, init?: RequestInit) {
   if (mode === "down") throw new Error("ECONNREFUSED");
   const { pathname, search } = new URL(url);
-  return (t.app as Hono).request(`${pathname.replace(/^\/api/, "")}${search}`, init);
+  const response = await (t.app as Hono).request(
+    `${pathname.replace(/^\/api/, "")}${search}`,
+    init,
+  );
+  if (mode === "late" && pathname.endsWith("/redemptions")) {
+    mode = "ok";
+    clock = new Date(clock.getTime() + 180000);
+    await settleChainPayments(deps());
+  }
+  return response;
 }
 const deps = () => ({
   db: t.db,
@@ -190,8 +199,34 @@ test("a gift card and points of another centre pay here, and the centres settle 
       idempotencyKey: crypto.randomUUID(),
     });
   expect((await refund(500)).status).toBe(409);
-  expect((await refund(2000)).status).toBe(201);
+  const queued = await refund(2000);
+  expect(queued.status).toBe(201);
+  expect(await queued.json()).toMatchObject({ status: "dispatched" });
+  const [reservation] = await t.db.select().from(checkoutRefund);
+  if (!reservation) throw new Error("Missing refund");
+  await t.db
+    .update(checkoutRefund)
+    .set({ updatedAt: new Date(Date.now() - 120000) })
+    .where(eq(checkoutRefund.id, reservation.id));
+  const pending = await call(`/admin/commerce/checkouts/${checkoutId}`);
+  expect(await pending.json()).toMatchObject({
+    refundedCents: 0,
+    refunds: [{ status: "dispatched" }],
+  });
+  expect(
+    (
+      await call(`/admin/commerce/refunds/${reservation.id}/reconcile`, "POST", {
+        outcome: "succeeded",
+        reference: "Manual bank confirmation",
+      })
+    ).status,
+  ).toBe(409);
   expect(await settleChainPayments(deps())).toBe(1);
+  const completed = await call(`/admin/commerce/checkouts/${checkoutId}`);
+  expect(await completed.json()).toMatchObject({
+    refundedCents: 2000,
+    refunds: [{ status: "succeeded" }],
+  });
   const [back] = await t.db.select().from(giftCard).where(eq(giftCard.id, gift.id));
   expect(back?.balanceCents).toBe(2000);
   const after = (await (
@@ -270,3 +305,72 @@ test("a centre that does not answer gets the request reversed, and a late reques
   expect(still?.balanceCents).toBe(2000);
   expect((await receipt(checkoutId)).balanceCents).toBe(1000);
 });
+
+test("a chain gift card cannot pay for a new gift card", async () => {
+  const c = await centre();
+  const gift = await card(1000);
+  const b = await call("/admin/gift-cards", "POST", {
+    amountCents: 1000,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  expect(b.status).toBe(201);
+  const { checkout } = (await b.json()) as { checkout: { id: string } };
+  const r = await pay({
+    kind: "gift_card",
+    code: gift.code,
+    checkoutId: checkout.id,
+    centreId: c.id,
+    amountCents: 1000,
+  });
+  expect(r.status).toBe(409);
+  expect(await t.db.select().from(chainRedemption)).toHaveLength(0);
+  expect((await receipt(checkout.id)).status).toBe("open");
+});
+test("a late chain response cannot pay a receipt after reversal", async () => {
+  const c = await centre();
+  const gift = await card(1000);
+  const checkoutId = await sale(1000);
+  mode = "late";
+  const r = await pay({
+    kind: "gift_card",
+    code: gift.code,
+    checkoutId,
+    centreId: c.id,
+    amountCents: 1000,
+  });
+  const [spent] = await t.db.select().from(giftCard).where(eq(giftCard.id, gift.id));
+  expect(spent?.balanceCents).toBe(1000);
+  expect((await receipt(checkoutId)).status).toBe("open");
+  expect(r.status).toBe(409);
+});
+test.each([true, false])(
+  "a chain balance needs a linked centre until reversed (legacy unlink %s)",
+  async (legacy) => {
+    const c = await centre();
+    const gift = await card(1000);
+    const checkoutId = await sale(1000);
+    const payment = (await (
+      await pay({
+        kind: "gift_card",
+        code: gift.code,
+        checkoutId,
+        centreId: c.id,
+        amountCents: 1000,
+      })
+    ).json()) as ChainPayment;
+    expect(payment.status).toBe("redeemed");
+    const remove = () => call(`/admin/chain/centres/${c.id}`, "DELETE");
+    if (legacy) await t.db.delete(chainCentre).where(eq(chainCentre.id, c.id));
+    else expect((await remove()).status).toBe(409);
+    const refund = await call(`/admin/commerce/payments/${payment.paymentId}/refunds`, "POST", {
+      amountCents: 1000,
+      reason: "Customer return",
+      idempotencyKey: crypto.randomUUID(),
+    });
+    expect(refund.status).toBe(legacy ? 409 : 201);
+    if (legacy) return;
+    expect((await remove()).status).toBe(409);
+    expect(await settleChainPayments(deps())).toBe(1);
+    expect((await remove()).ok).toBe(true);
+  },
+);

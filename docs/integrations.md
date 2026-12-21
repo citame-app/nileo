@@ -47,8 +47,9 @@ curl -s https://tu-centro.example/api/integrations/v1/appointments \
        "startsAt":"2026-12-14T09:00:00.000Z","requestId":"<uuid nuevo>"}'
 ```
 
-`requestId` hace seguro el reintento: la misma petición devuelve la misma cita (`200`) en vez de
-crear otra. Los errores llegan como `{"error":{"code","message"}}`: `401` clave inválida, `403` sin
+Repite la misma petición con el mismo `requestId` para recuperar la cita (`200`). Si cambias la hora,
+los servicios o la preferencia de profesional, usa un `requestId` nuevo. Reutilizarlo con una reserva
+distinta devuelve `409 booking_intent_conflict`. Los errores llegan como `{"error":{"code","message"}}`: `401` clave inválida, `403` sin
 permiso, `404` cita que no es de ese teléfono, `409` hueco ocupado o regla de reserva, `429` límite
 de peticiones (el mismo que MCP, `RATE_LIMIT_MCP_MAX`, por dirección IP).
 

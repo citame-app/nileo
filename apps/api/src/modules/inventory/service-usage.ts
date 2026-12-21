@@ -266,6 +266,36 @@ export async function consumeAppointmentProducts(tx: Tx, appointmentId: string) 
   );
 }
 
+/**
+ * A whole unit completed by several visits may have been skipped for lack of stock, or
+ * returned when a different visit was corrected. Count only funded fractional units
+ * beyond those still needed by the other active visits.
+ */
+async function refundableFractions(tx: Tx, ids: string[], appointmentId: string) {
+  if (!ids.length) return new Set<string>();
+  const usage = appointmentProductUsage;
+  const whole = sql`least(floor(${usage.quantity}), ${usage.deducted})`;
+  const returned = sql`coalesce(${stockMovement.quantityDelta}, 0)`;
+  const rows = await tx
+    .select({ productId: usage.productId })
+    .from(usage)
+    .leftJoin(
+      stockMovement,
+      and(
+        eq(stockMovement.productId, usage.productId),
+        eq(stockMovement.idempotencyKey, sql`'usage-return-' || ${usage.id}::text`),
+      ),
+    )
+    .where(inArray(usage.productId, ids))
+    .groupBy(usage.productId)
+    .having(sql`
+      sum(${usage.deducted} - greatest(${whole}, ${returned})) >
+      floor(sum(case when ${usage.reversedAt} is null and ${usage.appointmentId} <> ${appointmentId}
+        then mod(${usage.quantity}, 1) else 0 end))
+    `);
+  return new Set(rows.map((row) => row.productId));
+}
+
 /** Gives back what a completed appointment took when its status is corrected. */
 export async function restoreAppointmentProducts(tx: Tx, appointmentId: string, now: Date) {
   const records = await tx
@@ -281,20 +311,23 @@ export async function restoreAppointmentProducts(tx: Tx, appointmentId: string, 
   const ids = records.map((record) => record.productId);
   const products = new Map((await lockProducts(tx, ids)).map((row) => [row.id, row]));
   const carries = await readCarries(tx, ids);
+  const crossed = records
+    .filter((record) => toMilli(record.quantity) % MILLI > (carries.get(record.productId) ?? 0))
+    .map((record) => record.productId);
+  const refundable = await refundableFractions(tx, crossed, appointmentId);
   const plan = records.flatMap((record) => {
     const product = products.get(record.productId);
     if (!product) return [];
-    // Undo the fraction this visit added. When later visits already turned it into a unit, that
-    // unit comes back too, so the stock keeps matching the total used.
-    const raw =
-      (carries.get(record.productId) ?? 0) - toMilli(record.quantity) + record.units * MILLI;
-    const extra = -Math.floor(raw / MILLI);
+    const quantity = toMilli(record.quantity);
+    const whole = Math.min(record.deducted, Math.floor(quantity / MILLI));
+    const fraction = refundable.has(record.productId) ? 1 : 0;
+    const carry = (carries.get(record.productId) ?? 0) - (quantity % MILLI);
     return [
       {
         record,
         product,
-        carry: raw + extra * MILLI,
-        returned: Math.max(0, Math.min(record.deducted + extra, 999999999 - product.stockOnHand)),
+        carry: carry < 0 ? carry + MILLI : carry,
+        returned: Math.min(whole + fraction, 999999999 - product.stockOnHand),
       },
     ];
   });

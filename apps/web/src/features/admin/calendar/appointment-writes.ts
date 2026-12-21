@@ -29,10 +29,7 @@ export type CalendarServiceContextChange = {
 };
 
 type CalendarWrite =
-  | CalendarMove
-  | CalendarStatusChange
-  | CalendarNoteChange
-  | CalendarServiceContextChange;
+  CalendarMove | CalendarStatusChange | CalendarNoteChange | CalendarServiceContextChange;
 
 export const calendarWriteKey = ["appointments", "calendar-write"] as const;
 const writeFilter = { mutationKey: calendarWriteKey, exact: true };

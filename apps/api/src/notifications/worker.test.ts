@@ -21,7 +21,12 @@ import { createAppointment, updateAppointment } from "../modules/appointments/se
 import { createMetrics } from "./metrics";
 import { phoneHash } from "./preferences";
 import { FakeEmailProvider, FakeSmsProvider } from "./providers/fake";
-import { PermanentProviderError, TransientProviderError } from "./providers/types";
+import { createTwilioProvider } from "./providers/twilio";
+import {
+  PermanentProviderError,
+  type SmsProvider,
+  TransientProviderError,
+} from "./providers/types";
 import { claimDue } from "./queue";
 import { tokenCipher } from "./whatsapp/meta";
 import { disableWhatsApp, mapRules } from "./whatsapp/service";
@@ -70,7 +75,7 @@ function worker(
   over: {
     cfg?: Partial<NotificationConfig>;
     email?: FakeEmailProvider | null;
-    sms?: FakeSmsProvider | null;
+    sms?: SmsProvider | null;
   } = {},
 ) {
   return createNotificationWorker({
@@ -421,6 +426,67 @@ describe("crash recovery and visibility timeout", () => {
     await worker("w1").runOnce();
     expect((await byKind("confirmation"))?.status).toBe("failed");
     expect(email.calls).toHaveLength(0);
+  });
+
+  test("an expired lease during SMTP dispatch never starts a second delivery", async () => {
+    await book();
+    Object.assign(email, { requiresDispatchMarker: true });
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    email.beforeDeliver = () => {
+      started.resolve();
+      return gate.promise;
+    };
+    const running = worker("slow", { sms: null }).runOnce();
+    await started.promise;
+    try {
+      clock = new Date(clock.getTime() + 61_000);
+      email.beforeDeliver = undefined;
+      await worker("fast", { sms: null }).runOnce();
+    } finally {
+      gate.resolve();
+      await running;
+    }
+    expect(email.calls).toHaveLength(1);
+    expect(await byKind("confirmation")).toMatchObject({
+      status: "failed",
+      lastError: "delivery_unknown",
+    });
+  });
+
+  test("Twilio retries throttling but stops after a lost response", async () => {
+    await book();
+    await t.db.insert(notificationPreference).values({
+      clientId: f.clientId,
+      channel: "sms",
+      category: "transactional",
+      enabled: true,
+    });
+    let calls = 0;
+    const provider = createTwilioProvider({
+      accountSid: "test",
+      authToken: "test",
+      from: "+15005550006",
+      fetch: Object.assign(
+        async () => {
+          if (++calls === 1) return new Response(null, { status: 429 });
+          throw new Error("response lost");
+        },
+        { preconnect: fetch.preconnect },
+      ),
+    });
+    const sender = worker("sender", { sms: provider });
+    await sender.runOnce();
+    expect((await byKind("confirmation", "sms"))?.status).toBe("pending");
+    clock = new Date(clock.getTime() + 61_000);
+    await sender.runOnce();
+    clock = new Date(clock.getTime() + 61_000);
+    await sender.runOnce();
+    expect(calls).toBe(2);
+    expect(await byKind("confirmation", "sms")).toMatchObject({
+      status: "failed",
+      lastError: "delivery_unknown",
+    });
   });
 
   test("a worker that lost its lease does not overwrite the new owner's result", async () => {

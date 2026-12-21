@@ -193,7 +193,13 @@ function SingleReviewStep() {
         notes: notes.trim() || undefined,
         ...(isClient && attendeeId ? { attendeeId } : {}),
         ...(search.postcode
-          ? { homeVisit: { address: homeAddress.trim(), postcode: search.postcode } }
+          ? {
+              homeVisit: {
+                ...homeQuote.data,
+                address: homeAddress.trim(),
+                postcode: search.postcode,
+              },
+            }
           : {}),
         protectionAcceptedTotalCents: acceptedTotal ?? undefined,
         protectionAcceptedVersion: policy.data?.enabled
@@ -265,6 +271,7 @@ function SingleReviewStep() {
         void queryClient.invalidateQueries({ queryKey: ["staff"] });
         void queryClient.invalidateQueries({ queryKey: ["availability"] });
         void queryClient.invalidateQueries({ queryKey: ["combinations"] });
+        if (search.postcode) void homeQuote.refetch();
         toast.error(t("booking.review.catalogChanged"));
         booking.go(
           "services",

@@ -7,6 +7,7 @@ import {
 } from "@sob/contracts";
 import {
   appointment,
+  auditLog,
   bookingProtection,
   clientProfile,
   type Database,
@@ -15,6 +16,7 @@ import {
 import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { recordAudit } from "../audit";
 import { DomainError } from "../errors";
+import { appointmentIntentFingerprint } from "../modules/appointments/intent";
 import {
   createAppointment,
   listAppointments,
@@ -132,6 +134,15 @@ export async function bookForCaller(ctx: IntegrationContext, input: IntegrationB
   const { db, key, now } = ctx;
   const phone = subject(ctx, input.phone);
 
+  const intent = {
+    id: input.requestId,
+    professionalPreference: input.staffId ? "specific" : "any",
+    serviceIds: input.serviceIds,
+    startsAt: input.startsAt,
+    peakPriceReview: input.peakPriceReview,
+    priceTermsAccepted: input.priceTermsAccepted,
+  } as const;
+  const client = { name: input.name, phone };
   const [previous] = await db
     .select({ clientId: appointment.clientId })
     .from(appointment)
@@ -141,6 +152,32 @@ export async function bookForCaller(ctx: IntegrationContext, input: IntegrationB
     const mine = await clientsWithPhone(db, phone);
     if (!mine.some((client) => client.id === previous.clientId))
       throw new DomainError("validation_error", "This requestId was already used");
+    const [created] = await db
+      .select({ metadata: auditLog.metadata })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.entity, "appointment"),
+          eq(auditLog.entityId, input.requestId),
+          eq(auditLog.action, "appointment.create"),
+          eq(auditLog.actorUserId, key.createdBy),
+        ),
+      )
+      .limit(1);
+    const original = created?.metadata;
+    const staffId = input.staffId ?? original?.staffId;
+    if (
+      typeof staffId !== "string" ||
+      Boolean(original?.priceTermsConfirmed) !== Boolean(input.priceTermsAccepted) ||
+      (original?.requestFingerprint !==
+        appointmentIntentFingerprint({ ...intent, staffId, client }) &&
+        original?.requestFingerprint !==
+          appointmentIntentFingerprint({ ...intent, staffId, clientId: previous.clientId }))
+    )
+      throw new DomainError(
+        "booking_intent_conflict",
+        "This requestId belongs to a different booking",
+      );
     return { appointment: await one(db, input.requestId), replayed: true };
   }
 
@@ -172,14 +209,9 @@ export async function bookForCaller(ctx: IntegrationContext, input: IntegrationB
   // As in online booking, a login's unverified phone never claims a booking; walk-ins match.
   const walkIn = (await clientsWithPhone(db, phone)).find((client) => !client.userId);
   const request: CreateAppointmentRequest = {
-    id: input.requestId,
+    ...intent,
     staffId: slot.staffId,
-    professionalPreference: input.staffId ? "specific" : "any",
-    serviceIds: input.serviceIds,
-    startsAt: input.startsAt,
-    peakPriceReview: input.peakPriceReview,
-    priceTermsAccepted: input.priceTermsAccepted,
-    ...(walkIn ? { clientId: walkIn.id } : { client: { name: input.name, phone } }),
+    ...(walkIn ? { clientId: walkIn.id } : { client }),
   };
   const created = await createAppointment(
     db,

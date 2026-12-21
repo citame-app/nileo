@@ -158,6 +158,32 @@ export async function runMigrations(
       select to_regclass('drizzle.__drizzle_migrations') is not null as initialized
     `;
     const applied = journal?.initialized ? await readAppliedLedger(migrationDb) : [];
+    // Unpublished Cloud builds used the same journal position as chain cancellation.
+    const fork = expected.findIndex((entry) => entry.folderMillis === 1798300000000);
+    const cloud = expected[fork + 2];
+    const previous = applied.at(-1);
+    if (
+      cloud &&
+      applied.length === fork + 1 &&
+      previous?.timestamp === "1798300000000" &&
+      previous.hash === cloud.hash
+    ) {
+      assertLedger(expected.slice(0, fork), applied.slice(0, fork), "exact");
+      if (online) throw new Error("Reconciling Cloud migrations requires a maintenance upgrade.");
+      await migrationDb.transaction(async (tx) => {
+        for (const migration of expected.slice(fork, fork + 2)) {
+          for (const statement of migration.sql) await tx.execute(sql.raw(statement));
+          await recordMigration(tx, migration);
+        }
+        await tx.execute(sql`
+          update drizzle.__drizzle_migrations set created_at = ${cloud.folderMillis}
+          where hash = ${cloud.hash} and created_at = ${previous.timestamp}
+        `);
+        assertLedger(expected.slice(0, fork + 3), await readAppliedLedger(tx), "exact");
+      });
+      await migrate(migrationDb, { migrationsFolder });
+      return;
+    }
     const legacy = legacyOriginEntries(expected, applied);
     if (legacy.length) {
       if (online)

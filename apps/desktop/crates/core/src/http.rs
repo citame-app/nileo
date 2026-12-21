@@ -1210,10 +1210,12 @@ impl HttpTransport {
                 id,
                 counted_cents,
                 reviewed_expected_cents,
+                reopen_count,
             } => (
                 id,
                 format!("{base}/{id}/close"),
                 json!({
+                    "reopenCount": reopen_count,
                     "countedCents": counted_cents, "reviewedExpectedCents": reviewed_expected_cents,
                 }),
             ),

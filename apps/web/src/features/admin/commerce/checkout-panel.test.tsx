@@ -444,3 +444,30 @@ test("a client can explicitly cancel an unpaid pass purchase without a manual pa
   await screen.findByText("Voided");
   expect(screen.queryByRole("button", { name: "Continue to secure payment" })).toBeNull();
 });
+
+test("an intercentre refund awaits the issuer without bank reconciliation", async () => {
+  paid = true;
+  payments = [
+    {
+      id,
+      method: "chain",
+      order: null,
+      status: "succeeded",
+      amountCents: 2500,
+      createdAt: "2026-03-09T11:00:00Z",
+    },
+  ];
+  refunds = [
+    {
+      id,
+      paymentId: id,
+      amountCents: 2500,
+      status: "dispatched",
+      reason: "Return balance",
+      createdAt: "2026-03-09T12:00:00Z",
+    },
+  ];
+  renderApp(<CheckoutPanel id={id} mode="admin" role="owner" />);
+  await screen.findByText("Waiting for the issuing centre to restore the balance.");
+  expect(screen.queryByLabelText("Bank confirmation reference")).toBeNull();
+});

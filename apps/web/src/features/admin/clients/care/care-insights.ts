@@ -155,8 +155,7 @@ export function iplZones(
 }
 
 export type Recommendation =
-  | { kind: "ipl"; zone: IplZone }
-  | { kind: "treatment"; treatment: TreatmentSummary };
+  { kind: "ipl"; zone: IplZone } | { kind: "treatment"; treatment: TreatmentSummary };
 
 const rank: Record<Due, number> = { overdue: 0, soon: 1, later: 2, booked: 3 };
 

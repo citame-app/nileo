@@ -62,7 +62,7 @@ function entryActions(app: Hono<AppEnv>, { db, now = () => new Date() }: AppDeps
           parseOrThrow(idSchema, c.req.param("id")),
           parseOrThrow(waitlistAcceptSchema, await readJson(c)),
           c.get("principal"),
-          now(),
+          now,
           c.get("mcpAuditSource"),
         ),
         201,

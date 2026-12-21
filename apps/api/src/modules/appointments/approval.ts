@@ -115,7 +115,7 @@ export async function decideApproval(
   id: string,
   decision: ApprovalDecision,
   actor: Actor,
-  now: Date,
+  clock: () => Date,
 ): Promise<Appointment> {
   const current = await loadPending(db, id);
   if (current.version !== decision.version)
@@ -126,9 +126,27 @@ export async function decideApproval(
   if (current.approvalState !== "pending" || current.status !== "booked")
     throw new DomainError("invalid_state", "This booking is no longer waiting for confirmation");
   if (decision.decision === "reject")
-    return rejectPending(db, current, actor, now, decision.message);
+    return rejectPending(db, current, actor, clock(), decision.message);
 
   const row = await db.transaction(async (tx) => {
+    const target = and(
+      eq(appointment.id, id),
+      eq(appointment.version, decision.version),
+      pendingWhere(),
+    );
+    const [pending] = await tx
+      .select({ expiresAt: appointment.approvalExpiresAt })
+      .from(appointment)
+      .where(target)
+      .for("update");
+    if (!pending)
+      throw new DomainError(
+        "version_conflict",
+        "The appointment was modified by someone else; reload and try again",
+      );
+    const now = clock();
+    if (pending.expiresAt && pending.expiresAt <= now)
+      throw new DomainError("invalid_state", "This booking approval has expired");
     const [updated] = await tx
       .update(appointment)
       .set({
@@ -137,20 +155,9 @@ export async function decideApproval(
         ...(decision.message ? { clientMessage: decision.message } : {}),
         version: sql`${appointment.version} + 1`,
       })
-      .where(
-        and(
-          eq(appointment.id, id),
-          eq(appointment.version, decision.version),
-          eq(appointment.approvalState, "pending"),
-          eq(appointment.status, "booked"),
-        ),
-      )
+      .where(eq(appointment.id, id))
       .returning();
-    if (!updated)
-      throw new DomainError(
-        "version_conflict",
-        "The appointment was modified by someone else; reload and try again",
-      );
+    if (!updated) throw new Error("Missing locked appointment");
     const noticeId = await recordAudit(tx, {
       actorUserId: actor.userId,
       action: "appointment.approval_accept",
@@ -205,12 +212,8 @@ async function rejectPending(
         ...(message ? { cancellationNote: message } : {}),
       },
       actor,
-      { now },
+      { now, rejectApproval: true },
     );
-    await tx
-      .update(appointment)
-      .set({ approvalState: "rejected", approvalExpiresAt: null })
-      .where(eq(appointment.id, current.id));
     await recordAudit(tx, {
       actorUserId: actor?.userId ?? null,
       action: expired ? "appointment.approval_expire" : "appointment.approval_reject",
@@ -223,7 +226,7 @@ async function rejectPending(
         ...(actor?.via ? { via: actor.via } : {}),
       },
     });
-    return { ...cancelled, approvalState: "rejected" as const, approvalExpiresAt: undefined };
+    return cancelled;
   });
 }
 

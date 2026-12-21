@@ -151,6 +151,7 @@ export async function resolveNotificationEmail(
   if (settings.provider === "inherit") return fallback;
   if (settings.provider === "disabled") return null;
   return {
+    requiresDispatchMarker: settings.provider !== "resend",
     async send(message) {
       let credential: string;
       try {

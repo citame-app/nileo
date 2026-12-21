@@ -69,3 +69,9 @@ export const chainStockArrival = pgTable(
   },
   (t) => [index("chain_stock_arrival_received_idx").on(t.receivedAt)],
 );
+
+export const chainStockCancellation = pgTable("chain_stock_cancellation", {
+  shipmentId: uuid().primaryKey(),
+  apiKeyId: uuid().notNull(),
+  createdAt: createdAt(),
+});

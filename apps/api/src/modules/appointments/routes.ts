@@ -399,7 +399,7 @@ export function appointmentsRoutes({
             id,
             decision,
             { userId: principal.userId, role: principal.role, via: c.get("mcpAuditSource") },
-            now(),
+            now,
           ),
         );
       })

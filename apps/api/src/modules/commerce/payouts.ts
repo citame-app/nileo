@@ -5,7 +5,7 @@ import type {
   SettlementRow,
 } from "@sob/contracts";
 import { checkoutPayment, type Database } from "@sob/db";
-import { and, gte, inArray, isNotNull, lt, or } from "drizzle-orm";
+import { and, asc, gte, inArray, isNotNull, lt, notInArray, or } from "drizzle-orm";
 import { requirePermission } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
@@ -181,6 +181,7 @@ export async function reconcileSettlement(
   const dates = lines.flatMap((line) => (line.date ? [line.date] : [])).sort();
   const first = dates[0];
   const last = dates.at(-1);
+  const limit = 500;
   const missing =
     first && last
       ? (
@@ -196,6 +197,7 @@ export async function reconcileSettlement(
             .where(
               and(
                 isNotNull(checkoutPayment.bankOrder),
+                notInArray(checkoutPayment.bankOrder, orders),
                 inArray(checkoutPayment.status, ["succeeded", "reconciliation"]),
                 gte(checkoutPayment.createdAt, new Date(`${first}T00:00:00Z`)),
                 lt(
@@ -204,14 +206,13 @@ export async function reconcileSettlement(
                 ),
               ),
             )
-            .limit(500)
-        )
-          .filter((payment) => payment.order && !orders.includes(payment.order))
-          .map((payment) => ({
-            ...payment,
-            order: payment.order ?? "",
-            createdAt: payment.createdAt.toISOString(),
-          }))
+            .orderBy(asc(checkoutPayment.createdAt), asc(checkoutPayment.id))
+            .limit(limit + 1)
+        ).map((payment) => ({
+          ...payment,
+          order: payment.order ?? "",
+          createdAt: payment.createdAt.toISOString(),
+        }))
       : [];
   return {
     rows,
@@ -219,6 +220,7 @@ export async function reconcileSettlement(
     mismatched: rows.filter((row) => row.status === "amount_mismatch").length,
     notFound: rows.filter((row) => row.status === "not_found").length,
     totalCents: lines.reduce((sum, line) => sum + (line.amountCents ?? 0), 0),
-    missing,
+    missing: missing.slice(0, limit),
+    missingTruncated: missing.length > limit,
   };
 }

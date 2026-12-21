@@ -159,7 +159,9 @@ function OpenDrawer({ session, onStale }: { session: CashSession; onStale: () =>
   const queries = useQueryClient();
   const online = useOnline();
   const [counted, setCounted] = useState("");
-  const [review, setReview] = useState<{ expectedCents: number } | null>(null);
+  const [review, setReview] = useState<Pick<CashSession, "expectedCents" | "reopenCount"> | null>(
+    null,
+  );
   const [cashChanged, setCashChanged] = useState(false);
   function reviewAgain() {
     setReview(null);
@@ -171,7 +173,7 @@ function OpenDrawer({ session, onStale }: { session: CashSession; onStale: () =>
     mutationFn: () => {
       const value = inputCents(counted);
       if (value === null || !review) throw new Error("Invalid count");
-      return api().commerce.closeCash(session.id, value, review.expectedCents);
+      return api().commerce.closeCash(session.id, value, review.expectedCents, review.reopenCount);
     },
     onError: (error) => {
       if (error instanceof ApiError && error.code === "version_conflict") reviewAgain();
@@ -231,7 +233,11 @@ function OpenDrawer({ session, onStale }: { session: CashSession; onStale: () =>
         className="flex flex-wrap items-end gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (review && review.expectedCents !== session.expectedCents) {
+          if (
+            review &&
+            (review.expectedCents !== session.expectedCents ||
+              review.reopenCount !== session.reopenCount)
+          ) {
             reviewAgain();
             return;
           }
@@ -245,7 +251,10 @@ function OpenDrawer({ session, onStale }: { session: CashSession; onStale: () =>
           disabled={close.isPending}
           onChange={(event) => {
             setCounted(event.target.value);
-            setReview((prior) => prior ?? { expectedCents: session.expectedCents });
+            setReview(
+              (prior) =>
+                prior ?? { expectedCents: session.expectedCents, reopenCount: session.reopenCount },
+            );
             setCashChanged(false);
             close.reset();
           }}

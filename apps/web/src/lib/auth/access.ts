@@ -4,10 +4,7 @@ import type { MeResponse, UserRole } from "@sob/contracts";
 export type AccessRequirement = "public" | "guest" | "account" | "admin";
 
 export type AccessDecision =
-  | { type: "allow" }
-  | { type: "signin" }
-  | { type: "forbidden" }
-  | { type: "redirect-home" };
+  { type: "allow" } | { type: "signin" } | { type: "forbidden" } | { type: "redirect-home" };
 
 export function resolveAccess(
   requirement: AccessRequirement,

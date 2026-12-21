@@ -97,7 +97,7 @@ Request:
 
 - `deviceId`: stable per installation, 1 to 100 chars (diagnostics only).
 - `mutations`: 1 to 100 items, applied strictly in array order.
-- `mutationId`: UUIDv7, generated once per mutation and reused on every resend.
+- `mutationId`: UUIDv7, generated once per mutation and reused on every resend. Keep the validated request unchanged. Migration 0168 stores its fingerprint for newly applied mutations. If the payload differs or an older applied receipt lacks a fingerprint, pull the current state and review the edit before issuing a new mutation.
 - `createdAt`: when the user made the edit (device clock). Used by last-writer-wins kinds; ignored by appointment kinds.
 - `client.update` can carry `payload.expectedUpdatedAt`, the revision the operator reviewed. The API compares it under the contact row lock. A stale edit becomes a sync conflict even if it was submitted with a later device clock.
 - `time_off.update` and `time_off.delete` can carry `payload.expectedUpdatedAt`, the block revision the device displayed. The API checks it under the same calendar lock as web schedule edits and returns `version_conflict` for a stale revision. The field is optional for existing API clients. Desktop sends the fields edited by the operator and waits to pull through the rejection's sync head before offering review against the saved block. A retry uses the revision displayed during that review.

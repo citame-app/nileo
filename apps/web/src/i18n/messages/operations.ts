@@ -79,6 +79,8 @@ export const operationsEn = {
   "payouts.row.matched": "Matches",
   "payouts.row.amount_mismatch": "Different amount",
   "payouts.row.not_found": "Not in Nileo",
+  "payouts.missingTruncated":
+    "Showing the first {count} missing payments. Narrow the date range to see more.",
   "payouts.missing": "{count} online payments of these dates are not in the file",
   "payouts.status.paid": "Paid",
   "payouts.status.pending": "Pending",
@@ -223,6 +225,8 @@ export const operationsEsES: Record<keyof typeof operationsEn, string> = {
   "payouts.row.matched": "Coincide",
   "payouts.row.amount_mismatch": "Otro importe",
   "payouts.row.not_found": "No está en Nileo",
+  "payouts.missingTruncated":
+    "Se muestran los primeros {count} cobros ausentes. Reduce el intervalo de fechas para ver más.",
   "payouts.missing": "{count} cobros online de estas fechas no están en el fichero",
   "payouts.status.paid": "Pagada",
   "payouts.status.pending": "Pendiente",

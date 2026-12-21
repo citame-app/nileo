@@ -160,7 +160,10 @@ function bankRefundReconcileAfter(refund: typeof checkoutRefund.$inferSelect) {
   if (refund.status === "dispatched") return new Date(refund.updatedAt.getTime() + 60_000);
 }
 
-function refundView(refund: typeof checkoutRefund.$inferSelect): Checkout["refunds"][number] {
+function refundView(
+  refund: typeof checkoutRefund.$inferSelect,
+  chain = false,
+): Checkout["refunds"][number] {
   return {
     id: refund.id,
     paymentId: refund.paymentId,
@@ -170,10 +173,10 @@ function refundView(refund: typeof checkoutRefund.$inferSelect): Checkout["refun
     reason: refund.reason,
     createdAt: refund.createdAt.toISOString(),
     updatedAt: refund.updatedAt.toISOString(),
-    reconcileAfter: bankRefundReconcileAfter(refund)?.toISOString(),
+    reconcileAfter: chain ? undefined : bankRefundReconcileAfter(refund)?.toISOString(),
   };
 }
-async function lockReceipt(tx: Tx, id: string) {
+export async function lockReceipt(tx: Tx, id: string) {
   const [row] = await tx.select().from(checkout).where(eq(checkout.id, id)).for("update");
   if (row?.appointmentId) await lockScheduling(tx);
   return row;
@@ -281,7 +284,12 @@ async function snapshot(
       updatedAt: payment.updatedAt.toISOString(),
       reconcileAfter: bankPaymentReconcileAfter(payment)?.toISOString(),
     })),
-    refunds: refunds.map(refundView),
+    refunds: refunds.map((refund) =>
+      refundView(
+        refund,
+        payments.some((payment) => payment.id === refund.paymentId && payment.method === "chain"),
+      ),
+    ),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -382,6 +390,19 @@ export async function refreshStatus(tx: Tx, id: string, now = new Date()) {
       : view.paidCents >= view.totalCents
         ? "paid"
         : "open";
+  if (
+    status === "refunded" &&
+    !row.fulfilledAt &&
+    (view.reward?.state === "held" || view.lines.some((line) => line.kind === "product")) &&
+    !view.payments.some(
+      (payment) => payment.status === "pending" || payment.status === "reconciliation",
+    )
+  ) {
+    await releaseCheckoutInventory(tx, id);
+    await releaseCheckoutReward(tx, id, now);
+    await tx.update(checkout).set({ status: "void" }).where(eq(checkout.id, id));
+    return;
+  }
   if (status === "paid" && !row.fulfilledAt && (await canFulfillProtected(tx, row)))
     await fulfillCheckout(tx, id);
   await tx.update(checkout).set({ status }).where(eq(checkout.id, id));
@@ -1227,11 +1248,20 @@ export async function settleVerifiedBankPayment(
       payment.currency !== bank.currency
     )
       throw new DomainError("validation_error", "Bank amount or currency mismatch");
-    if (
-      payment.status === "succeeded" ||
-      payment.status === "reconciliation" ||
-      (payment.status === "failed" && !bank.success && payment.bankResponse === bank.responseCode)
-    )
+    if (payment.status === "succeeded" || payment.status === "reconciliation") {
+      if (
+        provider === "stripe" &&
+        bank.success &&
+        bank.providerReference &&
+        !payment.providerReference
+      )
+        await tx
+          .update(checkoutPayment)
+          .set({ providerReference: bank.providerReference })
+          .where(eq(checkoutPayment.id, payment.id));
+      return;
+    }
+    if (payment.status === "failed" && !bank.success && payment.bankResponse === bank.responseCode)
       return;
     const closedProtection = await closeExpiredProtection(tx, sale, now);
     const view = await snapshot(tx, sale);
@@ -1324,7 +1354,7 @@ export async function manualRefund(
           "Only the operator who reviewed this refund can submit it",
         );
       checkReplay(previous, requestHash);
-      return input.review ? refundView(previous) : previous;
+      return input.review ? refundView(previous, payment.method === "chain") : previous;
     }
     if (!["succeeded", "reconciliation"].includes(payment.status))
       throw new DomainError("invalid_state", "Only captured payments can be refunded");
@@ -1360,7 +1390,7 @@ export async function manualRefund(
         idempotencyKey: input.idempotencyKey,
         requestHash,
         createdBy: principal.userId,
-        status: bank ? "requested" : "succeeded",
+        status: bank ? "requested" : payment.method === "chain" ? "dispatched" : "succeeded",
       })
       .returning();
     if (!refund) throw new Error("Refund insert failed");
@@ -1384,7 +1414,7 @@ export async function manualRefund(
       entityId: refund.id,
       metadata: { status: refund.status, amountCents: refund.amountCents, paymentId },
     });
-    return input.review ? refundView(refund) : refund;
+    return input.review ? refundView(refund, payment.method === "chain") : refund;
   });
 }
 async function cashView(tx: Connection, row: typeof cashSession.$inferSelect) {
@@ -1594,12 +1624,18 @@ export async function closeCashSession(
   countedCents: number,
   principal: Principal,
   reviewedExpectedCents?: number,
+  reopenCount = 0,
 ) {
   requirePermission(principal, "manageCash");
   return db.transaction(async (tx) => {
     await lockCashRegister(tx);
     const [row] = await tx.select().from(cashSession).where(eq(cashSession.id, id)).for("update");
     if (!row) throw new DomainError("not_found", "Cash session not found");
+    if (row.reopenCount !== reopenCount)
+      throw new DomainError(
+        "version_conflict",
+        "Cash register reopened. Review the register again",
+      );
     if (row.closedAt) {
       if (row.countedCents !== countedCents)
         throw new DomainError("invalid_state", "A closed cash count cannot be changed");
@@ -1652,11 +1688,18 @@ export async function adjustCash(
       .from(cashMovement)
       .where(
         and(
-          eq(cashMovement.sessionId, session.id),
+          input.sessionId
+            ? eq(cashMovement.sessionId, session.id)
+            : inArray(cashMovement.kind, ["deposit", "withdrawal"]),
           eq(cashMovement.idempotencyKey, input.idempotencyKey),
         ),
       );
     if (previous) {
+      if (previous.sessionId !== session.id)
+        throw new DomainError(
+          "version_conflict",
+          "Cash movement already recorded in another drawer",
+        );
       checkReplay(previous, requestHash);
       return cashView(tx, session);
     }
@@ -1751,6 +1794,11 @@ export async function executeRefund(
     if (refund.status !== "requested") return { refund, payment, dispatch: false };
     if (!payment.bankOrder || !["succeeded", "reconciliation"].includes(payment.status))
       throw new DomainError("invalid_state", "Only bank captures can be dispatched for refund");
+    if (payment.provider === "stripe" && !payment.providerReference)
+      throw new DomainError(
+        "invalid_state",
+        "Wait for Stripe to confirm the payment intent before refunding",
+      );
     // The refund goes back through the provider that captured the money.
     if (!gatewayFor(payment.provider ?? "redsys"))
       throw new DomainError("payment_unavailable", "Online refunds are not configured");
@@ -1821,7 +1869,7 @@ export async function reconcileRefund(
   return db.transaction(async (tx) => {
     const { payment, refund } = await lockAuthorizedRefund(tx, id, principal);
     const reconcileAfter = bankRefundReconcileAfter(refund);
-    if (!reconcileAfter)
+    if (!reconcileAfter || payment.method === "chain")
       throw new DomainError("invalid_state", "Only ambiguous bank refunds can be reconciled");
     if (Date.now() < reconcileAfter.getTime())
       throw new DomainError("invalid_state", "The bank refund is still in flight");

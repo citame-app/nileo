@@ -35,8 +35,7 @@ const stampPositions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 type ActionKind = ChangeStampCard["type"];
 type Selection = { type: "issue" } | { type: ActionKind; card: StampCard };
 type Command =
-  | { kind: "issue"; input: IssueStampCard }
-  | { kind: "change"; id: string; input: ChangeStampCard };
+  { kind: "issue"; input: IssueStampCard } | { kind: "change"; id: string; input: ChangeStampCard };
 
 export function StampCardsView({
   mode,

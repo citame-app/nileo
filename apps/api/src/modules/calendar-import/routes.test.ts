@@ -28,6 +28,7 @@ let feed = "";
 let status = 200;
 let redirect: string | null = null;
 let fetched: string[] = [];
+let nextDownload: (() => Promise<Response>) | undefined;
 const hosts: Record<string, string[]> = {
   "calendar.google.com": ["142.250.184.14"],
   "p55-caldav.icloud.com": ["17.248.177.67"],
@@ -59,6 +60,11 @@ beforeAll(async () => {
       },
       calendarFetch: async (url) => {
         fetched.push(url);
+        if (nextDownload) {
+          const download = nextDownload;
+          nextDownload = undefined;
+          return download();
+        }
         if (redirect) {
           const to = redirect;
           redirect = null;
@@ -226,3 +232,32 @@ test("staff manage only their own calendars; removing one frees the upcoming tim
   expect(externalCalendarsSchema.parse(await removed.json()).calendars).toHaveLength(2);
   expect((await copies()).filter((row) => row.externalCalendarId === id)).toEqual([]);
 });
+
+test.each([200, 500])(
+  "a stale refresh (%i) cannot replace newer calendar data or errors",
+  async (statusCode) => {
+    await connect(ana, f.anaId);
+    const [copy] = await copies();
+    const path = `/admin/staff-calendars/${f.anaId}/${copy?.externalCalendarId}/refresh`;
+    clock = new Date(+NOW + 120000);
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<Response>();
+    nextDownload = () => {
+      started.resolve();
+      return release.promise;
+    };
+    const old = call(ana, path, "POST");
+    await started.promise;
+    try {
+      clock = new Date(+clock + 120000);
+      feed = ics(DENTIST, "UID:gym\nDTSTART:20260310T120000Z\nDTEND:20260310T140000Z");
+      expect((await call(ana, path, "POST")).status).toBe(200);
+      expect(await copies()).toHaveLength(2);
+    } finally {
+      release.resolve(new Response(ics(), { status: statusCode }));
+    }
+    const listed = externalCalendarsSchema.parse(await (await old).json());
+    expect(listed.calendars[0]).toMatchObject({ lastError: null, busyCount: 2 });
+    expect(await copies()).toHaveLength(2);
+  },
+);

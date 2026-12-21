@@ -492,7 +492,7 @@ export async function finishProtection(
   // (a phone or counter booking) still owes the fee: it stays pending in "Por cobrar".
   const trustedExemption = p.state === "waived" && p.waiverReason === TRUSTED_WAIVER;
   const rate =
-    forceWaive || trustedExemption || target === "expired"
+    forceWaive || trustedExemption || target === "expired" || booking.approvalState === "rejected"
       ? 0
       : target === "no_show"
         ? p.terms.noShowBasisPoints
@@ -546,8 +546,11 @@ export async function updateProtection(
       "invalid_state",
       "A closed protected booking cannot be reopened; create a new appointment",
     );
-  if (p.state === "pending" && p.expiresAt <= now && after.status !== "cancelled")
+  if (p.state === "pending" && p.expiresAt <= now) {
+    if (after.status === "cancelled")
+      return finishProtection(tx, after, "expired", now, actor?.userId ?? null);
     throw new DomainError("invalid_state", "The deposit hold has expired");
+  }
   if (["completed", "no_show"].includes(after.status) && attendanceBlock === "pending_deposit")
     throw new DomainError(
       "invalid_state",

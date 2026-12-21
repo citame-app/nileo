@@ -268,3 +268,42 @@ describe("clients and cancellation", () => {
     expect((await patch(client, theirs.id, { version: 1, status: "cancelled" })).status).toBe(403);
   });
 });
+
+test("approval deadline is enforced before the expiry worker runs", async () => {
+  const booking = await insertAt(new Date(MONDAY_0900));
+  await t.db
+    .update(appointment)
+    .set({ approvalState: "pending", approvalExpiresAt: NOW })
+    .where(eq(appointment.id, booking.id));
+  const result = await json(
+    t.app,
+    `/appointments/${booking.id}/approval`,
+    "POST",
+    { version: booking.version, decision: "accept" },
+    owner.cookie,
+  );
+  expect(result.status).toBe(409);
+  expect(await errorCode(result)).toBe("invalid_state");
+  expect((await row(booking.id)).approvalState).toBe("pending");
+});
+
+test("approval succeeds before the deadline or without one", async () => {
+  for (const approvalExpiresAt of [new Date(NOW.getTime() + 1), null]) {
+    const booking = await insertAt(new Date(MONDAY_0900), {
+      staffId: approvalExpiresAt ? f.anaId : f.beaId,
+    });
+    await t.db
+      .update(appointment)
+      .set({ approvalState: "pending", approvalExpiresAt })
+      .where(eq(appointment.id, booking.id));
+    const result = await json(
+      t.app,
+      `/appointments/${booking.id}/approval`,
+      "POST",
+      { version: booking.version, decision: "accept" },
+      owner.cookie,
+    );
+    expect(result.status).toBe(200);
+    expect((await row(booking.id)).approvalState).toBe("accepted");
+  }
+});

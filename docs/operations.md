@@ -362,5 +362,6 @@ the private sink still contains a single invitation.
 
 Credentials are encrypted using the deployment's `BETTER_AUTH_SECRET`. After
 rotating that secret, re-enter the override credential before restarting
-appointment deliveries. SMTP delivery is at least once if a worker loses its
-connection after the provider accepts a message.
+appointment deliveries. If the worker loses the SMTP result, check the relay
+logs for the reminder ID before sending a replacement. The reminder worker
+stops automatic retries for an uncertain dispatch. See [queue recovery](notifications.md#operating-it).

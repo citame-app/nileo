@@ -388,3 +388,27 @@ test("catalog selection stays local until payment review and preserves the baske
   ]);
   expect(calls[0]?.body).not.toHaveProperty("appointmentId");
 });
+
+test("closing a reopened register sends the reopening reviewed with the count", async () => {
+  cash = {
+    id,
+    openingCents: 5000,
+    expectedCents: 5000,
+    countedCents: null,
+    differenceCents: null,
+    openedAt: "2026-03-09T12:00:00.000Z",
+    closedAt: null,
+    movements: [],
+    reopenCount: 2,
+  };
+  renderApp(<CommerceView role="owner" />);
+  fireEvent.click(screen.getByRole("button", { name: "Cash registers" }));
+  fireEvent.change(await screen.findByLabelText("Counted cash"), { target: { value: "50.00" } });
+  fireEvent.click(screen.getByRole("button", { name: "Close and reconcile" }));
+  await screen.findByRole("region", { name: "Closed drawers" });
+  expect(calls[0]?.body).toEqual({
+    countedCents: 5000,
+    reviewedExpectedCents: 5000,
+    reopenCount: 2,
+  });
+});

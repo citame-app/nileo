@@ -29,8 +29,7 @@ export interface ChainDeps {
 
 export type Centre = typeof chainCentre.$inferSelect;
 export type Remote<T> =
-  | { data: T }
-  | { error: ChainCentreError; status?: number; code?: string; message?: string };
+  { data: T } | { error: ChainCentreError; status?: number; code?: string; message?: string };
 
 export const sealKey = (deps: ChainDeps, key: string) => sealText(deps.secret, PURPOSE, key);
 export const openKey = (deps: ChainDeps, centre: Centre) =>

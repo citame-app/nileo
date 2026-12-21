@@ -14,6 +14,30 @@ import {
   verifyMigrationLedger,
 } from "./migrate";
 
+import { createTestDatabase } from "./testing";
+
+test("the original Cloud migration survives the two upstream migrations", async () => {
+  const { db, close } = await createTestDatabase("cloud_ledger");
+  try {
+    await db.execute(sql`drop table chain_stock_cancellation`);
+    await db.execute(sql`alter table sync_mutation drop column request_hash`);
+    await db.execute(
+      sql`delete from drizzle.__drizzle_migrations where created_at in (1798300000000,1798400000000)`,
+    );
+    await db.execute(
+      sql`update drizzle.__drizzle_migrations set created_at = 1798300000000 where created_at = 1798500000000`,
+    );
+    const original = await db.execute(sql`select 'cloud_visit'::regclass::oid as id`);
+    await runMigrations(db);
+    await runMigrations(db);
+    await verifyMigrationLedger(db);
+    expect(await db.execute(sql`select 'cloud_visit'::regclass::oid as id`)).toEqual(original);
+    await db.execute(sql`select request_hash from sync_mutation, chain_stock_cancellation limit 0`);
+  } finally {
+    await close();
+  }
+}, 25000);
+
 test("database scripts check the actual database selected by PGDATABASE", async () => {
   const url = new URL(process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL);
   const database = `sob_booksy_candidate_test_${Bun.randomUUIDv7().replaceAll("-", "")}`;

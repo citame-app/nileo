@@ -131,6 +131,7 @@ export const commerceEn = {
   "commerce.sendRefund": "Send refund to the bank",
   "commerce.refundRequested": "Refund requested. Review the amount before sending it to the bank.",
   "commerce.refundDone": "Refund recorded",
+  "commerce.chainRefundPending": "Waiting for the issuing centre to restore the balance.",
   "commerce.refundReview":
     "The bank result is uncertain. Check the bank portal and reconcile it before retrying.",
   "commerce.refundFailed": "The bank rejected this refund.",
@@ -302,6 +303,7 @@ export const commerceEsES: Record<keyof typeof commerceEn, string> = {
   "commerce.refundRequested":
     "Devolución solicitada. Revisa el importe antes de enviarla al banco.",
   "commerce.refundDone": "Devolución registrada",
+  "commerce.chainRefundPending": "El centro emisor aún no ha confirmado la devolución del saldo.",
   "commerce.refundReview":
     "El resultado del banco es incierto. Compruébalo en el portal bancario y concílialo antes de reintentar.",
   "commerce.refundFailed": "El banco ha rechazado esta devolución.",

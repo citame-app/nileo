@@ -1,17 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { SMTPServer } from "smtp-server";
 import { loadConfig } from "../../config";
 import { createProviders } from ".";
 import { createSmtpProvider } from "./smtp";
 import { createTwilioProvider } from "./twilio";
-import { PermanentProviderError, TransientProviderError } from "./types";
+import { PermanentProviderError, TransientProviderError, UnknownDeliveryError } from "./types";
 
 describe("SMTP provider against a real local SMTP server", () => {
   const received: string[] = [];
   let rejectWith: number | null = null;
   let server: SMTPServer;
   let port = 0;
+  let dropAfterData: Socket | undefined;
 
   beforeAll(async () => {
     server = new SMTPServer({
@@ -31,7 +32,8 @@ describe("SMTP provider against a real local SMTP server", () => {
         stream.on("data", (c: Buffer) => chunks.push(c));
         stream.on("end", () => {
           received.push(Buffer.concat(chunks).toString());
-          callback();
+          if (dropAfterData) dropAfterData.destroy();
+          else callback();
         });
       },
     });
@@ -111,6 +113,25 @@ describe("SMTP provider against a real local SMTP server", () => {
     },
     15_000,
   );
+
+  test("a lost acknowledgement after DATA leaves SMTP delivery unknown", async () => {
+    const provider = createSmtpProvider({
+      url: `smtp://127.0.0.1:${port}`,
+      from: "a@salon.example",
+    });
+    server.server.once("connection", (socket: Socket) => {
+      dropAfterData = socket;
+    });
+    const before = received.length;
+    try {
+      expect(provider.requiresDispatchMarker).toBe(true);
+      await expect(provider.send(message)).rejects.toBeInstanceOf(UnknownDeliveryError);
+      expect(received).toHaveLength(before + 1);
+    } finally {
+      dropAfterData = undefined;
+      await provider.close?.();
+    }
+  });
 
   test("an unreachable server is transient", async () => {
     const provider = createSmtpProvider({ url: "smtp://127.0.0.1:1", from: "a@salon.example" });

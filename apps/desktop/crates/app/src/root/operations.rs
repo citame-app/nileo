@@ -49,6 +49,7 @@ enum DrawerForm {
     Close {
         id: uuid::Uuid,
         expected_cents: i64,
+        reopen_count: u32,
         amount: Entity<TextField>,
     },
     Reopen {
@@ -522,12 +523,14 @@ impl Root {
             Some(DrawerForm::Close {
                 id,
                 expected_cents,
+                reopen_count,
                 amount,
             }) => parse_reviewed_amount(amount.read(cx).text()).map(|counted| {
                 Write::Close(CashCommand::Close {
                     id: *id,
                     counted_cents: counted,
                     reviewed_expected_cents: *expected_cents,
+                    reopen_count: *reopen_count,
                 })
             }),
             Some(DrawerForm::Reopen { id, reason }) => {
@@ -987,6 +990,7 @@ impl Root {
         .children(drawers.sessions.iter().map(|session| {
             let id = session.id;
             let expected = session.expected_cents;
+            let reopen_count = session.reopen_count;
             div()
                 .flex()
                 .flex_wrap()
@@ -1009,6 +1013,7 @@ impl Root {
                                 DrawerForm::Close {
                                     id,
                                     expected_cents: expected,
+                                    reopen_count,
                                     amount,
                                 },
                                 cx,

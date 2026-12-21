@@ -70,7 +70,9 @@ Si la clave del otro centro incluye «Recibir stock enviado por otro centro de l
 - Las unidades salen de este centro al enviarlas, con un movimiento «Sent to …». Solo se pueden enviar unidades libres: ni reservadas para ventas ni repartidas en otros almacenes. Si el producto tiene lotes, salen primero los que caducan antes.
 - El otro centro empareja cada producto por SKU y, si no lo encuentra, por código de barras. Lo recibe todo o nada, con un movimiento «Received from …» y el coste del centro que envía. Las unidades entran en su almacén principal, sin lote.
 - Si el otro centro no responde, se reintenta cada minuto durante una hora. Recibir el mismo envío dos veces no duplica el stock.
-- Si el otro centro no tiene algún producto, el envío queda como «No entregado» con la lista de productos que faltan. Se pueden crear allí y enviar de nuevo, o cancelar el envío. Al cancelar, las unidades vuelven a este centro, pero antes se pregunta al otro centro si ya lo recibió, para no duplicarlas.
+- Si el otro centro no tiene algún producto, el envío queda como «No entregado» con la lista de productos que faltan. Se pueden crear allí y enviar de nuevo, o cancelar el envío. El destino registra la cancelación de forma permanente y rechaza entregas tardías. El origen solo repone las unidades cuando el destino confirma la cancelación. Si ya las recibió, la cancelación se rechaza.
+
+Antes de cancelar envíos, aplica la migración 0167 y actualiza la API en todos los centros receptores. Si el destino sigue en una versión anterior, el origen conserva el envío sin reponer unidades. Si el vínculo ya se eliminó, hay que conciliar el envío manualmente.
 
 ## Clientes en otros centros
 
@@ -90,7 +92,8 @@ Si la clave del otro centro incluye «Canjear tarjetas regalo, bonos y puntos» 
 - **Bonos y puntos**: si el ticket tiene cliente, **Buscar bonos y puntos** lo busca por teléfono o email en el otro centro (necesita también `chain:clients`). Cada bono permite usar una sesión, que vale lo que costó esa sesión en el otro centro, como máximo lo que quede por pagar. Los puntos se canjean al valor que tienen en el otro centro.
 - El cobro queda con el método «Saldo de otro centro». No cuenta como dinero cobrado ni en caja: lo paga el otro centro en la liquidación.
 - Si el otro centro no responde, no se cobra nada. Si llegó a descontar el saldo, Nileo se lo devuelve, reintentando cada minuto durante una hora y después cada hora. Una petición que llegue tarde se rechaza.
-- Una devolución de un cobro con saldo de otro centro tiene que ser por el importe completo. Al hacerla, el saldo vuelve al centro que lo vendió: la tarjeta recupera el importe, el bono recupera la sesión y los puntos vuelven como un lote nuevo.
+- No se puede desvincular un centro con envíos sin resolver, cobros pendientes, saldos canjeados que todavía puedan devolverse o devoluciones en curso. Una tarjeta regalo no puede financiar otra tarjeta regalo.
+- Una devolución de un cobro con saldo de otro centro tiene que ser por el importe completo. La devolución queda pendiente hasta que el emisor confirme la reposición. No admite conciliación bancaria. Tras la confirmación, el saldo vuelve al centro que lo vendió: la tarjeta recupera el importe, el bono recupera la sesión y los puntos vuelven como un lote nuevo.
 - En el centro que vendió el saldo, el canje aparece en el historial de la tarjeta («Canje»), en el bono como sesión usada y en los puntos como «Puntos usados en otro centro de la cadena».
 
 ## Liquidación entre centros

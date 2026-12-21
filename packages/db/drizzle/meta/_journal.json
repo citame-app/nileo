@@ -1168,7 +1168,21 @@
       "idx": 167,
       "version": "7",
       "when": 1798300000000,
-      "tag": "0167_cloud_visits",
+      "tag": "0167_chain_cancellation",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1798400000000,
+      "tag": "0168_sync_intent",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1798500000000,
+      "tag": "0169_cloud_visits",
       "breakpoints": true
     }
   ]

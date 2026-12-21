@@ -254,7 +254,9 @@ function SettlementImport() {
           {result.missing.length > 0 && (
             <details>
               <summary className="cursor-pointer py-2 font-medium">
-                {t("payouts.missing", { count: result.missing.length })}
+                {t(result.missingTruncated ? "payouts.missingTruncated" : "payouts.missing", {
+                  count: result.missing.length,
+                })}
               </summary>
               <ul className="divide-y divide-line">
                 {result.missing.map((payment) => (

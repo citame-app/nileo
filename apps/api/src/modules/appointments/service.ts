@@ -2,7 +2,6 @@ import {
   APPOINTMENT_PAGE_SIZE_DEFAULT,
   type Appointment,
   type AppointmentListQuery,
-  type AppointmentStatus,
   type AppointmentTransition,
   type CreateAppointmentRequest,
   clientCanReschedule,
@@ -352,6 +351,7 @@ export async function createAppointment(
             tx,
             request.homeVisit,
             services.map((s) => s.id),
+            onlineCustomer || actor?.role === "client",
           )
         : null;
       const { noticeOverridden, overbooked } = await checkBookable(tx, {
@@ -791,7 +791,7 @@ type TransitionAction =
  * Returns the audit action for the transition, or throws `invalid_state`.
  */
 export function planTransition(
-  current: { status: AppointmentStatus; startsAt: Date },
+  current: Pick<AppointmentRow, "status" | "startsAt" | "approvalState">,
   target: AppointmentTransition,
   now: Date,
 ): TransitionAction {
@@ -805,6 +805,8 @@ export function planTransition(
     }
     return "appointment.cancel";
   }
+  if (current.approvalState === "pending")
+    throw new DomainError("invalid_state", "Approve the appointment before recording attendance");
   if (status === target) {
     throw new DomainError("invalid_state", `The appointment is already ${target}`);
   }
@@ -827,7 +829,7 @@ export async function updateAppointment(
   id: string,
   request: UpdateAppointmentRequest,
   actor?: Actor,
-  options: { now?: Date } = {},
+  options: { now?: Date; rejectApproval?: boolean } = {},
 ): Promise<Appointment> {
   const now = options.now ?? new Date();
   const [current] = await db
@@ -914,6 +916,9 @@ export async function updateAppointment(
           ...(request.status ? { status: request.status } : {}),
           ...(request.status === "cancelled" && current.status !== "cancelled"
             ? {
+                ...(options.rejectApproval && current.approvalState === "pending"
+                  ? { approvalState: "rejected" as const, approvalExpiresAt: null }
+                  : {}),
                 cancellationReason: request.cancellationReason ?? null,
                 cancellationNote: request.cancellationNote ?? null,
               }

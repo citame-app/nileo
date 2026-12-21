@@ -3,11 +3,13 @@ import {
   appointment,
   bookingFeeMovement,
   bookingProtection,
+  cancellationFee,
   checkout,
   checkoutPayment,
   clientProfile,
   passPeriod,
   reminder,
+  salonSettings,
   service,
   staffProfile,
 } from "@sob/db";
@@ -23,10 +25,12 @@ import {
   setupApiTest,
 } from "../../../test/helpers";
 import { pull } from "../../../test/sync";
+import { expirePendingApprovals } from "../appointments/approval";
 import { updateAppointment } from "../appointments/service";
 import { settleVerifiedBankPayment } from "../commerce/service";
 import { calendarProtections, expireBookingHolds, protectionView } from "./value";
 
+let clock = NOW;
 let t: Awaited<ReturnType<typeof setupApiTest>>;
 let f: Fixtures;
 let owner: Actor;
@@ -64,12 +68,13 @@ async function book(extra = {}, who = client) {
   });
 }
 beforeAll(async () => {
-  t = await setupApiTest({ dbSuffix: "booking_protection" });
+  t = await setupApiTest({ dbSuffix: "booking_protection", deps: { now: () => clock } });
 });
 afterAll(async () => {
   await t.close();
 });
 beforeEach(async () => {
+  clock = NOW;
   await t.reset();
   f = await seedFixtures(t.db);
   await t.db.update(service).set({ currency: "EUR" });
@@ -756,3 +761,57 @@ test("clients become trusted automatically after the policy's completed visits",
   await enable({ trustedAfterCompleted: null, version: p.version });
   expect((await book({ startsAt: "2026-03-09T15:00:00.000Z" }, other)).status).toBe(409);
 });
+
+const afternoon = "2026-03-02T14:00:00.000Z";
+test.each(["reject", "expire"])(
+  "pending approval %s returns the full deposit without a debt",
+  async (decision) => {
+    await t.db
+      .update(salonSettings)
+      .set({ onlineApprovalRequired: true, onlineApprovalExpiryHours: 1 });
+    const a = await funded({ startsAt: afternoon }, { lateCancellationBasisPoints: 5000 });
+    if (decision === "reject") {
+      const r = await call(owner, `/appointments/${a.id}/approval`, "POST", {
+        version: a.version,
+        decision,
+      });
+      expect(r.status, await r.clone().text()).toBe(200);
+    } else {
+      expect(await expirePendingApprovals(t.db, new Date(NOW.getTime() + 3600000))).toBe(1);
+    }
+    expect(await protectionView(t.db, a.id)).toMatchObject({
+      state: "cancelled",
+      feeCents: 0,
+      refundDueCents: 2500,
+    });
+    expect(await t.db.select().from(cancellationFee)).toHaveLength(0);
+  },
+);
+
+test("expired unpaid deposit cannot create a cancellation debt before the sweep", async () => {
+  const p = await enable();
+  const booking = await book({ startsAt: afternoon, protectionAcceptedVersion: p.version });
+  expect(booking.status).toBe(201);
+  const a = (await booking.json()) as { id: string; version: number };
+  clock = new Date(NOW.getTime() + 15 * 60000);
+  const r = await call(client, `/appointments/${a.id}`, "PATCH", {
+    status: "cancelled",
+    version: a.version,
+  });
+  expect(r.status, await r.clone().text()).toBe(200);
+  expect(await t.db.select().from(cancellationFee)).toHaveLength(0);
+  expect(await protectionView(t.db, a.id)).toMatchObject({ state: "expired", feeCents: 0 });
+});
+
+test.each(["no_show", "completed"])(
+  "pending approval blocks %s even after deposit payment",
+  async (status) => {
+    await t.db.update(salonSettings).set({ onlineApprovalRequired: true });
+    const a = await funded({ startsAt: afternoon });
+    clock = new Date(afternoon);
+    const r = await call(owner, `/appointments/${a.id}`, "PATCH", { status, version: a.version });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ error: { code: "invalid_state" } });
+    expect(await protectionView(t.db, a.id)).toMatchObject({ state: "confirmed", feeCents: 0 });
+  },
+);

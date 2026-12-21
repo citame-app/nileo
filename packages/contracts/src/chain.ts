@@ -221,6 +221,10 @@ export const chainArrivalSchema = z.object({
   receivedAt: instantSchema,
 });
 export type ChainArrival = z.infer<typeof chainArrivalSchema>;
+export const chainArrivalDecisionSchema = z.union([
+  chainArrivalSchema,
+  z.object({ shipmentId: idSchema, cancelled: z.literal(true) }),
+]);
 
 /* Clients shared across the chain ------------------------------------------------------------ */
 

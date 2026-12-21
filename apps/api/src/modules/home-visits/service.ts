@@ -13,7 +13,7 @@ import { recordAudit } from "../../audit";
 import { requirePermission } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
-import type { Tx } from "../../tx";
+import { lockScheduling, type Tx } from "../../tx";
 
 type Db = Database | Tx;
 type ZoneRow = typeof homeVisitZone.$inferSelect;
@@ -42,6 +42,7 @@ export async function listZones(db: Db, p: Principal): Promise<HomeVisitZones> {
 export async function createZone(db: Database, p: Principal, input: UpsertHomeVisitZone) {
   requirePermission(p, "manageSettings");
   await db.transaction(async (tx) => {
+    await lockScheduling(tx);
     const [count] = await tx.select({ n: sql<number>`count(*)::int` }).from(homeVisitZone);
     if (Number(count?.n ?? 0) >= HOME_VISIT_ZONES_MAX)
       throw new DomainError("invalid_state", `Up to ${HOME_VISIT_ZONES_MAX} zones`);
@@ -68,6 +69,7 @@ export async function updateZone(
 ) {
   requirePermission(p, "manageSettings");
   await db.transaction(async (tx) => {
+    await lockScheduling(tx);
     const [row] = await tx
       .update(homeVisitZone)
       .set({ ...input, updatedAt: new Date() })
@@ -89,6 +91,7 @@ export async function updateZone(
 export async function deleteZone(db: Database, p: Principal, id: string) {
   requirePermission(p, "manageSettings");
   await db.transaction(async (tx) => {
+    await lockScheduling(tx);
     const [row] = await tx
       .delete(homeVisitZone)
       .where(eq(homeVisitZone.id, id))
@@ -160,11 +163,19 @@ export async function resolveHomeVisit(
   db: Db,
   request: HomeVisitRequest,
   serviceIds: string[],
+  requireQuote: boolean,
 ): Promise<{ snapshot: AppointmentHomeVisit; travelMinutes: number }> {
   await assertHomeServices(db, serviceIds);
   const zone = await zoneForPostcode(db, request.postcode);
   if (!zone)
     throw new DomainError("validation_error", "The salon does not travel to this postcode");
+  if (
+    requireQuote &&
+    (request.zoneName !== zone.name ||
+      request.feeCents !== zone.feeCents ||
+      request.travelMinutes !== zone.travelMinutes)
+  )
+    throw new DomainError("version_conflict", "Review the current home visit terms before booking");
   return {
     snapshot: {
       address: request.address,

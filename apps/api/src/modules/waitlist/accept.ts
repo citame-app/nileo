@@ -48,7 +48,7 @@ export async function acceptWaitlist(
   id: string,
   input: WaitlistAccept,
   p: Principal,
-  now: Date,
+  clock: () => Date,
   via?: McpAuditSource,
 ) {
   if (p.role === "client" && input.protectionWaiverReason)
@@ -105,8 +105,6 @@ export async function acceptWaitlist(
     }
     if (entry.version !== input.version || entry.state !== "offered" || offer.state !== "offered")
       throw versionConflict();
-    if (offer.expiresAt <= now)
-      throw new DomainError("invalid_state", "This waitlist offer has expired");
     await lockCalendars(tx, [offer.staffId]);
     await tx
       .select()
@@ -127,6 +125,9 @@ export async function acceptWaitlist(
       .for("share");
     await tx.select().from(salonSettings).for("share");
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('booking-policy',0))`);
+    const now = clock();
+    if (offer.expiresAt <= now)
+      throw new DomainError("invalid_state", "This waitlist offer has expired");
     const settings = await getSalonSettings(tx);
     assertOnlineBookingEnabled(settings, p.role);
     const services = withStaffPrices(
@@ -153,7 +154,7 @@ export async function acceptWaitlist(
     const created = await createAppointment(
       tx,
       { ...booking, peakPriceReview: price.review ?? undefined },
-      { userId: p.userId, via },
+      { userId: p.userId, role: p.role, via },
       { now },
     );
     await tx

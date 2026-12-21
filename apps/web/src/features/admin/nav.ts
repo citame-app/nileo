@@ -76,8 +76,7 @@ export function adminNavFor(
 }
 
 export type AdminGuardDecision =
-  | { type: "allow" }
-  | { type: "redirect"; to: "/admin/calendar" | "/account"; notice: "forbidden" };
+  { type: "allow" } | { type: "redirect"; to: "/admin/calendar" | "/account"; notice: "forbidden" };
 
 export function adminGuard(
   pathname: string,

@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { appointment, appointmentService, auditLog, clientProfile, service } from "@sob/db";
+import {
+  appointment,
+  appointmentService,
+  auditLog,
+  clientFamilyMember,
+  clientProfile,
+  service,
+} from "@sob/db";
 import { eq } from "drizzle-orm";
 import {
   type Actor,
@@ -762,4 +769,22 @@ test("pending transactional notices use the current contact instead of an old al
   expect([...email.delivered.values()].map((message) => message.to)).toEqual([
     "customer@merge.test",
   ]);
+});
+
+test("merging households requires reviewing excess active family members first", async () => {
+  const { sourceId, targetId } = pair();
+  await t.db.insert(clientFamilyMember).values(
+    Array.from({ length: 21 }, (_, i) => ({
+      name: `Member ${i}`,
+      relationship: "child" as const,
+      clientId: i === 20 ? sourceId : targetId,
+    })),
+  );
+  expect(await preview()).toMatchObject({ canMerge: false, reasons: ["family_limit"] });
+  expect((await merge()).status).toBe(409);
+  await t.db
+    .update(clientFamilyMember)
+    .set({ archivedAt: new Date() })
+    .where(eq(clientFamilyMember.clientId, sourceId));
+  expect((await merge()).status).toBe(201);
 });
