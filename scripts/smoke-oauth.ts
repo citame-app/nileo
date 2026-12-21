@@ -496,7 +496,7 @@ const sale = await postJson(
   { cookie },
 );
 assert.equal(sale.status, 201, await sale.clone().text());
-const saleId = checkoutSchema.parse(await sale.json()).id;
+const { id: saleId, totalCents, taxCents } = checkoutSchema.parse(await sale.json());
 const payment = await postJson(
   `/api/admin/commerce/checkouts/${saleId}/payments`,
   {
@@ -511,7 +511,7 @@ const payoutPath = `/admin/accounting/staff/${professional.id}/payouts/reviewed`
 const payout = {
   generation: rateReview.generation,
   actorUserId: desktopUser.id,
-  amountCents: 80,
+  amountCents: Math.floor(((totalCents - taxCents) * rateEdit.productBasisPoints) / 10_000),
   reference: "Synthetic payment already made",
   idempotencyKey: commissionKey(),
 };
