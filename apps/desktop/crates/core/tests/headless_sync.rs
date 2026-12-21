@@ -5713,7 +5713,8 @@ fn native_reviews_appointment_costs_and_exports_margin_through_the_proxy() {
     };
     let unreviewed = read();
     assert_eq!(unreviewed.pagination.total, 1);
-    assert_eq!(unreviewed.rows[0].net_sales_cents, Some(10000));
+    let net_sales = i64::from(10000 - receipt.tax_cents);
+    assert_eq!(unreviewed.rows[0].net_sales_cents, Some(net_sales));
     assert!(unreviewed.rows[0].margin_cents.is_none());
     let id = booking.id.parse().unwrap();
     let review = ReviewAppointmentCosts {
@@ -5737,7 +5738,10 @@ fn native_reviews_appointment_costs_and_exports_margin_through_the_proxy() {
     );
     let reviewed = read();
     let row = &reviewed.rows[0];
-    assert_eq!(row.margin_cents, Some(7500 - row.commission_cents));
+    assert_eq!(
+        row.margin_cents,
+        Some(net_sales - 2500 - row.commission_cents)
+    );
     assert_eq!(row.direct_costs.as_ref().unwrap().labour_cents, Some(0));
     let mut csv = Vec::new();
     device
@@ -5748,7 +5752,7 @@ fn native_reviews_appointment_costs_and_exports_margin_through_the_proxy() {
     assert!(csv.contains(&format!(
         "\"{}\",\"0\",\"2500\",\"{}\",\"\",\"EUR\"",
         row.commission_cents,
-        7500 - row.commission_cents
+        net_sales - 2500 - row.commission_cents
     )));
 }
 

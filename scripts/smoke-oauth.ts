@@ -479,6 +479,7 @@ const product = await postJson(
   {
     name: "Synthetic commission retail item",
     priceCents: 1000,
+    taxBasisPoints: 2100,
     openingStock: 1,
     idempotencyKey: commissionKey(),
   },
@@ -600,7 +601,7 @@ assert.deepEqual(
   {
     family: "product",
     amountCents: 1000,
-    taxCents: 0,
+    taxCents: 174,
   },
 );
 assert.deepEqual(salesFamilies.cashSessions, []);
