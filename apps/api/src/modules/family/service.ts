@@ -4,7 +4,7 @@ import {
   type FamilyMembers,
   type SaveFamilyMember,
 } from "@sob/contracts";
-import { clientFamilyMember, type Database } from "@sob/db";
+import { clientFamilyMember, clientProfile, type Database } from "@sob/db";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { requirePermission } from "../../auth/policy";
@@ -82,8 +82,22 @@ async function create(
   input: SaveFamilyMember,
 ): Promise<FamilyMembers> {
   return deps.db.transaction(async (tx) => {
-    // Serialise additions per household so two tabs cannot pass the limit together.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`family:${root}`}, 0))`);
+    const [household] = await tx
+      .select({ id: clientProfile.id })
+      .from(clientProfile)
+      .where(
+        and(
+          eq(clientProfile.id, root),
+          isNull(clientProfile.mergedIntoId),
+          isNull(clientProfile.deletedAt),
+        ),
+      )
+      .for("update");
+    if (!household)
+      throw new DomainError(
+        "version_conflict",
+        "The household changed. Reload the client profile.",
+      );
     const current = await members(tx, root);
     if (current.members.length >= FAMILY_MEMBERS_MAX)
       throw new DomainError(

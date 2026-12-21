@@ -51,13 +51,6 @@ export const homeVisitZonesSchema = z.object({
 });
 export type HomeVisitZones = z.infer<typeof homeVisitZonesSchema>;
 
-/** Where the client wants the visit. */
-export const homeVisitRequestSchema = z.object({
-  address: z.string().trim().min(5).max(200),
-  postcode: postcodeSchema,
-});
-export type HomeVisitRequest = z.infer<typeof homeVisitRequestSchema>;
-
 /** Terms for one postcode, before booking. */
 export const homeVisitQuoteSchema = z.object({
   postcode: z.string(),
@@ -66,6 +59,13 @@ export const homeVisitQuoteSchema = z.object({
   travelMinutes: z.number().int().min(0),
 });
 export type HomeVisitQuote = z.infer<typeof homeVisitQuoteSchema>;
+
+/** Where the client wants the visit. */
+export const homeVisitRequestSchema = homeVisitQuoteSchema.partial().extend({
+  address: z.string().trim().min(5).max(200),
+  postcode: postcodeSchema,
+});
+export type HomeVisitRequest = z.infer<typeof homeVisitRequestSchema>;
 
 export const homeVisitQuoteQuerySchema = z.object({ postcode: postcodeSchema });
 

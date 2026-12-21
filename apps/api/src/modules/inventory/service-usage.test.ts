@@ -161,3 +161,33 @@ test("an unknown or archived product cannot be added to a service", async () => 
   });
   expect(invalid.status).toBe(400);
 });
+
+test.each([true, false])(
+  "fractional corrections only return stock actually taken (oldest first: %s)",
+  async (oldestFirst) => {
+    const empty = await product("Empty", 0);
+    const held = await product("Held", 1);
+    const partial = await product("Partial", 1);
+    const full = await product("Full", 3);
+    await t.db.update(retailProduct).set({ stockReserved: 1 }).where(eq(retailProduct.id, held));
+    for (const [serviceId, quantity] of [
+      [f.colorId, "0.5"],
+      [f.haircutId, "1.5"],
+    ] as const) {
+      const saved = await call(owner, `/admin/inventory/usage/${serviceId}`, "PUT", {
+        products: [empty, held, partial, full].map((productId) => ({ productId, quantity })),
+      });
+      expect(saved.status).toBe(200);
+    }
+    const first = await pastVisit([f.colorId]);
+    const second = await pastVisit([f.haircutId]);
+    const balances = () => Promise.all([empty, held, partial, full].map(stock));
+    await setStatus(first, "completed");
+    await setStatus(second, "completed");
+    expect(await balances()).toEqual([0, 1, 0, 1]);
+    await setStatus(oldestFirst ? first : second, "no_show");
+    expect(await balances()).toEqual(oldestFirst ? [0, 1, 0, 2] : [0, 1, 1, 3]);
+    await setStatus(oldestFirst ? second : first, "no_show");
+    expect(await balances()).toEqual([0, 1, 1, 3]);
+  },
+);

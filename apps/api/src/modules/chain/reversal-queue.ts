@@ -1,5 +1,5 @@
 import { chainPayment } from "@sob/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { DomainError } from "../../errors";
 import type { Tx } from "../../tx";
 
@@ -12,8 +12,17 @@ export async function queueChainReversal(
   if (payment.method !== "chain") return;
   if (refundCents !== payment.amountCents)
     throw new DomainError("invalid_state", "Refund a balance of another centre in full");
-  await tx
+  const [queued] = await tx
     .update(chainPayment)
     .set({ status: "reversing", lastAttemptAt: null, attempts: 0, lastError: null })
-    .where(and(eq(chainPayment.paymentId, payment.id), eq(chainPayment.status, "redeemed")));
+    .where(
+      and(
+        eq(chainPayment.paymentId, payment.id),
+        eq(chainPayment.status, "redeemed"),
+        isNotNull(chainPayment.centreId),
+      ),
+    )
+    .returning({ id: chainPayment.id });
+  if (!queued)
+    throw new DomainError("invalid_state", "This payment cannot be returned to its issuing centre");
 }

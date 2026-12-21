@@ -52,6 +52,7 @@ export const syncMutation = pgTable(
   "sync_mutation",
   {
     mutationId: uuid().primaryKey(),
+    requestHash: text(),
     deviceId: text().notNull(),
     userId: text().references(() => user.id, { onDelete: "set null" }),
     kind: text().notNull(),

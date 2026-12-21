@@ -334,7 +334,11 @@ export const importedPartialPaymentPreviewSchema = z.union([
 ]);
 export type ExternalBalance = z.infer<typeof externalBalanceSchema>;
 export const cashCloseSchema = z
-  .object({ countedCents: moneyCentsSchema, reviewedExpectedCents: moneyCentsSchema.optional() })
+  .object({
+    countedCents: moneyCentsSchema,
+    reviewedExpectedCents: moneyCentsSchema.optional(),
+    reopenCount: z.number().int().nonnegative().optional(),
+  })
   .strict();
 export const cashAdjustmentSchema = z
   .object({

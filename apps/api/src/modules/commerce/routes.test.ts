@@ -2118,3 +2118,45 @@ test("the selected profile discount is calculated by the server and clients cann
     ).status,
   ).toBe(403);
 });
+
+test("cash adjustment without a session cannot replay into a new drawer", async () => {
+  const base = "/admin/commerce/cash-sessions";
+  const first = crypto.randomUUID();
+  const adjust = {
+    kind: "deposit",
+    amountCents: 1000,
+    reason: "Verified receipt",
+    idempotencyKey: crypto.randomUUID(),
+  };
+  const write = (path: string, input: object) => call(owner, base + path, "POST", input);
+  expect((await write("", { sessionId: first, openingCents: 5000 })).status).toBe(201);
+  expect((await write("/adjust", adjust)).status).toBe(200);
+  expect((await write("/adjust", adjust)).status).toBe(200);
+  expect((await write(`/${first}/close`, { countedCents: 6000 })).status).toBe(200);
+  expect((await write("", { openingCents: 100 })).status).toBe(201);
+  expect((await write("/adjust", adjust)).status).toBe(409);
+  expect(await (await call(owner, `${base}/current`)).json()).toMatchObject({
+    session: { expectedCents: 100, movements: [] },
+  });
+});
+
+test("cash close only applies to the reviewed reopening of a drawer", async () => {
+  const base = "/admin/commerce/cash-sessions";
+  const id = crypto.randomUUID();
+  const close = (reopenCount?: number) =>
+    call(owner, `${base}/${id}/close`, "POST", {
+      countedCents: 5000,
+      reviewedExpectedCents: 5000,
+      reopenCount,
+    });
+  expect((await call(owner, base, "POST", { sessionId: id, openingCents: 5000 })).status).toBe(201);
+  expect((await close()).status).toBe(200);
+  const reopen = await call(owner, `${base}/${id}/reopen`, "POST", {
+    reason: "Review previous close",
+  });
+  expect(reopen.status).toBe(200);
+  expect((await close()).status).toBe(409);
+  expect((await close(0)).status).toBe(409);
+  expect((await close(1)).status).toBe(200);
+  expect((await close(1)).status).toBe(200);
+});

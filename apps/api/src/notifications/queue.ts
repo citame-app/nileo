@@ -1,6 +1,7 @@
 import { type Database, reminder } from "@sob/db";
 import { and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 
+export const DELIVERY_UNKNOWN = "delivery_unknown";
 export const WHATSAPP_DELIVERY_UNKNOWN = "whatsapp_delivery_unknown";
 
 export type ReminderRow = typeof reminder.$inferSelect;
@@ -30,6 +31,7 @@ export async function claimDue(db: Database, options: ClaimOptions): Promise<Rem
         lockedUntil: null,
         lastError: sql`case when ${reminder.whatsappDispatchAt} is not null
           then ${WHATSAPP_DELIVERY_UNKNOWN}
+          when ${reminder.lastError} = ${DELIVERY_UNKNOWN} then ${DELIVERY_UNKNOWN}
           else 'lease expired after the last attempt (worker crashed or stalled)' end`,
         updatedAt: now,
       })

@@ -4,6 +4,7 @@ import {
   type ChainShipment,
   type ChainShipmentInput,
   type ChainShipmentList,
+  chainArrivalDecisionSchema,
   chainArrivalSchema,
   permissionsFor,
 } from "@sob/contracts";
@@ -11,6 +12,7 @@ import {
   type ChainShipmentLine,
   chainCentre,
   chainStockArrival,
+  chainStockCancellation,
   chainStockShipment,
   type Database,
   retailProduct,
@@ -118,7 +120,11 @@ export async function sendShipment(
         throw new DomainError("invalid_state", "This shipment was already sent elsewhere");
       return replayed;
     }
-    const [centre] = await tx.select().from(chainCentre).where(eq(chainCentre.id, input.centreId));
+    const [centre] = await tx
+      .select()
+      .from(chainCentre)
+      .where(eq(chainCentre.id, input.centreId))
+      .for("share");
     if (!centre?.scopes.includes("chain:stock"))
       throw new DomainError("forbidden", "That centre does not accept stock from this one");
     const ids = input.lines.map((line) => line.productId);
@@ -198,7 +204,13 @@ export async function deliverShipment(deps: ChainDeps, id: string) {
     const [row] = await deps.db
       .update(chainStockShipment)
       .set(values)
-      .where(eq(chainStockShipment.id, id))
+      .where(
+        and(
+          eq(chainStockShipment.id, id),
+          eq(chainStockShipment.status, "sending"),
+          eq(chainStockShipment.attempts, claimed.attempts),
+        ),
+      )
       .returning();
     return row ?? null;
   };
@@ -267,10 +279,6 @@ export async function deliverDueShipments(deps: ChainDeps, batch = 10) {
   return due.length;
 }
 
-/**
- * Puts the units of an undelivered shipment back. The other centre is asked first, so a delivery
- * whose answer got lost is never returned twice.
- */
 export async function cancelShipment(deps: ChainDeps, principal: Principal, id: string) {
   requirePermission(principal, "writeInventory");
   const [row] = await deps.db
@@ -283,27 +291,39 @@ export async function cancelShipment(deps: ChainDeps, principal: Principal, id: 
   const [centre] = row.centreId
     ? await deps.db.select().from(chainCentre).where(eq(chainCentre.id, row.centreId))
     : [];
-  if (centre && row.attempts > 0) {
-    const arrived = await callLinked(
-      deps,
-      centre,
-      "chain:stock",
-      `stock-arrivals/${row.id}`,
-      chainArrivalSchema,
+  if (!centre)
+    throw new DomainError(
+      "invalid_state",
+      "The receiving centre is no longer linked. Reconcile this shipment manually.",
     );
-    if ("data" in arrived) {
-      await deps.db
-        .update(chainStockShipment)
-        .set({
-          status: "delivered",
-          deliveredAt: new Date(arrived.data.receivedAt),
-          lastError: null,
-        })
-        .where(eq(chainStockShipment.id, id));
-      throw new DomainError("invalid_state", "The other centre already received this shipment");
-    }
-    if (arrived.code !== "not_found")
-      throw new DomainError("invalid_state", "Could not confirm with the other centre; try later");
+  const decision = await callLinked(
+    deps,
+    centre,
+    "chain:stock",
+    `stock-arrivals/${row.id}/cancel`,
+    chainArrivalDecisionSchema,
+    { method: "POST" },
+  );
+  if (!("data" in decision) || decision.data.shipmentId !== row.id)
+    throw new DomainError(
+      "invalid_state",
+      "Could not confirm cancellation with the other centre; try later",
+    );
+  if ("receivedAt" in decision.data) {
+    await deps.db
+      .update(chainStockShipment)
+      .set({
+        status: "delivered",
+        deliveredAt: new Date(decision.data.receivedAt),
+        lastError: null,
+      })
+      .where(
+        and(
+          eq(chainStockShipment.id, id),
+          inArray(chainStockShipment.status, ["pending", "failed"]),
+        ),
+      );
+    throw new DomainError("invalid_state", "The other centre already received this shipment");
   }
   const now = deps.now();
   const cancelled = await deps.db.transaction(async (tx) => {
@@ -375,14 +395,36 @@ export async function getArrival(db: Database, shipmentId: string) {
   return arrivalView(row);
 }
 
+async function lockArrival(tx: Tx, shipmentId: string) {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended('chain-arrival:' || ${shipmentId}::uuid::text,0))`,
+  );
+  const [arrival] = await tx
+    .select()
+    .from(chainStockArrival)
+    .where(eq(chainStockArrival.shipmentId, shipmentId));
+  return arrival;
+}
+
+export async function cancelArrival(db: Database, shipmentId: string, apiKeyId: string) {
+  return db.transaction(async (tx) => {
+    const existing = await lockArrival(tx, shipmentId);
+    if (existing) return arrivalView(existing);
+    await tx.insert(chainStockCancellation).values({ shipmentId, apiKeyId }).onConflictDoNothing();
+    return { shipmentId, cancelled: true as const };
+  });
+}
+
 /** Adds the units of a shipment from another centre; all lines or none. */
 export async function receiveArrival(db: Database, input: ChainArrivalInput, apiKeyId: string) {
   return db.transaction(async (tx) => {
-    const [existing] = await tx
-      .select()
-      .from(chainStockArrival)
-      .where(eq(chainStockArrival.shipmentId, input.shipmentId));
+    const existing = await lockArrival(tx, input.shipmentId);
     if (existing) return arrivalView(existing);
+    const [cancelled] = await tx
+      .select()
+      .from(chainStockCancellation)
+      .where(eq(chainStockCancellation.shipmentId, input.shipmentId));
+    if (cancelled) throw new DomainError("invalid_state", "Shipment already cancelled");
     const skus = input.lines.map((line) => line.sku.toUpperCase());
     const barcodes = input.lines.flatMap((line) => (line.barcode ? [line.barcode] : []));
     const candidates = await tx

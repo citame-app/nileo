@@ -141,10 +141,15 @@ export function commerceEndpoints(client: ApiClient) {
         { csv },
         settlementReconciliationSchema,
       ),
-    closeCash: (id: string, countedCents: number, reviewedExpectedCents: number) =>
+    closeCash: (
+      id: string,
+      countedCents: number,
+      reviewedExpectedCents: number,
+      reopenCount: number,
+    ) =>
       client.post(
         `/admin/commerce/cash-sessions/${id}/close`,
-        { countedCents, reviewedExpectedCents },
+        { countedCents, reviewedExpectedCents, reopenCount: reopenCount || undefined },
         cashSessionSchema,
       ),
     adjustCash: (input: {

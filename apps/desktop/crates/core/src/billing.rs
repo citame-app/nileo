@@ -1174,6 +1174,7 @@ pub enum CashCommand {
         id: uuid::Uuid,
         counted_cents: u32,
         reviewed_expected_cents: i64,
+        reopen_count: u32,
     },
     Adjust {
         id: uuid::Uuid,
@@ -1197,6 +1198,7 @@ impl CashCommand {
             id: session.id,
             counted_cents,
             reviewed_expected_cents: session.expected_cents,
+            reopen_count: session.reopen_count,
         }
     }
 

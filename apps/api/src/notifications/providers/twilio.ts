@@ -4,6 +4,7 @@ import {
   type SmsMessage,
   type SmsProvider,
   TransientProviderError,
+  UnknownDeliveryError,
 } from "./types";
 
 export interface TwilioOptions {
@@ -18,15 +19,14 @@ export interface TwilioOptions {
 
 /**
  * Twilio Programmable Messaging over plain HTTP (no SDK). Disabled unless
- * NOTIFY_SMS_PROVIDER=twilio. The documented Messages API has no idempotency key, so SMS
- * delivery is at-least-once in the crash window between "accepted" and "marked sent"
- * (ADR 0010). Verified only against a local stub, never against the real service.
+ * NOTIFY_SMS_PROVIDER=twilio. The Messages API has no idempotency key.
  */
 export function createTwilioProvider(options: TwilioOptions): SmsProvider {
   const base = (options.baseUrl ?? "https://api.twilio.com").replace(/\/+$/, "");
   const doFetch = options.fetch ?? fetch;
   const auth = `Basic ${Buffer.from(`${options.accountSid}:${options.authToken}`).toString("base64")}`;
   return {
+    requiresDispatchMarker: true,
     async send(message: SmsMessage): Promise<SendResult> {
       const form = new URLSearchParams({ To: message.to, Body: message.body });
       form.set(options.from.startsWith("MG") ? "MessagingServiceSid" : "From", options.from);
@@ -45,16 +45,17 @@ export function createTwilioProvider(options: TwilioOptions): SmsProvider {
           },
         );
       } catch {
-        throw new TransientProviderError("twilio_connection_failed");
+        throw new UnknownDeliveryError("twilio_connection_failed");
       }
       if (response.ok) {
         const body = (await response.json()) as { sid?: string };
-        if (!body.sid) throw new TransientProviderError("twilio_confirmation_unreadable");
+        if (!body.sid) throw new UnknownDeliveryError("twilio_confirmation_unreadable");
         return { messageId: body.sid };
       }
       await response.body?.cancel().catch(() => {});
-      // 429 and 5xx are worth retrying; the other 4xx (bad number, unsubscribed, auth) are not.
-      if (response.status === 429 || response.status >= 500)
+      if (response.status >= 500)
+        throw new UnknownDeliveryError(`twilio_temporary_${response.status}`);
+      if (response.status === 429)
         throw new TransientProviderError(`twilio_temporary_${response.status}`);
       throw new PermanentProviderError(`twilio_rejected_${response.status}`);
     },

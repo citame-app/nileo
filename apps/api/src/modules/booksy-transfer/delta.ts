@@ -160,7 +160,10 @@ function comparePayments(previous: Snapshot["groups"], current: Snapshot["groups
     );
   const before = evidenceByGroup(previous);
   const after = evidenceByGroup(current);
-  const changes = compare(before, after, (left, right) => changedFields(left.fields, right.fields));
+  const changes = compare(before, after, (left, right) => {
+    const fields = changedFields(left.fields, right.fields);
+    return fields.length === 0 && left.state !== right.state ? ["paymentDetail"] : fields;
+  });
   const referencesWith = (state: ReturnType<typeof readBooksyPaymentEvidence>["state"]) =>
     [...after]
       .filter(([, entry]) => entry.state === state)

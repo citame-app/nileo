@@ -23,7 +23,7 @@ import {
   sealText,
   systemLookup,
 } from "../../outbound";
-import { lockCalendars } from "../../tx";
+import { lockCalendars, type Tx } from "../../tx";
 import { type ChainDeps, callLinked } from "../chain/remote";
 import { getSalonSettings } from "../settings/service";
 import { requireStaff } from "../staff/admin";
@@ -120,6 +120,15 @@ async function download(deps: CalendarImportDeps, address: string) {
 
 type CalendarRow = typeof externalCalendar.$inferSelect;
 
+function currentAttempt(row: CalendarRow) {
+  return and(
+    eq(externalCalendar.id, row.id),
+    row.lastAttemptAt
+      ? eq(externalCalendar.lastAttemptAt, row.lastAttemptAt)
+      : isNull(externalCalendar.lastAttemptAt),
+  );
+}
+
 async function window(deps: CalendarImportDeps) {
   const settings = await getSalonSettings(deps.db);
   const now = deps.now();
@@ -147,7 +156,7 @@ async function apply(
     const [still] = await tx
       .select({ id: externalCalendar.id, label: externalCalendar.label })
       .from(externalCalendar)
-      .where(eq(externalCalendar.id, row.id))
+      .where(currentAttempt(row))
       .for("update");
     if (!still) return;
     const current = await tx
@@ -187,7 +196,6 @@ async function apply(
       .update(externalCalendar)
       .set({
         lastSyncedAt: span.now,
-        lastAttemptAt: span.now,
         lastError: null,
         busyCount: wanted.size,
         updatedAt: span.now,
@@ -241,8 +249,8 @@ async function fail(deps: CalendarImportDeps, row: CalendarRow, code: ExternalCa
   const now = deps.now();
   await deps.db
     .update(externalCalendar)
-    .set({ lastAttemptAt: now, lastError: code, updatedAt: now })
-    .where(eq(externalCalendar.id, row.id));
+    .set({ lastError: code, updatedAt: now })
+    .where(currentAttempt(row));
 }
 
 /** Reads one feed and updates its copy; errors are recorded on the calendar, not thrown. */
@@ -373,6 +381,7 @@ export async function connectExternalCalendar(
         label: input.label,
         sealedUrl: seal(deps.secret, url.toString()),
         host: url.hostname,
+        lastAttemptAt: now,
         createdBy: p.userId,
         createdAt: now,
         updatedAt: now,
@@ -400,9 +409,15 @@ export async function refreshExternalCalendar(
 ): Promise<ExternalCalendars> {
   authorizeTimeOffManage(p, staffId);
   const row = await findOwn(deps, staffId, id);
-  const recent =
-    row.lastAttemptAt && deps.now().getTime() - row.lastAttemptAt.getTime() < MANUAL_THROTTLE_MS;
-  if (!recent) await syncExternalCalendar(deps, row);
+  const now = deps.now();
+  if (!row.lastAttemptAt || now.getTime() - row.lastAttemptAt.getTime() >= MANUAL_THROTTLE_MS) {
+    const [claimed] = await deps.db
+      .update(externalCalendar)
+      .set({ lastAttemptAt: now })
+      .where(currentAttempt(row))
+      .returning();
+    if (claimed) await syncExternalCalendar(deps, claimed);
+  }
   return listExternalCalendars(deps, p, staffId);
 }
 
@@ -462,12 +477,17 @@ export async function refreshDueCalendars(deps: CalendarImportDeps, batch = 5) {
       .orderBy(sql`${externalCalendar.lastAttemptAt} asc nulls first`, asc(externalCalendar.id))
       .limit(batch)
       .for("update", { skipLocked: true });
-    for (const row of rows)
-      await tx
-        .update(externalCalendar)
-        .set({ lastAttemptAt: now })
-        .where(eq(externalCalendar.id, row.id));
-    return rows;
+    if (!rows.length) return [];
+    return tx
+      .update(externalCalendar)
+      .set({ lastAttemptAt: now })
+      .where(
+        inArray(
+          externalCalendar.id,
+          rows.map((row) => row.id),
+        ),
+      )
+      .returning();
   });
   for (const row of due) await syncExternalCalendar(deps, row);
   return due.length;
@@ -508,6 +528,7 @@ export async function connectChainCalendar(
         sealedUrl: seal(deps.secret, email),
         host: new URL(centre.url).host,
         chainCentreId: centre.id,
+        lastAttemptAt: now,
         createdBy: p.userId,
         createdAt: now,
         updatedAt: now,
@@ -530,27 +551,27 @@ export async function connectChainCalendar(
 }
 
 /** Before a centre leaves the chain, its upcoming copied times are removed. */
-export async function releaseChainCalendars(deps: CalendarImportDeps, centreId: string) {
-  const rows = await deps.db
+export async function releaseChainCalendars(tx: Tx, centreId: string, now: Date) {
+  const rows = await tx
     .select({ id: externalCalendar.id, staffId: externalCalendar.staffId })
     .from(externalCalendar)
     .where(eq(externalCalendar.chainCentreId, centreId));
   if (!rows.length) return;
-  const now = deps.now();
-  await deps.db.transaction(async (tx) => {
-    await lockCalendars(tx, [...new Set(rows.map((row) => row.staffId))]);
-    await tx
-      .update(timeOff)
-      .set({ deletedAt: now })
-      .where(
-        and(
-          inArray(
-            timeOff.externalCalendarId,
-            rows.map((row) => row.id),
-          ),
-          isNull(timeOff.deletedAt),
-          gt(timeOff.endsAt, now),
+  await lockCalendars(
+    tx,
+    rows.map((row) => row.staffId),
+  );
+  await tx
+    .update(timeOff)
+    .set({ deletedAt: now })
+    .where(
+      and(
+        inArray(
+          timeOff.externalCalendarId,
+          rows.map((row) => row.id),
         ),
-      );
-  });
+        isNull(timeOff.deletedAt),
+        gt(timeOff.endsAt, now),
+      ),
+    );
 }

@@ -645,7 +645,12 @@ export function CheckoutPanel({
       {order.refunds.length > 0 && (
         <div className="space-y-3">
           {order.refunds.map((refund) => (
-            <RefundStatus key={refund.id} refund={refund} owner={mode === "admin" && canRefund} />
+            <RefundStatus
+              key={refund.id}
+              refund={refund}
+              chain={order.payments.some((p) => p.id === refund.paymentId && p.method === "chain")}
+              owner={mode === "admin" && canRefund}
+            />
           ))}
         </div>
       )}
@@ -762,7 +767,15 @@ function RefundForm({
     </div>
   );
 }
-function RefundStatus({ refund, owner }: { refund: Checkout["refunds"][number]; owner: boolean }) {
+function RefundStatus({
+  refund,
+  owner,
+  chain,
+}: {
+  chain: boolean;
+  refund: Checkout["refunds"][number];
+  owner: boolean;
+}) {
   const { t, locale, timeZone } = useI18n();
   const queries = useQueryClient();
   const online = useOnline();
@@ -792,7 +805,8 @@ function RefundStatus({ refund, owner }: { refund: Checkout["refunds"][number]; 
   const canManageReservation = owner && current.status === "requested";
   const canReconcile =
     current.status === "reconciliation" ||
-    (current.status === "dispatched" &&
+    (!chain &&
+      current.status === "dispatched" &&
       Date.now() - Date.parse(refund.updatedAt ?? refund.createdAt) >= 60000);
   return (
     <div className="space-y-3 rounded-lg border border-line p-4">
@@ -815,7 +829,9 @@ function RefundStatus({ refund, owner }: { refund: Checkout["refunds"][number]; 
                 ? "commerce.refundRequested"
                 : current.status === "failed"
                   ? "commerce.refundFailed"
-                  : "commerce.refundReview",
+                  : chain
+                    ? "commerce.chainRefundPending"
+                    : "commerce.refundReview",
         )}
       </p>
       {current.cancelledAt && (

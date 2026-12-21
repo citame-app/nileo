@@ -12,13 +12,19 @@ import { deliverDueShipments } from "./stock";
  */
 let t: ApiTest;
 let owner: string;
-let mode: "ok" | "down" | "unknown";
+let mode: "ok" | "down" | "unknown" | "delayed" | "legacy" | "lost";
+let delayed: () => Promise<Response>;
 let clock: Date;
 
 const lookup = async () => ["93.184.216.34"];
 async function remote(url: string, init?: RequestInit) {
   if (mode === "down") throw new Error("ECONNREFUSED");
   const { pathname, search } = new URL(url);
+  if (mode === "legacy" && pathname.endsWith("/cancel")) return new Response(null, { status: 404 });
+  if (mode === "delayed" && pathname.endsWith("stock-arrivals")) {
+    delayed = () => remote(url, { ...init, signal: undefined });
+    throw new Error("timeout");
+  }
   let body = init?.body;
   if (mode === "unknown" && typeof body === "string" && pathname.endsWith("stock-arrivals")) {
     const parsed = JSON.parse(body) as { lines: { sku: string; barcode: string | null }[] };
@@ -27,7 +33,12 @@ async function remote(url: string, init?: RequestInit) {
       lines: parsed.lines.map((line) => ({ ...line, sku: "NOPE", barcode: null })),
     });
   }
-  return (t.app as Hono).request(`${pathname.replace(/^\/api/, "")}${search}`, { ...init, body });
+  const response = await (t.app as Hono).request(`${pathname.replace(/^\/api/, "")}${search}`, {
+    ...init,
+    body,
+  });
+  if (mode === "lost" && pathname.endsWith("stock-arrivals")) throw new Error("response lost");
+  return response;
 }
 
 beforeAll(async () => {
@@ -159,4 +170,50 @@ test("a centre that does not answer gets the shipment later, and it cannot be ca
   const [delivered] = ((await list.json()) as { shipments: ChainShipment[] }).shipments;
   expect(delivered?.status).toBe("delivered");
   expect(await stock(dye)).toBe(5);
+});
+
+test("cancellation requires a durable remote decision that blocks a delayed arrival", async () => {
+  const dye = await product(5);
+  const { id } = await centre();
+  mode = "delayed";
+  const shipment = (await (await send(id, dye, 1)).json()) as ChainShipment;
+  expect(shipment.status).toBe("pending");
+  const cancel = () =>
+    json(t.app, `/admin/chain/shipments/${shipment.id}/cancel`, "POST", {}, owner);
+  mode = "ok";
+  expect((await cancel()).status).toBe(200);
+  expect(await stock(dye)).toBe(5);
+  const late = await delayed();
+  expect(await stock(dye)).toBe(5);
+  expect(late.status).toBe(409);
+});
+
+test.each(["lost", "legacy"] as const)(
+  "cancellation cannot restore stock with a %s response",
+  async (scenario) => {
+    const dye = await product(5);
+    const { id } = await centre();
+    mode = scenario === "lost" ? "lost" : "down";
+    const shipment = (await (await send(id, dye, 1)).json()) as ChainShipment;
+    expect(shipment.status).toBe("pending");
+    mode = scenario === "legacy" ? "legacy" : "ok";
+    const result = await json(
+      t.app,
+      `/admin/chain/shipments/${shipment.id}/cancel`,
+      "POST",
+      {},
+      owner,
+    );
+    expect(result.status).toBe(409);
+    expect(await stock(dye)).toBe(scenario === "lost" ? 5 : 4);
+  },
+);
+test("an unresolved shipment keeps its receiving centre linked", async () => {
+  const dye = await product(5);
+  const { id } = await centre();
+  mode = "down";
+  const shipment = (await (await send(id, dye, 1)).json()) as ChainShipment;
+  expect(shipment.status).toBe("pending");
+  const result = await json(t.app, `/admin/chain/centres/${id}`, "DELETE", undefined, owner);
+  expect(result.status).toBe(409);
 });

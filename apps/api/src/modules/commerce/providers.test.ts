@@ -207,3 +207,41 @@ test("another provider's valid signature cannot settle a Stripe order", async ()
   expect((await t.app.request("/payments/redsys/notify", { method: "POST" })).status).toBe(503);
   expect((await t.app.request("/payments/paypal/notify", { method: "POST" })).status).toBe(503);
 });
+
+test("a late signed Stripe success unlocks a reconciled refund without crediting twice", async () => {
+  const { checkoutId, started } = await startCardPayment();
+  const { id, order } = started.payment;
+  await t.db
+    .update(checkoutPayment)
+    .set({ updatedAt: new Date(Date.now() - 61_000) })
+    .where(eq(checkoutPayment.id, id));
+  const reconciled = await call(`/admin/commerce/payments/${id}/reconcile`, {
+    outcome: "succeeded",
+    reference: "Verified payment in Stripe",
+  });
+  expect(reconciled.status, await reconciled.clone().text()).toBe(200);
+  const refund = await call(`/admin/commerce/payments/${id}/refunds`, {
+    amountCents: 700,
+    reason: "Customer requested",
+    idempotencyKey: crypto.randomUUID(),
+  });
+  expect(refund.status, await refund.clone().text()).toBe(201);
+  const { id: refundId } = (await refund.json()) as { id: string };
+  const execute = () => call(`/admin/commerce/refunds/${refundId}/execute`, {});
+  expect((await webhook(order ?? "", "checkout.session.expired")).status).toBe(200);
+  expect((await execute()).status).toBe(409);
+  expect(stripeCalls.filter((entry) => entry.url.endsWith("/refunds"))).toHaveLength(0);
+
+  expect((await webhook(order ?? "")).status).toBe(200);
+  expect((await webhook(order ?? "")).status).toBe(200);
+  const sale = checkoutSchema.parse(
+    await (await call(`/admin/commerce/checkouts/${checkoutId}`)).json(),
+  );
+  expect(sale.paidCents).toBe(2500);
+  expect(sale.payments).toHaveLength(1);
+  expect(sale.refunds[0]?.status).toBe("requested");
+  expect(await (await execute()).json()).toMatchObject({ status: "succeeded" });
+  const calls = stripeCalls.filter((entry) => entry.url.endsWith("/refunds"));
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.body.get("payment_intent")).toBe("pi_3Fixture0001");
+});

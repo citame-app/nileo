@@ -56,13 +56,19 @@ async function enable() {
   return (await response.json()) as FiscalSettings;
 }
 /** A settled receipt paid by card at the counter. */
-async function sale(lines: { amount: number; qty?: number }[], clientId?: string) {
+async function sale(
+  lines: { amount: number; qty?: number; taxBasisPoints?: number }[],
+  clientId?: string,
+  tipCents = 0,
+) {
   const created = await call("/admin/commerce/checkouts", {
+    tipCents,
     lines: lines.map((line, i) => ({
       kind: "custom",
       description: `Servicio ${i + 1}`,
       quantity: line.qty ?? 1,
       unitAmountCents: line.amount,
+      taxBasisPoints: line.taxBasisPoints,
     })),
     ...(clientId ? { clientId } : {}),
     idempotencyKey: crypto.randomUUID(),
@@ -357,4 +363,65 @@ test("clients see the invoices of their own receipts only", async () => {
   expect((await call(`/admin/fiscal/checkouts/${receipt.id}`, undefined, "GET", ana)).status).toBe(
     403,
   );
+});
+
+test("two partial refunds exactly reverse the original VAT", async () => {
+  await enable();
+  const a = await sale([{ amount: 100, taxBasisPoints: 2100 }]);
+  await invoices(a.id);
+  await refund(a.paymentId, 50);
+  await refund(a.paymentId, 50);
+  await invoices(a.id);
+  const rows = await t.db.select({ tax: fiscalInvoice.taxCents }).from(fiscalInvoice);
+  expect(rows.reduce((n, r) => n + r.tax, 0)).toBe(0);
+});
+test("concurrent corrections cannot exceed the invoiced amount", async () => {
+  await enable();
+  const a = await sale([{ amount: 100 }], undefined, 10);
+  expect(a.totalCents).toBe(110);
+  await invoices(a.id);
+  const id = await refund(a.paymentId, 55);
+  await refund(a.paymentId, 55);
+  await t.db
+    .update(checkoutRefund)
+    .set({ updatedAt: new Date("2031-01-01") })
+    .where(eq(checkoutRefund.id, id));
+  let jobs: Promise<unknown> | undefined;
+  await t.db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('fiscal-chain',0))`);
+    jobs = Promise.all([
+      invoices(a.id),
+      issuePendingInvoices({ db: t.db, now: () => new Date("2026-03-02T12:00:00Z") }, 1),
+    ]);
+    for (let i = 0; i < 200; i++) {
+      const waiting = await t.db.execute(
+        sql`select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock'`,
+      );
+      if (waiting.length >= 2) return;
+      await Bun.sleep(10);
+    }
+    throw Error("missing lock");
+  });
+  await jobs;
+  const rows = await t.db.select({ total: fiscalInvoice.totalCents }).from(fiscalInvoice);
+  expect(rows.reduce((n, r) => n + r.total, 0)).toBe(0);
+});
+test("tip-only refunds leave room for later corrections in a batch of one", async () => {
+  await enable();
+  const a = await sale([{ amount: 100 }], undefined, 10);
+  await invoices(a.id);
+  await refund(a.paymentId, 100);
+  await invoices(a.id);
+  const extra = await refund(a.paymentId, 10);
+  const b = await sale([{ amount: 200 }]);
+  await invoices(b.id);
+  await refund(b.paymentId, 50);
+  await t.db
+    .update(checkoutRefund)
+    .set({ updatedAt: new Date("2025-01-01") })
+    .where(eq(checkoutRefund.id, extra));
+  const deps = { db: t.db, now: () => new Date("2026-03-02T12:00:00Z") };
+  const first = await issuePendingInvoices(deps, 1),
+    second = await issuePendingInvoices(deps, 1);
+  expect(first + second).toBe(1);
 });

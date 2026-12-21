@@ -21,7 +21,6 @@ export interface SendResult {
   messageId: string;
 }
 
-/** Worth retrying: network trouble, 4xx throttling, 5xx, SMTP 4xx. */
 export class TransientProviderError extends Error {
   override name = "TransientProviderError";
 }
@@ -31,12 +30,18 @@ export class PermanentProviderError extends Error {
   override name = "PermanentProviderError";
 }
 
+export class UnknownDeliveryError extends TransientProviderError {
+  override name = "UnknownDeliveryError";
+}
+
 export interface EmailProvider {
+  requiresDispatchMarker?: boolean;
   send(message: EmailMessage): Promise<SendResult>;
   close?(): Promise<void>;
 }
 
 export interface SmsProvider {
+  requiresDispatchMarker?: boolean;
   send(message: SmsMessage): Promise<SendResult>;
   close?(): Promise<void>;
 }

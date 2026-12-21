@@ -893,6 +893,45 @@ describe("authorization and envelope", () => {
 });
 
 describe("idempotency", () => {
+  test("a legacy applied receipt cannot confirm an unverifiable replay", async () => {
+    const m = createAppt();
+    await t.db.insert(syncMutation).values({
+      mutationId: m.mutationId,
+      deviceId: "legacy",
+      userId: owner.userId,
+      kind: m.kind,
+      status: "applied",
+    });
+    expect((await push(t, owner, [m])).body.results[0]).toMatchObject({
+      status: "rejected",
+      reason: "invalid",
+      replayed: false,
+    });
+    expect(await t.db.select().from(appointment)).toHaveLength(0);
+  });
+
+  test("a mutation id cannot acknowledge another appointment or operator", async () => {
+    const original = createAppt();
+    const changed = { ...createAppt({ startsAt: MONDAY_1400 }), mutationId: original.mutationId };
+    const otherOperator = { ...original, operatorStaffId: f.anaId };
+    const { body } = await push(t, owner, [original, changed, otherOperator, original]);
+    expect(body.results).toEqual([
+      expect.objectContaining({ status: "applied", replayed: false }),
+      expect.objectContaining({ status: "rejected", reason: "invalid", replayed: false }),
+      expect.objectContaining({ status: "rejected", reason: "invalid", replayed: false }),
+      expect.objectContaining({ status: "applied", replayed: true }),
+    ]);
+    expect(await t.db.select().from(appointment)).toHaveLength(1);
+  });
+
+  test("concurrent different mutations sharing an id only acknowledge the winning write", async () => {
+    const a = createAppt();
+    const b = { ...createAppt({ startsAt: MONDAY_1400 }), mutationId: a.mutationId };
+    const responses = await Promise.all([a, b].map((m) => push(t, owner, [m])));
+    expect(responses.map((r) => r.body.results[0]?.status).sort()).toEqual(["applied", "rejected"]);
+    expect(await t.db.select().from(appointment)).toHaveLength(1);
+  });
+
   test("replaying a mutation returns the stored result and never applies twice", async () => {
     const m = createAppt();
     const first = await push(t, owner, [m]);

@@ -296,16 +296,16 @@ export function createMarketingWorker(options: {
         }
         raw = target.email.trim();
       }
-      if (row.channel === "email") {
-        const fresh = await currentRecipient(row.clientId);
-        if (
-          fresh.client.email !== client.email ||
-          !fresh.permission?.email.enabled ||
-          fresh.permission.email.version !== permission.email.version
-        ) {
-          await finish(row, { status: "skipped", reason: "marketing_permission_withdrawn" });
-          return;
-        }
+      const fresh = await currentRecipient(row.clientId);
+      const contact = row.channel === "email" ? "email" : "phone";
+      const consent = fresh.permission?.[row.channel];
+      if (
+        fresh.client[contact] !== client[contact] ||
+        !consent?.enabled ||
+        consent.version !== permission[row.channel].version
+      ) {
+        await finish(row, { status: "skipped", reason: "marketing_permission_withdrawn" });
+        return;
       }
       const result =
         row.channel === "email"

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type SyncMutation,
   type SyncMutationResult,
@@ -21,9 +22,30 @@ async function readStored(db: Executor, mutationId: string): Promise<StoredRow |
   return row;
 }
 
-function toResult(row: StoredRow, principal: Principal, replayed: boolean): SyncMutationResult {
+function intentHash(mutation: SyncMutation): string {
+  const json = JSON.stringify(mutation, (_, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, value[key]]),
+        )
+      : value,
+  );
+  return createHash("sha256").update(json).digest("hex");
+}
+
+function toResult(
+  row: StoredRow,
+  principal: Principal,
+  requestHash: string | null,
+  replayed: boolean,
+): SyncMutationResult {
   // A mutation id is a capability: another user's stored result is never revealed.
-  if (row.userId !== principal.userId) {
+  if (
+    row.userId !== principal.userId ||
+    (row.status === "applied" && (!row.requestHash || row.requestHash !== requestHash))
+  ) {
     return {
       mutationId: row.mutationId,
       status: "rejected",
@@ -61,8 +83,9 @@ async function processOne(
 ): Promise<SyncMutationResult> {
   const { db } = ctx;
   const id = raw.mutationId;
+  const requestHash = parsed.success ? intentHash(parsed.data) : null;
   const existing = await readStored(db, id);
-  if (existing) return toResult(existing, principal, true);
+  if (existing) return toResult(existing, principal, requestHash, true);
 
   const kind = parsed.success
     ? parsed.data.kind
@@ -105,7 +128,9 @@ async function processOne(
           parsed.data,
           ctx,
         );
-        await changes.insert(syncMutation).values({ ...entry, status: "applied", result: {} });
+        await changes
+          .insert(syncMutation)
+          .values({ ...entry, requestHash, status: "applied", result: {} });
         // Run deferred constraints while a rejection can still roll back the changes alone.
         // Sync triggers can now fill applied_seq. The outer transaction takes no more write locks.
         await changes.execute(sql`set constraints all immediate`);
@@ -120,7 +145,7 @@ async function processOne(
 
   const stored = await readStored(db, id);
   if (!stored) throw new Error("Mutation ledger row missing after processing");
-  return toResult(stored, principal, !created);
+  return toResult(stored, principal, requestHash, !created);
 }
 
 function appointmentBasis(mutation: SyncMutation) {

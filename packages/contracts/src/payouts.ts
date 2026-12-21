@@ -92,6 +92,7 @@ export const settlementReconciliationSchema = z.object({
   notFound: z.number().int().nonnegative(),
   /** Sum of the amounts read from the file. */
   totalCents: z.number().int(),
+  missingTruncated: z.boolean().optional(),
   /** Online payments Citame recorded in the file's dates that the file does not list. */
   missing: z.array(
     z.object({

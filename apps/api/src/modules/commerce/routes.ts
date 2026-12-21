@@ -538,7 +538,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
       );
     })
     .post("/cash-sessions/:id/close", async (c) => {
-      const { countedCents, reviewedExpectedCents } = parseOrThrow(
+      const { countedCents, reviewedExpectedCents, reopenCount } = parseOrThrow(
         cashCloseSchema,
         await readJson(c),
       );
@@ -549,6 +549,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
           countedCents,
           c.get("principal"),
           reviewedExpectedCents,
+          reopenCount,
         ),
       );
     })

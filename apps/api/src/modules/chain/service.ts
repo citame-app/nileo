@@ -17,8 +17,8 @@ import {
   integrationScopeSchema,
   type PublicChain,
 } from "@sob/contracts";
-import { chainCentre, type Database, user } from "@sob/db";
-import { asc, count, eq } from "drizzle-orm";
+import { chainCentre, chainPayment, chainStockShipment, type Database, user } from "@sob/db";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { requireRole } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
@@ -172,11 +172,42 @@ export async function updateCentre(
 
 export async function removeCentre(deps: ChainDeps, principal: Principal, id: string) {
   requireRole(principal, "owner");
-  await requireCentre(deps.db, id);
-  await releaseChainCalendars(deps, id);
   await deps.db.transaction(async (tx) => {
-    const [row] = await tx.delete(chainCentre).where(eq(chainCentre.id, id)).returning();
+    const [row] = await tx
+      .select({ url: chainCentre.url })
+      .from(chainCentre)
+      .where(eq(chainCentre.id, id))
+      .for("update");
     if (!row) throw new DomainError("not_found", "Centre not found");
+    const [payment] = await tx
+      .select({ id: chainPayment.id })
+      .from(chainPayment)
+      .where(
+        and(
+          eq(chainPayment.centreId, id),
+          inArray(chainPayment.status, ["pending", "redeemed", "reversing"]),
+        ),
+      )
+      .limit(1);
+    if (payment)
+      throw new DomainError(
+        "invalid_state",
+        "This centre still has outstanding or refundable payments",
+      );
+    const [shipment] = await tx
+      .select({ id: chainStockShipment.id })
+      .from(chainStockShipment)
+      .where(
+        and(
+          eq(chainStockShipment.centreId, id),
+          inArray(chainStockShipment.status, ["pending", "sending", "failed"]),
+        ),
+      )
+      .limit(1);
+    if (shipment)
+      throw new DomainError("invalid_state", "This centre still has unresolved shipments");
+    await releaseChainCalendars(tx, id, deps.now());
+    await tx.delete(chainCentre).where(eq(chainCentre.id, id));
     await recordAudit(tx, {
       actorUserId: principal.userId,
       action: "chain.centre_removed",

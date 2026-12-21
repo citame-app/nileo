@@ -44,7 +44,7 @@ La tarjeta de la agenda indica «A domicilio · 30 min de trayecto en cada senti
 | GET | `/admin/home-visits/zones` | equipo |
 | POST, PUT, DELETE | `/admin/home-visits/zones[/:id]` | ajustes |
 | GET | `/availability?…&postcode=` | horas para una cita a domicilio |
-| POST | `/appointments` con `homeVisit: { address, postcode }` | como cualquier reserva |
+| POST | `/appointments` con `homeVisit: { address, postcode, zoneName, feeCents, travelMinutes }` | En línea se exige la cotización revisada. Si cambia, hay que volver a consultarla. El personal puede omitir los tres últimos campos. |
 
 La cita devuelve `homeVisit: { address, postcode, zoneName, feeCents, travelMinutes }`; `startsAt` y `endsAt` son la llegada y el final del servicio.
 

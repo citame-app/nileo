@@ -1163,6 +1163,20 @@
       "when": 1798200000000,
       "tag": "0166_review_auto_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1798300000000,
+      "tag": "0167_chain_cancellation",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1798400000000,
+      "tag": "0168_sync_intent",
+      "breakpoints": true
     }
   ]
 }

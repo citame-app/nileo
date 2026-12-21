@@ -13,6 +13,7 @@ import {
   marketingCampaign,
   marketingConsent,
   marketingDelivery,
+  salonSettings,
 } from "@sob/db";
 import { eq, sql } from "drizzle-orm";
 import {
@@ -743,4 +744,28 @@ test("tagged audiences are bound to the reviewed consent set", async () => {
       })
     ).status,
   ).toBe(409);
+});
+
+test("SMS opt-out during preparation prevents dispatch", async () => {
+  await allow("sms");
+  const campaign = await create({ channel: "optimized" });
+  await queue(campaign);
+  let running: Promise<number> | undefined;
+  await t.db.transaction(async (tx) => {
+    await tx.execute(sql`lock table ${salonSettings} in access exclusive mode`);
+    running = worker().runOnce();
+    for (let i = 0; i < 200; i++) {
+      const waiting = await t.db.execute(
+        sql`select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query ilike '%salon_settings%'`,
+      );
+      if (waiting.length) {
+        await allow("sms", false, 1);
+        return;
+      }
+      await Bun.sleep(10);
+    }
+    throw Error("Worker did not reach salon settings");
+  });
+  await running;
+  expect(sms.calls).toHaveLength(0);
 });

@@ -556,7 +556,7 @@ function OpenRegister(props: {
       return;
     }
     if (closing()) return;
-    const reviewed = props.session.expectedCents;
+    const { id, expectedCents: reviewed, reopenCount } = props.session;
     const gap = value - reviewed;
     // Busy from the confirmation on: a second tap cannot ask (and close) twice.
     closing.set(true);
@@ -581,7 +581,7 @@ function OpenRegister(props: {
     }
     failure.set(null);
     try {
-      const closed = await requireApi().commerce.closeCash(props.session.id, value, reviewed);
+      const closed = await requireApi().commerce.closeCash(id, value, reviewed, reopenCount);
       Haptics.notification("success");
       counted.set("");
       moneyChanged();

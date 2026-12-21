@@ -19,6 +19,7 @@ export const clientMergeReasonSchema = z.enum([
   "target_merged",
   "group_limit",
   "photo_limit",
+  "family_limit",
   "tag_limit",
 ]);
 export const clientMergeProfileSchema = z.object({

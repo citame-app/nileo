@@ -29,7 +29,7 @@ import { redeemHere, reverseHere } from "../modules/chain/redeem";
 import { centreHello, centreSummary } from "../modules/chain/service";
 import { issueSignInTicket } from "../modules/chain/sign-in";
 import { staffBusy } from "../modules/chain/staff-busy";
-import { getArrival, receiveArrival } from "../modules/chain/stock";
+import { cancelArrival, getArrival, receiveArrival } from "../modules/chain/stock";
 import { previewPeakSlot } from "../modules/peak-prices/service";
 import { listServices } from "../modules/services/service";
 import { getSalonSettings } from "../modules/settings/service";
@@ -122,6 +122,11 @@ export function integrationRoutes(deps: AppDeps) {
         const input = parseOrThrow(chainArrivalInputSchema, await readJson(c));
         return c.json(await receiveArrival(db, input, c.get("apiKey").id));
       },
+    )
+    .post("/chain/stock-arrivals/:id/cancel", scope("chain:stock"), async (c) =>
+      c.json(
+        await cancelArrival(db, parseOrThrow(idSchema, c.req.param("id")), c.get("apiKey").id),
+      ),
     )
     .get("/chain/stock-arrivals/:id", scope("chain:stock"), async (c) =>
       c.json(await getArrival(db, parseOrThrow(idSchema, c.req.param("id")))),

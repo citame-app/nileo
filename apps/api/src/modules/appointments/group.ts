@@ -1,14 +1,16 @@
+import { createHash } from "node:crypto";
 import type { GroupBookingRequest, GroupBookingResponse } from "@sob/contracts";
-import { appointment, clientProfile, type Database } from "@sob/db";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { appointment, auditLog, clientProfile, type Database } from "@sob/db";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { DomainError } from "../../errors";
+import type { Tx } from "../../tx";
 import { protectionView } from "../booking-protection/value";
 import { loadBookingPrices } from "./pricing";
 import { type Actor, createAppointment, loadSnapshots, toAppointment } from "./service";
 
 /** The appointments of a group booking, in booking order. */
-export async function loadGroupBooking(db: Database, groupBookingId: string) {
+export async function loadGroupBooking(db: Database | Tx, groupBookingId: string) {
   const joined = await db
     .select({ row: appointment, clientName: clientProfile.name })
     .from(appointment)
@@ -47,19 +49,39 @@ export async function createGroupBooking(
   actor: Actor,
   now: Date,
 ): Promise<GroupBookingResponse> {
-  const existing = await loadGroupBooking(db, request.id);
-  if (existing.length > 0) {
-    if (
-      existing.length !== request.guests.length ||
-      existing.some((a) => a.startsAt !== request.startsAt)
-    )
-      throw new DomainError(
-        "booking_intent_conflict",
-        "This group booking identifier already holds a different group",
-      );
-    return { groupBookingId: request.id, appointments: existing };
-  }
+  const groupId = request.id.toLowerCase();
+  const requestFingerprint = createHash("sha256")
+    .update(JSON.stringify({ ...request, id: groupId }))
+    .digest("hex");
   const appointments = await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`appointment-group:${groupId}`},0))`,
+    );
+    const [prior] = await tx
+      .select({ actor: auditLog.actorUserId, metadata: auditLog.metadata })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.entity, "appointment_group"),
+          eq(auditLog.entityId, groupId),
+          eq(auditLog.action, "appointment.group_create"),
+        ),
+      )
+      .limit(1);
+    const existing = await loadGroupBooking(tx, groupId);
+    if (prior || existing.length) {
+      if (
+        prior?.actor !== actor.userId ||
+        prior.metadata.requestFingerprint !== requestFingerprint ||
+        existing.length !== request.guests.length ||
+        existing.some((a) => Date.parse(a.startsAt) !== Date.parse(request.startsAt))
+      )
+        throw new DomainError(
+          "booking_intent_conflict",
+          "This group booking identifier already holds a different group",
+        );
+      return existing;
+    }
     const created = [];
     for (const guest of request.guests) {
       created.push(
@@ -85,8 +107,9 @@ export async function createGroupBooking(
       actorUserId: actor.userId,
       action: "appointment.group_create",
       entity: "appointment_group",
-      entityId: request.id,
+      entityId: groupId,
       metadata: {
+        requestFingerprint,
         startsAt: request.startsAt,
         appointmentIds: created.map((a) => a.id),
         guests: created.length,

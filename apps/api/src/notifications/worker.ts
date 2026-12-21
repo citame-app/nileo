@@ -13,10 +13,15 @@ import { resolveNotificationEmail } from "./email-delivery";
 import { type Metrics, processMetrics } from "./metrics";
 import { categoryOf, isEnabled, whatsappNumber } from "./preferences";
 import type { Providers } from "./providers";
-import { PermanentProviderError, TransientProviderError } from "./providers/types";
+import {
+  PermanentProviderError,
+  TransientProviderError,
+  UnknownDeliveryError,
+} from "./providers/types";
 import {
   backoffMs,
   claimDue,
+  DELIVERY_UNKNOWN,
   finishClaim,
   type ReminderRow,
   releaseUnstartedReminders,
@@ -235,7 +240,12 @@ export function createNotificationWorker(options: WorkerOptions): NotificationWo
       );
     };
     let clearWhatsAppDispatch = false;
+    let marked = false;
     try {
+      if (row.lastError === DELIVERY_UNKNOWN) {
+        await finish({ status: "failed", error: DELIVERY_UNKNOWN });
+        return;
+      }
       if (row.whatsappDispatchAt) {
         await finish({ status: "failed", error: WHATSAPP_DELIVERY_UNKNOWN });
         return;
@@ -258,8 +268,16 @@ export function createNotificationWorker(options: WorkerOptions): NotificationWo
           return;
         }
         // A reschedule or cancellation may have withdrawn this job during preparation.
-        const [owned] = await db.select({ id: reminder.id }).from(reminder).where(claim());
+        const provider = prepared.channel === "email" ? email : providers.sms;
+        const [owned] = provider?.requiresDispatchMarker
+          ? await db
+              .update(reminder)
+              .set({ lastError: DELIVERY_UNKNOWN })
+              .where(claim())
+              .returning({ id: reminder.id })
+          : await db.select({ id: reminder.id }).from(reminder).where(claim());
         if (!owned) return;
+        marked = provider?.requiresDispatchMarker === true;
       }
       let result: { messageId: string };
       if (prepared.channel === "email") {
@@ -371,12 +389,17 @@ export function createNotificationWorker(options: WorkerOptions): NotificationWo
       }
     } catch (error) {
       const permanent = error instanceof PermanentProviderError;
-      const message =
-        permanent || error instanceof TransientProviderError
+      const unknown =
+        marked &&
+        !permanent &&
+        (error instanceof UnknownDeliveryError || !(error instanceof TransientProviderError));
+      const message = unknown
+        ? DELIVERY_UNKNOWN
+        : permanent || error instanceof TransientProviderError
           ? error.message
           : "notification_attempt_failed";
       metrics.inc("errors");
-      if (permanent || row.attempts >= config.maxAttempts) {
+      if (unknown || permanent || row.attempts >= config.maxAttempts) {
         metrics.inc("dead_lettered");
         log({ level: "error", msg: "dead-lettered", permanent, error: message, ...base });
         await finish({ status: "failed", error: message, clearWhatsAppDispatch });

@@ -47,6 +47,8 @@ export const clientMergeEn = {
     "The source was already merged. Open its current surviving profile.",
   "merge.reason.target_merged":
     "The destination was already merged. Open its current surviving profile.",
+  "merge.reason.family_limit":
+    "Archive inactive family members before merging. The combined household can have up to 20 people.",
   "merge.reason.group_limit": "The combined identity would exceed twenty profiles.",
   "merge.reason.photo_limit":
     "The combined identity exceeds twenty private photos. Review the original photos first.",
@@ -100,6 +102,8 @@ export const clientMergeEs: Record<keyof typeof clientMergeEn, string> = {
     "La ficha con cuenta de acceso debe conservarse. Elige la otra dirección; aquí no se pueden unir dos cuentas de acceso.",
   "merge.reason.source_merged": "El origen ya se ha unido. Abre su ficha conservada actual.",
   "merge.reason.target_merged": "El destino ya se ha unido. Abre su ficha conservada actual.",
+  "merge.reason.family_limit":
+    "Archiva a los familiares inactivos antes de unir las fichas. El límite conjunto es de 20 personas.",
   "merge.reason.group_limit": "La identidad resultante superaría veinte fichas.",
   "merge.reason.photo_limit":
     "La identidad resultante supera veinte fotos privadas. Revisa primero las fotos originales.",
