@@ -174,6 +174,8 @@ export const whatsappConnection = pgTable("whatsapp_connection", {
   coexistence: boolean().notNull(),
   encryptedToken: text().notNull(),
   expiresAt: timestamptz(),
-  rules: jsonb().notNull().default(sql`'[]'::jsonb`),
+  rules: jsonb()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
   updatedAt: updatedAt(),
 });

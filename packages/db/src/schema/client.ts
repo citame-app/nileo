@@ -31,7 +31,10 @@ export const clientProfile = pgTable(
       .notNull()
       .default(sql`'{}'::jsonb`),
     detailsVersion: integer().notNull().default(1),
-    tags: text().array().notNull().default(sql`'{}'::text[]`),
+    tags: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     bookingAccess: text().notNull().default("normal"),
     bookingAccessReason: text(),
     controlsVersion: integer().notNull().default(1),

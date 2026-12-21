@@ -9,8 +9,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "biome check .",
-    "test": "bun test"
+    "lint": "bun lint --no-script '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**' && bun fmt --no-script --print-width=100 --check '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**'",
+    "test": "bun test",
+    "format": "bun fmt --no-script --print-width=100 '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**'"
   },
   "dependencies": {
     "@sob/contracts": "workspace:*",

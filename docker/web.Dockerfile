@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.4-slim AS base
+FROM oven/bun:1.5.0-slim AS base
 WORKDIR /app
 
 # Prune the monorepo down to @sob/web and its workspace dependencies (@sob/api-client, @sob/contracts).

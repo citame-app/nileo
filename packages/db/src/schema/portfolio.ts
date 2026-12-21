@@ -41,7 +41,9 @@ export const portfolioPhoto = pgTable(
   },
   (t) => [
     unique("portfolio_actor_key_unique").on(t.createdBy, t.idempotencyKey),
-    index("portfolio_public_id_idx").on(t.status, t.id).where(sql`${t.deletedAt} is null`),
+    index("portfolio_public_id_idx")
+      .on(t.status, t.id)
+      .where(sql`${t.deletedAt} is null`),
     check(
       "portfolio_photo_valid",
       sql`${t.version}>0 and ${t.status} in ('draft','published') and ${t.width} between 1 and 1024 and ${t.height} between 1 and 1024 and ${t.bytes} between 1 and 262144 and ${t.requestFingerprint} ~ '^[a-f0-9]{64}$' and ((${t.deletedAt} is null and ${t.image} is not null and octet_length(${t.image})=${t.bytes} and ${t.caption} is not null and length(btrim(${t.caption})) between 1 and 300 and ${t.alt} is not null and length(btrim(${t.alt})) between 1 and 300) or (${t.deletedAt} is not null and ${t.image} is null and ${t.caption} is null and ${t.alt} is null and ${t.serviceId} is null and ${t.serviceName} is null and ${t.status}='draft')) and (${t.status}<>'published' or (${t.publicationVersion}='public-portfolio-v1' and ${t.publicationVersion} is not null and ${t.publishedAt} is not null))`,

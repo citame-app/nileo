@@ -19,7 +19,7 @@ const DURATION_MS = Number(process.env.DURATION ?? 60) * 1000;
 const DAYS = Number(process.env.DAYS ?? 10);
 const RUN = Date.now().toString(36);
 
-// biome-ignore lint/suspicious/noExplicitAny: answers from many endpoints, read field by field.
+// answers from many endpoints, read field by field.
 type Loose = any;
 type Session = { cookie: string; role: "owner" | "client"; email: string };
 type Known = {

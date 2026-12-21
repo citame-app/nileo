@@ -224,13 +224,23 @@ SITE_ADDRESS=salon.example docker compose -f compose.prod.yaml --profile tls up 
 
 See [docs/operations.md](docs/operations.md).
 
+## Native executables
+
+With Bun 1.5.0, run `bun run build:aot` from the repository root. This produces
+`.release/aot/nileo-api` and `.release/aot/nileo-worker` for the current host.
+Both include the migration files used to verify the database. Run migrations
+separately before starting either executable. Pass configuration through the
+environment. The binaries use experimental AOT compilation with `--trim`.
+The Docker deployment keeps the standard runtime until the compiled services
+have been tested with each production integration and its native libraries.
+
 ## Common commands
 
 ```sh
 bun check           # typecheck + lint (format included) across workspaces, via Turborepo
 bun run typecheck   # tsc across workspaces
-bun run lint        # Biome: lint, format and import order, without writing
-bun fmt             # Biome: apply formatting and safe fixes (never touches docs/)
+bun run lint        # Bun lint and formatting checks
+bun fmt             # Format workspace source files with Bun
 bun run test        # bun test; integration tests need the compose postgres and valkey
 bun run db:generate # drizzle-kit: generate a migration from schema changes
 bun run bootstrap:owner   # idempotent first owner from OWNER_EMAIL / OWNER_PASSWORD

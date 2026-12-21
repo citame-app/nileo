@@ -132,7 +132,7 @@ export function HoursEditor({ staffId, editable }: { staffId: string; editable: 
                         day.map((r, i) => (i === index ? { ...r, ...patch } : r)),
                       );
                     return (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: ranges have no identity of their own
+                      // ranges have no identity of their own
                       <div key={index}>
                         <div className="flex flex-wrap items-center gap-2">
                           <Input

@@ -30,7 +30,7 @@ export function CancellationFees({ onCharged }: { onCharged: (checkoutId: string
       ) : fees.isError ? (
         <ErrorState error={fees.error} onRetry={() => void fees.refetch()} />
       ) : fees.data.fees.length ? (
-        // biome-ignore lint/a11y/noRedundantRoles: preserves list semantics in Safari when CSS hides markers.
+        // preserves list semantics in Safari when CSS hides markers.
         <ul className="pos-due-list" role="list">
           {fees.data.fees.map((fee) => (
             <li key={fee.id}>

@@ -225,8 +225,8 @@ function AppointmentDraft({
   const selectedCombo = activeCombinations.find((row) => row.id === combinationId);
   const selectionChanged = Boolean(
     selectedCombo &&
-      (selectedCombo.serviceIds.length !== values.serviceIds.length ||
-        selectedCombo.serviceIds.some((id, index) => id !== values.serviceIds[index])),
+    (selectedCombo.serviceIds.length !== values.serviceIds.length ||
+      selectedCombo.serviceIds.some((id, index) => id !== values.serviceIds[index])),
   );
   const applicableStaff = selectedCombo?.fixedTerms
     ? activeStaff.filter((member) => selectedCombo.fixedTerms?.staffIds.includes(member.id))
@@ -396,13 +396,11 @@ function AppointmentDraft({
       onOpenChange(false);
     },
     onError: (error, { draft }) => {
-      if (
-        !(
-          error instanceof NetworkError ||
-          error instanceof ResponseShapeError ||
-          (error instanceof ApiError && error.status >= 500)
-        )
-      ) {
+      if (!(
+        error instanceof NetworkError ||
+        error instanceof ResponseShapeError ||
+        (error instanceof ApiError && error.status >= 500)
+      )) {
         requests.current.delete(draft);
       }
       if (error instanceof ApiError && error.code === "peak_price_changed") {

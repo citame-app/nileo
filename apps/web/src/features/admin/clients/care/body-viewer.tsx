@@ -384,7 +384,7 @@ export default function BodyViewer({
   }, [marks, selectedId, status]);
 
   // Turn to face the selected note, only when the selection changes.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: marks and turnTo change every render
+  // marks and turnTo change every render
   useEffect(() => {
     const s = state.current;
     const mark = marks.find((item) => item.id === selectedId);
@@ -456,7 +456,7 @@ export default function BodyViewer({
         role="application"
         aria-roledescription={t("care.viewer.role")}
         aria-label={t("care.viewer.label")}
-        // biome-ignore lint/a11y/noNoninteractiveTabindex: the viewer handles arrow keys and zoom
+        // the viewer handles arrow keys and zoom
         tabIndex={0}
         onKeyDown={onKeyDown}
         className={cn(

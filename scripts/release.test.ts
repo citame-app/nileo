@@ -257,12 +257,12 @@ test("publication requires CI and a successful desktop artifact build", () => {
     return [...seen];
   };
   expect(workflow.jobs.checks?.uses).toBe("./.github/workflows/ci.yml");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+  // literal GitHub Actions expression.
   expect(workflow.jobs.checks?.with?.ref).toBe("${{ needs.meta.outputs.revision }}");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+  // literal GitHub Actions expression.
   expect(workflow.jobs.meta?.outputs?.revision).toBe("${{ steps.v.outputs.revision }}");
   expect(workflow.concurrency).toEqual({
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+    // literal GitHub Actions expression.
     group: "release-${{ github.event.inputs.tag || github.ref_name }}",
     "cancel-in-progress": false,
   });
@@ -270,7 +270,7 @@ test("publication requires CI and a successful desktop artifact build", () => {
     const checkout = workflow.jobs[job]?.steps?.find((step) =>
       step.uses?.startsWith("actions/checkout@"),
     );
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+    // literal GitHub Actions expression.
     expect(checkout?.with?.ref).toBe("${{ needs.meta.outputs.revision }}");
   }
   expect(Object.hasOwn(ci.on, "workflow_call")).toBe(true);

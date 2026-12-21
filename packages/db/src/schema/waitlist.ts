@@ -153,7 +153,9 @@ export const waitlistOffer = pgTable(
     uniqueIndex("waitlist_offer_active_entry_unique")
       .on(t.entryId)
       .where(sql`${t.state}='offered'`),
-    index("waitlist_offer_expiry_idx").on(t.expiresAt).where(sql`${t.state}='offered'`),
+    index("waitlist_offer_expiry_idx")
+      .on(t.expiresAt)
+      .where(sql`${t.state}='offered'`),
     index("waitlist_offer_staff_time_idx").on(t.staffId, t.startsAt),
     check(
       "waitlist_offer_valid",

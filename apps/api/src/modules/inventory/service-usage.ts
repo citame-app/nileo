@@ -287,8 +287,7 @@ async function refundableFractions(tx: Tx, ids: string[], appointmentId: string)
       ),
     )
     .where(inArray(usage.productId, ids))
-    .groupBy(usage.productId)
-    .having(sql`
+    .groupBy(usage.productId).having(sql`
       sum(${usage.deducted} - greatest(${whole}, ${returned})) >
       floor(sum(case when ${usage.reversedAt} is null and ${usage.appointmentId} <> ${appointmentId}
         then mod(${usage.quantity}, 1) else 0 end))

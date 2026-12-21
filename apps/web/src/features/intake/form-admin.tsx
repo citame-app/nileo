@@ -74,7 +74,7 @@ export function IntakeAdmin({ onDirtyChange }: { onDirtyChange?: (dirty: boolean
     Boolean(draft) && (!current || JSON.stringify(draft) !== JSON.stringify(current.draft));
   const newerVersion = Boolean(
     current &&
-      forms.data?.forms.some((form) => form.id === current.id && form.version > current.version),
+    forms.data?.forms.some((form) => form.id === current.id && form.version > current.version),
   );
   const save = useMutation({
     mutationFn: () => {

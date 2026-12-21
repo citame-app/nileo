@@ -226,14 +226,14 @@ function PhotoForm({
       }).success && dirty
     : Boolean(
         base64 &&
-          permission &&
-          clientPhotoUploadSchema.safeParse({
-            caption,
-            capturedOn: capturedOn || undefined,
-            imageBase64: base64,
-            permissionConfirmed: permission,
-            idempotencyKey: "00000000-0000-4000-8000-000000000000",
-          }).success,
+        permission &&
+        clientPhotoUploadSchema.safeParse({
+          caption,
+          capturedOn: capturedOn || undefined,
+          imageBase64: base64,
+          permissionConfirmed: permission,
+          idempotencyKey: "00000000-0000-4000-8000-000000000000",
+        }).success,
       );
   async function chooseFile(file: File) {
     setReading(true);

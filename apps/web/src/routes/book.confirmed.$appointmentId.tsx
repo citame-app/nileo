@@ -226,7 +226,7 @@ function ConfirmedView({
           <ul className="mt-5 divide-y divide-line border-t border-line">
             {appointment.services.map((service, index) => (
               <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: a static list; a service can repeat
+                // a static list; a service can repeat
                 key={`${service.name}-${index}`}
                 className="flex justify-between gap-3 py-2.5"
               >

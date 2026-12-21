@@ -143,7 +143,9 @@ export const cancellationFee = pgTable(
       "cancellation_fee_status_valid",
       sql`(${t.status} = 'pending' and ${t.waivedAt} is null) or (${t.status} = 'waived' and ${t.waivedAt} is not null and length(${t.waiverReason}) between 3 and 300)`,
     ),
-    index("cancellation_fee_pending_idx").on(t.createdAt).where(sql`${t.status} = 'pending'`),
+    index("cancellation_fee_pending_idx")
+      .on(t.createdAt)
+      .where(sql`${t.status} = 'pending'`),
     index("cancellation_fee_client_idx").on(t.clientId),
     uniqueIndex("cancellation_fee_checkout_unique")
       .on(t.checkoutId)

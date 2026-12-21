@@ -57,5 +57,5 @@ if (import.meta.main) {
     await writeFile(path, adaptComponent(await readFile(path, "utf8")));
     console.log(`added ${name}`);
   }
-  await $`bunx biome check --write ${ui}`.cwd(root).quiet().nothrow();
+  await $`bun fmt --no-script --print-width=100 ${ui}`.cwd(root).quiet().nothrow();
 }

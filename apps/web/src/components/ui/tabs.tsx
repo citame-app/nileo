@@ -23,7 +23,7 @@ export function Tabs({
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const labels = items.map((item) => item.label).join("\u0000");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: translations can resize tabs while the active value stays the same
+  // translations can resize tabs while the active value stays the same
   useEffect(() => {
     const list = listRef.current;
     const activeTab = list?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');

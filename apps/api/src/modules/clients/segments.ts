@@ -175,7 +175,10 @@ export async function filteredClientIds(
       .where(where)
       .orderBy(asc(sql`lower(${clientProfile.name})`), asc(clientProfile.id))
       .limit(CLIENT_SELECTION_MAX),
-    db.select({ n: sql<number>`count(*)::int` }).from(clientProfile).where(where),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(clientProfile)
+      .where(where),
   ]);
   return { ids: rows.map((row) => row.id), total: Number(total?.n ?? 0) };
 }

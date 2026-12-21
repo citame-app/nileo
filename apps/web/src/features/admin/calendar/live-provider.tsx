@@ -285,7 +285,7 @@ function AppointmentNotice({ notice, onDismiss }: { notice: Notice; onDismiss: (
 function useAutoDismiss(paused: boolean, onDismiss: () => void, key: string) {
   const dismiss = useRef(onDismiss);
   dismiss.current = onDismiss;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new key restarts the timer.
+  // a new key restarts the timer.
   useEffect(() => {
     if (paused) return;
     const timer = setTimeout(() => dismiss.current(), NOTICE_TIMEOUT_MS);

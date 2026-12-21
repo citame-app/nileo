@@ -52,7 +52,9 @@ export const clientBodyMark = pgTable(
     deletedAt: deletedAt(),
   },
   (t) => [
-    index("client_body_mark_active_client_idx").on(t.clientId).where(sql`${t.deletedAt} is null`),
+    index("client_body_mark_active_client_idx")
+      .on(t.clientId)
+      .where(sql`${t.deletedAt} is null`),
   ],
 );
 

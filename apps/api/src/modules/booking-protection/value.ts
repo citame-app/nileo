@@ -167,8 +167,8 @@ export async function createProtection(
   const trusted = policy.trustedExempt && (await isTrustedClient(tx, policy, client));
   const explicitWaiver = Boolean(
     request.protectionWaiverReason &&
-      caller &&
-      permissionsFor(caller.role, staff?.accessPreset).refunds,
+    caller &&
+    permissionsFor(caller.role, staff?.accessPreset).refunds,
   );
   if (request.protectionWaiverReason && !explicitWaiver)
     throw new DomainError("forbidden", "Only managers may waive a booking deposit");

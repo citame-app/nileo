@@ -12,11 +12,11 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "typecheck": "turbo run typecheck",
-    "lint": "turbo run lint",
-    "check": "turbo run typecheck lint",
+    "lint": "turbo run lint && bun lint --no-script scripts && bun fmt --no-script --print-width=100 --check scripts/*.ts",
+    "check": "turbo run typecheck && bun run lint",
     "test": "turbo run test",
-    "format": "turbo run format",
-    "fmt": "turbo run format",
+    "format": "turbo run format && bun fmt --no-script --print-width=100 scripts/*.ts",
+    "fmt": "bun run format",
     "db:generate": "turbo run db:generate",
     "db:migrate": "turbo run db:migrate",
     "db:seed": "turbo run db:seed",
@@ -32,13 +32,13 @@
     "backup": "bash scripts/backup.sh",
     "release:check": "bun scripts/release.ts validate",
     "test:ui": "bun run --cwd apps/web e2e:ui",
-    "test:ui:production": "bun run --cwd apps/web e2e:ui:production"
+    "test:ui:production": "bun run --cwd apps/web e2e:ui:production",
+    "build:aot": "bun compile --trim --asset packages/db/drizzle apps/api/src/index.ts --outfile .release/aot/nileo-api && bun compile --trim --asset packages/db/drizzle apps/api/src/worker.ts --outfile .release/aot/nileo-worker"
   },
   "overrides": {
     "esbuild": "0.28.2"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
     "turbo": "2.11.17",
     "typescript": "7.1.2"
   }

@@ -28,13 +28,13 @@ export async function needsCardMandate(
     .where(eq(checkoutLine.checkoutId, sale.id));
   return Boolean(
     row &&
-      row.contract.clientId === p.clientId &&
-      row.contract.kind === "membership" &&
-      row.contract.renewalMode === "automatic" &&
-      !row.contract.cancelAtPeriodEnd &&
-      row.contract.consent &&
-      row.period.priceCents === amountCents &&
-      sale.totalCents === amountCents,
+    row.contract.clientId === p.clientId &&
+    row.contract.kind === "membership" &&
+    row.contract.renewalMode === "automatic" &&
+    !row.contract.cancelAtPeriodEnd &&
+    row.contract.consent &&
+    row.period.priceCents === amountCents &&
+    sale.totalCents === amountCents,
   );
 }
 export async function storeCardMandate(

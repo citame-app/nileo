@@ -353,7 +353,7 @@ export function GlobalSearch({
   };
 
   // A new query starts again from the first result.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: query is the trigger, not a value read
+  // query is the trigger, not a value read
   useEffect(() => setSelectedKey(undefined), [query]);
   useEffect(() => {
     if (!open) return;
@@ -427,7 +427,7 @@ export function GlobalSearch({
               className="flex max-h-[min(60dvh,32rem)] flex-col gap-4 overflow-y-auto"
             >
               {groups.map((group) => (
-                // biome-ignore lint/a11y/useSemanticElements: an ARIA listbox group, not a fieldset
+                // an ARIA listbox group, not a fieldset
                 <div
                   key={group.id}
                   role="group"

@@ -34,6 +34,8 @@ export const staffReservation = pgTable(
     uniqueIndex("staff_reservation_offer_position")
       .on(t.offerId, t.position)
       .where(sql`${t.offerId} is not null`),
-    index("staff_reservation_calendar_idx").on(t.staffId, t.startsAt).where(sql`${t.active}`),
+    index("staff_reservation_calendar_idx")
+      .on(t.staffId, t.startsAt)
+      .where(sql`${t.active}`),
   ],
 );

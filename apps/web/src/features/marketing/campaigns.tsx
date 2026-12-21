@@ -511,7 +511,7 @@ function CampaignComparison({
       ) : (
         <section
           aria-label={t("marketing.comparisonMetrics")}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: The scroll region needs keyboard access.
+          // The scroll region needs keyboard access.
           tabIndex={0}
           className="max-w-full overflow-auto rounded-lg border border-line focus-visible:outline"
         >
@@ -954,9 +954,9 @@ function CampaignEditor({
                     segment={draft.audience.filter?.segment}
                     lockedFilter={Boolean(
                       draft.audience.filter &&
-                        Object.keys(draft.audience.filter).some(
-                          (key) => key !== "segment" && key !== "lapsedDays",
-                        ),
+                      Object.keys(draft.audience.filter).some(
+                        (key) => key !== "segment" && key !== "lapsedDays",
+                      ),
                     )}
                     tags={tags}
                     onSegmentChange={(segment) => {

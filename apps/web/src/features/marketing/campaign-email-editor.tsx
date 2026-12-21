@@ -463,7 +463,7 @@ export function CampaignEmailPreview({
       )}
       {layout.heading && <h4 className="text-xl font-semibold">{previewText(layout.heading)}</h4>}
       {layout.blocks.map((block, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: This static preview has no state or focusable controls.
+        // This static preview has no state or focusable controls.
         <div key={index}>
           {block.kind === "heading" ? (
             <h5 className="font-semibold">{previewText(block.text)}</h5>

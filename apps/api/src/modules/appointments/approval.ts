@@ -56,7 +56,10 @@ export async function listPendingApprovals(
       .where(where)
       .orderBy(asc(appointment.startsAt), asc(appointment.id))
       .limit(PENDING_LIST_LIMIT),
-    db.select({ total: sql<number>`count(*)::int` }).from(appointment).where(where),
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(appointment)
+      .where(where),
   ]);
   const ids = rows.map((r) => r.row.id);
   const names = ids.length
@@ -71,22 +74,20 @@ export async function listPendingApprovals(
         .orderBy(asc(appointmentService.position))
     : [];
   return {
-    entries: rows.map(
-      ({ row, clientName, staffName }): PendingApproval => ({
-        id: row.id,
-        version: row.version,
-        staffId: row.staffId,
-        staffName,
-        clientId: row.clientId,
-        clientName: row.attendeeName ? `${row.attendeeName} (${clientName})` : clientName,
-        startsAt: row.startsAt.toISOString(),
-        endsAt: row.endsAt.toISOString(),
-        serviceNames: names.filter((n) => n.appointmentId === row.id).map((n) => n.name),
-        customerComment: row.customerComment,
-        expiresAt: row.approvalExpiresAt?.toISOString() ?? null,
-        createdAt: row.createdAt.toISOString(),
-      }),
-    ),
+    entries: rows.map(({ row, clientName, staffName }): PendingApproval => ({
+      id: row.id,
+      version: row.version,
+      staffId: row.staffId,
+      staffName,
+      clientId: row.clientId,
+      clientName: row.attendeeName ? `${row.attendeeName} (${clientName})` : clientName,
+      startsAt: row.startsAt.toISOString(),
+      endsAt: row.endsAt.toISOString(),
+      serviceNames: names.filter((n) => n.appointmentId === row.id).map((n) => n.name),
+      customerComment: row.customerComment,
+      expiresAt: row.approvalExpiresAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+    })),
     total: totals?.total ?? 0,
   };
 }

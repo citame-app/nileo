@@ -111,7 +111,7 @@ export function SlotPicker({
             className="grid grid-cols-3 gap-2 sm:grid-cols-4"
           >
             {Array.from({ length: 8 }, (_, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+              // static placeholders
               <Skeleton key={i} className="h-11" />
             ))}
           </div>

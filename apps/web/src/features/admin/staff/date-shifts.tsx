@@ -254,7 +254,7 @@ export function DateShiftEditor({
                   ) : (
                     <div className="space-y-3">
                       {ranges.map((range, index) => (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: controlled positional ranges have no independent child state
+                        // controlled positional ranges have no independent child state
                         <div key={index}>
                           <div className="flex flex-wrap items-end gap-3">
                             <TextField

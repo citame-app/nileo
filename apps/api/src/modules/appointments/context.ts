@@ -311,11 +311,11 @@ function sameSourceAnnotations(
 ) {
   return Boolean(
     a &&
-      a.source === "booksy" &&
-      a.sourceRef === b.sourceRef &&
-      a.requestedStaffId === b.requestedStaffId &&
-      a.internalNote === b.internalNote &&
-      a.customerComment === b.customerComment,
+    a.source === "booksy" &&
+    a.sourceRef === b.sourceRef &&
+    a.requestedStaffId === b.requestedStaffId &&
+    a.internalNote === b.internalNote &&
+    a.customerComment === b.customerComment,
   );
 }
 function sameContext(

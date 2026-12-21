@@ -50,7 +50,7 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       # Fresh database: applies generated and hand-written migrations, then the sample seed.
       # Integration tests create and migrate their own sob_test_* databases on the same server.
@@ -67,6 +67,7 @@ jobs:
           OWNER_PASSWORD: ci-only-owner-password
       # Keep the browser unit suite and PostgreSQL integration tests from competing on this runner.
       - run: bunx turbo run typecheck lint test build --concurrency=1
+      - run: bun run build:aot
       # Backup and restore round trip (real pg_dump/pg_restore through the postgres container).
       - run: PG_MODE=docker PG_CONTAINER="$(docker ps -q --filter ancestor=postgres:18-alpine)" bun run test:scripts
       - name: Rust toolchain for production integration tests
@@ -128,7 +129,7 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - run: |
           bun run db:migrate
@@ -288,7 +289,7 @@ jobs:
       # Headless sync tests against the real API, Postgres and Valkey (no server mocks).
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - run: |
           bun run db:migrate

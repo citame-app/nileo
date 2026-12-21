@@ -144,8 +144,7 @@ function RootDocument({ children }: { children: ReactNode }) {
   const pathname = useRenderedPathname();
   const inAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
   const state = useRouterState({ select: (s) => s.matches[0]?.context }) as
-    | { locale?: Locale; theme?: "light" | "dark"; themeId?: string }
-    | undefined;
+    { locale?: Locale; theme?: "light" | "dark"; themeId?: string } | undefined;
   const appearance = skinOf(state?.themeId, state?.theme);
   return (
     <html
@@ -235,7 +234,7 @@ function Chrome({
 
   // Move focus to the page content after client-side navigations so keyboard and screen reader
   // users land on the new page instead of being left on the link they activated.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the pathname is the trigger
+  // the pathname is the trigger
   useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false;

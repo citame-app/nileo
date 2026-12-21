@@ -61,10 +61,10 @@ export type ClientFilter = z.infer<typeof clientFilterSchema>;
 export function clientFilterHasBookings(filter: ClientFilter) {
   return Boolean(
     filter.bookedFrom ||
-      filter.bookedTo ||
-      filter.serviceId ||
-      filter.staffId ||
-      filter.appointmentStatus,
+    filter.bookedTo ||
+    filter.serviceId ||
+    filter.staffId ||
+    filter.appointmentStatus,
   );
 }
 

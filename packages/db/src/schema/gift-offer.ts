@@ -14,7 +14,10 @@ export const giftOffer = pgTable(
     amountCents: integer().notNull(),
     priceCents: integer().notNull(),
     validityDays: integer(),
-    eligibleServiceIds: uuid().array().notNull().default(sql`'{}'::uuid[]`),
+    eligibleServiceIds: uuid()
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
     published: boolean().notNull().default(false),
     catalogueReview: text().notNull().default(""),
     version: integer().notNull().default(1),

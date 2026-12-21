@@ -433,7 +433,7 @@ export function ReportsView({
         <div role="status" aria-label={t("admin.loading")} className="space-y-4">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {Array.from({ length: 4 }, (_, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+              // static placeholders
               <Skeleton key={i} className="h-24" />
             ))}
           </div>
@@ -446,7 +446,7 @@ export function ReportsView({
 
       {report && !problem && (
         <>
-          {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of figures, not a form fieldset */}
+          {/* a labelled group of figures, not a form fieldset */}
           <div id="report-kpis" role="group" aria-label={t("reports.tiles")}>
             {/* The main figures first and larger; the rest in a compact row. */}
             <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">

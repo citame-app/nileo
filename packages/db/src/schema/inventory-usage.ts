@@ -106,7 +106,9 @@ export const stockLot = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    index("stock_lot_product_idx").on(t.productId, t.expiresOn).where(sql`${t.quantity} > 0`),
+    index("stock_lot_product_idx")
+      .on(t.productId, t.expiresOn)
+      .where(sql`${t.quantity} > 0`),
     index("stock_lot_expiry_idx")
       .on(t.expiresOn)
       .where(sql`${t.quantity} > 0 and ${t.expiresOn} is not null`),

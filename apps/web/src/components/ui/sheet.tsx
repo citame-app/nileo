@@ -91,7 +91,7 @@ export function Sheet({
             </header>
             <section
               aria-label={title}
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll region needs keyboard focus for Page Down and arrow navigation
+              // a scroll region needs keyboard focus for Page Down and arrow navigation
               tabIndex={0}
               className="min-h-0 flex-1 overflow-y-auto px-5 py-5"
             >

@@ -27,7 +27,9 @@ export const staffTimeEntry = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex("staff_time_entry_one_open").on(t.staffId).where(sql`${t.endedAt} is null`),
+    uniqueIndex("staff_time_entry_one_open")
+      .on(t.staffId)
+      .where(sql`${t.endedAt} is null`),
     index("staff_time_entry_started_idx").on(t.startedAt, t.id),
     check("staff_time_entry_source_valid", sql`${t.source} in ('web', 'desktop', 'app', 'manual')`),
   ],

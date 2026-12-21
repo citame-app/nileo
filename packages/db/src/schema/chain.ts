@@ -17,7 +17,10 @@ export const chainCentre = pgTable(
     sealedKey: text().notNull(),
     keyPrefix: text().notNull(),
     /** Permissions the other centre gave this key, as it last reported them. */
-    scopes: text().array().notNull().default(sql`'{}'::text[]`),
+    scopes: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     /** Public address of the other centre, from its business profile. */
     address: text(),
     /** Whether the public booking page offers this centre too. */

@@ -78,7 +78,7 @@ export function ChainReport({
         ) : (
           data && (
             <>
-              {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of figures, not a form fieldset */}
+              {/* a labelled group of figures, not a form fieldset */}
               <div role="group" aria-label={t("chain.total")}>
                 <p className="mb-2 text-sm text-muted">
                   {t("chain.totalHint", {

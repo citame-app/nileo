@@ -45,7 +45,7 @@ export function Conversation({
     onSuccess: () => void client.invalidateQueries({ queryKey: ["messages"] }),
   });
   const unread = query.data?.unread ?? 0;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read only when new messages arrive.
+  // read only when new messages arrive.
   useEffect(() => {
     if (unread > 0 && !read.isPending) read.mutate();
   }, [unread]);
@@ -60,7 +60,7 @@ export function Conversation({
   });
   const end = useRef<HTMLLIElement>(null);
   const count = query.data?.messages.length ?? 0;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the list grows.
+  // scroll when the list grows.
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: "end" });
   }, [count]);

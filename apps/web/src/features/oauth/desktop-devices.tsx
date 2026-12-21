@@ -48,7 +48,7 @@ export function DesktopDevices({ userId }: { userId: string }) {
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
       {query.data?.devices.length === 0 && <p className="text-sm">{t("desktop.devices.empty")}</p>}
       {!!query.data?.devices.length && (
-        // biome-ignore lint/a11y/noRedundantRoles: preserves list semantics in Safari when CSS hides markers.
+        // preserves list semantics in Safari when CSS hides markers.
         <ul role="list" className="space-y-3">
           {query.data.devices.map(({ id, kind, label, linkedAt, lastSeenAt }) => (
             <li key={id} className="space-y-3 rounded-lg border border-line bg-surface p-4">

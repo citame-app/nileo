@@ -149,7 +149,7 @@ export function CalendarOverview({
 
   if (view === "week")
     return (
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: scroll region must be keyboard reachable
+      // scroll region must be keyboard reachable
       <section className="calendar-overview" aria-label={t("calendar.view.week")} tabIndex={0}>
         <div
           className="calendar-week-table"
@@ -187,7 +187,7 @@ export function CalendarOverview({
     );
 
   return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: scroll region must be keyboard reachable
+    // scroll region must be keyboard reachable
     <section className="calendar-overview" aria-label={t("calendar.view.month")} tabIndex={0}>
       <div className="calendar-month-table">
         {dates.slice(0, 7).map((day) => (

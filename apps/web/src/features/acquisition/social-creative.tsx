@@ -131,7 +131,7 @@ export function SocialCreative({
     siteOrigin,
     sourceReady,
   ]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed source/options tuple invalidates the reviewed preview and pending render.
+  // a changed source/options tuple invalidates the reviewed preview and pending render.
   useEffect(() => {
     activity.current.generation++;
     setPreview(undefined);

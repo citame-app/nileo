@@ -29,13 +29,13 @@ export function matchesFixedCombinationQuote(
 ) {
   return Boolean(
     combination &&
-      quote?.combination &&
-      quote.combination.id === combination.id &&
-      quote.combination.version === combination.version &&
-      quote.services.length === services.length &&
-      quote.services.every(
-        (line, index) =>
-          line.serviceId === services[index]?.id && line.priceCents === services[index]?.priceCents,
-      ),
+    quote?.combination &&
+    quote.combination.id === combination.id &&
+    quote.combination.version === combination.version &&
+    quote.services.length === services.length &&
+    quote.services.every(
+      (line, index) =>
+        line.serviceId === services[index]?.id && line.priceCents === services[index]?.priceCents,
+    ),
   );
 }

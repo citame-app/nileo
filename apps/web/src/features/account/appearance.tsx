@@ -141,7 +141,7 @@ export function ThemePicker({
         {THEMES.map((theme, index) => {
           const checked = shown === theme.id;
           return (
-            // biome-ignore lint/a11y/useSemanticElements: a native radio selects on every arrow press, which would save each theme passed over.
+            // a native radio selects on every arrow press, which would save each theme passed over.
             <div
               key={theme.id}
               role="radio"

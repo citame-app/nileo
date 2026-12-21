@@ -23,8 +23,10 @@ function Message({ id, hint, error }: { id: string; hint?: string; error?: strin
 const describedBy = (id: string, hint?: string, error?: string) =>
   [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
 
-export interface SelectFieldProps
-  extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "id" | "onChange" | "value"> {
+export interface SelectFieldProps extends Omit<
+  SelectHTMLAttributes<HTMLSelectElement>,
+  "id" | "onChange" | "value"
+> {
   label: string;
   value: string;
   options: { value: string; label: string; disabled?: boolean }[];
@@ -81,8 +83,10 @@ export function SelectField({
   );
 }
 
-export interface TextAreaFieldProps
-  extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id"> {
+export interface TextAreaFieldProps extends Omit<
+  TextareaHTMLAttributes<HTMLTextAreaElement>,
+  "id"
+> {
   ref?: Ref<HTMLTextAreaElement>;
   label: string;
   hint?: string;

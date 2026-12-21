@@ -130,7 +130,7 @@ export function DataTable<T extends RowData>({
       {loading ? (
         <div role="status" aria-label={t("table.loadingRows")} className="space-y-2">
           {Array.from({ length: 6 }, (_, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+            // static placeholders
             <Skeleton key={i} className="h-14 w-full" />
           ))}
         </div>

@@ -11,8 +11,8 @@
   },
   "scripts": {
     "typecheck": "bun --bun tsc --noEmit",
-    "lint": "bun --bun biome check .",
-    "format": "bun --bun biome check --write .",
+    "lint": "bun lint --no-script '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**' && bun fmt --no-script --print-width=100 --check '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**'",
+    "format": "bun fmt --no-script --print-width=100 '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**'",
     "test": "bun test",
     "db:generate": "bun --bun drizzle-kit generate",
     "db:migrate": "bun src/scripts/migrate.ts",

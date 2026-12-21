@@ -163,7 +163,9 @@ export const fiscalInvoice = pgTable(
     uniqueIndex("fiscal_invoice_refund_unique")
       .on(t.refundId)
       .where(sql`${t.refundId} is not null`),
-    uniqueIndex("fiscal_invoice_replacement_unique").on(t.correctsId).where(sql`${t.kind} = 'F3'`),
+    uniqueIndex("fiscal_invoice_replacement_unique")
+      .on(t.correctsId)
+      .where(sql`${t.kind} = 'F3'`),
     index("fiscal_invoice_issued_idx").on(t.issuedAt, t.id),
     check(
       "fiscal_invoice_valid",

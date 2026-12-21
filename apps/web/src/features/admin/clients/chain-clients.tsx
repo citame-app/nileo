@@ -261,7 +261,7 @@ function ChainClientCard({ client, action }: { client: ChainClient; action?: Rea
           <summary className="cursor-pointer font-medium">{t("chain.clients.history")}</summary>
           <ul className="mt-1 text-muted">
             {client.history.map((visit, index) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a read-only list that is never reordered
+              // a read-only list that is never reordered
               <li key={`${visit.date}-${index}`}>
                 {day(visit.date)} · {visit.services.join(", ")} ·{" "}
                 {t("chain.clients.with", { name: visit.staff })}

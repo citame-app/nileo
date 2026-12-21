@@ -205,7 +205,7 @@ export function InventoryView({
   const linkedProduct = activeNavigation.product;
   const openLinked = open.mutate;
   // Only a new link should reopen; the navigation object changes identity on every render.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: run once per linked product
+  // run once per linked product
   useEffect(() => {
     if (!linkedProduct || !readInventory) return;
     openLinked(linkedProduct, { onSuccess: (product) => setSelected(product) });

@@ -306,14 +306,12 @@ function PromotionEditor({
       ? (
           initial.timing?.windows ??
           (initial.timing ? [{ ...initial.timing, value: initial.value }] : [])
-        ).map(
-          (window): WindowForm => ({
-            weekdays: window.weekdays,
-            fromTime: minuteInput(window.startMinute),
-            beforeTime: minuteInput(window.endMinute),
-            value: centsInput(window.value, locale),
-          }),
-        )
+        ).map((window): WindowForm => ({
+          weekdays: window.weekdays,
+          fromTime: minuteInput(window.startMinute),
+          beforeTime: minuteInput(window.endMinute),
+          value: centsInput(window.value, locale),
+        }))
       : (preset?.windows?.map((window) => ({ ...window, value: centsInput(1000, locale) })) ?? []),
     leadHours: initial?.timing?.lastMinuteHours?.toString() ?? preset?.leadHours ?? "",
   };
@@ -527,7 +525,7 @@ function PromotionEditor({
               });
             return (
               <fieldset
-                // biome-ignore lint/suspicious/noArrayIndexKey: windows are edited in place.
+                // windows are edited in place.
                 key={index}
                 className="space-y-3 rounded-lg border border-line p-3"
               >

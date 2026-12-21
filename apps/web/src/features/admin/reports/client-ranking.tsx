@@ -88,7 +88,7 @@ function RankingTable({ filters }: { filters: Pick<ReportQuery, "from" | "to" | 
           },
         }),
       ]),
-    // biome-ignore lint/correctness/useExhaustiveDependencies: money only depends on locale.
+    // money only depends on locale.
     [locale, numbers, t],
   );
   const exportParams = new URLSearchParams({ from: filters.from, to: filters.to, sort });

@@ -170,7 +170,7 @@ export function ConfirmDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent initialFocus={destructive ? cancelButton : undefined} finalFocus={returnFocus}>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll region needs keyboard focus for Page Down and arrow navigation */}
+        {/* a scroll region needs keyboard focus for Page Down and arrow navigation */}
         <section aria-label={title} tabIndex={0} className="min-h-0 overflow-y-auto p-6">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

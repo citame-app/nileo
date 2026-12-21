@@ -138,7 +138,7 @@ export function ClientsView({
     });
   const pageSelected = rows.length > 0 && rows.every((row) => rowSelection?.has(row.id));
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: toggle only reads setSelection.
+  // toggle only reads setSelection.
   const columns = useMemo(
     () =>
       helper.columns([
@@ -236,10 +236,10 @@ export function ClientsView({
   const data = query.data;
   const hasBookingSearch = Boolean(
     search.bookedFrom ||
-      search.bookedTo ||
-      search.serviceId ||
-      search.staffId ||
-      search.appointmentStatus,
+    search.bookedTo ||
+    search.serviceId ||
+    search.staffId ||
+    search.appointmentStatus,
   );
 
   const toolbar = (

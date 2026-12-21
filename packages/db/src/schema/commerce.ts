@@ -159,7 +159,9 @@ export const checkoutLine = pgTable(
   },
   (t) => [
     index("checkout_line_checkout_idx").on(t.checkoutId),
-    index("checkout_line_staff_idx").on(t.staffId).where(sql`${t.staffId} is not null`),
+    index("checkout_line_staff_idx")
+      .on(t.staffId)
+      .where(sql`${t.staffId} is not null`),
     check(
       "checkout_line_price_minimum",
       sql`${t.minimumUnitAmountCents} between 0 and ${t.unitAmountCents} and (not ${t.pricePending} or ${t.kind}='service')`,

@@ -72,7 +72,7 @@ export function ClientReportView({
       {report.rows.length ? (
         <section
           aria-labelledby={captionId}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to focus this scroll region.
+          // Keyboard users need to focus this scroll region.
           tabIndex={0}
           className="max-h-[28rem] overflow-auto rounded-xl border border-line bg-surface focus-visible:outline-2 focus-visible:outline-ring"
         >
@@ -203,7 +203,7 @@ function ClientBreakdown({
       {hasRows ? (
         <section
           aria-labelledby={headingId}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to focus this scroll region.
+          // Keyboard users need to focus this scroll region.
           tabIndex={0}
           className="max-h-[28rem] overflow-auto rounded-xl border border-line bg-surface focus-visible:outline-2 focus-visible:outline-ring"
         >

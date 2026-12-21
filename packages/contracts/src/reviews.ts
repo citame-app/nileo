@@ -8,7 +8,7 @@ const text = (max: number) =>
     .trim()
     .min(1)
     .max(max)
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: reject control bytes before PostgreSQL text writes.
+    // reject control bytes before PostgreSQL text writes.
     .regex(/^[^\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]*$/u, "Unsupported control characters");
 export const reviewStatusSchema = z.enum(["pending", "published", "hidden", "withdrawn"]);
 export const REVIEW_SOCIAL_PERMISSION_VERSION = "public-review-social-v1";

@@ -65,7 +65,7 @@ export function AppointmentContext({
       ) : (
         appointment.services.map((service, index) => (
           <ServiceContext
-            // biome-ignore lint/suspicious/noArrayIndexKey: the frozen service position identifies this note in the API.
+            // the frozen service position identifies this note in the API.
             key={`${appointment.id}:${index}`}
             appointment={appointment}
             staffName={staffName}

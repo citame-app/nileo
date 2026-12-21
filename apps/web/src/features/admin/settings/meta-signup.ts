@@ -87,8 +87,7 @@ export function startMetaSignup(
 ) {
   let code: string | undefined;
   let asset:
-    | Extract<NonNullable<ReturnType<typeof readSignupEvent>>, { type: "success" }>
-    | undefined;
+    Extract<NonNullable<ReturnType<typeof readSignupEvent>>, { type: "success" }> | undefined;
   let ended = false;
   const timer = window.setTimeout(() => fail("cancel"), 420000);
   function clean() {

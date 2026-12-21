@@ -322,7 +322,7 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
     <section
       ref={viewport}
       aria-label={t("calendar.title")}
-      // biome-ignore lint/a11y/noNoninteractiveTabindex: a horizontally scrollable region must be keyboard reachable
+      // a horizontally scrollable region must be keyboard reachable
       tabIndex={0}
       className="salon-calendar overflow-auto rounded-xl border border-line bg-surface"
     >
@@ -394,7 +394,7 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
             const nowMin = nowMarkerMinutes(now, column.date, timeZone);
 
             return (
-              // biome-ignore lint/a11y/useSemanticElements: an absolutely positioned time grid cannot be a fieldset
+              // an absolutely positioned time grid cannot be a fieldset
               <div
                 key={column.key}
                 role="group"
@@ -405,7 +405,7 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
                 className="relative border-l border-line"
                 style={{ height }}
               >
-                {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: keyboard users create through the "New appointment" button and the n shortcut */}
+                {/* keyboard users create through the "New appointment" button and the n shortcut */}
                 <div
                   data-testid="slot-surface"
                   ref={(el) => {

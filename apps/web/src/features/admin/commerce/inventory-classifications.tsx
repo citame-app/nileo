@@ -58,8 +58,8 @@ export function InventoryClassifications({
   const logoBrand = entries.find((entry) => entry.id === logoBrandId && entry.kind === "brand");
   const stale = Boolean(
     draft &&
-      review &&
-      (draft.generation !== review.generation || (current?.version ?? 0) !== draft.version),
+    review &&
+    (draft.generation !== review.generation || (current?.version ?? 0) !== draft.version),
   );
   const editing = canWrite && draft !== undefined;
   useEffect(() => {

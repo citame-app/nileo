@@ -58,7 +58,7 @@ export function BookingLinks({
     !unavailable &&
     !noProfessional;
   const qrSource = ready ? url : "";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: retry explicitly requests another render after a failed QR job.
+  // retry explicitly requests another render after a failed QR job.
   useEffect(() => {
     if (!qrSource) return;
     let active = true;

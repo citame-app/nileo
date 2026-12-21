@@ -84,7 +84,7 @@ function StampCardPreview({ terms }: { terms: StampProgramTerms }) {
       <ol className="flex flex-wrap gap-2" aria-hidden="true">
         {Array.from({ length: goal }, (_, index) => (
           <li
-            // biome-ignore lint/suspicious/noArrayIndexKey: static preview slots.
+            // static preview slots.
             key={index}
             className="size-7 rounded-full border-2"
             style={{

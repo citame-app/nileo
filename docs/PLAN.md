@@ -32,7 +32,7 @@ docker/       Dockerfiles, compose files
 docs/         PLAN.md (copy of this plan), ADRs, API/sync spec
 ```
 
-- **Runtime/tooling:** Bun workspaces, **Turborepo as the task runner** (task graph, caching, `turbo prune --docker`), `bun test`, TypeScript strict, Biome for lint and format. See [ADR 0001](adr/0001-stack-and-monorepo.md).
+- **Runtime/tooling:** Bun workspaces, **Turborepo as the task runner** (task graph, caching, `turbo prune --docker`), `bun test`, TypeScript strict, Bun for lint and format. See [ADR 0001](adr/0001-stack-and-monorepo.md).
 - **Data:** Postgres + Drizzle (migrations via drizzle-kit). Valkey for sessions/secondary storage, rate limiting, SSE/pub-sub fan-out and the reminder job queue. Use Bun's built-in Redis client against Valkey; fall back to `iovalkey` if a needed command is missing.
 - **Web:** TanStack Start + Router + Query; Store for UI state; Table for admin grids; **TanStack DB** for local-first collections in the admin UI; Tailwind CSS. Charts: TanStack has no chart library, so use Recharts (assumption — change if you prefer another).
 - **Auth:** Better Auth (Drizzle adapter, Valkey secondary storage). Roles: `owner`, `staff`, `client`. The same instance is the **OAuth 2.1 authorization server** (PKCE, consent) used by the MCP server and the desktop client. Pin the Better Auth version first: the docs disagree between `oauthProvider()` and `mcp()` plugins (v1.6 vs v1.8 beta) — read the docs for the exact installed version and use only one of them.

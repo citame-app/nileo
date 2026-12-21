@@ -359,8 +359,7 @@ test("walk-in line prices keep catalog identity, inventory, taxes and a single a
   );
   expect(events).toHaveLength(1);
   const records = events[0]?.metadata.catalogPriceReviews as
-    | { checkoutLineId: string; reason: string }[]
-    | undefined;
+    { checkoutLineId: string; reason: string }[] | undefined;
   expect(records?.find((record) => record.reason === "Test promotion")?.checkoutLineId).toBe(
     sale.lines.find((line) => line.productId === product.id)?.id,
   );

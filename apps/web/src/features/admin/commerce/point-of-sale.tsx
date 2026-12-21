@@ -184,7 +184,7 @@ export function PointOfSale({
     changed();
   };
   const presetKey = useRef<string | undefined>(undefined);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the preset key alone decides when to add.
+  // the preset key alone decides when to add.
   useEffect(() => {
     if (!preset || presetKey.current === preset.key) return;
     presetKey.current = preset.key;
@@ -342,7 +342,7 @@ export function PointOfSale({
                 (products.isPending && (tab === "quick" || tab === "products")) ? (
                   <div className="pos-item-grid pos-item-grid-loading" aria-hidden="true">
                     {Array.from({ length: 6 }, (_, index) => (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: a fixed row of placeholders
+                      // a fixed row of placeholders
                       <Skeleton key={index} className="pos-catalog-item" />
                     ))}
                   </div>
@@ -466,7 +466,7 @@ export function PointOfSale({
           <span className="pos-mobile-basket-action">{t("pos.mobileCharge")}</span>
         </button>
         {basketOpen && (
-          // biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: the close button is the keyboard path
+          // the close button is the keyboard path
           <div className="pos-mobile-scrim" onClick={() => setBasketOpen(false)} />
         )}
         <aside
@@ -1093,7 +1093,7 @@ function DueAppointments({
             <ErrorState error={appointments.error} />
           ) : (
             <>
-              {/* biome-ignore lint/a11y/noRedundantRoles: preserves list semantics in Safari when CSS hides markers. */}
+              {/* preserves list semantics in Safari when CSS hides markers. */}
               <ul className="pos-due-list" role="list">
                 {due.map((item) => (
                   <li key={item.id}>
@@ -1171,7 +1171,7 @@ function DueAppointments({
                     {t("pos.billingReview.title")}
                   </h3>
                   <p className="text-sm text-muted">{t("pos.billingReview.help")}</p>
-                  {/* biome-ignore lint/a11y/noRedundantRoles: preserves list semantics in Safari when CSS hides markers. */}
+                  {/* preserves list semantics in Safari when CSS hides markers. */}
                   <ul className="pos-due-list" role="list">
                     {review.map((item) => {
                       const time = formatTime(item.startsAt, timeZone, locale);
@@ -1248,7 +1248,7 @@ function UnfinishedSales({
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted">{t("pos.unfinishedHelp")}</p>
-      {/* biome-ignore lint/a11y/noRedundantRoles: preserves list semantics in Safari when CSS hides markers. */}
+      {/* preserves list semantics in Safari when CSS hides markers. */}
       <ul className="pos-due-list" role="list">
         {sales.map((sale) => (
           <li key={sale.id}>

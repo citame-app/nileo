@@ -211,11 +211,11 @@ export function VisitReview({ booking }: { booking: BookingContext }) {
   );
   const ready = Boolean(
     isClient &&
-      selected &&
-      policy.isSuccess &&
-      !availability.isError &&
-      parts.length > 1 &&
-      parts.every((_, i) => reviews[i]?.ready),
+    selected &&
+    policy.isSuccess &&
+    !availability.isError &&
+    parts.length > 1 &&
+    parts.every((_, i) => reviews[i]?.ready),
   );
   /** A part booked with someone by name costs what they charge. */
   const pricedPart = (part: Service[], i: number) => {

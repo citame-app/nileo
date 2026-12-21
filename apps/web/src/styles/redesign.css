@@ -1,4 +1,4 @@
-/* biome-ignore-all lint/style/noDescendingSpecificity: independent route families intentionally use separate descendant compositions */
+/* independent route families intentionally use separate descendant compositions */
 /* Nileo: the shared workspace controls. The public pages live in public.css. */
 :root {
   /* Bind the shared motion layer to Nileo's light/dark color roles. */

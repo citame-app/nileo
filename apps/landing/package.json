@@ -6,7 +6,9 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "e2e": "astro build && playwright test"
+    "e2e": "astro build && playwright test",
+    "lint": "bun lint --no-script e2e playwright.config.ts && bun fmt --no-script --print-width=100 --check e2e playwright.config.ts",
+    "format": "bun fmt --no-script --print-width=100 e2e playwright.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/alegreya": "5.3.1",

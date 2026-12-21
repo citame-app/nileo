@@ -92,7 +92,7 @@ export function AppointmentCard({
       <ul className="mt-4 space-y-1">
         {appointment.services.map((service, index) => (
           <li
-            // biome-ignore lint/suspicious/noArrayIndexKey: a static list; a service can repeat
+            // a static list; a service can repeat
             key={`${service.serviceId ?? service.name}-${index}`}
             className="flex justify-between gap-3"
           >

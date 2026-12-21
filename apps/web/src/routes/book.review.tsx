@@ -318,7 +318,7 @@ function SingleReviewStep() {
     if (confirm.error instanceof ApiError && confirm.error.code === "intake_required")
       confirm.reset();
   });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: form changes invalidate the earlier validation result.
+  // form changes invalidate the earlier validation result.
   useEffect(() => {
     clearIntakeError();
   }, [intakeSelection]);

@@ -99,10 +99,10 @@ export function CombinationEditor({
   const removingInternalTerms = previous?.fixedTerms?.onlineBooking === false && !values.fixed;
   const unchangedTerms = Boolean(
     previous?.fixedTerms &&
-      values.visibility === original.visibility &&
-      JSON.stringify(values.scope) === JSON.stringify(original.scope) &&
-      unchangedIds &&
-      pricesCents.every((price, index) => price === previous.fixedTerms?.pricesCents[index]),
+    values.visibility === original.visibility &&
+    JSON.stringify(values.scope) === JSON.stringify(original.scope) &&
+    unchangedIds &&
+    pricesCents.every((price, index) => price === previous.fixedTerms?.pricesCents[index]),
   );
 
   const priceErrors =

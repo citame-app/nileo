@@ -10,8 +10,7 @@ describe("pageMeta", () => {
   });
   const find = (key: "name" | "property", value: string) =>
     meta.find((entry) => (entry as Record<string, string>)[key] === value) as
-      | Record<string, string>
-      | undefined;
+      Record<string, string> | undefined;
 
   test("sets a title that carries the site name", () => {
     expect(meta.find((e) => "title" in e)).toEqual({

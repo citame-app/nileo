@@ -210,7 +210,7 @@ export function Transactions({
                       ))}
                     </dl>
                   )}
-                  {/* biome-ignore lint/a11y/noRedundantRoles: Safari needs this role when list markers are hidden. */}
+                  {/* Safari needs this role when list markers are hidden. */}
                   <ol role="list">
                     {sales.map((sale) => (
                       <li key={sale.id}>
