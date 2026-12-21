@@ -96,8 +96,11 @@ impl Root {
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Stateful<gpui::Div> {
         let active = section.is_some_and(|section| section == self.current_section());
+        let label = label.into();
         div()
             .id(id)
+            .role(gpui::Role::Button)
+            .aria_label(label.clone())
             .relative()
             .flex()
             .flex_none()
@@ -111,7 +114,7 @@ impl Root {
             .when(active, |item| item.bg(theme::accent()))
             .when(!active, |item| item.hover(|s| s.bg(theme::rail_active())))
             .focus(|s| s.border_color(theme::rail_fg()))
-            .tooltip(Tooltip::text(label.into()))
+            .tooltip(Tooltip::text(label))
             .on_click(on_click)
             .child(ui::icon(
                 icon,
@@ -203,6 +206,7 @@ impl Root {
                     None,
                     cx.listener(|this, _, _, cx| this.toggle_command_palette(cx)),
                 )
+                .accessibility_id("rail-search")
                 .debug_selector(|| "rail-search".to_owned()),
             )
             .child(
@@ -223,6 +227,7 @@ impl Root {
                         }
                     }),
                 )
+                .accessibility_id("rail-agenda")
                 .debug_selector(|| "rail-agenda".to_owned()),
             )
             .when(self.directory_enabled(), |d| {
@@ -271,6 +276,7 @@ impl Root {
                     None,
                     cx.listener(|this, _, _, cx| this.open_team_shifts(cx)),
                 )
+                .accessibility_id("team-shifts")
                 .debug_selector(|| "team-shifts".to_owned()),
             )
             .child(self.rail_item(
@@ -383,6 +389,7 @@ impl Root {
                         }
                     }),
                 )
+                .accessibility_id("sign-out")
                 .debug_selector(|| "sign-out".to_owned())
                 .when(self.sign_out_armed, |item| item.bg(theme::rail_active())),
             );
@@ -471,6 +478,7 @@ impl Root {
                                         cx.notify();
                                     }),
                                 )
+                                .accessibility_id("cancel-sign-out")
                                 .debug_selector(|| "cancel-sign-out".to_owned()),
                             )
                             .child(
@@ -480,6 +488,7 @@ impl Root {
                                     Kind::Danger,
                                     cx.listener(|this, _, _, cx| this.request_sign_out(cx)),
                                 )
+                                .accessibility_id("confirm-sign-out")
                                 .debug_selector(|| "confirm-sign-out".to_owned()),
                             ),
                     )
@@ -671,6 +680,7 @@ impl Root {
                         Kind::Primary,
                         cx.listener(|this, _, window, cx| this.open_new(window, cx)),
                     )
+                    .accessibility_id("new-appointment")
                     .h(px(38.))
                     .px_4()
                     .font_weight(FontWeight::SEMIBOLD),

@@ -55,7 +55,7 @@ if [ "${SMOKE_EMAIL:-0}" = 1 ]; then
   cat > "$SMOKE_DIR/mail.yaml" <<'YAML'
 services:
   mailpit:
-    image: axllent/mailpit:v1.29
+    image: axllent/mailpit:v1.35.1
 YAML
   smoke_overlays+=(-f "$SMOKE_DIR/mail.yaml")
 fi

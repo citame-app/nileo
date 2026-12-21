@@ -10,7 +10,7 @@ apps/desktop
 
 ## Build and run
 
-The workspace pins Rust 1.100.1. The app and its tests use GPUI Kit 1.0.0 with the official GPUI 0.3.0 runtime ([ADR 0034](../../docs/adr/0034-gpui-kit-1.md)). macOS builds require Xcode with the Metal compiler. The core needs only a C compiler (bundled SQLite). The GPUI crate also needs the Linux graphics stack: Wayland or X11 client libraries, `xkbcommon(-x11)`, `fontconfig`, `freetype`, a Vulkan loader, `openssl` and `zstd` headers, and `cmake`/`pkg-config`. On Debian or Ubuntu (the package list Zed documents; verified here only in the sense that all of these were already installed when the app was built and run):
+The workspace pins Rust 1.100.1. The app and its tests use GPUI Kit 1.1.0 with the official GPUI 0.3.0 runtime ([ADR 0034](../../docs/adr/0034-gpui-kit-1.md)). macOS builds require Xcode with the Metal compiler. The core needs only a C compiler (bundled SQLite). The GPUI crate also needs the Linux graphics stack: Wayland or X11 client libraries, `xkbcommon(-x11)`, `fontconfig`, `freetype`, a Vulkan loader, `openssl` and `zstd` headers, and `cmake`/`pkg-config`. On Debian or Ubuntu (the package list Zed documents; verified here only in the sense that all of these were already installed when the app was built and run):
 
 ```bash
 sudo apt install build-essential cmake pkg-config libasound2-dev libfontconfig-dev libwayland-dev \

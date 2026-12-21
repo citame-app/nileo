@@ -49,7 +49,7 @@ shows.
 
 - Nileo Desktop (GPUI) stays until the NSH app matches it on desktops, offline work included; the
   NSH app reuses `sob-core` (SQLite outbox and sync) through a Rust crate for that step.
-- NSH is pre-1.0 (0.9.0): every minor release may break the app. Upgrades are deliberate, pinned in
+- NSH is pre-1.0 (0.10.1): every minor release may break the app. Upgrades are deliberate, pinned in
   `apps/app/nsh.json`, and checked with `nsh test`.
 - iOS and macOS builds need a Mac with Xcode; Android, Linux and Windows build anywhere NSH runs.
 - A stolen phone with an unlocked app is as dangerous as an open browser session; device revocation

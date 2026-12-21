@@ -4,7 +4,7 @@ WORKDIR /app
 # Prune the monorepo down to @sob/api and its workspace dependencies.
 FROM base AS pruner
 COPY . .
-RUN bunx turbo@2.11.11 prune @sob/api --docker
+RUN bunx turbo@2.11.17 prune @sob/api --docker
 
 # Install dependencies first so this layer is cached until a manifest changes.
 FROM base AS installer

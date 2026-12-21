@@ -68,7 +68,7 @@ No crates are vendored; the former `xattr` patch went away with [ADR 0030](adr/0
 
 ### Container images
 
-Base images: `oven/bun:1.4.4-slim` (Debian, mixed licenses), `postgres:18-alpine`, `valkey/valkey:9.1-alpine` (BSD-3-Clause), `caddy:2.10.2-alpine` (Apache-2.0), `axllent/mailpit` (dev only, MIT). The release workflow attaches an SBOM and provenance attestation to each published image so the OS-level inventory is machine readable (unverified until the first release runs).
+Base images: `oven/bun:1.5.0-slim` (Debian, mixed licenses), `postgres:18-alpine`, `valkey/valkey:9.1-alpine` (BSD-3-Clause), `caddy:2.11.9-alpine` (Apache-2.0), `axllent/mailpit` (dev only, MIT). The release workflow attaches an SBOM and provenance attestation to each published image so the OS-level inventory is machine readable (unverified until the first release runs).
 
 ## 3. Self-review of the security design
 

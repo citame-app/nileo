@@ -8,7 +8,7 @@ description = "The Nileo app's Rust: the device key that signs its sign-in proof
 [workspace]
 
 [dependencies]
-nsh-core = "0.9.0"
+nsh-core = "0.10.1"
 base64 = "0.22"
 ed25519-dalek = "2"
 getrandom = "0.3"

@@ -2140,6 +2140,7 @@ impl Root {
         let (bg, fg, hover, border) = Self::kind_colors(kind);
         div()
             .id(id)
+            .role(gpui::Role::Button)
             .flex()
             .flex_none()
             .items_center()
@@ -2168,7 +2169,10 @@ impl Root {
         kind: Kind,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Stateful<gpui::Div> {
-        self.button_frame(id, kind, on_click).child(label.into())
+        let label = label.into();
+        self.button_frame(id, kind, on_click)
+            .aria_label(label.clone())
+            .child(label)
     }
 
     /// A labelled button led by a line icon in the label's colour.
@@ -2181,10 +2185,12 @@ impl Root {
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Stateful<gpui::Div> {
         let (_, fg, _, _) = Self::kind_colors(kind);
+        let label = label.into();
         self.button_frame(id, kind, on_click)
+            .aria_label(label.clone())
             .pl(px(10.))
             .child(ui::icon(icon, px(16.), fg))
-            .child(label.into())
+            .child(label)
     }
 
     /// A square, borderless icon button; the tooltip names the action.
@@ -2195,8 +2201,11 @@ impl Root {
         tooltip: impl Into<SharedString>,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Stateful<gpui::Div> {
+        let tooltip = tooltip.into();
         div()
             .id(id)
+            .role(gpui::Role::Button)
+            .aria_label(tooltip.clone())
             .flex()
             .flex_none()
             .items_center()
@@ -2208,7 +2217,7 @@ impl Root {
             .cursor_pointer()
             .hover(|s| s.bg(theme::line_soft()))
             .active(|s| s.opacity(0.8))
-            .tooltip(ui::Tooltip::text(tooltip.into()))
+            .tooltip(ui::Tooltip::text(tooltip))
             .on_click(on_click)
             .child(ui::icon(icon, px(18.), theme::muted()))
     }

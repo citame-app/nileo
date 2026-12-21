@@ -26,7 +26,7 @@ import { reportTrend } from "./trend";
 const noStore = { "Cache-Control": "private, no-store" } as const;
 
 /** Financial reports cover the whole salon unless a professional is chosen. */
-function financialQuery(principal: Principal, raw: Record<string, string>) {
+function financialQuery(principal: Principal, raw: Record<string, string | undefined>) {
   requirePermission(principal, "financialReports");
   return authorizeReportQuery(principal, parseOrThrow(reportQuerySchema, raw));
 }
