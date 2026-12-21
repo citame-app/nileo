@@ -1,5 +1,5 @@
 {
-  "name": "Citame",
+  "name": "Nileo",
   "id": "app.citame",
   "version": "0.1.0",
   "build": 1,
@@ -7,7 +7,7 @@
     "ios": "assets/brand/icon.png",
     "android": {
       "foreground": "assets/brand/icon-foreground.png",
-      "background": "#8f3c50",
+      "background": "#07564f",
       "monochrome": "assets/brand/icon-monochrome.png"
     },
     "macos": "assets/brand/icon-macos.png",
@@ -46,8 +46,8 @@
     },
     "launchScreen": {
       "background": {
-        "light": "#fbf8f5",
-        "dark": "#171214"
+        "light": "#fbfaf6",
+        "dark": "#111d1b"
       },
       "image": "assets/brand/launch.png"
     }
@@ -56,8 +56,8 @@
     "allowBackup": false,
     "launchScreen": {
       "background": {
-        "light": "#fbf8f5",
-        "dark": "#171214"
+        "light": "#fbfaf6",
+        "dark": "#111d1b"
       },
       "image": "assets/brand/launch.png"
     }

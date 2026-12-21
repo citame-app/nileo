@@ -4,7 +4,7 @@ import { renderApp } from "../../test/render";
 import { Header } from "./layout";
 
 const props = {
-  salonName: "Citame",
+  salonName: "Nileo",
   session: null,
   theme: "light" as const,
   locale: "en" as const,

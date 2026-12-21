@@ -1,6 +1,6 @@
 # Packages and memberships
 
-One Citame business, one location. In **Sales & register → Gift cards & rewards → Packages & memberships**, owners/managers configure plans; permitted operators sell them to an existing client. Customer accounts show their own purchases, period history, available/used/refund-held visits and purchase receipts. Customer online purchase/renewal requires a configured bank payment method; operators can record a salon payment. No sample production plan or price is created automatically.
+One Nileo business, one location. In **Sales & register → Gift cards & rewards → Packages & memberships**, owners/managers configure plans; permitted operators sell them to an existing client. Customer accounts show their own purchases, period history, available/used/refund-held visits and purchase receipts. Customer online purchase/renewal requires a configured bank payment method; operators can record a salon payment. No sample production plan or price is created automatically.
 
 ## Terms and activation
 

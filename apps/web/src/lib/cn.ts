@@ -2,7 +2,7 @@ import { type ClassValue, clsx } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
 /**
- * Citame's own type scale (`text-display`, `text-title`, `text-heading`) is a font size, not a
+ * Nileo's own type scale (`text-display`, `text-title`, `text-heading`) is a font size, not a
  * colour: without this, merging `text-heading text-muted` would drop the size.
  */
 const merge = extendTailwindMerge({

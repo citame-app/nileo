@@ -77,7 +77,7 @@ export const settingsEn = {
   "settings.profile.address": "Public address",
   "settings.profile.mapPin": "Public coordinates (optional)",
   "settings.profile.mapPinHint":
-    "Paste the salon’s latitude and longitude to show it on the map in Cítame Cloud. Use decimal points and separate the values with a comma.",
+    "Paste the salon’s latitude and longitude to show it on the map in Nileo Cloud. Use decimal points and separate the values with a comma.",
   "settings.profile.phone": "Public phone",
   "settings.profile.email": "Public email",
   "settings.profile.website": "Website",
@@ -230,7 +230,7 @@ export const settingsEsES: Record<keyof typeof settingsEn, string> = {
   "settings.profile.address": "Dirección pública",
   "settings.profile.mapPin": "Coordenadas públicas (opcional)",
   "settings.profile.mapPinHint":
-    "Pega la latitud y longitud del centro para mostrarlo en el mapa de Cítame Cloud. Usa puntos decimales y separa los valores con una coma.",
+    "Pega la latitud y longitud del centro para mostrarlo en el mapa de Nileo Cloud. Usa puntos decimales y separa los valores con una coma.",
   "settings.profile.phone": "Teléfono público",
   "settings.profile.email": "Correo público",
   "settings.profile.website": "Sitio web",

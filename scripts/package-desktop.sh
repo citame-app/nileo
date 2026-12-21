@@ -17,7 +17,7 @@ metadata="${RELEASE_OUTPUT_DIR:-.release}/metadata.json"
 version="$(bun -e 'console.log(JSON.parse(await Bun.file(process.argv[1]).text()).version)' "$metadata")"
 epoch="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 [[ "$epoch" =~ ^[0-9]+$ ]] || { echo "Invalid SOURCE_DATE_EPOCH" >&2; exit 1; }
-name="citame-desktop-$version-linux-$arch"
+name="nileo-desktop-$version-linux-$arch"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -m 755 "$work/$name"

@@ -1,6 +1,6 @@
 /**
  * Reads a bank or provider settlement file (Redsys "Consulta de operaciones", Addon Payments
- * settlement report, or a bank statement export) well enough to match its rows with Citame's
+ * settlement report, or a bank statement export) well enough to match its rows with Nileo's
  * online payments by order number. Columns are found by their header, whatever their order.
  */
 export interface SettlementLine {
@@ -14,7 +14,7 @@ export interface SettlementLine {
 const ORDER_HEADER = /pedido|order|n[uú]m(ero)?\.?\s*(de\s*)?operaci|referencia|reference/i;
 const AMOUNT_HEADER = /importe|amount|cantidad|total/i;
 const DATE_HEADER = /fecha|date/i;
-/** Every Citame order: four digits then up to eight letters or digits. */
+/** Every Nileo order: four digits then up to eight letters or digits. */
 const ORDER_VALUE = /^\d{4}[A-Za-z0-9]{0,8}$/;
 
 /** Splits one CSV line, honouring double quotes and doubled quotes inside them. */
@@ -79,7 +79,7 @@ export function parseSettlementDate(raw: string): string | null {
 
 export class SettlementFileError extends Error {}
 
-/** Rows of the file that carry a Citame-shaped order number. */
+/** Rows of the file that carry a Nileo-shaped order number. */
 export function parseSettlementCsv(csv: string): SettlementLine[] {
   const lines = csv.replace(/^﻿/, "").split(/\r?\n/);
   const headerIndex = lines.findIndex((line) => ORDER_HEADER.test(line));

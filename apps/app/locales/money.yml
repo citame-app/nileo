@@ -26,8 +26,8 @@ money.checkout.cancelled:
   en: This appointment was cancelled.
   es: Esta cita está cancelada.
 money.checkout.settledElsewhere:
-  en: This appointment was settled outside Citame.
-  es: Esta cita se liquidó fuera de Citame.
+  en: This appointment was settled outside Nileo.
+  es: Esta cita se liquidó fuera de Nileo.
 money.checkout.needsReview:
   en: Its price needs reviewing on the web before charging it.
   es: Hay que revisar su importe en la web antes de cobrarla.
@@ -90,8 +90,8 @@ money.sale.clientDiscount:
   en: Client discount
   es: Descuento de cliente
 money.sale.clientDiscountHint:
-  en: Her membership or client discount, worked out by Citame.
-  es: El de su suscripción o de cliente, lo calcula Citame.
+  en: Her membership or client discount, worked out by Nileo.
+  es: El de su suscripción o de cliente, lo calcula Nileo.
 money.sale.discount:
   en: Discount
   es: Descuento
@@ -947,8 +947,8 @@ money.payouts.none:
   en: Online payments are not set up.
   es: Los pagos online no están configurados.
 money.payouts.manual:
-  en: "%{provider} settles through your bank and doesn't list its transfers in Citame. Reconcile by hand: import the settlement file from the bank or the provider's portal on the web, and Citame matches each operation with its payment."
-  es: "%{provider} liquida a través de tu banco y no ofrece la lista de transferencias en Citame. Concilia a mano: importa en la web el fichero de liquidación del banco o del portal del proveedor y Citame relaciona cada operación con su cobro."
+  en: "%{provider} settles through your bank and doesn't list its transfers in Nileo. Reconcile by hand: import the settlement file from the bank or the provider's portal on the web, and Nileo matches each operation with its payment."
+  es: "%{provider} liquida a través de tu banco y no ofrece la lista de transferencias en Nileo. Concilia a mano: importa en la web el fichero de liquidación del banco o del portal del proveedor y Nileo relaciona cada operación con su cobro."
 money.payouts.available:
   en: Available
   es: Disponible
@@ -977,8 +977,8 @@ money.payouts.movementDetail:
   en: "Amount %{amount} · Fee %{fee}"
   es: "Importe %{amount} · Comisión %{fee}"
 money.payouts.unmatched:
-  en: not found in Citame
-  es: no está en Citame
+  en: not found in Nileo
+  es: no está en Nileo
 money.payouts.status.paid:
   en: Paid
   es: Pagada

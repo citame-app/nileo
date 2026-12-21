@@ -675,7 +675,7 @@ export function paymentNotificationRoutes(deps: AppDeps) {
 /** Shown by hosted pages (Addon Payments) that display the merchant reply to the customer. */
 function returnPage(order: string, cloud: boolean) {
   const target = cloud
-    ? "https://citame.app/?cuenta=citas"
+    ? "https://nileo.app/?cuenta=citas"
     : `/payments/${encodeURIComponent(order)}`;
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Volver a Citame</title></head><body style="font-family:system-ui,sans-serif;margin:2rem"><p>Estamos comprobando tu pago.</p><p><a href="${target}" target="_top">Volver a Citame</a></p></body></html>`;
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Volver a Nileo</title></head><body style="font-family:system-ui,sans-serif;margin:2rem"><p>Estamos comprobando tu pago.</p><p><a href="${target}" target="_top">Volver a Nileo</a></p></body></html>`;
 }

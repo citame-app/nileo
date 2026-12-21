@@ -1,6 +1,6 @@
 /**
  * This install's push registration (ADR 0033): the token the system's push service gives the
- * app, registered with the salon's Citame under an id the app keeps, so a new token replaces the
+ * app, registered with the salon's Nileo under an id the app keeps, so a new token replaces the
  * old one instead of adding a device.
  *
  * iOS and macOS register with APNs through the system; Android with Firebase Cloud Messaging

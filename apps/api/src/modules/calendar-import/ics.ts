@@ -12,7 +12,7 @@ export interface BusyBlock {
 
 export interface ParsedFeed {
   busy: BusyBlock[];
-  /** Events whose recurrence uses rules Citame does not expand; only their first time counts. */
+  /** Events whose recurrence uses rules Nileo does not expand; only their first time counts. */
   unsupportedRules: number;
   /** True when the feed had more busy times than the import keeps. */
   truncated: boolean;

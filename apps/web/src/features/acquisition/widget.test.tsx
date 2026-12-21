@@ -12,13 +12,13 @@ test("the paused widget keeps the salon link and skips the booking catalog", () 
   globalThis.fetch = fetch as unknown as typeof globalThis.fetch;
   renderApp(
     <BookingWidget
-      salonName="Citame"
+      salonName="Nileo"
       onlineBookingEnabled={false}
       initialSelection={{ serviceIds: [] }}
     />,
   );
   expect(screen.getByRole("heading", { name: "Online booking is paused" })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Citame" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Nileo" })).toBeVisible();
   expect(screen.queryByRole("link", { name: /Continue to booking/ })).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -48,7 +48,7 @@ test("the widget only reads the public catalog and carries the chosen services t
     );
   }) as unknown as typeof fetch;
   renderApp(
-    <BookingWidget salonName="Citame" initialSelection={{ serviceIds: [serviceId], staffId }} />,
+    <BookingWidget salonName="Nileo" initialSelection={{ serviceIds: [serviceId], staffId }} />,
   );
   const link = await screen.findByRole("link", { name: "Continue to booking · opens new tab" });
   await waitFor(() => expect(screen.getByRole("checkbox", { name: "Haircut" })).toBeChecked());

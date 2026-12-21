@@ -26,8 +26,8 @@ export const appDeviceClient = (config: AppConfig): NativeDeviceClient => ({
 });
 
 /**
- * `/api/auth/app`: device linking and short-lived access tokens for the Citame app (ADR 0033).
- * The same machinery as Citame Desktop, with its own client, audience, proof context, signing
+ * `/api/auth/app`: device linking and short-lived access tokens for the Nileo app (ADR 0033).
+ * The same machinery as Nileo Desktop, with its own client, audience, proof context, signing
  * key and token prefix, so neither client's devices, proofs or tokens work for the other.
  */
 export function createAppDevices(deps: {

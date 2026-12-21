@@ -390,8 +390,8 @@ fn template_name(trigger: Trigger) -> Key {
 fn preview_message(value: &str) -> String {
     value
         .replace("{{first_name}}", "Ana")
-        .replace("{{salon_name}}", "Citame")
-        .replace("{{booking_url}}", "https://citame.example/book")
+        .replace("{{salon_name}}", "Nileo")
+        .replace("{{booking_url}}", "https://nileo.example/book")
 }
 
 impl Root {
@@ -1145,7 +1145,7 @@ mod tests {
     fn preview_replaces_only_the_supported_variables() {
         assert_eq!(
             preview_message("Hi {{first_name}} from {{salon_name}}\n{{booking_url}} {{unknown}}"),
-            "Hi Ana from Citame\nhttps://citame.example/book {{unknown}}"
+            "Hi Ana from Nileo\nhttps://nileo.example/book {{unknown}}"
         );
     }
 }

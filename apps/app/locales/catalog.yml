@@ -658,8 +658,8 @@ catalog.access.title:
   en: "Access"
   es: "Acceso"
 catalog.access.hint:
-  en: "What their account can do in Citame."
-  es: "Lo que puede hacer su cuenta en Citame."
+  en: "What their account can do in Nileo."
+  es: "Lo que puede hacer su cuenta en Nileo."
 catalog.access.linked:
   en: "Account: %{email}"
   es: "Cuenta: %{email}"

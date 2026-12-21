@@ -330,7 +330,7 @@ export async function listChainPayments(db: Database, principal: Principal, chec
 async function ownIdentity(deps: ChainDeps) {
   const settings = await getSalonSettings(deps.db);
   return {
-    name: settings.name.slice(0, 120) || "Citame",
+    name: settings.name.slice(0, 120) || "Nileo",
     url: deps.ownOrigin ?? "https://localhost",
   };
 }

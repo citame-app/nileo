@@ -633,7 +633,7 @@ mod tests {
                     revision: Some("revision".into()),
                     settings: EmailProvider::Resend {
                         from_email: "bookings@example.test".into(),
-                        from_name: "Citame".into(),
+                        from_name: "Nileo".into(),
                     },
                     server_email_enabled: true,
                     has_secret: true,

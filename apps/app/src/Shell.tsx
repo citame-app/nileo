@@ -89,7 +89,7 @@ export function Shell() {
       else={
         <View class="flex-1 flex-row bg-background">
           <View class="w-60 gap-1 border-r border-border bg-sidebar px-3 py-5" role="navigation">
-            <Text class="px-3 pb-4 text-xl font-semibold text-sidebar-foreground">Citame</Text>
+            <Text class="px-3 pb-4 text-xl font-semibold text-sidebar-foreground">Nileo</Text>
             <Each of={SECTIONS}>
               {(section) => (
                 <Button

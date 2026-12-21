@@ -13,8 +13,8 @@ whatsapp.notConnected:
   en: Not connected
   es: Sin conectar
 whatsapp.connectInSettings:
-  en: Connect the salon's number in Citame on the web, under Settings → WhatsApp Business.
-  es: Conecta el número del salón en Citame web, en Ajustes → WhatsApp Business.
+  en: Connect the salon's number in Nileo on the web, under Settings → WhatsApp Business.
+  es: Conecta el número del salón en Nileo web, en Ajustes → WhatsApp Business.
 whatsapp.notSetUp:
   en: WhatsApp isn't set up on this server yet.
   es: WhatsApp aún no está configurado en este servidor.

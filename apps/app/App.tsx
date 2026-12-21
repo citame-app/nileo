@@ -1,6 +1,7 @@
-/** Citame for the salon's team (ADR 0033): sign-in, then the agenda, the inbox and settings. */
-import { effect, lifecycle, mount, network, resource, Text, View } from "nsh";
+/** Nileo for the salon's team (ADR 0033): sign-in, then the agenda, the inbox and settings. */
+import { effect, Image, lifecycle, mount, network, resource, Text, View } from "nsh";
 import { t } from "nsh/i18n";
+import brandIcon from "./assets/brand/launch.png";
 import { account, refreshSession, restore } from "./src/auth/session";
 import { loadPreferences } from "./src/data/preferences";
 import { resumePush } from "./src/push/device";
@@ -12,7 +13,8 @@ import { SignedOutNotice } from "./src/ui/Recovery";
 function Splash() {
   return (
     <View class="flex-1 items-center justify-center bg-background">
-      <Text class="text-2xl font-semibold text-foreground">Citame</Text>
+      <Image src={brandIcon} class="mb-3 h-16 w-16" />
+      <Text class="text-2xl font-semibold text-foreground">Nileo</Text>
       <Text class="pt-2 text-sm text-muted-foreground">{t("common.loading")}</Text>
     </View>
   );

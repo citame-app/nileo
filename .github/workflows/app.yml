@@ -1,4 +1,4 @@
-name: Citame app
+name: Nileo app
 
 # The Native Shell app (apps/app, ADR 0033): types, translations and headless tests on every change
 # to it or to what it imports, and on demand a signed Android App Bundle (docs/native-app.md#release).
@@ -124,6 +124,6 @@ jobs:
           rm -f "$keystore"
       - uses: actions/upload-artifact@v4
         with:
-          name: citame-android
+          name: nileo-android
           path: apps/app/.nsh/out/*.aab
           if-no-files-found: error

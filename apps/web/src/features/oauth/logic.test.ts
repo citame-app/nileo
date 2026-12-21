@@ -48,7 +48,7 @@ describe("redirectHost", () => {
 });
 
 describe("consentScopes", () => {
-  test("the Citame app sign-in is required and offered only to centre accounts", () => {
+  test("the Nileo app sign-in is required and offered only to centre accounts", () => {
     expect(consentScopes(["app:sign-in"], "staff")).toEqual([
       { scope: "app:sign-in", required: true },
     ]);

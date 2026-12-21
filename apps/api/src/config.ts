@@ -141,7 +141,7 @@ const envSchema = z.object({
   NOTIFY_EMAIL_PROVIDER: z.enum(["none", "smtp"]).default("none"),
   /** `smtp://user:pass@host:587` or `smtps://...`. Never logged. */
   SMTP_URL: z.string().optional(),
-  NOTIFY_EMAIL_FROM: z.string().min(3).default("Citame <no-reply@localhost>"),
+  NOTIFY_EMAIL_FROM: z.string().min(3).default("Nileo <no-reply@localhost>"),
   /** `twilio` uses the Twilio REST adapter; `none` (default) skips every SMS. */
   NOTIFY_SMS_PROVIDER: z.enum(["none", "twilio"]).default("none"),
   TWILIO_ACCOUNT_SID: z.string().optional(),
@@ -210,7 +210,7 @@ export interface NotificationConfig {
   publicUrl: string;
   /** HMAC key for opt-out links, derived from the auth secret. */
   signingSecret: string;
-  /** Push providers of the Citame app (FCM, APNs); absent or empty means push is off. */
+  /** Push providers of the Nileo app (FCM, APNs); absent or empty means push is off. */
   push?: PushConfig;
 }
 

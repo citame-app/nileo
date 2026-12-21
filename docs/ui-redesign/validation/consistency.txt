@@ -259,7 +259,7 @@ the page at 320x640, walked for what runs past the screen's edge  0 FAIL
   WARN fold-cut        [320] div.hero-text > div.salon-hero-copy > div.salon-hero-action > a.btn.inline-flex  "Reservar cita"
        the hero's button "Reservar cita" is cut by the bottom of the first screen (13px of its 50px below the fold)  [narrow-320-01-fold-cut.jpg]
        fix: size the hero so the heading ends above the fold, or starts below it
-  WARN tap-size        [320] header.nav.site-header > div.wrap.header-bar > a.brand-wordmark.flex  "Citame"
+  WARN tap-size        [320] header.nav.site-header > div.wrap.header-bar > a.brand-wordmark.flex  "Nileo"
        a 288x36px tap target: under the 44px a phone needs  [narrow-320-02-tap-size.jpg]
        fix: make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box
 

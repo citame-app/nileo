@@ -38,7 +38,7 @@ export const timeClockStatusSchema = z.object({
 });
 export type TimeClockStatus = z.infer<typeof timeClockStatusSchema>;
 
-/** Where a professional punched: the web, Citame Desktop or the Citame app. */
+/** Where a professional punched: the web, Nileo Desktop or the Nileo app. */
 const deviceSource = z.enum(["web", "desktop", "app"]);
 export const timeClockPunchSchema = z.object({
   source: deviceSource,

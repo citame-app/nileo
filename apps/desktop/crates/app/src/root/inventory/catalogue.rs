@@ -126,7 +126,7 @@ impl Root {
         desk.catalogue_tools.export_notice = None;
         cx.notify();
         prompt_csv_export(
-            "citame-products.csv",
+            "nileo-products.csv",
             |_| true,
             move |output| {
                 transport

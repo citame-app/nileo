@@ -55,7 +55,7 @@ export type AppEnv = {
   Variables: {
     principal: Principal;
     desktopRequest?: boolean;
-    /** Authenticated with a Citame app device token (ADR 0033). */
+    /** Authenticated with a Nileo app device token (ADR 0033). */
     appRequest?: boolean;
     mcpAuditSource?: McpAuditSource;
   };
@@ -131,9 +131,9 @@ async function actingPrincipal(db: Database, c: Context<AppEnv>, signedIn: Princ
 /**
  * Requires a valid session cookie and exposes the principal as `c.get("principal")`.
  *
- * Bearer tokens: a Citame app device token (`ca1.`) is accepted for owner and staff accounts on
+ * Bearer tokens: a Nileo app device token (`ca1.`) is accepted for owner and staff accounts on
  * every route a session is accepted on except `/sync`, because the routes enforce role and
- * permissions themselves. Any other bearer goes through the Citame Desktop rules: an allowlist
+ * permissions themselves. Any other bearer goes through the Nileo Desktop rules: an allowlist
  * of routes and methods.
  */
 export function requireAuth(
@@ -146,7 +146,7 @@ export function requireAuth(
     const authorization = c.req.header("authorization");
     if (app && authorization && appBearer.test(authorization)) {
       const { path } = c.req;
-      // The app works online; offline replicas and their sync protocol are Citame Desktop's.
+      // The app works online; offline replicas and their sync protocol are Nileo Desktop's.
       if (path === "/sync" || path.startsWith("/sync/"))
         throw new DomainError("forbidden", "This route is outside app access");
       try {

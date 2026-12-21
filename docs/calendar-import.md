@@ -23,7 +23,7 @@ Cada persona gestiona sus calendarios; quien puede editar horarios gestiona los 
 
 Un proceso en segundo plano relee cada calendario unos 15 minutos después de la última lectura. «Actualizar ahora» fuerza la lectura, como mucho una vez por minuto. Si un calendario falla (no responde, ya no es público, no devuelve un calendario o es demasiado grande), se conserva la última copia y la pantalla explica el problema. Solo se cambian los bloqueos que han variado, para que los dispositivos sincronicen lo justo.
 
-Los bloqueos importados no se editan ni se borran en Citame (la API responde `invalid_state`); se cambian en el calendario de origen. Si un bloqueo coincide con una cita ya reservada, la cita se mantiene y el panel avisa del número de citas afectadas. Al dejar de importar un calendario desaparecen sus próximos bloqueos y los pasados quedan como ausencias normales.
+Los bloqueos importados no se editan ni se borran en Nileo (la API responde `invalid_state`); se cambian en el calendario de origen. Si un bloqueo coincide con una cita ya reservada, la cita se mantiene y el panel avisa del número de citas afectadas. Al dejar de importar un calendario desaparecen sus próximos bloqueos y los pasados quedan como ausencias normales.
 
 ## Seguridad de las descargas
 

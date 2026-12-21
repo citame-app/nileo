@@ -15,7 +15,7 @@ import { parseSettlementCsv, SettlementFileError } from "./settlement-csv";
 /**
  * Provider payouts (ADR 0032). The capability is optional on the gateway: Stripe exposes its
  * payouts and the movements they settle; Redsys and Addon settle through the acquiring bank,
- * so the salon imports the settlement file and Citame matches it with its payments.
+ * so the salon imports the settlement file and Nileo matches it with its payments.
  */
 export async function providerPayouts(
   gateway: PaymentGateway | null,
@@ -63,7 +63,7 @@ export async function providerPayouts(
   }
 }
 
-/** The movements one payout settles, each matched to its Citame payment when possible. */
+/** The movements one payout settles, each matched to its Nileo payment when possible. */
 export async function payoutTransactions(
   db: Database,
   gateway: PaymentGateway | null,
@@ -143,8 +143,8 @@ export function settlementRow(
 }
 
 /**
- * Matches a settlement file with Citame's online payments by order number. Nothing is written:
- * the result tells the salon which rows match, which differ in amount and which Citame does not
+ * Matches a settlement file with Nileo's online payments by order number. Nothing is written:
+ * the result tells the salon which rows match, which differ in amount and which Nileo does not
  * know, plus the online payments of the same dates that the file leaves out.
  */
 export async function reconcileSettlement(

@@ -189,7 +189,7 @@ pub struct DeliveryLine {
     pub product_id: Uuid,
     pub quantity: u32,
     pub version: u32,
-    /// Unit purchase price without tax; without it Citame keeps the reference cost.
+    /// Unit purchase price without tax; without it Nileo keeps the reference cost.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit_cost_cents: Option<i64>,
 }

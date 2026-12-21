@@ -58,7 +58,7 @@ export function ClientTransfer({
   const exporting = useMutation({
     mutationFn: () => api().admin.clients.export(search),
     onSuccess: (data) => {
-      download(data.csv, `citame-clients-${data.exportedAt.slice(0, 10)}.csv`);
+      download(data.csv, `nileo-clients-${data.exportedAt.slice(0, 10)}.csv`);
       setExported(data.count);
     },
   });
@@ -227,7 +227,7 @@ export function ClientTransfer({
                     onClick={() =>
                       download(
                         '\uFEFF"name","email","phone","notes","tags"\r\n',
-                        "citame-client-template.csv",
+                        "nileo-client-template.csv",
                       )
                     }
                   >

@@ -217,7 +217,7 @@ impl Root {
         let identity = view.identity.clone();
         let bytes = bytes.clone();
         let directory = std::env::home_dir().unwrap_or_else(|| "/".into());
-        let picker = cx.prompt_for_new_path(&directory, Some("citame-booking-qr.png"));
+        let picker = cx.prompt_for_new_path(&directory, Some("nileo-booking-qr.png"));
         cx.spawn(async move |root, cx| {
             let notice = match picker.await {
                 Ok(Ok(Some(path))) => {

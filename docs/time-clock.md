@@ -1,6 +1,6 @@
 # Registro de jornada
 
-Citame guarda el inicio y el fin de cada jornada de cada profesional, como exige el artículo 34.9 del Estatuto de los Trabajadores (Real Decreto-ley 8/2019).
+Nileo guarda el inicio y el fin de cada jornada de cada profesional, como exige el artículo 34.9 del Estatuto de los Trabajadores (Real Decreto-ley 8/2019).
 
 ## Fichar
 

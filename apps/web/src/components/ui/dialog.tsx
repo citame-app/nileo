@@ -12,8 +12,8 @@ import { CloseIcon } from "./icons";
 import { useSheetFooterInset } from "./sheet-footer-inset";
 
 /*
- * shadcn/ui dialog parts on Base UI, styled with Citame's roles: a bottom sheet on phones,
- * a centred card from `sm` up, the 44px close button and Citame's scrim.
+ * shadcn/ui dialog parts on Base UI, styled with Nileo's roles: a bottom sheet on phones,
+ * a centred card from `sm` up, the 44px close button and Nileo's scrim.
  */
 
 function Dialog(props: DialogPrimitive.Root.Props) {

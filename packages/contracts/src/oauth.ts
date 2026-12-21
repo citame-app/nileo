@@ -20,7 +20,7 @@ export const MCP_MANAGEMENT_SCOPES = [
   "settings:write",
 ] as const;
 export const DESKTOP_SIGN_IN_SCOPE = "desktop:sign-in";
-/** Sign-in scope of the Citame app (ADR 0033). Only the pre-registered `sob-app` client holds it. */
+/** Sign-in scope of the Nileo app (ADR 0033). Only the pre-registered `sob-app` client holds it. */
 export const APP_SIGN_IN_SCOPE = "app:sign-in";
 export const MCP_SCOPES = [
   "mcp:read",
@@ -53,11 +53,11 @@ export function parseScopes(value: string | null | undefined): OAuthScope[] {
 
 /** First-party public client of the desktop app, pre-registered at startup. */
 export const DESKTOP_CLIENT_ID = "sob-desktop";
-/** First-party public client of the Citame app (Native Shell, ADR 0033), pre-registered at startup. */
+/** First-party public client of the Nileo app (Native Shell, ADR 0033), pre-registered at startup. */
 export const APP_CLIENT_ID = "sob-app";
 /** Redirect URIs registered for `sob-app`: phones use the custom scheme, desktops a loopback port. */
 export const APP_REDIRECT_URIS = ["citame://oauth/callback", "http://127.0.0.1/callback"] as const;
-/** Prefix of the short-lived device access tokens: `cd1.` for Citame Desktop, `ca1.` for the app. */
+/** Prefix of the short-lived device access tokens: `cd1.` for Nileo Desktop, `ca1.` for the app. */
 export const DESKTOP_DEVICE_TOKEN_PREFIX = "cd1.";
 export const APP_DEVICE_TOKEN_PREFIX = "ca1.";
 
@@ -109,7 +109,7 @@ export const oauthConnectionsSchema = z.object({
 export const linkedDeviceKindSchema = z.enum(["desktop", "app"]);
 export type LinkedDeviceKind = z.infer<typeof linkedDeviceKindSchema>;
 
-/** `GET /me/desktop-devices`: every Citame Desktop and Citame app device linked to the account. */
+/** `GET /me/desktop-devices`: every Nileo Desktop and Nileo app device linked to the account. */
 export const desktopDevicesSchema = z.object({
   devices: z.array(
     z.object({

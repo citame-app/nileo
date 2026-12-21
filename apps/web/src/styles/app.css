@@ -121,8 +121,8 @@ main#main:not([data-area="admin"]):not([data-area="widget"]) {
   --color-scrim: var(--scrim);
 
   /*
-   * shadcn/ui roles, resolved to Citame's tokens so every theme and dark mode keep working.
-   * shadcn's `accent` and `muted` backgrounds clash with Citame's names (brand colour and
+   * shadcn/ui roles, resolved to Nileo's tokens so every theme and dark mode keep working.
+   * shadcn's `accent` and `muted` backgrounds clash with Nileo's names (brand colour and
    * secondary text); `bun run ui:add` rewrites them to `sunken` in the components it adds.
    */
   --color-background: var(--bg);

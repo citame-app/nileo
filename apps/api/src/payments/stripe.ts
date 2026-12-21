@@ -50,7 +50,7 @@ const record = (value: unknown): Record<string, unknown> | null =>
 
 /**
  * Card entry stays on Stripe Checkout. Only signed webhooks settle a payment; the
- * customer's return to Citame never does.
+ * customer's return to Nileo never does.
  */
 export class StripeGateway implements PaymentGateway {
   readonly provider = "stripe";
@@ -186,7 +186,7 @@ export class StripeGateway implements PaymentGateway {
       "line_items[0][quantity]": "1",
       "line_items[0][price_data][currency]": "eur",
       "line_items[0][price_data][unit_amount]": String(input.amountCents),
-      "line_items[0][price_data][product_data][name]": `Citame ${input.order}`,
+      "line_items[0][price_data][product_data][name]": `Nileo ${input.order}`,
       "payment_method_types[0]": "card",
       locale: "es",
       ...(embedded
@@ -214,7 +214,7 @@ export class StripeGateway implements PaymentGateway {
     )
       return { notification: null };
     const order = session.client_reference_id;
-    // Sessions created outside Citame (payment links, other apps) are acknowledged and ignored.
+    // Sessions created outside Nileo (payment links, other apps) are acknowledged and ignored.
     if (typeof order !== "string" || !validOrder(order)) return { notification: null };
     const paid = session.payment_status === "paid";
     // A completed session with a delayed method settles later through async_payment_*.
@@ -327,7 +327,7 @@ export class StripeGateway implements PaymentGateway {
 const isoDateOf = (seconds: unknown) =>
   typeof seconds === "number" ? new Date(seconds * 1000).toISOString().slice(0, 10) : null;
 
-/** A Stripe payout object as Citame shows it; null for anything unexpected. */
+/** A Stripe payout object as Nileo shows it; null for anything unexpected. */
 export function stripePayout(payout: Record<string, unknown> | null): ProviderPayout | null {
   if (
     !payout ||

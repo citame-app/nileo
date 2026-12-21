@@ -67,7 +67,7 @@ export function renderCampaignMessage(input: {
     );
   const layout =
     input.emailLayout == null ? null : campaignEmailLayoutSchema.parse(input.emailLayout);
-  const headerCid = `campaign-header.${input.messageId}@citame.app`;
+  const headerCid = `campaign-header.${input.messageId}@nileo.app`;
   const body = replace(layout ? campaignEmailLayoutText(layout) : input.emailBody);
   const bookingHref = escapeHtml(input.bookingUrl);
   const renderText = (text: string) =>

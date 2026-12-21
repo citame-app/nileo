@@ -89,7 +89,7 @@ export async function enqueueAccountEmail(
       return "throttled";
     const [salon] = await tx.select({ name: salonSettings.name }).from(salonSettings).limit(1);
     const id = Bun.randomUUIDv7();
-    const rendered = renderAuthEmail({ ...request, salonName: salon?.name ?? "Citame" });
+    const rendered = renderAuthEmail({ ...request, salonName: salon?.name ?? "Nileo" });
     const message: EmailMessage = {
       ...rendered,
       to: request.to,

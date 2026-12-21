@@ -5,7 +5,7 @@ type ChoiceProps = Omit<ComponentPropsWithRef<"input">, "type">;
 
 /**
  * shadcn/ui checkbox kept native: forms, `onChange` and the browser's keyboard and
- * screen-reader behaviour stay as they are, in Citame's accent colour.
+ * screen-reader behaviour stay as they are, in Nileo's accent colour.
  */
 export function Checkbox({ className, ...props }: ChoiceProps) {
   return (

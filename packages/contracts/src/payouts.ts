@@ -53,7 +53,7 @@ export const payoutTransactionSchema = z.object({
   netCents: z.number().int(),
   createdAt: instantSchema,
   description: z.string().nullable(),
-  /** The Citame payment it settles, when it could be matched. */
+  /** The Nileo payment it settles, when it could be matched. */
   paymentId: idSchema.nullable(),
   checkoutId: idSchema.nullable(),
   order: z.string().nullable(),
@@ -92,7 +92,7 @@ export const settlementReconciliationSchema = z.object({
   notFound: z.number().int().nonnegative(),
   /** Sum of the amounts read from the file. */
   totalCents: z.number().int(),
-  /** Online payments Citame recorded in the file's dates that the file does not list. */
+  /** Online payments Nileo recorded in the file's dates that the file does not list. */
   missing: z.array(
     z.object({
       paymentId: idSchema,

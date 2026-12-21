@@ -237,8 +237,8 @@ describe("api client bearer authentication", () => {
     const asked: boolean[] = [];
     let current = 0;
     const client = createApiClient({
-      restBase: "https://citame.example/api",
-      authBase: "https://citame.example",
+      restBase: "https://nileo.example/api",
+      authBase: "https://nileo.example",
       credentials: "omit",
       getAuthorization: async ({ refresh }) => {
         asked.push(refresh);
@@ -262,7 +262,7 @@ describe("api client bearer authentication", () => {
   test("sends the bearer token and omits cookies", async () => {
     const { client, calls, asked } = bearerClient(() => json({ id: 1 }), ["first"]);
     expect(await client.get("/me", thing)).toEqual({ id: 1 });
-    expect(calls[0]?.url).toBe("https://citame.example/api/me");
+    expect(calls[0]?.url).toBe("https://nileo.example/api/me");
     expect(calls[0]?.init.credentials).toBe("omit");
     expect(authorization(calls[0])).toBe("Bearer first");
     expect(asked).toEqual([false]);

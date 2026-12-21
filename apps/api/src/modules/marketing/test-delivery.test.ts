@@ -355,7 +355,7 @@ test("only the verified owner receives a reviewed test, with a safe replay", asy
   const mail = messages[0]?.content.replaceAll("=\r\n", "").replace(/\r\n[ \t]+/g, " ");
   expect(mail).toContain("Local Campaign Heading");
   expect(mail).toContain("<strong>Welcome to Test Salon.</strong>");
-  const cid = `campaign-header.test.${id}.${packet.requestId}@citame.app`;
+  const cid = `campaign-header.test.${id}.${packet.requestId}@nileo.app`;
   expect(mail).toContain(`cid:${cid}`);
   expect(mail).toContain(`Content-ID: <${cid}>`);
   expect(mail).toContain("Open &lt;house&gt; &quot;Saturday&quot;");

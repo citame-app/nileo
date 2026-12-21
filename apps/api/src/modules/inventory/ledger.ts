@@ -170,7 +170,7 @@ export function exportStockLedger(
     transferId: stockMovement.transferId,
   };
   return streamCsv(db, {
-    filename: "citame-stock-movements.csv",
+    filename: "nileo-stock-movements.csv",
     headOnly,
     columns: [
       "occurred_at_utc",

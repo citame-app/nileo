@@ -94,7 +94,7 @@ export function AdminShell({
           <Link
             to="/admin/calendar"
             activeOptions={{ exact: true }}
-            aria-label="Citame"
+            aria-label="Nileo"
             className="admin-rail-brand"
           >
             <AppLogo />
@@ -222,7 +222,7 @@ export function AdminShell({
   );
 }
 
-/** The salon logo from Settings › Profile; the Citame mark until one is uploaded. */
+/** The salon logo from Settings › Profile; the Nileo mark until one is uploaded. */
 function AppLogo() {
   const brand = useQuery({
     queryKey: ["admin", "settings", "brand"],
@@ -230,7 +230,7 @@ function AppLogo() {
     staleTime: 5 * 60_000,
   });
   const logo = brand.data?.logo;
-  if (!logo) return <span aria-hidden="true">C</span>;
+  if (!logo) return <img src="/favicon.svg" width={44} height={44} alt="" />;
   return (
     <img
       src={`/api/admin/settings/brand/logo/${logo.version}`}

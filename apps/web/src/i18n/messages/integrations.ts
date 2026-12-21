@@ -1,6 +1,6 @@
 export const integrationsEn = {
   "integrations.cloud":
-    "List your public profile and receive bookings through citame.app for €10 per month plus VAT per centre. Direct bookings remain free.",
+    "List your public profile and receive bookings through nileo.app for €10 per month plus VAT per centre. Direct bookings remain free.",
   "integrations.cloudAction": "Link or manage centre",
   "integrations.cloudError": "Check that your public URL uses HTTPS and try again.",
   "integrations.title": "Integrations",
@@ -46,7 +46,7 @@ export const integrationsEn = {
 
 export const integrationsEs: Record<keyof typeof integrationsEn, string> = {
   "integrations.cloud":
-    "Publica tu ficha y recibe reservas desde citame.app por 10 € al mes + IVA por centro. Las reservas directas siguen siendo gratuitas.",
+    "Publica tu ficha y recibe reservas desde nileo.app por 10 € al mes + IVA por centro. Las reservas directas siguen siendo gratuitas.",
   "integrations.cloudAction": "Vincular o gestionar centro",
   "integrations.cloudError": "Comprueba que la dirección pública usa HTTPS y vuelve a intentarlo.",
   "integrations.title": "Integraciones",

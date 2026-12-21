@@ -33,7 +33,7 @@ pub struct Config {
     pub start_view: Option<String>,
 }
 
-/// The app's folder in the platform data directory. Installs from before the Citame name kept
+/// The app's folder in the platform data directory. Installs from before the Nileo name kept
 /// their replica and session under `sisters-of-beauty/desktop`: that folder moves to
 /// `citame/desktop` the first time, and stays in use if it cannot be moved.
 fn data_dir_in(base: &std::path::Path) -> PathBuf {
@@ -310,14 +310,14 @@ mod tests {
     fn a_previous_noncanonical_address_keeps_its_existing_storage_key() {
         let data = tempfile::tempdir().unwrap();
         let config = Config {
-            api_url: "https://CITAME.example:443".into(),
+            api_url: "https://NILEO.example:443".into(),
             api_url_locked: false,
             data_dir: data.path().to_path_buf(),
             locale: Locale::En,
             start_date: None,
             start_view: None,
         };
-        let normalized = "https://citame.example";
+        let normalized = "https://nileo.example";
         std::fs::create_dir_all(config.session_path().parent().unwrap()).unwrap();
         config.remember_server_key().unwrap();
         assert_eq!(
@@ -402,8 +402,8 @@ mod tests {
     #[test]
     fn server_addresses_are_origins_and_require_tls_except_on_loopback() {
         for (address, expected) in [
-            (" citame.example ", "https://citame.example"),
-            ("https://Citame.Example:443/", "https://citame.example"),
+            (" nileo.example ", "https://nileo.example"),
+            ("https://Nileo.Example:443/", "https://nileo.example"),
             ("http://localhost:4278", "http://localhost:4278"),
             ("http://127.0.0.1:4278/", "http://127.0.0.1:4278"),
             ("http://[::1]:4278", "http://[::1]:4278"),
@@ -416,14 +416,14 @@ mod tests {
         }
         for address in [
             "",
-            "http://citame.example",
+            "http://nileo.example",
             "http://192.168.1.12",
             "http://localhost.example",
-            "https://user:password@citame.example",
-            "https://citame.example/admin",
-            "https://citame.example?target=test",
-            "https://citame.example#anchor",
-            "https://citame.example\\admin",
+            "https://user:password@nileo.example",
+            "https://nileo.example/admin",
+            "https://nileo.example?target=test",
+            "https://nileo.example#anchor",
+            "https://nileo.example\\admin",
             "file:///somewhere",
         ] {
             assert_eq!(server_origin(address), None, "{address}");

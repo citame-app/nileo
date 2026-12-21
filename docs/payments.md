@@ -12,7 +12,7 @@ Current implementation serves one location: there is no multi-centre mode, no Sa
 | Stripe | `stripe` | Stripe Checkout | No | No | `<origin>/api/payments/stripe/notify` (webhook) |
 | Addon Payments | `addon` | Hosted Payment Page (HPP) | No | No | `<origin>/api/payments/addon/notify` |
 
-Payments record the method (`online_card` or `online_bizum`) and the provider that holds the order. Refunds, late notifications and receipts always use that provider. If you switch providers, keep the earlier provider's credentials configured until its pending orders and refunds are settled: Citame keeps answering its notifications and sending its refunds while the new provider takes new payments. A provider's signature only settles orders that provider holds.
+Payments record the method (`online_card` or `online_bizum`) and the provider that holds the order. Refunds, late notifications and receipts always use that provider. If you switch providers, keep the earlier provider's credentials configured until its pending orders and refunds are settled: Nileo keeps answering its notifications and sending its refunds while the new provider takes new payments. A provider's signature only settles orders that provider holds.
 
 Adding a provider means writing an adapter for `PaymentGateway` in `apps/api/src/payments`, registering it in `registry.ts`, listing it in `PAYMENT_PROVIDERS` and in the contracts (`paymentProviderSchema`, plus the allowed hosted page origins), and adding its configuration in `config.ts`. The notification route `/api/payments/<provider>/notify` and the per-payment provider column need no changes.
 
@@ -21,18 +21,18 @@ Adding a provider means writing an adapter for `PaymentGateway` in `apps/api/src
 1. In the Stripe Dashboard, create a secret key or a restricted key with write access to Checkout Sessions and Refunds. `sk_test_`/`rk_test_` keys use test mode; `sk_live_`/`rk_live_` keys use live mode and require HTTPS.
 2. Add a webhook endpoint to `<origin>/api/payments/stripe/notify` with the events `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and `checkout.session.expired`. Copy its signing secret (`whsec_...`).
 3. Set `PAYMENT_PROVIDER=stripe`, `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (both accept `_FILE`).
-4. Customers pay on Stripe Checkout and return to `<origin>/payments/<order>`. Only the signed webhook settles the payment; webhooks older than five minutes, from the other mode or for sessions not created by Citame are ignored. An expired session fails the attempt, and a new one can be started.
+4. Customers pay on Stripe Checkout and return to `<origin>/payments/<order>`. Only the signed webhook settles the payment; webhooks older than five minutes, from the other mode or for sessions not created by Nileo are ignored. An expired session fails the attempt, and a new one can be started.
 5. Refunds go to the captured PaymentIntent with an idempotency key per refund. A pending or lost refund response stays in reconciliation, like any other provider.
 
-Citame pins Stripe API version `2024-06-20`. Bizum and automatic renewals are not offered with Stripe.
+Nileo pins Stripe API version `2024-06-20`. Bizum and automatic renewals are not offered with Stripe.
 
 ## Prepare Addon Payments
 
 1. Obtain from Addon Payments (Comercia Global Payments) the Merchant ID, the sub-account (usually `internet`), the shared secret and the rebate (refund) password.
 2. Ask Addon Payments to allow `MERCHANT_RESPONSE_URL`, or set the response URL in their portal to `<origin>/api/payments/addon/notify`.
 3. Set `PAYMENT_PROVIDER=addon`, `ADDON_MERCHANT_ID`, `ADDON_ACCOUNT`, `ADDON_SHARED_SECRET`, `ADDON_REBATE_PASSWORD` and `ADDON_ENVIRONMENT=test`. Secrets accept `_FILE`.
-4. The Hosted Payment Page posts the signed result to Citame and shows the customer Citame's reply, which links back to the receipt. Citame checks the SHA-1 signature over the timestamp, merchant, order, result, message, PASREF and authorisation code; the order's amount was signed in the request.
-5. Refunds are sent as `rebate` requests to the Remote API with the stored PASREF and authorisation code. Without a rebate password, refund in the Addon portal and reconcile the refund in Citame.
+4. The Hosted Payment Page posts the signed result to Nileo and shows the customer Nileo's reply, which links back to the receipt. Nileo checks the SHA-1 signature over the timestamp, merchant, order, result, message, PASREF and authorisation code; the order's amount was signed in the request.
+5. Refunds are sent as `rebate` requests to the Remote API with the stored PASREF and authorisation code. Without a rebate password, refund in the Addon portal and reconcile the refund in Nileo.
 6. Complete Addon's sandbox tests (`hpp.sandbox.addonpayments.com`) before switching `ADDON_ENVIRONMENT=live`, which requires HTTPS.
 
 ## Prepare Redsys
@@ -65,7 +65,7 @@ Printing uses an isolated receipt document. It excludes register balances, other
 
 **Settings → Counter and receipts** (owner only) controls what the counter offers:
 
-- **Payment methods.** The built-in cash and card methods can be turned off or renamed. The owner can also add methods such as Bizum on the salon's phone, a bank transfer or PayPal. Each one has a type. Cash goes through the drawer and counts in the register. Card and other methods are recorded as already collected outside Citame, so they never charge anything. A payment keeps the method's name from the moment it was taken (`method_label`), so later renames never rewrite receipts. The sales report and its CSV group payments by that name. Older clients that send only `cash` or `external_card` still work, and the server assigns them to the built-in method. A disabled method is refused. Changes are audited.
+- **Payment methods.** The built-in cash and card methods can be turned off or renamed. The owner can also add methods such as Bizum on the salon's phone, a bank transfer or PayPal. Each one has a type. Cash goes through the drawer and counts in the register. Card and other methods are recorded as already collected outside Nileo, so they never charge anything. A payment keeps the method's name from the moment it was taken (`method_label`), so later renames never rewrite receipts. The sales report and its CSV group payments by that name. Older clients that send only `cash` or `external_card` still work, and the server assigns them to the built-in method. A disabled method is refused. Changes are audited.
 - **Tips.** When tips are off, the tip field is hidden in web, Desktop and mobile, and the server rejects a tip.
 - **Receipt footer.** Up to 500 characters, printed at the end of receipts and invoices and added to receipt emails.
 
@@ -79,7 +79,7 @@ Each sale line carries the professional it is credited to. In the point of sale,
 
 When a protected booking is cancelled late or marked as a no-show, the policy fee is calculated on the protected receipt total. Any deposit kept counts against it. Whatever the deposit did not cover, including when there was no deposit or it was waived, becomes a pending **cancellation fee**. A trusted-customer exemption or an expired hold records no fee. Pending fees appear under **Pending → Cancellation fees** in web, Desktop and mobile. The web also shows them on the appointment. **Charge fee** opens a counter receipt with a single 0 % VAT indemnity line, paid like any other receipt. A card is never charged automatically. **Waive fee** needs the refunds permission and a reason (3–300 characters). It voids an unpaid fee receipt if there is one and is audited. A fee counts as collected once its receipt is paid.
 
-In Citame Desktop, **Open receipt in Citame Cloud** opens the same receipt in the browser as the signed-in operator. Use that receipt to start a hosted card or Bizum payment when configured. Desktop refreshes the receipt from the server when the commerce event arrives. The bank callback determines the recorded payment status.
+In Nileo Desktop, **Open receipt in Nileo Cloud** opens the same receipt in the browser as the signed-in operator. Use that receipt to start a hosted card or Bizum payment when configured. Desktop refreshes the receipt from the server when the commerce event arrives. The bank callback determines the recorded payment status.
 
 ### Several cash drawers and reopening
 
@@ -93,10 +93,10 @@ In Citame Desktop, **Open receipt in Citame Cloud** opens the same receipt in th
 
 **Commerce → Payouts** (financial reports permission) shows what the online payment provider pays to the bank:
 
-- **Stripe** lists its balance and payouts, and the charges, refunds and fees inside each payout, matched to Citame payments by provider reference or order number.
-- **Redsys and Addon Payments** settle through the acquiring bank, so they use **manual reconciliation**: import the bank or provider settlement CSV (semicolon, comma or tab; Spanish or English amounts). Rows are matched by order number; the result lists matched rows, amount differences, orders Citame does not know and Citame payments in the file's dates that the file does not include. The import is not stored.
+- **Stripe** lists its balance and payouts, and the charges, refunds and fees inside each payout, matched to Nileo payments by provider reference or order number.
+- **Redsys and Addon Payments** settle through the acquiring bank, so they use **manual reconciliation**: import the bank or provider settlement CSV (semicolon, comma or tab; Spanish or English amounts). Rows are matched by order number; the result lists matched rows, amount differences, orders Nileo does not know and Nileo payments in the file's dates that the file does not include. The import is not stored.
 
-The provider stays the source of truth for settlement (see ADR 0032); Citame only reads it.
+The provider stays the source of truth for settlement (see ADR 0032); Nileo only reads it.
 
 ## Bank authority and recovery
 

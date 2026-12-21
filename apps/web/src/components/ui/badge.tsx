@@ -5,7 +5,7 @@ import { cn } from "~/lib/cn";
 
 export type BadgeTone = "neutral" | "accent" | "success" | "warning" | "danger";
 
-/** shadcn/ui badge with Citame's tones; shadcn's variant names map onto them. */
+/** shadcn/ui badge with Nileo's tones; shadcn's variant names map onto them. */
 export const badgeVariants = cva(
   "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap [&_svg]:pointer-events-none [&_svg]:size-3",
   {

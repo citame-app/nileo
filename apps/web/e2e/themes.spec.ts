@@ -38,6 +38,6 @@ test("each theme applies, survives a reload and stays accessible", async ({
     await page.goto("/account/profile");
   }
 
-  await page.getByRole("radio", { name: "Citame" }).check();
+  await page.getByRole("radio", { name: "Nileo" }).check();
   await expect(html).not.toHaveAttribute("data-skin");
 });

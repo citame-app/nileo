@@ -251,7 +251,7 @@ export function planBooksyTransfer(raw: unknown) {
       code: "unprojected_record",
       kind: row.kind,
       sourceId: row.sourceId,
-      detail: "Raw record is preserved but has no verified Citame projection",
+      detail: "Raw record is preserved but has no verified Nileo projection",
     });
   return {
     input,

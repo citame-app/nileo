@@ -107,9 +107,9 @@ export interface ProviderBalanceTransaction {
   netCents: number;
   createdAt: Date;
   description: string | null;
-  /** Provider capture reference (Stripe payment intent) to match the Citame payment. */
+  /** Provider capture reference (Stripe payment intent) to match the Nileo payment. */
   providerReference: string | null;
-  /** Citame order, when the provider kept it in the metadata. */
+  /** Nileo order, when the provider kept it in the metadata. */
   order: string | null;
 }
 

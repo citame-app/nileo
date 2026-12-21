@@ -1,6 +1,6 @@
 # Facturas fiscales y VeriFactu
 
-Citame emite facturas con numeración fiscal correlativa a partir de los cobros. Cada factura queda guardada como un registro VeriFactu: lleva su huella SHA-256 encadenada con la anterior y el QR de verificación de la AEAT. El envío a la AEAT está preparado pero apagado hasta que el salón instale su certificado (ver *Qué falta para cumplir del todo*).
+Nileo emite facturas con numeración fiscal correlativa a partir de los cobros. Cada factura queda guardada como un registro VeriFactu: lleva su huella SHA-256 encadenada con la anterior y el QR de verificación de la AEAT. El envío a la AEAT está preparado pero apagado hasta que el salón instale su certificado (ver *Qué falta para cumplir del todo*).
 
 ## Activación
 

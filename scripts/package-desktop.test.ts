@@ -64,9 +64,9 @@ test("desktop archives are reproducible, complete and have verifiable checksums"
     const installed = install();
     expect(installed.exitCode, installed.stderr.toString()).toBe(0);
     const config = join(appData, "citame", "desktop", "api-url");
-    await Bun.write(config, "https://citame.example\n");
+    await Bun.write(config, "https://nileo.example\n");
     expect(install().exitCode).toBe(0);
-    expect(await Bun.file(config).text()).toBe("https://citame.example\n");
+    expect(await Bun.file(config).text()).toBe("https://nileo.example\n");
     const desktopEntry = await Bun.file(
       join(appData, "applications", "app.citame.desktop.desktop"),
     ).text();
@@ -102,9 +102,9 @@ test("packaging refuses a missing executable instead of producing an empty relea
 });
 
 test("the installed desktop startup probe uses an isolated profile and stops its process", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "citame-desktop-startup-"));
+  const dir = mkdtempSync(join(tmpdir(), "nileo-desktop-startup-"));
   try {
-    const binary = join(dir, "installed Citame");
+    const binary = join(dir, "installed Nileo");
     const profile = join(dir, "original-profile");
     const processInfo = join(dir, "process");
     await Bun.write(
@@ -113,7 +113,7 @@ test("the installed desktop startup probe uses an isolated profile and stops its
 test "$SOB_API_URL" = http://127.0.0.1:1 && test "$SOB_STARTUP_TIMINGS" = 1 || exit 2
 test "$SOB_DATA_DIR" != "$TEST_ORIGINAL_PROFILE" || exit 3
 printf '%s\\n%s\\n' "$$" "$SOB_DATA_DIR" > "$TEST_PROCESS_INFO"
-printf 'citame startup first frame callback: 24 ms\\n'
+printf 'nileo startup first frame callback: 24 ms\\n'
 exec /bin/sleep 30
 `,
     );
@@ -131,10 +131,10 @@ exec /bin/sleep 30
       stderr: "pipe",
     });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
-    expect(result.stdout.toString()).toContain("citame startup first frame callback: 24 ms");
+    expect(result.stdout.toString()).toContain("nileo startup first frame callback: 24 ms");
     const [pid] = (await Bun.file(processInfo).text()).split("\n");
     expect(() => process.kill(Number(pid), 0)).toThrow();
-    expect(readdirSync(dir).sort()).toEqual(["installed Citame", "process"]);
+    expect(readdirSync(dir).sort()).toEqual(["installed Nileo", "process"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -167,9 +167,9 @@ test("macOS packaging verifies the extracted revision, startup and notarization 
         printf "mock" > "$5" ;;
       -x)
         printf "extract\n" >> "$NOTARY_LOG"
-        cp -R "$3.bundle" "$4/Citame.app" || exit 1
+        cp -R "$3.bundle" "$4/Nileo.app" || exit 1
         if [ -n "$EXTRACTED_METADATA" ]; then
-          cp "$EXTRACTED_METADATA" "$4/Citame.app/Contents/Resources/metadata.json"
+          cp "$EXTRACTED_METADATA" "$4/Nileo.app/Contents/Resources/metadata.json"
         fi ;;
       *) exit 1 ;;
     esac`,
@@ -196,7 +196,7 @@ esac`,
       binary,
       `#!/bin/sh
 if [ "$1" = --check-installation ]; then
-  printf 'Citame 0.1.0 SQLite ready\n'
+  printf 'Nileo 0.1.0 SQLite ready\n'
   exit 0
 fi
 test "$SOB_API_URL" = http://127.0.0.1:1 && test -n "$SOB_DATA_DIR" && test "$SOB_STARTUP_TIMINGS" = 1 || exit 2
@@ -206,7 +206,7 @@ if [ "$MACOS_GUI_RESULT" = cancel ]; then
   exec /bin/sleep 30
 fi
 if [ "$MACOS_GUI_RESULT" = ignore-term ]; then trap '' TERM; fi
-if [ "$MACOS_GUI_RESULT" != timeout ]; then printf 'citame startup first frame callback: 24 ms\n'; fi
+if [ "$MACOS_GUI_RESULT" != timeout ]; then printf 'nileo startup first frame callback: 24 ms\n'; fi
 exec /bin/sleep 30
 `,
     );
@@ -253,17 +253,17 @@ exec /bin/sleep 30
     const unsigned = run("Accepted", "");
     expect(unsigned.exitCode).not.toBe(0);
     expect(unsigned.stderr.toString()).toContain("Developer ID Application identity");
-    const rejected = run("Invalid", "Developer ID Application: Citame");
+    const rejected = run("Invalid", "Developer ID Application: Nileo");
     expect(rejected.exitCode).not.toBe(0);
     expect(rejected.stderr.toString()).toContain("Notarization sample: Invalid");
     expect(readdirSync(output)).toEqual([]);
     expect(await Bun.file(events).text()).not.toContain("stapler staple");
-    const incompatible = run("Accepted", "Developer ID Application: Citame", "15.1");
+    const incompatible = run("Accepted", "Developer ID Application: Nileo", "15.1");
     expect(incompatible.exitCode).not.toBe(0);
     expect(incompatible.stderr.toString()).toContain("Invalid executable minimum");
     expect(readdirSync(output)).toEqual([]);
     await Bun.write(events, "");
-    const missingTicket = run("Accepted", "Developer ID Application: Citame", "15.0", "invalid");
+    const missingTicket = run("Accepted", "Developer ID Application: Nileo", "15.0", "invalid");
     expect(missingTicket.exitCode).toBe(8);
     expect(missingTicket.stderr.toString()).toContain("Missing notarization ticket");
     expect(readdirSync(output)).toEqual([]);
@@ -314,7 +314,7 @@ exec /bin/sleep 30
     await Bun.write(staged, Bun.file(binary));
     chmodSync(staged, 0o755);
     await Bun.write(join(contents, "Info.plist"), "mock plist");
-    await Bun.write(join(contents, "Resources", "Citame.icns"), "mock icon");
+    await Bun.write(join(contents, "Resources", "Nileo.icns"), "mock icon");
     const pidFile = join(dir, "macos-probe.pid");
     const verifier = Bun.spawn(["bash", "scripts/verify-desktop-macos.sh", archive, "arm64"], {
       stdout: "ignore",
@@ -361,7 +361,7 @@ exec /bin/sleep 30
       adHocOutput,
     );
     expect(window.exitCode, window.stderr.toString()).toBe(0);
-    expect(window.stdout.toString()).toContain("citame startup first frame callback: 24 ms");
+    expect(window.stdout.toString()).toContain("nileo startup first frame callback: 24 ms");
     expect(performance.now() - start).toBeLessThan(10_000);
 
     const intel = run(
@@ -375,14 +375,14 @@ exec /bin/sleep 30
     expect(intel.exitCode, intel.stderr.toString()).toBe(0);
     expect(intel.stdout.toString()).toContain("ZIP verified on x86_64");
     expect(readdirSync(adHocOutput).sort()).toEqual([
-      "citame-desktop-0.1.0-macos-arm64.zip",
-      "citame-desktop-0.1.0-macos-arm64.zip.sha256",
-      "citame-desktop-0.1.0-macos-x86_64.zip",
-      "citame-desktop-0.1.0-macos-x86_64.zip.sha256",
+      "nileo-desktop-0.1.0-macos-arm64.zip",
+      "nileo-desktop-0.1.0-macos-arm64.zip.sha256",
+      "nileo-desktop-0.1.0-macos-x86_64.zip",
+      "nileo-desktop-0.1.0-macos-x86_64.zip.sha256",
     ]);
     expect(readdirSync(output)).toEqual([]);
     await Bun.write(events, "");
-    const accepted = run("Accepted", "Developer ID Application: Citame", "15.0", "valid", {
+    const accepted = run("Accepted", "Developer ID Application: Nileo", "15.0", "valid", {
       RELEASE_REVISION: revision,
       EXTRACTED_METADATA: metadata,
     });
@@ -393,8 +393,8 @@ exec /bin/sleep 30
     );
     expect(await Bun.file(events).text()).toContain("archive\nextract\nvtool -show-build\n");
     expect(readdirSync(output).sort()).toEqual([
-      "citame-desktop-0.1.0-macos-arm64.zip",
-      "citame-desktop-0.1.0-macos-arm64.zip.sha256",
+      "nileo-desktop-0.1.0-macos-arm64.zip",
+      "nileo-desktop-0.1.0-macos-arm64.zip.sha256",
     ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });

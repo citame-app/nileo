@@ -113,6 +113,6 @@ describe("pre-registered desktop client", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { client_id: string; client_name: string };
     expect(body.client_id).toBe("sob-desktop");
-    expect(body.client_name).toBe("Citame Desktop");
+    expect(body.client_name).toBe("Nileo Desktop");
   });
 });

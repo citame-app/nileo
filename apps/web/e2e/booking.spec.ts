@@ -71,7 +71,7 @@ test.describe("public booking flow", () => {
     let ics = "";
     for await (const chunk of stream) ics += chunk.toString();
     expect(ics).toContain("BEGIN:VCALENDAR");
-    expect(ics).toContain("SUMMARY:Citame: Corte de pelo\\, Secado");
+    expect(ics).toContain("SUMMARY:Nileo: Corte de pelo\\, Secado");
 
     await page.getByRole("link", { name: "Manage appointment" }).click();
     await expect(page).toHaveURL(/\/account/);

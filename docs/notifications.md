@@ -36,7 +36,7 @@ An owner can inherit the deployment's SMTP sender, disable appointment email, or
 | `NOTIFY_WORKER_ENABLED`                                     | `false`                                  | Run the worker in the API process.                                                               |
 | `NOTIFY_EMAIL_PROVIDER`                                     | `none`                                   | `none` or `smtp`.                                                                                |
 | `SMTP_URL`                                                  |                                          | `smtp://user:pass@host:587` (`smtps://` for implicit TLS). Required for `smtp`. Secret.          |
-| `NOTIFY_EMAIL_FROM`                                         | `Citame <no-reply@localhost>` | Sender. Use an address on a domain you control (SPF, DKIM, DMARC).                               |
+| `NOTIFY_EMAIL_FROM`                                         | `Nileo <no-reply@localhost>` | Sender. Use an address on a domain you control (SPF, DKIM, DMARC).                               |
 | `NOTIFY_SMS_PROVIDER`                                       | `none`                                   | `none` or `twilio`.                                                                              |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`    |                                          | Required for `twilio`. `TWILIO_FROM` is an E.164 number or a `MG...` messaging service. Secrets. |
 | `NOTIFY_DEFAULT_LOCALE`                                     | `es-ES`                                  | `en` or `es-ES` (the former `es-AR` is still accepted).                                                                                |
@@ -99,7 +99,7 @@ Use a sender on your own domain with SPF, DKIM and DMARC set up at your relay; w
 
 ## Campaign SMS tests
 
-Set `NOTIFY_CAMPAIGN_TEST_SMS_TO` to a number controlled by the centre in E.164 format and configure Twilio with `NOTIFY_SMS_PROVIDER=twilio`. An owner with a verified account email can open a saved SMS or optimized draft in Web or Desktop, choose **Review recipients** and send one test. Citame shows the last four digits of the configured destination. The test goes directly through the provider and creates no audience deliveries. When the provider outcome is uncertain, check the displayed phone before explicitly sending a replacement.
+Set `NOTIFY_CAMPAIGN_TEST_SMS_TO` to a number controlled by the centre in E.164 format and configure Twilio with `NOTIFY_SMS_PROVIDER=twilio`. An owner with a verified account email can open a saved SMS or optimized draft in Web or Desktop, choose **Review recipients** and send one test. Nileo shows the last four digits of the configured destination. The test goes directly through the provider and creates no audience deliveries. When the provider outcome is uncertain, check the displayed phone before explicitly sending a replacement.
 
 ## What is verified and what is not
 

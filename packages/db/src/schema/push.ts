@@ -27,7 +27,7 @@ export const pushProvider = pgEnum("push_provider", ["fcm", "apns"]);
 export const pushNoticeKind = pgEnum("push_notice_kind", ["new", "rescheduled", "cancelled"]);
 
 /**
- * A staff or owner device of the Citame app that receives push notifications (ADR 0033). The id
+ * A staff or owner device of the Nileo app that receives push notifications (ADR 0033). The id
  * comes from the app so a re-registration updates the same row. A token belongs to one device
  * at a time: registering it again (for any user) moves it. `disabled_at` is set when the
  * provider reports the token as unregistered or invalid.
@@ -43,7 +43,7 @@ export const pushDevice = pgTable(
     provider: pushProvider().notNull(),
     token: text().notNull(),
     /**
-     * Linked Citame app device (a `desktop_device` row of kind app). Not a foreign key: a revoked
+     * Linked Nileo app device (a `desktop_device` row of kind app). Not a foreign key: a revoked
      * or deleted link stops the pushes, checked when enqueueing and sending.
      */
     appDeviceId: uuid(),

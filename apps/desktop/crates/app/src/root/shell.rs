@@ -151,12 +151,13 @@ impl Root {
     }
 
     pub(super) fn render_rail(&self, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
-        let mark = self
-            .t(Key::AppTitle)
-            .chars()
-            .next()
-            .unwrap_or('C')
-            .to_string();
+        static MARK: std::sync::LazyLock<std::sync::Arc<gpui::Image>> =
+            std::sync::LazyLock::new(|| {
+                std::sync::Arc::new(gpui::Image::from_bytes(
+                    gpui::ImageFormat::Png,
+                    include_bytes!("../../../../../web/public/icon-192.png").to_vec(),
+                ))
+            });
         let top = div()
             .flex()
             .flex_col()
@@ -188,7 +189,9 @@ impl Root {
                                 .object_fit(gpui::ObjectFit::Contain)
                                 .debug_selector(|| "rail-salon-logo".to_owned()),
                         ),
-                        None => cell.child(mark),
+                        None => cell
+                            .overflow_hidden()
+                            .child(gpui::img(MARK.clone()).size_full()),
                     }),
             )
             .child(

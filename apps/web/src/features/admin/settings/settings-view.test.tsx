@@ -14,7 +14,7 @@ beforeEach(() => {
   patches = [];
   fail = false;
   settings = {
-    name: "Citame",
+    name: "Nileo",
     timezone: "America/Argentina/Buenos_Aires",
     slotGranularityMinutes: 15,
     minNoticeMinutes: 60,
@@ -85,7 +85,7 @@ describe("SettingsView", () => {
 
   test("loads the current values", async () => {
     renderApp(<SettingsView />);
-    expect(await screen.findByLabelText("Salon name")).toHaveValue("Citame");
+    expect(await screen.findByLabelText("Salon name")).toHaveValue("Nileo");
     expect(screen.getByLabelText("Timezone")).toHaveValue("America/Argentina/Buenos_Aires");
     expect(screen.getByLabelText("Time slot interval")).toHaveValue("15");
     expect(screen.getByLabelText("Minimum notice to book")).toHaveValue("1");

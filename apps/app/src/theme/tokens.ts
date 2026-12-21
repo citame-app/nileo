@@ -2,7 +2,7 @@ import type { ThemeDefinition, ThemePalette } from "@sob/contracts";
 
 /**
  * A Native Shell theme file: shadcn/ui's `cssVars`, which token classes (`bg-primary`), `token()`
- * and Rust components draw with. Built from the shared Citame themes (ADR 0031) so the app looks
+ * and Rust components draw with. Built from the shared Nileo themes (ADR 0031) so the app looks
  * like the dashboard and follows the theme a user picks there.
  */
 export interface NshTheme {
@@ -13,7 +13,7 @@ export interface NshTheme {
   };
 }
 
-/** Citame palette roles as shadcn tokens, plus the roles shadcn has no name for. */
+/** Nileo palette roles as shadcn tokens, plus the roles shadcn has no name for. */
 function palette(colors: ThemePalette): Record<string, string> {
   return {
     background: colors.bg,

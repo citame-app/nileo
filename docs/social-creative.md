@@ -1,6 +1,6 @@
 # Local social creative
 
-Owners and managers use **Reputation → Social creative** to prepare an image and its complete caption from a current bookable treatment, a service offer or a published review with separate social permission. This is for the single Citame salon. It does not connect to or publish on a social account.
+Owners and managers use **Reputation → Social creative** to prepare an image and its complete caption from a current bookable treatment, a service offer or a published review with separate social permission. This is for the single Nileo salon. It does not connect to or publish on a social account.
 
 Choose a source, square (1080×1080), portrait (1080×1350) or story (1080×1920), and one of three colour palettes. Prepare and inspect the preview, including the complete caption and permission, then confirm the review before downloading a PNG or text caption, or copying the caption. Images render locally with bundled fonts and a locally generated booking QR. Booking links use the current site's origin; configure the real production domain before distributing real material. Private client photos are never imported into this composer.
 

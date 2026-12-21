@@ -14,7 +14,7 @@ import {
 
 /**
  * Addon Payments (Comercia Global Payments) Hosted Payment Page and Remote API.
- * Card entry stays on the HPP; Citame only signs requests and verifies responses.
+ * Card entry stays on the HPP; Nileo only signs requests and verifies responses.
  */
 export interface AddonConfig {
   merchantId: string;
@@ -190,7 +190,7 @@ export class AddonGateway implements PaymentGateway {
       throw new InvalidBankNotificationError();
     return {
       order: input.order,
-      // The signature binds the order, whose amount Citame signed in the request.
+      // The signature binds the order, whose amount Nileo signed in the request.
       amountCents: null,
       currency: "EUR",
       transactionType: input.transactionType,

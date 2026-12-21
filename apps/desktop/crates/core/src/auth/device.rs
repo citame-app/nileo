@@ -42,7 +42,7 @@ fn device_label() -> String {
         .take(45)
         .collect();
     if host.is_empty() {
-        format!("Citame Desktop · {platform}")
+        format!("Nileo Desktop · {platform}")
     } else {
         format!("{host} · {platform}")
     }

@@ -4,11 +4,11 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-The API has a first-party OAuth client for the upcoming Citame app, `sob-app`, with PKCE, the `app:sign-in` scope and the `citame://oauth/callback` or loopback redirect. The app links a device key at `/api/auth/app/link` and gets access tokens of at most 15 minutes from `/api/auth/app/token` with a signed proof. Those tokens work for owners and staff on every route a signed-in browser can use, except `/sync`. App devices are listed and disconnected under **Linked devices** with the desktop ones (`/me/desktop-devices` now returns each device's `kind`).
+The API has a first-party OAuth client for the upcoming Nileo app, `sob-app`, with PKCE, the `app:sign-in` scope and the `citame://oauth/callback` or loopback redirect. The app links a device key at `/api/auth/app/link` and gets access tokens of at most 15 minutes from `/api/auth/app/token` with a signed proof. Those tokens work for owners and staff on every route a signed-in browser can use, except `/sync`. App devices are listed and disconnected under **Linked devices** with the desktop ones (`/me/desktop-devices` now returns each device's `kind`).
 
-Staff and owners can receive the calendar inbox notices (new, rescheduled and cancelled appointments) as push notifications in the upcoming Citame app. Devices register at `/me/push-devices`, each account chooses the kinds at `/me/push-preferences`, and `/me/push-status` says which providers the server has. The worker sends through Firebase Cloud Messaging (`FCM_SERVICE_ACCOUNT`) or straight to APNs (`APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`); with neither set, push stays off. Rejected tokens disable their device. Migration `0154_push_devices` adds the device, preference and job tables. [Setup and payload](docs/push-notifications.md).
+Staff and owners can receive the calendar inbox notices (new, rescheduled and cancelled appointments) as push notifications in the upcoming Nileo app. Devices register at `/me/push-devices`, each account chooses the kinds at `/me/push-preferences`, and `/me/push-status` says which providers the server has. The worker sends through Firebase Cloud Messaging (`FCM_SERVICE_ACCOUNT`) or straight to APNs (`APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`); with neither set, push stays off. Rejected tokens disable their device. Migration `0154_push_devices` adds the device, preference and job tables. [Setup and payload](docs/push-notifications.md).
 
-The web's typed API client moved to the shared `@sob/api-client` package so the upcoming Citame app can use it. It also accepts a bearer token provider, which is asked again once after a 401 before the request is retried. The web keeps signing in with its session cookie.
+The web's typed API client moved to the shared `@sob/api-client` package so the upcoming Nileo app can use it. It also accepts a bearer token provider, which is asked again once after a 401 before the request is retried. The web keeps signing in with its session cookie.
 
 Desktop shows a recovery message when the local calendar cannot be read and pauses calendar edits until it can load again.
 
@@ -34,7 +34,7 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 
 - Web and Desktop campaigns support an optional header image with a description. Campaign and test emails include the image through SMTP.
 
-- Campañas de correo con cabecera, texto para la bandeja de entrada, bloques reordenables y botón de reserva en Citame Web y Desktop. Citame genera una versión de texto plano para cada mensaje.
+- Campañas de correo con cabecera, texto para la bandeja de entrada, bloques reordenables y botón de reserva en Nileo Web y Desktop. Nileo genera una versión de texto plano para cada mensaje.
 
 - The commerce API prepares the individual receipts for native and imported multi-professional visits in one transaction, including existing collections and cancelled parts.
 - The commerce API can record one reviewed cash or external-terminal payment across the payable receipts of a visit, with atomic allocation and safe retries.
@@ -60,7 +60,7 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 
 - Web and Desktop can issue gift cards at a sale price distinct from their initial balance. The receipt records the reviewed price and purchase refunds revoke the proportional gift value.
 
-- Desktop prepares Redsys card and Bizum payments for the reviewed amount. The linked browser opens the exact receipt and can continue the same pending bank order after reloading. Citame updates the receipt when the bank confirms payment.
+- Desktop prepares Redsys card and Bizum payments for the reviewed amount. The linked browser opens the exact receipt and can continue the same pending bank order after reloading. Nileo updates the receipt when the bank confirms payment.
 
 - Desktop can search and browse the saved gift register offline. The register shows when balances were saved, retains previously opened movement pages, and clears the saved data when account visibility changes.
 

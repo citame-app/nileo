@@ -26,7 +26,7 @@ export const fiscalEn = {
   "fiscal.registerEmpty": "No invoices yet.",
   "fiscal.chainValid": "Chain verified: every record matches its hash and the previous one.",
   "fiscal.chainBroken":
-    "The chain does not verify. A record was changed outside Citame; contact support before issuing more.",
+    "The chain does not verify. A record was changed outside Nileo; contact support before issuing more.",
   "fiscal.previous": "Previous",
   "fiscal.next": "Next",
   "fiscal.pageOf": "Page {page} of {pages}",
@@ -90,7 +90,7 @@ export const fiscalEsES: Record<keyof typeof fiscalEn, string> = {
   "fiscal.registerEmpty": "Todavía no hay facturas.",
   "fiscal.chainValid": "Cadena verificada: cada registro coincide con su huella y con el anterior.",
   "fiscal.chainBroken":
-    "La cadena no se verifica. Se ha modificado un registro fuera de Citame; contacta con soporte antes de emitir más.",
+    "La cadena no se verifica. Se ha modificado un registro fuera de Nileo; contacta con soporte antes de emitir más.",
   "fiscal.previous": "Anterior",
   "fiscal.next": "Siguiente",
   "fiscal.pageOf": "Página {page} de {pages}",

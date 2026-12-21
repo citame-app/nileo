@@ -1,6 +1,6 @@
 # Salon waitlist and temporary offers
 
-The waitlist is for the single Citame location. It defaults off. The owner can enable it from **Dashboard → Waitlist** and choose an offer validity from 5 to 120 minutes; the default is 30. Pausing stops new entries and offers. Existing unexpired offers keep their deadline and can still be accepted.
+The waitlist is for the single Nileo location. It defaults off. The owner can enable it from **Dashboard → Waitlist** and choose an offer validity from 5 to 120 minutes; the default is 30. Pausing stops new entries and offers. Existing unexpired offers keep their deadline and can still be accepted.
 
 A customer joins from their account or the booking time step. That link carries the selected services, professional and date. Choose up to eight distinct services, a preferred professional or any qualified professional, up to 30 consecutive calendar dates, and a daily earliest-start/latest-finish window. The complete blocked service time, including cleanup buffers, must fit that window. Dates must fit the salon's normal booking horizon. A customer can have at most five active requests; duplicate active selections are rejected.
 

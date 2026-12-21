@@ -202,7 +202,7 @@ impl LoopbackReceiver {
             let (status, body) = match &result {
                 Some(Ok(_)) => (
                     "200 OK",
-                    "<html><body>Return to Citame to finish signing in. You can close this tab.</body></html>",
+                    "<html><body>Return to Nileo to finish signing in. You can close this tab.</body></html>",
                 ),
                 Some(Err(_)) => (
                     "200 OK",

@@ -1,6 +1,6 @@
 # 0030. Desktop on gpui-kit and the `gpui-pre` snapshot
 
-Date: 2026-12-05. Status: accepted. Replaces the GPUI version choice in [ADR 0008](0008-desktop-client.md).
+Date: 2026-12-05. Status: superseded by [ADR 0034](0034-gpui-kit-1.md). Replaces the GPUI version choice in [ADR 0008](0008-desktop-client.md).
 
 ## Decision
 

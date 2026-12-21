@@ -1,6 +1,6 @@
 /**
  * Secret keys that let a switchboard, the salon's website or another centre of the chain use
- * Citame's API. A new key's secret is shown once, to copy; revoking one stops it at once.
+ * Nileo's API. A new key's secret is shown once, to copy; revoking one stops it at once.
  */
 import {
   type ApiKey,

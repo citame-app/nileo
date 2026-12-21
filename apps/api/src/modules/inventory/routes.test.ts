@@ -1279,7 +1279,7 @@ test("movement CSV keeps microsecond cursors, matches both filters and hides res
   });
   const response = await call(owner, `${common}/export${filters}`);
   expect(response.status).toBe(200);
-  expect(response.headers.get("content-disposition")).toContain("citame-stock-movements.csv");
+  expect(response.headers.get("content-disposition")).toContain("nileo-stock-movements.csv");
   const [heading, ...rows] = (await response.text()).trimEnd().split("\r\n");
   expect(heading).toContain("unit_cost_cents");
   expect(rows).toHaveLength(501);

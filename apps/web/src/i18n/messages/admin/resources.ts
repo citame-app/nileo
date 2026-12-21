@@ -35,7 +35,7 @@ export const resourcesEn = {
   "resources.useAll": "Use all required resources",
   "resources.useOne": "Use one available resource",
   "resources.eligible": "Eligible resources",
-  "resources.alternativesHelp": "Citame chooses one available resource from the selected options.",
+  "resources.alternativesHelp": "Nileo chooses one available resource from the selected options.",
   "resources.zero":
     "0 means this service does not need this resource. Units are reserved for the entire service, including cleanup time.",
   "resources.saveRequirements": "Save requirements",
@@ -89,7 +89,7 @@ export const resourcesEsES: Record<keyof typeof resourcesEn, string> = {
   "resources.useOne": "Usar un recurso disponible",
   "resources.eligible": "Recursos admitidos",
   "resources.alternativesHelp":
-    "Citame elige un recurso disponible entre las opciones seleccionadas.",
+    "Nileo elige un recurso disponible entre las opciones seleccionadas.",
   "resources.zero":
     "0 indica que el servicio no necesita este recurso. Se reserva durante todo el servicio, incluido el tiempo de limpieza.",
   "resources.saveRequirements": "Guardar requisitos",

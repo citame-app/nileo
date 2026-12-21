@@ -2,7 +2,7 @@
 
 Audience: implementers of the desktop client (Phase 5). Rationale and trade-offs: [ADR 0007](adr/0007-sync-protocol.md). The machine-readable definition is `packages/contracts/src/sync.ts` (zod); this document is the contract in prose plus examples.
 
-All endpoints live on the API origin and require either a Better Auth session cookie or a first-party desktop OAuth bearer token for the Citame desktop audience and are available to roles `owner` and `staff`. Citame app tokens (`ca1.`) are refused with `403`: the app works online. Anonymous calls get `401`, the `client` role gets `403`. All bodies are JSON (UTF-8), all timestamps ISO 8601 with offset, all ids UUIDs. Errors use the usual envelope `{ "error": { "code", "message" } }`.
+All endpoints live on the API origin and require either a Better Auth session cookie or a first-party desktop OAuth bearer token for the Nileo desktop audience and are available to roles `owner` and `staff`. Nileo app tokens (`ca1.`) are refused with `403`: the app works online. Anonymous calls get `401`, the `client` role gets `403`. All bodies are JSON (UTF-8), all timestamps ISO 8601 with offset, all ids UUIDs. Errors use the usual envelope `{ "error": { "code", "message" } }`.
 
 ## Concepts
 
@@ -132,7 +132,7 @@ Response `200`:
 
 One result per mutation, in request order. `appliedSeq` is the last log seq the mutation wrote (null if it changed nothing); once your cursor reaches it, your pull has seen the mutation's effect. `replayed: true` means the server already had a result for this `mutationId` and returned it unchanged.
 
-For clients that send several edits to the same appointment in one batch, the server responds with `conflict` for later edits based on a higher version than a rejected edit in that batch. Upgrade Desktop clients before moving live appointment editing to Citame so their local outboxes also protect edits across requests.
+For clients that send several edits to the same appointment in one batch, the server responds with `conflict` for later edits based on a higher version than a rejected edit in that batch. Upgrade Desktop clients before moving live appointment editing to Nileo so their local outboxes also protect edits across requests.
 
 Free text is capped (the same limits as the REST API, counted in UTF-16 code units, so an emoji counts as two): names (client `name`, inline client `name`, staff `displayName`) 200, `phone` 32, `email` 254, `notes` 2000, time-off `reason` 500. A longer value makes the mutation `invalid`. The whole request body is capped at 1 MiB (`HTTP_MAX_BODY_BYTES`): bigger bodies are answered `413`.
 
@@ -312,7 +312,7 @@ Rules:
 - A salon settings upsert includes `ownerConfiguration` for the owner. It contains the editable owner settings and their revision. The desktop replica stores that snapshot with the current sync generation so it can open and queue edits offline.
 - The preference indicator survives a staff reassignment. Checkout status changes can re-announce an appointment with the same version so the replica receives the current billing indicator.
 - A visible appointment upsert can include `resources` with the confirmed allocation names, optional stable `resourceId` identifiers, and the largest quantity reserved for each resource across its sequential services. An omitted field represents an empty allocation in that snapshot. Resource edits re-announce the appointment without changing its version. On upgrade, Desktop fills missing allocations and stable IDs on existing appointments with a separate replay cursor once the server advertises `bookedResourceIds`. The main cursor, notices and queued changes are retained.
-- When an operator verifies a partial Booksy payment, both calendar feeds show the reconciled split and clear the historical Booksy payment and invoice review reasons. An invoiced service can still show its invoice indicator while the remaining amount is due. The paid indicator returns when a Citame receipt settles the balance.
+- When an operator verifies a partial Booksy payment, both calendar feeds show the reconciled split and clear the historical Booksy payment and invoice review reasons. An invoiced service can still show its invoice indicator while the remaining amount is due. The paid indicator returns when a Nileo receipt settles the balance.
 - If the imported payment evidence changes, the appointment projection removes `externalBalance` and returns the balance review hold. Existing receipts retain the original contribution and balance that they were issued with.
 - The general appointment note is part of the authenticated appointment replica and can be edited offline. Rejected drafts stay available for review after the mirror reaches the server head recorded on rejection.
 - Desktop opens per-service annotations and source comments on demand over `GET /appointments/:id/context`. The ordinary calendar access rules apply, the response disables HTTP caching and this annotation text stays out of the SQLite replica.

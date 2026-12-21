@@ -1,11 +1,12 @@
 /**
- * Signing in: the salon's Citame address, then its own sign-in page in the system's browser
+ * Signing in: the salon's Nileo address, then its own sign-in page in the system's browser
  * sheet (passwords, passkeys and 2FA stay on the web), which hands back a code the app trades for
  * a device link.
  */
-import { platform, Scroll, signal, Text, View } from "nsh";
+import { Image, platform, Scroll, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { t } from "nsh/i18n";
+import brandIcon from "../../assets/brand/launch.png";
 import { cancelSignIn, lastServer, SignInError, signIn } from "../auth/session";
 import { normalizeServer } from "../config";
 import { ActionButton, Screen } from "../ui/kit";
@@ -43,10 +44,8 @@ export function SignIn() {
       <Scroll class="flex-1" contentClass="grow justify-center px-6 py-12">
         <View class="w-full max-w-sm gap-8 self-center">
           <View class="items-center gap-3">
-            <View class="h-16 w-16 items-center justify-center rounded-(--radius-xl) bg-primary">
-              <Text class="text-3xl font-bold text-primary-foreground">C</Text>
-            </View>
-            <Text class="text-3xl font-semibold text-foreground">Citame</Text>
+            <Image src={brandIcon} class="h-16 w-16" />
+            <Text class="text-3xl font-semibold text-foreground">Nileo</Text>
             <Text class="text-center text-base text-muted-foreground">{t("signIn.subtitle")}</Text>
           </View>
 

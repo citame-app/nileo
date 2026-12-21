@@ -26,7 +26,7 @@ export const chainEn = {
   "chain.shipments.tab": "Shipments",
   "chain.shipments.title": "Stock sent to other centres",
   "chain.shipments.lead":
-    "The units leave this centre when you send them and arrive in the other centre straight away, matched by SKU or barcode. If it does not answer, Citame retries every minute.",
+    "The units leave this centre when you send them and arrive in the other centre straight away, matched by SKU or barcode. If it does not answer, Nileo retries every minute.",
   "chain.shipments.noCentre":
     "No centre accepts stock from this one yet. The other centre needs to give its key the stock permission.",
   "chain.shipments.none": "No shipments yet.",
@@ -186,7 +186,7 @@ export const chainEsES: Record<keyof typeof chainEn, string> = {
   "chain.shipments.tab": "Envíos",
   "chain.shipments.title": "Stock enviado a otros centros",
   "chain.shipments.lead":
-    "Las unidades salen de este centro al enviarlas y entran al momento en el otro, emparejadas por SKU o código de barras. Si no responde, Citame lo reintenta cada minuto.",
+    "Las unidades salen de este centro al enviarlas y entran al momento en el otro, emparejadas por SKU o código de barras. Si no responde, Nileo lo reintenta cada minuto.",
   "chain.shipments.noCentre":
     "Todavía ningún centro acepta stock de este. El otro centro tiene que dar a su clave el permiso de stock.",
   "chain.shipments.none": "Todavía no hay envíos.",

@@ -251,7 +251,7 @@ export async function connectWhatsApp(
       if (current && (current.wabaId !== input.wabaId || current.phoneId !== selected.id))
         throw new DomainError(
           "invalid_state",
-          "Seleccione el número conectado o desconéctelo de Citame antes de cambiarlo.",
+          "Seleccione el número conectado o desconéctelo de Nileo antes de cambiarlo.",
         );
       const coexistence = selected.is_on_biz_app === true;
       if (

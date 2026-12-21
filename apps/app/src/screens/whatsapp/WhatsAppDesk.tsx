@@ -1,7 +1,7 @@
 /**
  * The owner's WhatsApp desk, opened from Messages: whether the salon's WhatsApp Business number is
  * connected, which automatic messages go by WhatsApp (with their Meta template) and how the latest
- * sends went. Clients cannot write to the salon by WhatsApp through Citame, so the desk only reads;
+ * sends went. Clients cannot write to the salon by WhatsApp through Nileo, so the desk only reads;
  * the connection itself is managed in Settings.
  */
 import { resource, Scroll, Text, View } from "nsh";

@@ -10,7 +10,7 @@ export interface NativeSelectProps extends ComponentPropsWithRef<"select"> {
 
 /**
  * shadcn/ui native select: the platform `<select>` (best on phones and with screen readers)
- * with Citame's control look and chevron. Label it yourself.
+ * with Nileo's control look and chevron. Label it yourself.
  */
 export function NativeSelect({ className, wrapperClassName, ...props }: NativeSelectProps) {
   return (

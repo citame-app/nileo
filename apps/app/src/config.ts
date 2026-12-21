@@ -19,7 +19,7 @@ export const usesLoopbackSignIn = (os: string) =>
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "10.0.2.2", "[::1]"]);
 
 /**
- * The salon's Citame address as typed ("salon.example.com", "https://salon.example.com/"),
+ * The salon's Nileo address as typed ("salon.example.com", "https://salon.example.com/"),
  * as an origin (`https://salon.example.com`), or null when it cannot be one. Only local hosts
  * may use HTTP: a token never crosses the network in the clear.
  */

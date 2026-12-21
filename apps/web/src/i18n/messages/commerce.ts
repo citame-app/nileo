@@ -202,7 +202,7 @@ export const commerceEsES: Record<keyof typeof commerceEn, string> = {
   "commerce.visit.hide": "Ocultar pago de la visita",
   "commerce.visit.title": "Pago de la visita",
   "commerce.visit.back": "Volver a la visita",
-  "commerce.visit.externallySettled": "Ya liquidado fuera de Citame",
+  "commerce.visit.externallySettled": "Ya liquidado fuera de Nileo",
   "commerce.visit.prepareError":
     "No se ha podido preparar la visita. Comprueba tus permisos y revisa los cargos importados.",
   "commerce.visit.recorded": "Pago de la visita registrado · {amount}",

@@ -28,7 +28,7 @@ type Variable = WhatsAppRule["variables"][number];
 const words = {
   en: {
     connect: "Connect WhatsApp Business",
-    disconnect: "Disconnect from Citame",
+    disconnect: "Disconnect from Nileo",
     renew: "Renew connection",
     confirmDisconnect: "Confirm disconnect",
     cancel: "Cancel",
@@ -93,7 +93,7 @@ const words = {
   },
   es: {
     connect: "Conectar WhatsApp Business",
-    disconnect: "Desconectar de Citame",
+    disconnect: "Desconectar de Nileo",
     renew: "Renovar conexión",
     confirmDisconnect: "Confirmar desconexión",
     cancel: "Cancelar",
@@ -162,12 +162,12 @@ const words = {
 };
 const sample: Record<Variable, string> = {
   client: "Lucía",
-  salon: "Citame",
+  salon: "Nileo",
   date: "18/11/2026",
   time: "16:00",
   staff: "Natalia",
   services: "Manicura",
-  preferences: "https://citame.example/notifications",
+  preferences: "https://nileo.example/notifications",
 };
 type Draft = Partial<Record<WhatsAppRule["kind"], { templateId: string; variables: string[] }>>;
 type ReviewedDraft = { revision: string; baseline: WhatsAppRule[]; selections: Draft };

@@ -97,16 +97,16 @@ jobs:
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
           tar -xzf "$(find . -maxdepth 1 -name '*.tar.gz' -print -quit)" -C "$work"
-          XDG_DATA_HOME="$work/user data" bash "$work"/citame-desktop-*/install.sh
+          XDG_DATA_HOME="$work/user data" bash "$work"/nileo-desktop-*/install.sh
           desktop-file-validate "$work/user data/applications/app.citame.desktop.desktop"
           binary="$work/user data/citame/bin/sob-desktop"
           LC_ALL=C readelf -h "$binary" | grep -Eq '^[[:space:]]*Machine:[[:space:]]+Advanced Micro Devices X86-64$'
           ldd "$binary" > "$work/libraries"
           if grep -F 'not found' "$work/libraries"; then exit 1; fi
-          test "$("$binary" --check-installation)" = "Citame $EXPECTED_VERSION SQLite ready"
+          test "$("$binary" --check-installation)" = "Nileo $EXPECTED_VERSION SQLite ready"
       - uses: actions/attest-build-provenance@v2
         with:
-          subject-path: .release/desktop/citame-desktop-${{ needs.meta.outputs.version }}-linux-x86_64.tar.gz
+          subject-path: .release/desktop/nileo-desktop-${{ needs.meta.outputs.version }}-linux-x86_64.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-linux
@@ -167,7 +167,7 @@ jobs:
           shasum -a 256 -c ./*.sha256
       - uses: actions/attest-build-provenance@v2
         with:
-          subject-path: .release/desktop/citame-desktop-${{ needs.meta.outputs.version }}-macos-${{ matrix.architecture }}.zip
+          subject-path: .release/desktop/nileo-desktop-${{ needs.meta.outputs.version }}-macos-${{ matrix.architecture }}.zip
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-macos-${{ matrix.architecture }}
@@ -300,7 +300,7 @@ jobs:
           set -o pipefail
           bun scripts/release.ts verify-tag
           suffixes=(linux-x86_64.tar.gz macos-x86_64.zip macos-arm64.zip)
-          prefix="citame-desktop-$VERSION"
+          prefix="nileo-desktop-$VERSION"
           artifacts=()
           patterns=()
           for suffix in "${suffixes[@]}"; do
@@ -320,7 +320,7 @@ jobs:
                 --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
               case "$suffix" in
                 *.tar.gz) tar -xOzf "$directory/$name" "${name%.tar.gz}/release.json" ;;
-                *.zip) unzip -p "$directory/$name" Citame.app/Contents/Resources/metadata.json ;;
+                *.zip) unzip -p "$directory/$name" Nileo.app/Contents/Resources/metadata.json ;;
               esac | bun scripts/release.ts verify-metadata
             done
           }

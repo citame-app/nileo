@@ -1,7 +1,7 @@
 /**
  * The app's sign-in protocol (ADR 0033), as plain functions of their inputs:
  *
- * 1. The browser signs the user in at the salon's Citame (`/api/auth/oauth2/authorize`, PKCE).
+ * 1. The browser signs the user in at the salon's Nileo (`/api/auth/oauth2/authorize`, PKCE).
  * 2. The code becomes a one-time OAuth access token for the app's audience (`/oauth2/token`).
  * 3. That token links the device's Ed25519 public key (`/api/auth/app/link`): a device id.
  * 4. From then on the device asks for short-lived access tokens with a signed proof

@@ -25,7 +25,7 @@ export async function publishChanges(db: Database, send: typeof fetch = fetch) {
       const signature = createHmac("sha256", Buffer.from(row.hash, "hex"))
         .update("citame-event-v1." + body)
         .digest("hex");
-      const res = await send("https://citame.app/api/events", {
+      const res = await send("https://nileo.app/api/events", {
         method: "POST",
         headers: { "content-type": "application/json", "x-citame-signature": signature },
         body,

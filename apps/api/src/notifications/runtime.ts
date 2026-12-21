@@ -10,7 +10,7 @@ export interface NotificationRuntime {
   worker: NotificationWorker;
   accountEmails: NotificationWorker;
   marketing: NotificationWorker;
-  /** Push notifications of the Citame app; skips jobs of providers that are not configured. */
+  /** Push notifications of the Nileo app; skips jobs of providers that are not configured. */
   push: NotificationWorker;
   /** Stops polling, waits for the job in flight and closes provider connections. */
   stop(): Promise<void>;

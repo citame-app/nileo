@@ -55,7 +55,7 @@ export async function startCloudDeposit(
       clientId: data.clientId,
       staffId: null,
       email: "",
-      name: "Cítame Cloud",
+      name: "Nileo Cloud",
     };
     const sale = await saleRow(tx, data.receipt, principal, true);
     const [row] = await tx

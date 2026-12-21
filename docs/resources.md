@@ -1,6 +1,6 @@
 # Shared rooms and equipment
 
-Citame has one salon. Professionals share rooms, treatment stations and equipment: two available professionals do not imply two available treatment rooms.
+Nileo has one salon. Professionals share rooms, treatment stations and equipment: two available professionals do not imply two available treatment rooms.
 
 Open **Services → Rooms & equipment**. Create a resource pool, choose its type and enter the number of interchangeable units. A named room can be a pool with capacity one; two interchangeable treatment rooms can share a pool with capacity two. The type is descriptive and does not change allocation rules. There are at most 50 pools, 20 units per pool and 8 resource requirements per service.
 

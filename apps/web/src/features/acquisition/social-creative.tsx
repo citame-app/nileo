@@ -224,7 +224,7 @@ export function SocialCreative({
               );
         const link = document.createElement("a");
         link.href = url;
-        link.download = `citame-${kind}-${format}-${locale}.${action === "png" ? "png" : "txt"}`;
+        link.download = `nileo-${kind}-${format}-${locale}.${action === "png" ? "png" : "txt"}`;
         link.click();
         if (action === "caption") window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         setFeedback("download");

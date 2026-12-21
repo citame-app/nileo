@@ -3,7 +3,7 @@ import { idSchema, instantSchema } from "./common";
 import { calendarNoticeKindSchema } from "./notifications";
 
 /**
- * Push notifications of the Citame app (ADR 0033): staff and owner devices register a token and
+ * Push notifications of the Nileo app (ADR 0033): staff and owner devices register a token and
  * receive the staff inbox notices they chose. Clients cannot register devices.
  */
 export const PUSH_PLATFORMS = ["ios", "android", "macos", "windows", "linux"] as const;

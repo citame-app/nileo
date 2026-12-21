@@ -30,8 +30,8 @@ const typeLabel = (t: T, type: string) => {
 
 /**
  * Payouts of the online payment provider. Stripe lists its transfers to the bank and what each
- * settles, matched to Citame receipts. Redsys and Addon Payments settle through the bank: the
- * salon imports the settlement file and Citame matches each operation by order number.
+ * settles, matched to Nileo receipts. Redsys and Addon Payments settle through the bank: the
+ * salon imports the settlement file and Nileo matches each operation by order number.
  */
 export function PayoutsView() {
   const { t, locale } = useI18n();

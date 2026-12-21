@@ -18,7 +18,7 @@ import { RECURRING_FIXTURE as fixture } from "./recurring-values";
 export async function seedCalendarFixture(db: Database) {
   await db.update(salonSettings).set({
     timezone: "Europe/Madrid",
-    name: "Citame · Demo",
+    name: "Nileo · Demo",
     minNoticeMinutes: 0,
     slotGranularityMinutes: 5,
   });

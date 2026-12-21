@@ -3,7 +3,7 @@ name = "citame-native"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "The Citame app's Rust: the device key that signs its sign-in proofs, kept in the system's secure store."
+description = "The Nileo app's Rust: the device key that signs its sign-in proofs, kept in the system's secure store."
 
 [workspace]
 

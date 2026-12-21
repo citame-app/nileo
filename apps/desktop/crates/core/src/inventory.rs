@@ -1,4 +1,4 @@
-//! Inventory catalog and product metadata served by Citame's inventory API.
+//! Inventory catalog and product metadata served by Nileo's inventory API.
 
 use crate::sync::TransportError;
 use serde::{Deserialize, Serialize};

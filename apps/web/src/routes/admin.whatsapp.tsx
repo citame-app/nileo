@@ -3,7 +3,7 @@ import { PageHeading } from "~/components/pages";
 import { WhatsAppSettings } from "~/features/admin/settings/whatsapp-settings";
 
 export const Route = createFileRoute("/admin/whatsapp")({
-  head: () => ({ meta: [{ title: "WhatsApp Business · Citame" }] }),
+  head: () => ({ meta: [{ title: "WhatsApp Business · Nileo" }] }),
   component: WhatsAppPage,
 });
 

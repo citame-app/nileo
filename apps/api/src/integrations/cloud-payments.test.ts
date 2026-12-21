@@ -157,7 +157,7 @@ for (const gateway of [redsys, addon]) {
         expect(data).toMatchObject({
           DS_MERCHANT_AMOUNT: "2500",
           DS_MERCHANT_ORDER: order,
-          DS_MERCHANT_URLOK: "https://citame.app/?cuenta=citas",
+          DS_MERCHANT_URLOK: "https://nileo.app/?cuenta=citas",
           DS_MERCHANT_MERCHANTURL: publicURL + "/api/payments/redsys/notify",
         });
         const encoded = Buffer.from(
@@ -216,7 +216,7 @@ for (const gateway of [redsys, addon]) {
       const notification = await notify();
       expect(notification.status).toBe(200);
       if (provider === "addon")
-        expect(await notification.text()).toContain("https://citame.app/?cuenta=citas");
+        expect(await notification.text()).toContain("https://nileo.app/?cuenta=citas");
       expect((await notify()).status).toBe(200);
       expect(
         visit.parse(await (await post({ action: "read", id, subject })).json()).appointment.deposit,

@@ -1,14 +1,14 @@
 # shadcn/ui en la web
 
-La web usa shadcn/ui en su variante Base UI (estilo `base-nova`), sobre Tailwind 4. Los componentes viven en `apps/web/src/components/ui` y son código propio: se adaptan a Citame en lugar de cambiar Citame para parecerse a shadcn.
+La web usa shadcn/ui en su variante Base UI (estilo `base-nova`), sobre Tailwind 4. Los componentes viven en `apps/web/src/components/ui` y son código propio: se adaptan a Nileo en lugar de cambiar Nileo para parecerse a shadcn.
 
 ## Colores
 
-Los nombres de shadcn (`background`, `primary`, `popover`, `muted-foreground`, `destructive`, `input`...) apuntan a los tokens de Citame en `src/styles/app.css`. Así funcionan todos los temas y el modo oscuro sin variables nuevas.
+Los nombres de shadcn (`background`, `primary`, `popover`, `muted-foreground`, `destructive`, `input`...) apuntan a los tokens de Nileo en `src/styles/app.css`. Así funcionan todos los temas y el modo oscuro sin variables nuevas.
 
-Dos nombres chocan y se mantienen con el significado de Citame:
+Dos nombres chocan y se mantienen con el significado de Nileo:
 
-| Clase | En shadcn | En Citame |
+| Clase | En shadcn | En Nileo |
 | --- | --- | --- |
 | `bg-accent` | fondo suave al pasar el ratón | color de marca |
 | `text-muted` / `muted` | fondo apagado | texto secundario |
@@ -24,7 +24,7 @@ bun run ui:add dropdown-menu
 
 `scripts/ui-add.ts` ejecuta el CLI de shadcn y después:
 
-- restaura las hojas de estilo, porque el CLI escribiría sus propios colores encima de los de Citame;
+- restaura las hojas de estilo, porque el CLI escribiría sus propios colores encima de los de Nileo;
 - no sobrescribe los componentes que ya existen;
 - reescribe `bg-muted` y `bg-accent` a `bg-sunken`;
 - apunta la importación de `cn` a `~/lib/cn`.

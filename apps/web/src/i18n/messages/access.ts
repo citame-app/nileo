@@ -57,7 +57,7 @@ export const accessEn = {
   "access.accounts.saveFailed":
     "Could not confirm the change. Look up the account again before retrying.",
   "access.accounts.impact.staff":
-    "Citame will create a calendar for this existing account. Review its working hours and services in Staff access.",
+    "Nileo will create a calendar for this existing account. Review its working hours and services in Staff access.",
   "access.accounts.impact.client":
     "This account will have client access. Its previous appointments will be kept.",
   "access.accounts.openCalendar": "Open staff calendar settings",
@@ -122,7 +122,7 @@ export const accessEsES: Record<keyof typeof accessEn, string> = {
   "access.accounts.saveFailed":
     "No se ha podido confirmar el cambio. Vuelve a buscar la cuenta antes de reintentar.",
   "access.accounts.impact.staff":
-    "Citame creará una agenda para esta cuenta. Revisa sus horarios y servicios en Acceso del equipo.",
+    "Nileo creará una agenda para esta cuenta. Revisa sus horarios y servicios en Acceso del equipo.",
   "access.accounts.impact.client":
     "Esta cuenta tendrá acceso de cliente. Se conservarán sus citas anteriores.",
   "access.accounts.openCalendar": "Abrir configuración de la agenda",

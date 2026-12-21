@@ -29,7 +29,7 @@ import { bootstrapQuery, publicBootstrapQuery } from "~/server/request";
 import appCss from "~/styles/app.css?url";
 
 const FALLBACK_SALON = {
-  name: "Citame",
+  name: "Nileo",
   timezone: "Europe/Madrid",
   slotGranularityMinutes: 15,
   minNoticeMinutes: 60,

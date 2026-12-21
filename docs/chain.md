@@ -1,6 +1,6 @@
 # Cadenas: varios centros, cada uno con su instalación
 
-Citame gestiona un centro por instalación. Una cadena con varios centros, por ejemplo «Citame 1» y «Citame 2», monta una instalación por centro. Así, cada centro mantiene por separado:
+Nileo gestiona un centro por instalación. Una cadena con varios centros, por ejemplo «Nileo 1» y «Nileo 2», monta una instalación por centro. Así, cada centro mantiene por separado:
 
 - su facturación: emisor, NIF, series y cadena VeriFactu;
 - su catálogo y sus precios;
@@ -14,11 +14,11 @@ Los dueños vinculan los centros entre sí para ver sus cifras juntas.
 
 1. En el centro que va a compartir sus cifras, ve a **Ajustes → Integraciones** y crea una clave con el permiso «Compartir las cifras de este centro con otro centro de la cadena» (`chain:read`). Esa clave no puede reservar ni ver datos de clientes.
 2. En el centro desde el que quieres ver la cadena, ve a **Informes → Cadena → Vincular un centro**. Escribe un nombre, la dirección https del otro centro y la clave.
-3. Citame comprueba la dirección y la clave haciendo una lectura real antes de guardarlas.
+3. Nileo comprueba la dirección y la clave haciendo una lectura real antes de guardarlas.
 
 Para ver la cadena desde los dos centros, vincúlalos en los dos sentidos, cada uno con su propia clave. Se pueden vincular hasta 10 centros.
 
-Cada centro vinculado muestra qué permite su clave. Para dar más permisos, cámbialos en una clave nueva del otro centro y vuelve a vincularlo. Citame vuelve a comprobar los centros cada hora, y también al pulsar «Comprobar ahora».
+Cada centro vinculado muestra qué permite su clave. Para dar más permisos, cámbialos en una clave nueva del otro centro y vuelve a vincularlo. Nileo vuelve a comprobar los centros cada hora, y también al pulsar «Comprobar ahora».
 
 ## Página de reservas
 
@@ -89,7 +89,7 @@ Si la clave del otro centro incluye «Canjear tarjetas regalo, bonos y puntos» 
 - **Tarjeta regalo**: se elige el centro que la vendió y se escribe su código. Ese centro descuenta el importe, o lo que quede si es menos. Solo valen las tarjetas sin servicios concretos, porque los servicios de cada centro son distintos.
 - **Bonos y puntos**: si el ticket tiene cliente, **Buscar bonos y puntos** lo busca por teléfono o email en el otro centro (necesita también `chain:clients`). Cada bono permite usar una sesión, que vale lo que costó esa sesión en el otro centro, como máximo lo que quede por pagar. Los puntos se canjean al valor que tienen en el otro centro.
 - El cobro queda con el método «Saldo de otro centro». No cuenta como dinero cobrado ni en caja: lo paga el otro centro en la liquidación.
-- Si el otro centro no responde, no se cobra nada. Si llegó a descontar el saldo, Citame se lo devuelve, reintentando cada minuto durante una hora y después cada hora. Una petición que llegue tarde se rechaza.
+- Si el otro centro no responde, no se cobra nada. Si llegó a descontar el saldo, Nileo se lo devuelve, reintentando cada minuto durante una hora y después cada hora. Una petición que llegue tarde se rechaza.
 - Una devolución de un cobro con saldo de otro centro tiene que ser por el importe completo. Al hacerla, el saldo vuelve al centro que lo vendió: la tarjeta recupera el importe, el bono recupera la sesión y los puntos vuelven como un lote nuevo.
 - En el centro que vendió el saldo, el canje aparece en el historial de la tarjeta («Canje»), en el bono como sesión usada y en los puntos como «Puntos usados en otro centro de la cadena».
 
@@ -101,13 +101,13 @@ En Informes → Cadena, **Liquidación entre centros** muestra, para las fechas 
 - **Este centro le debe**: saldos de este centro canjeados allí.
 - **Saldo**: la diferencia. Positivo, ese centro tiene que pagar a este.
 
-Cada centro lo calcula con su propio registro, así que los dos ven las mismas cifras desde su lado. Las devoluciones que todavía esperan a que el otro centro recupere el saldo se avisan debajo. Citame no hace los pagos entre centros ni las facturas entre sociedades: la liquidación es la base para hacerlos.
+Cada centro lo calcula con su propio registro, así que los dos ven las mismas cifras desde su lado. Las devoluciones que todavía esperan a que el otro centro recupere el saldo se avisan debajo. Nileo no hace los pagos entre centros ni las facturas entre sociedades: la liquidación es la base para hacerlos.
 
 ## Seguridad
 
 - Solo la propiedad puede vincular centros o ver las cifras de la cadena. La búsqueda de clientes sigue el permiso de clientes de cada cuenta.
 - La clave del otro centro se guarda cifrada (AES-GCM, con una clave derivada de `BETTER_AUTH_SECRET`). Solo se muestran sus primeros caracteres.
-- Citame solo se conecta a direcciones https públicas. Comprueba el DNS en cada lectura, no sigue redirecciones, espera como máximo 8 s y lee como máximo 64 KB.
+- Nileo solo se conecta a direcciones https públicas. Comprueba el DNS en cada lectura, no sigue redirecciones, espera como máximo 8 s y lee como máximo 64 KB.
 - Con `chain:read`, lo que un centro comparte son totales, sin nombres, teléfonos ni notas. Solo `chain:clients` comparte datos de clientes, y solo de quien coincide con el teléfono o el email buscado (como máximo cinco). La lectura se hace en `GET /api/integrations/v1/chain/summary?from=&to=` y cuenta para el límite de peticiones de las integraciones.
 - Para cortar el acceso a un centro, revoca su clave en ese centro. Quitarlo de la cadena solo deja de mostrar sus cifras.
 

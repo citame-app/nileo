@@ -1,8 +1,8 @@
-//! Firebase Cloud Messaging for the Citame app: the push service's binding `nsh-extra`'s `Push`
+//! Firebase Cloud Messaging for the Nileo app: the push service's binding `nsh-extra`'s `Push`
 //! needs on Android (`nsh_extra::push::PushProvider`). It has no TSX API of its own: once linked,
 //! `Push.available()` is true on an Android package that carries a Firebase configuration, and
 //! `Push.register()` resolves with the device's FCM token, which `src/push/device.ts` registers
-//! with the salon's Citame as `provider: "fcm"`.
+//! with the salon's Nileo as `provider: "fcm"`.
 //!
 //! The package carries Firebase's libraries, the messaging service (`android/java`) and the
 //! configuration as resources (`scripts/android-libs.ts`, from `google-services.json`). Without a

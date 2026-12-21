@@ -1,5 +1,5 @@
 /**
- * The typed client for the Citame API, shared by the web (`apps/web`) and the app (`apps/app`).
+ * The typed client for the Nileo API, shared by the web (`apps/web`) and the app (`apps/app`).
  * Runtime-neutral: it only needs `fetch`, `Headers`, `URLSearchParams` and `AbortSignal`.
  */
 

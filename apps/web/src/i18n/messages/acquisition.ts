@@ -28,7 +28,7 @@ export const acquisitionEn = {
   "acquisition.widgetPreview": "Preview widget",
   "acquisition.channels": "Bookings from Google, Instagram and Facebook",
   "acquisition.channelsHelp":
-    "Add this booking link to each platform's booking button. The public page also tells search engines how to book (schema.org ReserveAction). Integrated booking inside Google or Meta requires partner programmes Citame does not join.",
+    "Add this booking link to each platform's booking button. The public page also tells search engines how to book (schema.org ReserveAction). Integrated booking inside Google or Meta requires partner programmes Nileo does not join.",
   "acquisition.channel.google": "Google Business Profile",
   "acquisition.channel.instagram": "Instagram",
   "acquisition.channel.facebook": "Facebook page",
@@ -83,7 +83,7 @@ export const acquisitionEsES: Record<keyof typeof acquisitionEn, string> = {
   "acquisition.widgetPreview": "Vista previa del widget",
   "acquisition.channels": "Reservas desde Google, Instagram y Facebook",
   "acquisition.channelsHelp":
-    "Añade este enlace al botón de reserva de cada plataforma. La página pública también indica a los buscadores cómo reservar (ReserveAction de schema.org). La reserva integrada dentro de Google o Meta requiere programas de socios en los que Citame no participa.",
+    "Añade este enlace al botón de reserva de cada plataforma. La página pública también indica a los buscadores cómo reservar (ReserveAction de schema.org). La reserva integrada dentro de Google o Meta requiere programas de socios en los que Nileo no participa.",
   "acquisition.channel.google": "Perfil de Empresa de Google",
   "acquisition.channel.instagram": "Instagram",
   "acquisition.channel.facebook": "Página de Facebook",

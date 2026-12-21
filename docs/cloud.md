@@ -1,12 +1,12 @@
-# Conectar un centro con Cítame Cloud
+# Conectar un centro con Nileo Cloud
 
-La publicación en el buscador de citame.app es opcional. Las reservas directas y la instalación de Cítame funcionan de forma independiente.
+La publicación en el buscador de nileo.app es opcional. Las reservas directas y la instalación de Nileo funcionan de forma independiente.
 
 1. Configura la dirección HTTPS pública del centro en NOTIFY_PUBLIC_URL o BETTER_AUTH_URL. El dominio debe resolver a una IPv4 pública y servir /api en el puerto 443.
 2. Publica la ficha con dirección y categoría. Activa las reservas y asigna profesionales a los servicios en euros. Una cita admite hasta 24 servicios compatibles con el mismo profesional. Sin señal obligatoria se admiten también hasta ocho tramos consecutivos con profesionales distintos. Los formularios obligatorios se completan en Cloud y sus respuestas quedan en el centro. Para aparecer en el mapa publica las coordenadas del negocio.
-3. Como propietario, abre Ajustes → Integraciones → Cítame Cloud. Pulsa **Vincular o gestionar centro** y revisa el dominio. Al continuar autorizas una clave con permisos de catálogo y escritura de reservas. El titular paga 10 € al mes + IVA por centro en Stripe.
+3. Como propietario, abre Ajustes → Integraciones → Nileo Cloud. Pulsa **Vincular o gestionar centro** y revisa el dominio. Al continuar autorizas una clave con permisos de catálogo y escritura de reservas. El titular paga 10 € al mes + IVA por centro en Stripe.
 
-Para cancelar la suscripción, abre el mismo apartado y accede al portal de Stripe. Para cortar el acceso de Cloud a la API, revoca la clave Cítame Cloud en Integraciones. Son operaciones independientes.
+Para cancelar la suscripción, abre el mismo apartado y accede al portal de Stripe. Para cortar el acceso de Cloud a la API, revoca la clave Nileo Cloud en Integraciones. Son operaciones independientes.
 
 ## Protocolo v1
 
@@ -30,10 +30,10 @@ El cliente selecciona la hora en la zona del centro. Cloud confirma el precio y 
 
 El centro puede cobrar señales con su propia cuenta de Stripe, Redsys o Addon Payments. Stripe ofrece el pago integrado en Cloud y la opción de reutilizar tarjetas mediante Link. Redsys y Addon Payments abren la pasarela en otra pestaña y conservan la cita en Cloud. Los servicios de precio oculto o variable quedan fuera del catálogo con señal obligatoria. Consulta la [configuración y las pruebas de cada pasarela](cloud-payments.md).
 
-Como propietario puedes activar **Aceptar efectivo en el centro para reservas de Cítame Cloud** en la política de reservas. Ese ajuste exime de señal a las reservas de Cloud y mantiene el cobro pendiente en caja.
+Como propietario puedes activar **Aceptar efectivo en el centro para reservas de Nileo Cloud** en la política de reservas. Ese ajuste exime de señal a las reservas de Cloud y mantiene el cobro pendiente en caja.
 
 ## Identidad y sincronización
 
-Cada centro recibe un identificador de cliente distinto. Solo si el cliente lo solicita, un correo verificado en ambos sistemas permite vincular su ficha local al crear su primera cita. El teléfono por sí solo no enlaza fichas. Para cambiar o cancelar se comprueba la versión además del identificador de la cita y del cliente. El centro envía avisos firmados de cambios a https://citame.app/api/events sin nombres ni teléfonos. Cloud vuelve a consultar el estado al centro. La baja de la suscripción retira la ficha, mientras que revocar la clave también interrumpe la sincronización de citas anteriores.
+Cada centro recibe un identificador de cliente distinto. Solo si el cliente lo solicita, un correo verificado en ambos sistemas permite vincular su ficha local al crear su primera cita. El teléfono por sí solo no enlaza fichas. Para cambiar o cancelar se comprueba la versión además del identificador de la cita y del cliente. El centro envía avisos firmados de cambios a https://nileo.app/api/events sin nombres ni teléfonos. Cloud vuelve a consultar el estado al centro. La baja de la suscripción retira la ficha, mientras que revocar la clave también interrumpe la sincronización de citas anteriores.
 
 Aplica la migración 0167 antes de actualizar la API.

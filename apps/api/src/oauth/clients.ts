@@ -19,7 +19,7 @@ import { desktopResource } from "./desktop";
  * first with ON CONFLICT, so concurrent API replicas never race the plugin's initializer.
  *
  * The desktop app is a native public client: no secret, PKCE required, and a loopback redirect
- * (RFC 8252 section 7.3) where Better Auth lets the port vary at request time. The Citame app is
+ * (RFC 8252 section 7.3) where Better Auth lets the port vary at request time. The Nileo app is
  * the same kind of client and also registers the private-use scheme `citame://` (RFC 8252
  * section 7.1), matched exactly. Consent is still required for both: a link that opens the
  * authorize URL must never mint a code silently.
@@ -31,34 +31,34 @@ export async function ensureOAuthSeeds(db: Database, config: AppConfig): Promise
     .values({
       id: Bun.randomUUIDv7(),
       identifier: config.oauth.mcpResource,
-      name: "Citame MCP server",
+      name: "Nileo MCP server",
       allowedScopes: [...MCP_SCOPES],
       createdAt: now,
       updatedAt: now,
     })
     .onConflictDoUpdate({
       target: oauthResource.identifier,
-      set: { name: "Citame MCP server", allowedScopes: [...MCP_SCOPES] },
+      set: { name: "Nileo MCP server", allowedScopes: [...MCP_SCOPES] },
     });
   // Each first-party native client gets its own audience, so a token for one is never valid
   // for the other.
   await seedNativeClient(db, now, {
     clientId: DESKTOP_CLIENT_ID,
-    name: "Citame Desktop",
+    name: "Nileo Desktop",
     resource: desktopResource(config.auth.baseURL),
-    resourceName: "Citame Desktop",
+    resourceName: "Nileo Desktop",
     redirectUris: ["http://127.0.0.1/callback"],
     scopes: [DESKTOP_SIGN_IN_SCOPE, "offline_access"],
     grantTypes: ["authorization_code", "refresh_token"],
   });
-  // The Citame app (ADR 0033) needs no refresh token: after enrollment it renews its access
+  // The Nileo app (ADR 0033) needs no refresh token: after enrollment it renews its access
   // with a signed device proof. Phones come back through the custom scheme, desktops through
   // a loopback port.
   await seedNativeClient(db, now, {
     clientId: APP_CLIENT_ID,
-    name: "Citame app",
+    name: "Nileo app",
     resource: appResource(config.auth.baseURL),
-    resourceName: "Citame app",
+    resourceName: "Nileo app",
     redirectUris: [...APP_REDIRECT_URIS],
     scopes: [APP_SIGN_IN_SCOPE],
     grantTypes: ["authorization_code"],

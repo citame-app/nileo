@@ -903,7 +903,7 @@
     "check": "tap-size",
     "sev": "WARN",
     "sel": "header.nav.site-header > div.wrap.header-bar > a.brand-wordmark.flex",
-    "text": "Citame",
+    "text": "Nileo",
     "msg": "a 288x36px tap target: under the 44px a phone needs",
     "crop": "narrow-320-02-tap-size.jpg",
     "width": 320,

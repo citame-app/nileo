@@ -124,11 +124,7 @@ export function Header({
       <SkipLink />
       <div className="wrap header-bar">
         <Link to="/" className="brand-wordmark" aria-label={salonName}>
-          <span aria-hidden="true" className="brand-mark">
-            <i />
-            <i />
-            <i />
-          </span>
+          <span aria-hidden="true" className="brand-mark" />
           {salonName}
         </Link>
 
@@ -203,6 +199,7 @@ export function Footer({ salonName, timeZone }: { salonName: string; timeZone: s
     <footer className="closing site-footer">
       <div className="wrap editorial-wrap">
         <Link to="/" className="footer-wordmark">
+          <span aria-hidden="true" className="brand-mark" />
           {salonName}
         </Link>
         <div className="footer-columns">

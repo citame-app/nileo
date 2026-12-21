@@ -86,7 +86,7 @@ export const inventoryEn = {
   "inventory.orders.remaining": "Remaining: {count}",
   "inventory.orders.place": "Mark as ordered",
   "inventory.orders.placeConfirm":
-    "Confirm that you placed the order with the supplier. This records its status in Citame.",
+    "Confirm that you placed the order with the supplier. This records its status in Nileo.",
   "inventory.orders.cancel": "Cancel outstanding order",
   "inventory.orders.cancelConfirm":
     "The remaining units will be cancelled. Deliveries already recorded stay in inventory and order history.",
@@ -97,7 +97,7 @@ export const inventoryEn = {
   "inventory.orders.stale":
     "This order changed. Return to its details to review the latest version.",
   "inventory.orders.pending":
-    "Citame saved this request in your browser. Retry it to confirm the result.",
+    "Nileo saved this request in your browser. Retry it to confirm the result.",
   "inventory.orders.retry": "Retry purchase order request",
   "inventory.orders.linked": "Open linked purchase order",
   "inventory.orders.saved": "Purchase order updated.",
@@ -176,7 +176,7 @@ export const inventoryEn = {
   "inventory.usage.tab": "Service usage",
   "inventory.usage.title": "Products used by each service",
   "inventory.usage.lead":
-    "Choose what each service uses up. When an appointment is marked as completed, Citame takes those quantities from stock. If it is corrected to a no-show, they are put back.",
+    "Choose what each service uses up. When an appointment is marked as completed, Nileo takes those quantities from stock. If it is corrected to a no-show, they are put back.",
   "inventory.usage.service": "Service",
   "inventory.usage.chooseService": "Choose a service to configure",
   "inventory.usage.empty": "No service uses products yet.",
@@ -195,7 +195,7 @@ export const inventoryEn = {
   "inventory.usage.saved": "Service products saved",
   "inventory.alerts.title": "Stock alerts",
   "inventory.alerts.lead":
-    "When a sale or use leaves a product at or below its minimum, Citame emails the owner and managers a summary every few minutes. Each product is announced once until it is restocked above the minimum. The same switch covers the email sent once for each lot that expires within 30 days.",
+    "When a sale or use leaves a product at or below its minimum, Nileo emails the owner and managers a summary every few minutes. Each product is announced once until it is restocked above the minimum. The same switch covers the email sent once for each lot that expires within 30 days.",
   "inventory.alerts.enabled": "Email low-stock alerts",
   "inventory.alerts.hint":
     "New products, minimum changes and reactivations never send an alert. Products that drop while this is off are not sent later.",
@@ -338,7 +338,7 @@ export const inventoryEn = {
   "inventory.movementPending":
     "This movement is saved in this tab. Retry it to confirm the result.",
   "inventory.movementSending": "Recording stock movement…",
-  "inventory.movementStorage": "Citame could not verify the request saved in this browser tab.",
+  "inventory.movementStorage": "Nileo could not verify the request saved in this browser tab.",
   "inventory.movementRefresh": "Load and review the current stock before recording a new movement.",
   "inventory.movementRestored":
     "The server restored its data. Load the current stock and check its history before recording a new movement.",
@@ -604,7 +604,7 @@ export const inventoryEsES: Record<keyof typeof inventoryEn, string> = {
   "inventory.orders.remaining": "Pendientes: {count}",
   "inventory.orders.place": "Marcar como enviado",
   "inventory.orders.placeConfirm":
-    "Confirma que ya has enviado el pedido al proveedor. Citame registrará su estado.",
+    "Confirma que ya has enviado el pedido al proveedor. Nileo registrará su estado.",
   "inventory.orders.cancel": "Cancelar pedido pendiente",
   "inventory.orders.cancelConfirm":
     "Se cancelarán las unidades pendientes. Las entregas registradas se conservan en el inventario y en el historial del pedido.",
@@ -615,7 +615,7 @@ export const inventoryEsES: Record<keyof typeof inventoryEn, string> = {
   "inventory.orders.stale":
     "El pedido ha cambiado. Vuelve al detalle para revisar la última versión.",
   "inventory.orders.pending":
-    "Citame ha guardado esta solicitud en el navegador. Reinténtala para confirmar el resultado.",
+    "Nileo ha guardado esta solicitud en el navegador. Reinténtala para confirmar el resultado.",
   "inventory.orders.retry": "Reintentar solicitud del pedido",
   "inventory.orders.linked": "Abrir pedido vinculado",
   "inventory.orders.saved": "Pedido actualizado.",
@@ -694,7 +694,7 @@ export const inventoryEsES: Record<keyof typeof inventoryEn, string> = {
   "inventory.usage.tab": "Consumo en servicios",
   "inventory.usage.title": "Productos que gasta cada servicio",
   "inventory.usage.lead":
-    "Elige qué gasta cada servicio. Al marcar una cita como completada, Citame descuenta esas cantidades del stock. Si se corrige a «no presentado», se devuelven.",
+    "Elige qué gasta cada servicio. Al marcar una cita como completada, Nileo descuenta esas cantidades del stock. Si se corrige a «no presentado», se devuelven.",
   "inventory.usage.service": "Servicio",
   "inventory.usage.chooseService": "Elige un servicio para configurarlo",
   "inventory.usage.empty": "Todavía ningún servicio gasta productos.",
@@ -713,7 +713,7 @@ export const inventoryEsES: Record<keyof typeof inventoryEn, string> = {
   "inventory.usage.saved": "Productos del servicio guardados",
   "inventory.alerts.title": "Avisos de stock",
   "inventory.alerts.lead":
-    "Cuando una venta o un consumo deja un producto en su stock mínimo o por debajo, Citame envía cada pocos minutos un resumen por correo a la propiedad y al equipo de gestión. Cada producto se avisa una vez hasta que se repone por encima del mínimo. Este ajuste también controla el correo que se envía una vez por cada lote que caduca en los próximos 30 días.",
+    "Cuando una venta o un consumo deja un producto en su stock mínimo o por debajo, Nileo envía cada pocos minutos un resumen por correo a la propiedad y al equipo de gestión. Cada producto se avisa una vez hasta que se repone por encima del mínimo. Este ajuste también controla el correo que se envía una vez por cada lote que caduca en los próximos 30 días.",
   "inventory.alerts.enabled": "Enviar avisos de stock bajo por correo",
   "inventory.alerts.hint":
     "Los productos nuevos, los cambios de mínimo y las reactivaciones no generan avisos. Los productos que bajen mientras esté desactivado no se avisarán después.",
@@ -859,7 +859,7 @@ export const inventoryEsES: Record<keyof typeof inventoryEn, string> = {
   "inventory.movementPending":
     "El movimiento está guardado en esta pestaña. Reinténtalo para confirmar el resultado.",
   "inventory.movementSending": "Registrando movimiento de existencias…",
-  "inventory.movementStorage": "Citame no pudo verificar la solicitud guardada en esta pestaña.",
+  "inventory.movementStorage": "Nileo no pudo verificar la solicitud guardada en esta pestaña.",
   "inventory.movementRefresh":
     "Carga y revisa las existencias actuales antes de registrar otro movimiento.",
   "inventory.movementRestored":

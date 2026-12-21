@@ -58,7 +58,7 @@ export function createSmtpProvider(
     url: smtpConnectionUrl(connection.url),
     pool: true,
     maxConnections: 2,
-    // Let Citame record the failed attempt before performing a retry.
+    // Let Nileo record the failed attempt before performing a retry.
     maxRequeues: 0,
     connectionTimeout: timeouts.connectionMs,
     greetingTimeout: timeouts.greetingMs,

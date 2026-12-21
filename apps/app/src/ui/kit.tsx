@@ -1,6 +1,6 @@
 /**
  * The app's visual language over `nsh/base`'s behavior: buttons, cards, rows, badges and the
- * states a screen can be in. Colors are theme tokens only (`theme.json`), so every Citame theme
+ * states a screen can be in. Colors are theme tokens only (`theme.json`), so every Nileo theme
  * and both appearances apply.
  */
 

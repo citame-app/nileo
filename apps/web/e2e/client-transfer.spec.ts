@@ -86,7 +86,7 @@ for (const scheme of ["light", "dark"] as const) {
         const download = page.waitForEvent("download");
         await page.getByRole("button", { name: "Exportar CSV", exact: true }).click();
         const file = await download;
-        expect(file.suggestedFilename()).toMatch(/^citame-clients-\d{4}-\d{2}-\d{2}\.csv$/);
+        expect(file.suggestedFilename()).toMatch(/^nileo-clients-\d{4}-\d{2}-\d{2}\.csv$/);
         const path = await file.path();
         if (!path) throw new Error("Missing downloaded export");
         const exported = await readFile(path, "utf8");

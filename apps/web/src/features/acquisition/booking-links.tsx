@@ -209,7 +209,7 @@ export function BookingLinks({
                 />
                 <a
                   href={currentQr}
-                  download="citame-booking-qr.png"
+                  download="nileo-booking-qr.png"
                   className={buttonClasses({ variant: "secondary" })}
                 >
                   {t("acquisition.downloadQr")}

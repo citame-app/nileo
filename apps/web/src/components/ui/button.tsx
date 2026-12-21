@@ -4,8 +4,8 @@ import { cn } from "~/lib/cn";
 import { Spinner } from "./icons";
 
 /**
- * shadcn/ui button, on Citame's scale: every size keeps the 44px touch target and the
- * variants use Citame's colour roles. shadcn's names (`default`, `outline`, `destructive`)
+ * shadcn/ui button, on Nileo's scale: every size keeps the 44px touch target and the
+ * variants use Nileo's colour roles. shadcn's names (`default`, `outline`, `destructive`)
  * are accepted too, so components added with `bun run ui:add` render the same buttons.
  */
 /**

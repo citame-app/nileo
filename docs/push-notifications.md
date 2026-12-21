@@ -1,6 +1,6 @@
-# Push notifications (Citame app)
+# Push notifications (Nileo app)
 
-The Citame app ([ADR 0033](adr/0033-native-shell-app.md)) can show the staff inbox notices (new, rescheduled and cancelled appointments) as push notifications on staff and owner devices. Push is optional: with no provider configured it is off and the in-app inbox (`/admin/notifications/inbox`) is the only channel. Client accounts never register devices.
+The Nileo app ([ADR 0033](adr/0033-native-shell-app.md)) can show the staff inbox notices (new, rescheduled and cancelled appointments) as push notifications on staff and owner devices. Push is optional: with no provider configured it is off and the in-app inbox (`/admin/notifications/inbox`) is the only channel. Client accounts never register devices.
 
 ## Providers
 

@@ -90,7 +90,7 @@ test("a professional clocks in and out and sees today's time and own entries", a
   ]);
 });
 
-test("a punch from the Citame app is recorded as such", async () => {
+test("a punch from the Nileo app is recorded as such", async () => {
   const started = await call(ana, "/admin/time-clock/clock-in", "POST", { source: "app" });
   expect(started.status, await started.clone().text()).toBe(201);
   expect(await started.json()).toMatchObject({ source: "app", endedAt: null });

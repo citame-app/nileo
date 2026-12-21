@@ -423,15 +423,15 @@ async function assertNativeCollectionReconciled(
     .where(and(eq(checkout.appointmentId, id), activeAppointmentCheckout))
     .limit(1);
   if (receipt && (!allowFullyRefunded || receipt.status !== "refunded"))
-    throw new DomainError("invalid_state", "Reconcile the existing Citame checkout first");
+    throw new DomainError("invalid_state", "Reconcile the existing Nileo checkout first");
   if (!(await nativePaymentsResolved(db, id, receipt?.id)))
-    throw new DomainError("invalid_state", "Reconcile the existing Citame checkout first");
+    throw new DomainError("invalid_state", "Reconcile the existing Nileo checkout first");
   const [nativeDeposit] = await db
     .select({ id: bookingProtection.appointmentId })
     .from(bookingProtection)
     .where(eq(bookingProtection.appointmentId, id));
   if (nativeDeposit)
-    throw new DomainError("invalid_state", "Reconcile the existing Citame deposit first");
+    throw new DomainError("invalid_state", "Reconcile the existing Nileo deposit first");
   return receipt?.id;
 }
 

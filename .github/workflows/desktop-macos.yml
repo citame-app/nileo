@@ -10,7 +10,8 @@ on:
   pull_request:
     paths:
       - "apps/desktop/**"
-      - "apps/web/public/icon-512.png"
+      - "apps/app/assets/brand/icon-macos.png"
+      - "apps/web/public/icon-192.png"
       - "apps/web/public/models/**"
       - "packages/contracts/themes/**"
       - "scripts/*desktop-macos*.sh"

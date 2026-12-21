@@ -9,7 +9,7 @@ import {
 import { z } from "zod";
 import type { ApiClient } from "./client";
 
-/** Push notifications of the Citame app (ADR 0033): this user's devices and what reaches them. */
+/** Push notifications of the Nileo app (ADR 0033): this user's devices and what reaches them. */
 export function pushEndpoints(client: ApiClient) {
   return {
     /** Which providers the server delivers through; both false when push is off. */

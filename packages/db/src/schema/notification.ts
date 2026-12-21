@@ -165,7 +165,7 @@ export const notificationPreference = pgTable(
   (t) => [uniqueIndex("notification_preference_unique").on(t.clientId, t.channel, t.category)],
 );
 
-/** One sender per Citame installation, matching the singleton salon settings. */
+/** One sender per Nileo installation, matching the singleton salon settings. */
 export const whatsappConnection = pgTable("whatsapp_connection", {
   id: integer().primaryKey().default(1),
   wabaId: text().notNull(),

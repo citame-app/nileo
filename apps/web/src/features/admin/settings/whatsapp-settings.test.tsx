@@ -155,7 +155,7 @@ test.each(["stale", "current"] as const)(
       return Response.json({ setup, connection });
     }) as unknown as typeof fetch;
     const view = renderApp(<WhatsAppSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "Disconnect from Citame" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Disconnect from Nileo" }));
     const dialog = within(
       await screen.findByRole("dialog", { name: "Disconnect +34 600 000 000?" }),
     );

@@ -575,7 +575,7 @@ impl Root {
         let tz = calendar::salon_tz(&svc.store).unwrap_or(Tz::UTC);
         let pending_local_today =
             start_date.is_none() && svc.store.salon_settings().ok().flatten().is_none();
-        let server = cx.new(|cx| TextField::new("https://citame.example", false, cx));
+        let server = cx.new(|cx| TextField::new("https://nileo.example", false, cx));
         let server_editor = svc.config.needs_server_setup();
         let mut subs = vec![];
         subs.push(

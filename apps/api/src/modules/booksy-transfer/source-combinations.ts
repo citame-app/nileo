@@ -173,7 +173,7 @@ export function sourceBooksyCombinationTerms(services: readonly Service[]) {
   }));
 }
 
-/** Aggregate differences from Citame's current catalogue-priced, same-professional shortcuts. */
+/** Aggregate differences from Nileo's current catalogue-priced, same-professional shortcuts. */
 export function reviewBooksyCombinations(services: readonly Service[]) {
   const counts = {
     captured: 0,

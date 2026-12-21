@@ -1,5 +1,5 @@
 /**
- * How the salon's emails leave: through the Citame server, the salon's own Gmail, Resend or
+ * How the salon's emails leave: through the Nileo server, the salon's own Gmail, Resend or
  * SMTP account, or not at all. Saved against the revision shown; a test email checks it.
  */
 import {

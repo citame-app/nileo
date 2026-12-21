@@ -22,5 +22,5 @@ transaction commits, never while the receipt is locked.
 - Bizum and automatic membership renewals remain Redsys features.
 - Older desktop builds that send `redsys_card` must be updated; nothing was deployed with the old
   names.
-- Addon Payments signs only the order in its response, so its notifications use the amount Citame
+- Addon Payments signs only the order in its response, so its notifications use the amount Nileo
   signed in the request.

@@ -27,7 +27,7 @@ bash scripts/package-desktop.sh
 (cd .release/desktop && sha256sum -c *.sha256)
 ```
 
-The release CI builds the Linux x86_64 archive on Ubuntu 24.04. The archive contains the executable, per-user installer, application icon, MIT license, desktop usage guide and release metadata. It uses deterministic file ordering, ownership, timestamps and gzip headers. Repackaging the same executable and metadata produces the same checksum. `SOURCE_DATE_EPOCH` can override the default commit timestamp. Build on the target architecture; the packaging script does not cross-compile or bundle Linux system libraries. Extract the verified archive and run `./install.sh` to add Citame to the user’s application menu. Installation replaces the executable, icon and launcher while preserving the separate settings and replica.
+The release CI builds the Linux x86_64 archive on Ubuntu 24.04. The archive contains the executable, per-user installer, application icon, MIT license, desktop usage guide and release metadata. It uses deterministic file ordering, ownership, timestamps and gzip headers. Repackaging the same executable and metadata produces the same checksum. `SOURCE_DATE_EPOCH` can override the default commit timestamp. Build on the target architecture; the packaging script does not cross-compile or bundle Linux system libraries. Extract the verified archive and run `./install.sh` to add Nileo to the user’s application menu. Installation replaces the executable, icon and launcher while preserving the separate settings and replica.
 
 From a graphical session, verify the installed executable reaches its first GPUI frame callback:
 
@@ -35,7 +35,7 @@ From a graphical session, verify the installed executable reaches its first GPUI
 bash scripts/verify-desktop-startup.sh "${XDG_DATA_HOME:-$HOME/.local/share}/citame/bin/sob-desktop"
 ```
 
-The probe opens Citame with a temporary profile and a loopback URL, reports the timing and closes the process. It uses the same callback as the macOS ZIP verification and leaves the operator's profile untouched.
+The probe opens Nileo with a temporary profile and a loopback URL, reports the timing and closes the process. It uses the same callback as the macOS ZIP verification and leaves the operator's profile untouched.
 
 ## GitHub publication gate
 
@@ -68,7 +68,7 @@ Configure the GitHub Actions environment `macos-release` with these values.
 | `CITAME_NOTARY_KEY_ID` | Variable containing the API key ID |
 | `CITAME_NOTARY_ISSUER` | Variable containing the team issuer ID |
 
-Both workflows verify that the metadata inside the final ZIP matches the expected version and clean checkout revision. A manual run of **macOS desktop verification** can also enable `verify_gui`, which unpacks the new ZIP, opens Citame with a temporary profile and requires the packaged app to report its first GPUI frame within 30 seconds. Leave the option off when the runner lacks Metal rendering support. The frame callback is a launch check. Interactive testing on an Intel Mac and an Apple Silicon Mac remains a separate release verification.
+Both workflows verify that the metadata inside the final ZIP matches the expected version and clean checkout revision. A manual run of **macOS desktop verification** can also enable `verify_gui`, which unpacks the new ZIP, opens Nileo with a temporary profile and requires the packaged app to report its first GPUI frame within 30 seconds. Leave the option off when the runner lacks Metal rendering support. The frame callback is a launch check. Interactive testing on an Intel Mac and an Apple Silicon Mac remains a separate release verification.
 
 The verifier gives its temporary app three seconds to close after sending `SIGTERM`. If the app stays open, it sends `SIGKILL` to the same job and fails verification if the process is still running two seconds later. The signing and launch check in the manual workflow has a five-minute limit.
 

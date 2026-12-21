@@ -1,12 +1,12 @@
 /**
- * Adds shadcn/ui components (Base UI flavour) without touching Citame's design tokens.
+ * Adds shadcn/ui components (Base UI flavour) without touching Nileo's design tokens.
  *
  *   bun run ui:add popover dropdown-menu
  *
  * The shadcn CLI also writes its own colour variables into the stylesheet; those would
- * override Citame's themes, so the stylesheets are restored afterwards. shadcn's `accent` and
- * `muted` backgrounds mean something else in Citame, so they are rewritten to `sunken`.
- * Existing files are never overwritten: Citame's wrappers keep their own API.
+ * override Nileo's themes, so the stylesheets are restored afterwards. shadcn's `accent` and
+ * `muted` backgrounds mean something else in Nileo, so they are rewritten to `sunken`.
+ * Existing files are never overwritten: Nileo's wrappers keep their own API.
  */
 
 import { readdir, readFile, writeFile } from "node:fs/promises";
@@ -17,7 +17,7 @@ const root = join(import.meta.dir, "..");
 const ui = join(root, "src/components/ui");
 const styles = join(root, "src/styles");
 
-/** Points shadcn's helper import at Citame's `cn` and rewrites the clashing colour roles. */
+/** Points shadcn's helper import at Nileo's `cn` and rewrites the clashing colour roles. */
 export function adaptComponent(source: string): string {
   return source
     .replace(/from "(?:cn|@\/lib\/utils|~\/lib\/utils)"/g, 'from "~/lib/cn"')
@@ -42,13 +42,13 @@ if (import.meta.main) {
   await $`bunx --bun shadcn@4.24.1 add ${names} --yes`.cwd(root);
   for (const [name, content] of css) await writeFile(join(styles, name), content);
   // shadcn's registry lists its `cn` helper as a dependency, and the CLI installs an unrelated
-  // npm package of that name; Citame's helper is ~/lib/cn.
+  // npm package of that name; Nileo's helper is ~/lib/cn.
   const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
   if (manifest.dependencies?.cn) await $`bun remove cn`.cwd(root).quiet();
   for (const [name, content] of before) {
     if ((await readFile(join(ui, name), "utf8")) !== content) {
       await writeFile(join(ui, name), content);
-      console.warn(`kept Citame's ${name}; compare it with shadcn's version by hand`);
+      console.warn(`kept Nileo's ${name}; compare it with shadcn's version by hand`);
     }
   }
   for (const name of await readdir(ui)) {

@@ -29,7 +29,7 @@ fn an_offline_account_cannot_inherit_another_accounts_queue() {
     staff.role = "staff".into();
     let mut other = owner.clone();
     other.user_id = "u2".into();
-    let api = "https://citame.example";
+    let api = "https://nileo.example";
     let path = replica_path(dir.path(), api, &owner);
     let mut store = crate::store::Store::open(&path).unwrap();
     crate::ops::create_client(&mut store, "Pending client", None).unwrap();
@@ -40,7 +40,7 @@ fn an_offline_account_cannot_inherit_another_accounts_queue() {
     let separate_server = replica_path(dir.path(), "https://other.example", &owner);
     assert_ne!(separate_server, path);
     assert_eq!(
-        replica_path(dir.path(), "https://citame.example/", &owner),
+        replica_path(dir.path(), "https://nileo.example/", &owner),
         path
     );
     assert_eq!(

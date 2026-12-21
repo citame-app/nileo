@@ -51,7 +51,7 @@ export const en = {
   ...chainEn,
   "whatsapp.disconnectTitle": "Disconnect {phone}?",
   "whatsapp.disconnectDescription":
-    "This stops pending WhatsApp notifications from Citame. The delivery history remains available.",
+    "This stops pending WhatsApp notifications from Nileo. The delivery history remains available.",
   "whatsapp.disconnectChanged":
     "The connection changed. Review the current number before disconnecting.",
   "whatsapp.connectionUnavailable": "Update Cloud to change this connection safely.",
@@ -60,7 +60,7 @@ export const en = {
   "whatsapp.rulesChanged":
     "Another session changed these automations. Reload the saved settings before saving.",
   "whatsapp.rulesReload": "Discard draft and reload",
-  "whatsapp.rulesUnavailable": "Connect to an up-to-date Citame server to save automations.",
+  "whatsapp.rulesUnavailable": "Connect to an up-to-date Nileo server to save automations.",
   ...posEn,
   ...marketingEn,
   ...segmentsEn,
@@ -184,8 +184,8 @@ export const en = {
   "auth.signUp.switch": "Already have an account?",
   "auth.signUp.switchLink": "Sign in",
   "oauth.signIn.title": "Connect an app",
-  "oauth.signIn.desktopTitle": "Sign in to Citame Desktop",
-  "oauth.signIn.appTitle": "Sign in to the Citame app",
+  "oauth.signIn.desktopTitle": "Sign in to Nileo Desktop",
+  "oauth.signIn.appTitle": "Sign in to the Nileo app",
   "oauth.signIn.desktopLead":
     "Use your owner or team account at {salon}. You will return to the app when you are done.",
   "oauth.signIn.desktopAccounts":
@@ -212,10 +212,10 @@ export const en = {
   "oauth.consent.meta.description": "Review what an app is asking to do for you.",
   "desktop.devices.title": "Linked devices",
   "desktop.devices.lead":
-    "Citame Desktop computers and Citame app phones stay linked until you disconnect them. Disconnecting a device stops it from using this account.",
+    "Nileo Desktop computers and Nileo app phones stay linked until you disconnect them. Disconnecting a device stops it from using this account.",
   "desktop.devices.empty": "No devices linked.",
-  "desktop.devices.kind.desktop": "Citame Desktop",
-  "desktop.devices.kind.app": "Citame app",
+  "desktop.devices.kind.desktop": "Nileo Desktop",
+  "desktop.devices.kind.app": "Nileo app",
   "desktop.devices.linked": "Linked on",
   "desktop.devices.activity": "Last sync access",
   "desktop.devices.revoke": "Disconnect",
@@ -230,14 +230,13 @@ export const en = {
   "oauth.connections.confirm": "Confirm removal",
   "oauth.connections.confirmDesktop":
     "This disconnects every Desktop device linked to your account.",
-  "oauth.connections.confirmApp":
-    "This disconnects every Citame app device linked to your account.",
+  "oauth.connections.confirmApp": "This disconnects every Nileo app device linked to your account.",
   "oauth.connections.removed": "Access removed",
   "oauth.connections.failed": "Could not remove access",
   "oauth.scope.mcp:read": "View services, availability and the appointments you can see",
   "oauth.scope.mcp:book": "Book and cancel appointments for you",
-  "oauth.scope.desktop:sign-in": "Sign in to Citame Desktop with your centre account",
-  "oauth.scope.app:sign-in": "Sign in to the Citame app with your centre account",
+  "oauth.scope.desktop:sign-in": "Sign in to Nileo Desktop with your centre account",
+  "oauth.scope.app:sign-in": "Sign in to the Nileo app with your centre account",
   "oauth.scope.schedule:read": "Read the staff schedule and look up clients",
   "oauth.scope.operations:read":
     "Read centre operations including sales, stock, reports, loyalty and appointment notices",

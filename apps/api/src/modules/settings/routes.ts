@@ -26,7 +26,7 @@ export function salonRoutes(deps: AppDeps) {
       const key = await createApiKey(
         db,
         Buffer.from(owner, "base64url").toString(),
-        { name: "Cítame Cloud", scopes: ["catalog:read", "bookings:write"] },
+        { name: "Nileo Cloud", scopes: ["catalog:read", "bookings:write"] },
         nonce,
       );
       return c.json({ secret: key.secret }, 201);

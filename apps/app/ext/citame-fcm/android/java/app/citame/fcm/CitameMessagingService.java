@@ -12,7 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Firebase's messaging service for the Citame app ({@code citame-fcm}'s Rust hears what it reports).
+ * Firebase's messaging service for the Nileo app ({@code citame-fcm}'s Rust hears what it reports).
  *
  * <p>While the app is behind, Firebase itself shows the notifications the API sends ({@code
  * android.notification}), and a press opens the app's launch activity with the message's data as extras, which NSH

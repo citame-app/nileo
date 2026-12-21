@@ -4,7 +4,7 @@ use super::*;
 const REFRESH_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// The salon logo from the business profile, shown at the top of the rail instead of the
-/// Citame mark. It is cached in the replica so it also shows offline.
+/// Nileo mark. It is cached in the replica so it also shows offline.
 #[derive(Default)]
 pub(super) struct AppLogo {
     pub(super) image: Option<(String, Arc<gpui::Image>)>,

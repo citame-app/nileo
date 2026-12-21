@@ -45,7 +45,7 @@ describe("Addon Payments HPP", () => {
       addonHash("secret", ["20261206100000", "citametest", "1234abcd0001", "2500", "EUR"]),
     );
     const live = new AddonGateway(
-      { ...config, environment: "live", publicURL: "https://citame.example" },
+      { ...config, environment: "live", publicURL: "https://nileo.example" },
       fetch,
       () => now,
     );
@@ -98,7 +98,7 @@ describe("Addon Payments HPP", () => {
     return { body: new URLSearchParams(fields).toString(), headers: new Headers() };
   }
 
-  test("a signed response settles the order and sends the customer back to Citame", async () => {
+  test("a signed response settles the order and sends the customer back to Nileo", async () => {
     const gateway = new AddonGateway(config);
     const received = await gateway.receive(response());
     expect(received.notification).toEqual({

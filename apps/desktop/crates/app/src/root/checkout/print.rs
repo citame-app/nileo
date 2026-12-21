@@ -27,7 +27,7 @@ impl Root {
             let preview = cx
                 .background_executor()
                 .spawn(async move {
-                    let name = salon.as_ref().map_or("Citame", |salon| salon.name.as_str());
+                    let name = salon.as_ref().map_or("Nileo", |salon| salon.name.as_str());
                     ReceiptPreview::with_tax(
                         &receipt,
                         name,

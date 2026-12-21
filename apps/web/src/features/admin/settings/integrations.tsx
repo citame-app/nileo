@@ -35,7 +35,7 @@ export function Integrations() {
       const { origin, proof } = await response.json();
       if (!origin.startsWith("https://")) throw new Error("https");
       window.location.assign(
-        "https://citame.app/vincular#" + new URLSearchParams({ origin, proof }),
+        "https://nileo.app/vincular#" + new URLSearchParams({ origin, proof }),
       );
     },
   });
@@ -76,8 +76,8 @@ export function Integrations() {
 
       <div className="space-y-3 rounded-xl border border-line bg-surface p-5">
         <h3 className="flex items-center gap-2 font-semibold">
-          <img width="28" height="28" src="/citame.svg" alt="" />
-          Cítame Cloud
+          <img width="28" height="28" src="/nileo.svg" alt="" />
+          Nileo Cloud
         </h3>
         <p className="text-sm text-muted">{t("integrations.cloud")}</p>
         <Button variant="secondary" disabled={cloud.isPending} onClick={() => cloud.mutate()}>

@@ -291,9 +291,9 @@ const packageRevision = "c".repeat(40);
 
 function packageFixture(root: string, target: string, revision: string, payload: string) {
   mkdirSync(target, { recursive: true });
-  const prefix = "citame-desktop-0.1.0";
+  const prefix = "nileo-desktop-0.1.0";
   const linux = `${prefix}-linux-x86_64`;
-  const darwin = "Citame.app/Contents/Resources";
+  const darwin = "Nileo.app/Contents/Resources";
   for (const directory of [linux, darwin]) mkdirSync(join(root, directory), { recursive: true });
   const metadata = JSON.stringify({ revision, tag: "v0.1.0", version: "0.1.0", dirty: false });
   writeFileSync(join(root, linux, "release.json"), metadata);
@@ -305,7 +305,7 @@ function packageFixture(root: string, target: string, revision: string, payload:
   };
   build("tar", "-czf", join(target, `${linux}.tar.gz`), linux);
   for (const arch of ["arm64", "x86_64"]) {
-    build("zip", "-qr", join(target, `${prefix}-macos-${arch}.zip`), "Citame.app");
+    build("zip", "-qr", join(target, `${prefix}-macos-${arch}.zip`), "Nileo.app");
   }
   for (const name of [
     `${linux}.tar.gz`,
@@ -374,7 +374,7 @@ test.each([
       scenario.upload === "archived" ? packageRevision : "d".repeat(40),
       "original notarization",
     );
-    const name = "citame-desktop-0.1.0-macos-arm64.zip.sha256";
+    const name = "nileo-desktop-0.1.0-macos-arm64.zip.sha256";
     expect(readFileSync(join(root, "published", name), "utf8")).not.toBe(
       readFileSync(join(desktop, name), "utf8"),
     );

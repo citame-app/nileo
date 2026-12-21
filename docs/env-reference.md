@@ -13,7 +13,7 @@ POSTGRES_PASSWORD=<openssl rand -hex 32>
 BETTER_AUTH_SECRET=<openssl rand -base64 32>
 PUBLIC_URL=https://salon.example
 SMTP_URL=smtps://user:password@smtp.example:465
-NOTIFY_EMAIL_FROM=Citame <no-reply@salon.example>
+NOTIFY_EMAIL_FROM=Nileo <no-reply@salon.example>
 # HTTPS through the bundled Caddy (docker compose --profile tls):
 SITE_ADDRESS=salon.example
 ```
@@ -62,13 +62,13 @@ SITE_ADDRESS=salon.example
 | `META_WHATSAPP_GRAPH_VERSION` | `v27.0` | Graph API version for WhatsApp. See [WhatsApp Business](whatsapp-business.md) for configuration. |
 | `NOTIFY_EMAIL_PROVIDER`                                  | `none` (prod compose: `smtp`)            | `none` or `smtp`.                                                                                                                                                                |
 | `SMTP_URL`                                               | unset                                    | `smtp://user:pass@host:587` or `smtps://...:465`. Required for `smtp`. Secret (`_FILE` supported).                                                                               |
-| `NOTIFY_EMAIL_FROM`                                      | `Citame <no-reply@localhost>` | Sender. Use a domain you control (SPF, DKIM, DMARC).                                                                                                                             |
+| `NOTIFY_EMAIL_FROM`                                      | `Nileo <no-reply@localhost>` | Sender. Use a domain you control (SPF, DKIM, DMARC).                                                                                                                             |
 | `NOTIFY_SMS_PROVIDER`                                    | `none`                                   | `none` or `twilio`. Read the regulatory notes in [notifications](notifications.md).                                                                                              |
 | `NOTIFY_CAMPAIGN_TEST_SMS_TO`                            | unset                                    | Centre-controlled E.164 number for owner-only campaign SMS tests. The reviews show the last four digits. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | unset                                    | All three required for `twilio`. `TWILIO_AUTH_TOKEN` is a secret (`_FILE` supported).                                                                                            |
 | `NOTIFY_DEFAULT_LOCALE`                                  | `es-ES`                                  | `en` or `es-ES` (the former `es-AR` is still accepted), for clients without a stored preference.                                                                                                                        |
 | `NOTIFY_PUBLIC_URL`                                      | `BETTER_AUTH_URL`                        | Origin used in emailed links.                                                                                                                                                    |
-| `FCM_SERVICE_ACCOUNT`                                    | unset                                    | Push to the Citame app through Firebase Cloud Messaging (Android, and iOS through Firebase). The Firebase service account JSON, inline or as a path to the file. Secret (`FCM_SERVICE_ACCOUNT_FILE` supported). Validated at start-up. See [push notifications](push-notifications.md). |
+| `FCM_SERVICE_ACCOUNT`                                    | unset                                    | Push to the Nileo app through Firebase Cloud Messaging (Android, and iOS through Firebase). The Firebase service account JSON, inline or as a path to the file. Secret (`FCM_SERVICE_ACCOUNT_FILE` supported). Validated at start-up. See [push notifications](push-notifications.md). |
 | `APNS_KEY`                                               | unset                                    | Push straight to APNs (iOS, macOS): the `.p8` token signing key, PEM inline or a path. Secret (`APNS_KEY_FILE` supported). Set together with `APNS_KEY_ID` and `APNS_TEAM_ID`. |
 | `APNS_KEY_ID`, `APNS_TEAM_ID`                            | unset                                    | The key's 10-character id and the Apple developer team id. |
 | `APNS_BUNDLE_ID`                                         | `app.citame`                             | The app's bundle identifier (the `apns-topic`). |
@@ -177,4 +177,4 @@ Online payments are disabled by default. See [payments.md](payments.md) for work
 | `ADDON_MERCHANT_ID` | unset | Merchant ID issued by Addon Payments. |
 | `ADDON_ACCOUNT` | `internet` | Sub-account that receives the charges. |
 | `ADDON_SHARED_SECRET` / `_FILE` | unset | Shared secret used to sign HPP requests and verify responses. |
-| `ADDON_REBATE_PASSWORD` / `_FILE` | unset | Rebate (refund) password. Without it, Addon refunds must be made in the Addon portal and reconciled in Citame. |
+| `ADDON_REBATE_PASSWORD` / `_FILE` | unset | Rebate (refund) password. Without it, Addon refunds must be made in the Addon portal and reconciled in Nileo. |

@@ -1,6 +1,6 @@
 /**
  * How the app keeps going when something goes wrong around the screens: a page that crashed
- * (`RouteBoundary`), no network or no answer from the salon's Citame (`ConnectionBanner`), and
+ * (`RouteBoundary`), no network or no answer from the salon's Nileo (`ConnectionBanner`), and
  * the reason the app signed itself out (`SignedOutNotice`).
  */
 import type { JSX } from "nsh";
@@ -15,10 +15,10 @@ export function RouteCrash(props: { onRetry: () => void; onBack?: () => void }) 
   return (
     <NavPage
       testID="route-crash"
-      headerTitle={<Text>Citame</Text>}
+      headerTitle={<Text>Nileo</Text>}
       header={
         <View class="border-b border-border px-4 py-3">
-          <Text class="text-xl font-semibold text-foreground">Citame</Text>
+          <Text class="text-xl font-semibold text-foreground">Nileo</Text>
         </View>
       }
     >
@@ -66,7 +66,7 @@ export function RouteBoundary(props: { onBack?: () => void; children?: JSX.Eleme
 
 /**
  * A strip over the signed-in app while the device is offline, online but without an answer from
- * the salon's Citame, or refused because its clock is off (with a retry). Nothing shows while all
+ * the salon's Nileo, or refused because its clock is off (with a retry). Nothing shows while all
  * is well.
  */
 export function ConnectionBanner() {

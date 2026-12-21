@@ -33,20 +33,20 @@ signIn.subtitle:
   en: Your salon's agenda, wherever you are.
   es: La agenda de tu salón, estés donde estés.
 signIn.address:
-  en: Your salon's Citame address
-  es: Dirección de Citame de tu salón
+  en: Your salon's Nileo address
+  es: Dirección de Nileo de tu salón
 signIn.addressPlaceholder:
   en: salon.example.com
   es: salon.ejemplo.com
 signIn.addressHint:
-  en: The address you open Citame at in the browser. You'll sign in on that page.
-  es: La dirección con la que abres Citame en el navegador. Iniciarás sesión en esa página.
+  en: The address you open Nileo at in the browser. You'll sign in on that page.
+  es: La dirección con la que abres Nileo en el navegador. Iniciarás sesión en esa página.
 signIn.continue:
   en: Continue
   es: Continuar
 signIn.invalidAddress:
-  en: That doesn't look like a Citame address. Check it and try again.
-  es: Esa dirección no parece de Citame. Revísala y vuelve a intentarlo.
+  en: That doesn't look like a Nileo address. Check it and try again.
+  es: Esa dirección no parece de Nileo. Revísala y vuelve a intentarlo.
 signIn.waitingBrowser:
   en: Finish signing in in your browser.
   es: Termina de iniciar sesión en el navegador.
@@ -60,8 +60,8 @@ signIn.errors.not_staff:
   en: This app is for the salon's team. Clients can book on the salon's website.
   es: Esta app es para el equipo del salón. La clientela puede reservar en la web del salón.
 signIn.errors.server:
-  en: The salon's Citame didn't answer as expected. Try again in a moment.
-  es: El Citame del salón no ha respondido como se esperaba. Inténtalo de nuevo en un momento.
+  en: The salon's Nileo didn't answer as expected. Try again in a moment.
+  es: El Nileo del salón no ha respondido como se esperaba. Inténtalo de nuevo en un momento.
 signIn.errors.unavailable:
   en: This device can't open the sign-in page.
   es: Este dispositivo no puede abrir la página de inicio de sesión.
@@ -292,8 +292,8 @@ push.kindCancelled:
   en: Cancellations
   es: Cancelaciones
 push.denied:
-  en: Notifications are turned off for Citame in the device settings.
-  es: Las notificaciones de Citame están desactivadas en los ajustes del dispositivo.
+  en: Notifications are turned off for Nileo in the device settings.
+  es: Las notificaciones de Nileo están desactivadas en los ajustes del dispositivo.
 push.openSettings:
   en: Open settings
   es: Abrir ajustes
@@ -304,8 +304,8 @@ push.serverOff:
   en: Your salon hasn't turned on app notifications. Ask the owner.
   es: Tu salón no ha activado las notificaciones de la app. Pregunta a la propietaria.
 push.serverOffOwner:
-  en: Push notifications aren't set up on your Citame server yet (see the push notifications guide).
-  es: Las notificaciones push aún no están configuradas en tu servidor de Citame (consulta la guía de notificaciones push).
+  en: Push notifications aren't set up on your Nileo server yet (see the push notifications guide).
+  es: Las notificaciones push aún no están configuradas en tu servidor de Nileo (consulta la guía de notificaciones push).
 
 errors.title:
   en: Something went wrong

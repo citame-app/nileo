@@ -1,6 +1,6 @@
 # Service catalogue and complete visits
 
-Citame currently has one business and one salon. The reference is Booksy's Spanish service behaviour. This delivery extends the existing Citame catalogue, booking and checkout; it does not declare complete Booksy parity or certify a production deployment.
+Nileo currently has one business and one salon. The reference is Booksy's Spanish service behaviour. This delivery extends the existing Nileo catalogue, booking and checkout; it does not declare complete Booksy parity or certify a production deployment.
 
 ## Catalogue and editor
 

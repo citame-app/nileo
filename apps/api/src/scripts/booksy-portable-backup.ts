@@ -371,7 +371,7 @@ export async function sealBooksyBackup(
         tableContentSha256: source.verification.tableContentSha256,
         tables: source.verification.tables,
       };
-      const archive = join(output, `citame-review-${encrypted.sha256}.dump.gpg`);
+      const archive = join(output, `nileo-review-${encrypted.sha256}.dump.gpg`);
       const manifest = `${archive}.json`;
       await link(sealed, archive);
       await privateWrite(manifest, JSON.stringify(result, null, 2));

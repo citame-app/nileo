@@ -176,7 +176,7 @@ pub fn verify(path: &Path) -> Result<()> {
     let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if version < 1 || version > MIGRATIONS.len() as i64 {
         return Err(CoreError::Invalid(
-            "The backup was made by a different version of Citame".into(),
+            "The backup was made by a different version of Nileo".into(),
         ));
     }
     conn.query_row("SELECT count(*) FROM outbox", [], |r| r.get::<_, i64>(0))?;

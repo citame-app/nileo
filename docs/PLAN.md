@@ -1,10 +1,10 @@
-# Citame — open-source Booksy alternative (plan)
+# Nileo — open-source Booksy alternative (plan)
 
 Current expansion: [operational feature delivery checklist](FEATURE-EXPANSION.md). The owner has expanded the original v1 scope to include commerce and salon-growth features for a single business/location. Original v1 history below remains a record of the previous scope.
 
 ## Context
 
-Citame needs a booking and salon-management platform in the spirit of Booksy: online booking for clients, a calendar and CRM for the salon, and reminders. It will be open source, self-hosted with Docker, and use a single modern TypeScript stack plus a **client-first, offline-capable desktop app** for the salon's front desk (GPUI, chosen by the user).
+Nileo needs a booking and salon-management platform in the spirit of Booksy: online booking for clients, a calendar and CRM for the salon, and reminders. It will be open source, self-hosted with Docker, and use a single modern TypeScript stack plus a **client-first, offline-capable desktop app** for the salon's front desk (GPUI, chosen by the user).
 
 The repo (`/home/gnurub/code/sistersofbeauty_citame`) is empty apart from `.node_version` and `.atl/` (no commits). Local toolchain verified: bun 1.4.4, node 24.21.0 (setup of other tools used 24.22.3), docker 26.1.0, cargo 1.98.1, k6 2.2.0.
 

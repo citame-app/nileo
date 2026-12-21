@@ -991,7 +991,7 @@ impl Root {
             .salon_settings()
             .ok()
             .flatten()
-            .map_or_else(|| "Citame".to_owned(), |salon| salon.name);
+            .map_or_else(|| "Nileo".to_owned(), |salon| salon.name);
         self.request_gift(
             Request::Print {
                 id,

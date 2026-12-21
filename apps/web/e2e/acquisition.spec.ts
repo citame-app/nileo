@@ -131,7 +131,7 @@ for (const scheme of ["light", "dark"] as const)
         await parent.goto(`http://127.0.0.1:4274/?src=${encodeURIComponent(widgetUrl)}`);
         const widget = parent.frameLocator('iframe[title="Fixture booking widget"]');
         await expect(
-          widget.getByRole("heading", { name: "Book at Citame", exact: true }),
+          widget.getByRole("heading", { name: "Book at Nileo", exact: true }),
         ).toBeVisible();
         await expect(
           widget.getByRole("checkbox", { name: "Corte de pelo", exact: true }),
@@ -156,7 +156,7 @@ for (const scheme of ["light", "dark"] as const)
         await popup.close();
         await widget.getByLabel("Widget language", { exact: true }).selectOption("es-ES");
         await expect(
-          widget.getByRole("heading", { name: "Reserva en Citame", exact: true }),
+          widget.getByRole("heading", { name: "Reserva en Nileo", exact: true }),
         ).toBeVisible();
         await expectNoHorizontalScroll(parent);
         await expectNoSeriousA11yViolations(parent, `Spanish embedded public widget ${scheme}`);
@@ -187,7 +187,7 @@ for (const scheme of ["light", "dark"] as const)
         await expect(
           denied
             .frameLocator('iframe[title="Fixture booking widget"]')
-            .getByRole("heading", { name: "Book at Citame", exact: true }),
+            .getByRole("heading", { name: "Book at Nileo", exact: true }),
         ).toHaveCount(0);
       } finally {
         await visitor.close();

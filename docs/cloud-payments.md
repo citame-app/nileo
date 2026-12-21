@@ -1,4 +1,4 @@
-# Cobrar una señal en Cítame Cloud
+# Cobrar una señal en Nileo Cloud
 
 La cuenta del centro recibe la señal. La suscripción de visibilidad en Cloud tiene su propia facturación. Configura la URL HTTPS pública del centro para servir la API y las notificaciones de la pasarela en el dominio vinculado.
 
@@ -12,7 +12,7 @@ En la política de reservas, activa la señal y elige una cantidad fija o un por
 
 ## Reutilizar tarjetas con Link
 
-En cada cuenta Stripe participante habilita Link y configura el dominio de pago de Cloud según los requisitos de Stripe. Activa `STRIPE_LINK_ENABLED=true` en la instalación del centro. [Link en Checkout](https://docs.stripe.com/payments/link/checkout-link) ofrece guardar y recuperar los datos de pago del cliente en comercios compatibles según su elegibilidad y consentimiento. La cuenta Link del cliente gestiona el acceso. Cítame no almacena la tarjeta ni comparte tokens de un comercio con otro. Redsys y Addon Payments utilizan sus propias páginas de pago.
+En cada cuenta Stripe participante habilita Link y configura el dominio de pago de Cloud según los requisitos de Stripe. Activa `STRIPE_LINK_ENABLED=true` en la instalación del centro. [Link en Checkout](https://docs.stripe.com/payments/link/checkout-link) ofrece guardar y recuperar los datos de pago del cliente en comercios compatibles según su elegibilidad y consentimiento. La cuenta Link del cliente gestiona el acceso. Nileo no almacena la tarjeta ni comparte tokens de un comercio con otro. Redsys y Addon Payments utilizan sus propias páginas de pago.
 
 ## Validación antes de aceptar dinero
 

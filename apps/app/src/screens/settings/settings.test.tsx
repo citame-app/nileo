@@ -418,7 +418,7 @@ describe("settings", () => {
           centres: [
             {
               id: centreId,
-              name: "Citame Norte",
+              name: "Nileo Norte",
               url: "https://norte.example.com",
               keyPrefix: "ctm_ee55",
               scopes: ["chain:read"],

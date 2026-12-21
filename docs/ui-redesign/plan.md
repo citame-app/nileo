@@ -1,4 +1,4 @@
-Place — Citame, una sede; aplicación de reservas y gestión del salón.
+Place — Nileo, una sede; aplicación de reservas y gestión del salón.
 Deal: marfil/rosa de la marca mediante start brand; Lora + Nunito Sans (Lora conserva el carácter serif del nombre); hero place; nav-cards simplificado a navegación útil; footer-columns; colour-band; block; dots; offer pair; name type moment; picture-develops film. Sin efectos WebGL ni fondos decorativos. El primer azul y la primera fuente sans se descartaron por conflicto con la marca existente; photo-chapters se volvió a sortear porque exige una página larga.
 
 ## Hechos y voz

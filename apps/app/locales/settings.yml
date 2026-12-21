@@ -34,8 +34,8 @@ settings.checkFields:
   en: "Check the highlighted fields."
   es: "Revisa los campos marcados."
 settings.onWeb:
-  en: "You can change this in Citame on the web."
-  es: "Esto se cambia en Citame web."
+  en: "You can change this in Nileo on the web."
+  es: "Esto se cambia en Nileo web."
 settings.yes:
   en: "Yes"
   es: "Sí"
@@ -163,8 +163,8 @@ settings.profile.exceptions:
   en: "%{count} special days (holidays, closures) are edited on the web."
   es: "%{count} días especiales (festivos, cierres) se editan en la web."
 settings.profile.imagesOnWeb:
-  en: "Photos, logo and the rest of the public profile are edited in Citame on the web."
-  es: "Las fotos, el logo y el resto del perfil público se editan en Citame web."
+  en: "Photos, logo and the rest of the public profile are edited in Nileo on the web."
+  es: "Las fotos, el logo y el resto del perfil público se editan en Nileo web."
 settings.booking.title:
   en: "Bookings"
   es: "Reservas"
@@ -346,8 +346,8 @@ settings.email.how:
   en: "Send with"
   es: "Enviar con"
 settings.email.provider.inherit:
-  en: "Citame's server"
-  es: "El servidor de Citame"
+  en: "Nileo's server"
+  es: "El servidor de Nileo"
 settings.email.providerHint.inherit:
   en: "The default: nothing to set up."
   es: "Lo predeterminado: no hay que configurar nada."
@@ -439,8 +439,8 @@ settings.whatsapp.notConnected:
   en: "Not connected"
   es: "Sin conectar"
 settings.whatsapp.connectOnWeb:
-  en: "Connect the salon's number in Citame on the web: it goes through Meta's sign-up."
-  es: "Conecta el número del salón en Citame web: se hace con el registro de Meta."
+  en: "Connect the salon's number in Nileo on the web: it goes through Meta's sign-up."
+  es: "Conecta el número del salón en Nileo web: se hace con el registro de Meta."
 settings.whatsapp.notSetUp:
   en: "WhatsApp isn't set up on this server yet."
   es: "WhatsApp aún no está configurado en este servidor."
@@ -943,8 +943,8 @@ settings.chain.cannotOpen:
   en: "That centre's address couldn't be opened."
   es: "No se ha podido abrir la dirección de ese centro."
 settings.chain.onWeb:
-  en: "Linking and unlinking centres, and entering one with your account, is done in Citame on the web."
-  es: "Vincular y desvincular centros, y entrar en uno con tu cuenta, se hace en Citame web."
+  en: "Linking and unlinking centres, and entering one with your account, is done in Nileo on the web."
+  es: "Vincular y desvincular centros, y entrar en uno con tu cuenta, se hace en Nileo web."
 
 settings.counter.title:
   en: "Counter and receipts"

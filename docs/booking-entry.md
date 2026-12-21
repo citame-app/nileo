@@ -24,4 +24,4 @@ The image's liveness probe follows `HOST`/`PORT`, including custom ports and IPv
 
 ## Google, Instagram and Facebook
 
-**Marketing → Links** shows, for Google Business Profile, Instagram and Facebook, where to paste the booking link in each platform's own booking button. The public home page also publishes schema.org `BeautySalon` data with the published profile (contact, hours, images, social links) and a `ReserveAction` pointing at `/book`, so search engines can offer the booking page. Nothing unpublished is included. Booking inside Google (Reserve with Google) or inside Meta apps requires partner programmes and is not part of Citame.
+**Marketing → Links** shows, for Google Business Profile, Instagram and Facebook, where to paste the booking link in each platform's own booking button. The public home page also publishes schema.org `BeautySalon` data with the published profile (contact, hours, images, social links) and a `ReserveAction` pointing at `/book`, so search engines can offer the booking page. Nothing unpublished is included. Booking inside Google (Reserve with Google) or inside Meta apps requires partner programmes and is not part of Nileo.

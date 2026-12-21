@@ -18,7 +18,7 @@ test("offers every theme, marks the current one and saves the choice", async () 
   renderApp(<ThemePicker themeId="citame" onChange={(id) => chosen.push(id)} />);
 
   expect(screen.getAllByRole("radio")).toHaveLength(10);
-  expect(screen.getByRole("radio", { name: "Citame" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Nileo" })).toBeChecked();
   fireEvent.click(screen.getByRole("radio", { name: "Midnight" }));
   // Selected at once, before the save answers.
   expect(screen.getByRole("radio", { name: "Midnight" })).toBeChecked();
@@ -26,7 +26,7 @@ test("offers every theme, marks the current one and saves the choice", async () 
   expect(sent).toEqual([["PUT", "/api/me/appearance", '{"themeId":"medianoche"}']]);
   // The page has not reloaded its session yet: the saved choice must stay selected meanwhile.
   expect(screen.getByRole("radio", { name: "Midnight" })).toBeChecked();
-  expect(screen.getByRole("radio", { name: "Citame" })).not.toBeChecked();
+  expect(screen.getByRole("radio", { name: "Nileo" })).not.toBeChecked();
 });
 
 test("arrows move between themes without saving; Enter applies the focused one", async () => {
@@ -37,7 +37,7 @@ test("arrows move between themes without saving; Enter applies the focused one",
   }) as unknown as typeof fetch;
   const chosen: string[] = [];
   renderApp(<ThemePicker themeId="citame" onChange={(id) => chosen.push(id)} />);
-  const current = screen.getByRole("radio", { name: "Citame" });
+  const current = screen.getByRole("radio", { name: "Nileo" });
   expect(current).toHaveAttribute("tabindex", "0");
   current.focus();
   fireEvent.keyDown(current, { key: "ArrowRight" });
@@ -62,5 +62,5 @@ test("a failed save keeps the current theme and says so", async () => {
   fireEvent.click(screen.getByRole("radio", { name: "Sage" }));
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(chosen).toEqual([]);
-  expect(screen.getByRole("radio", { name: "Citame" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Nileo" })).toBeChecked();
 });

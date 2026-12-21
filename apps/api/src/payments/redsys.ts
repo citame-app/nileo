@@ -119,7 +119,7 @@ export class RedsysGateway implements PaymentGateway {
     if (input.createMandate && (!this.supportsRecurring || input.method !== "card"))
       throw new Error("Recurring card payments are not configured");
     const root = this.config.publicURL;
-    const result = cloud ? "https://citame.app/?cuenta=citas" : `${root}/payments/${input.order}`;
+    const result = cloud ? "https://nileo.app/?cuenta=citas" : `${root}/payments/${input.order}`;
     return {
       method: "POST",
       action:

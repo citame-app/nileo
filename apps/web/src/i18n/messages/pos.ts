@@ -159,7 +159,7 @@ export const posEn = {
   "pos.billingReview.balanceChanged": "Booksy balance needs review",
   "pos.billingReview.unpaid": "Verify no payment was taken",
   "pos.billingReview.unpaidHelp":
-    "Check the booking and payment records. Confirm that there is no prior payment to deduct before collecting in Citame.",
+    "Check the booking and payment records. Confirm that there is no prior payment to deduct before collecting in Nileo.",
   "pos.billingReview.unpaidReference": "Enter the reference of the records you checked.",
   "pos.billingReview.confirmUnpaid": "Confirm no prior payment",
   "pos.billingReview.unpaidSaved": "Payment review saved.",
@@ -183,12 +183,12 @@ export const posEn = {
   "pos.billingReview.settlementSaved": "Booksy payment reconciled.",
   "pos.billingReview.partial": "Reconcile partial Booksy payment",
   "pos.billingReview.partialHelp":
-    "Check the receipt. The verified appointment total is {amount}. Citame will collect the remaining balance.",
+    "Check the receipt. The verified appointment total is {amount}. Nileo will collect the remaining balance.",
   "pos.billingReview.partialInvalid": "Enter an amount above zero and below the verified total.",
   "pos.billingReview.confirmPartial": "Save partial payment and remaining balance",
   "pos.billingReview.partialSaved": "Partial Booksy payment reconciled.",
   "pos.billingReview.externalBalance":
-    "{paid} paid in Booksy. Original balance to collect in Citame {due}.",
+    "{paid} paid in Booksy. Original balance to collect in Nileo {due}.",
   "pos.billingReview.previousPayment": "Already paid in Booksy",
   "pos.transactionSearch": "Search by item or receipt number",
   "pos.allStatuses": "All statuses",
@@ -396,7 +396,7 @@ export const posEs: Record<keyof typeof posEn, string> = {
   "pos.billingReview.balanceChanged": "Saldo de Booksy pendiente de revisión",
   "pos.billingReview.unpaid": "Verificar que no hubo un pago previo",
   "pos.billingReview.unpaidHelp":
-    "Revisa la reserva y el registro de pagos. Confirma que no hay un pago previo que descontar antes de cobrar en Citame.",
+    "Revisa la reserva y el registro de pagos. Confirma que no hay un pago previo que descontar antes de cobrar en Nileo.",
   "pos.billingReview.unpaidReference":
     "Introduce la referencia de los registros que has comprobado.",
   "pos.billingReview.confirmUnpaid": "Confirmar que no hubo un pago previo",
@@ -424,13 +424,13 @@ export const posEs: Record<keyof typeof posEn, string> = {
   "pos.billingReview.settlementSaved": "Pago de Booksy conciliado.",
   "pos.billingReview.partial": "Conciliar pago parcial de Booksy",
   "pos.billingReview.partialHelp":
-    "Comprueba el justificante. El total verificado de la cita es {amount}. Citame cobrará el saldo pendiente.",
+    "Comprueba el justificante. El total verificado de la cita es {amount}. Nileo cobrará el saldo pendiente.",
   "pos.billingReview.partialInvalid":
     "Introduce un importe mayor que cero y menor que el total verificado.",
   "pos.billingReview.confirmPartial": "Guardar pago parcial y saldo pendiente",
   "pos.billingReview.partialSaved": "Pago parcial de Booksy conciliado.",
   "pos.billingReview.externalBalance":
-    "{paid} pagados en Booksy. Saldo inicial pendiente en Citame {due}.",
+    "{paid} pagados en Booksy. Saldo inicial pendiente en Nileo {due}.",
   "pos.billingReview.previousPayment": "Ya pagado en Booksy",
   "pos.transactionSearch": "Buscar por artículo o número de recibo",
   "pos.allStatuses": "Todos los estados",

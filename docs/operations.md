@@ -1,6 +1,6 @@
 # Operations guide
 
-For people who run Citame in production. Everything here matches `compose.prod.yaml`; adapt the commands if you deploy another way. Design background: [ADR 0011](adr/0011-production-hardening.md).
+For people who run Nileo in production. Everything here matches `compose.prod.yaml`; adapt the commands if you deploy another way. Design background: [ADR 0011](adr/0011-production-hardening.md).
 
 ## 1. Deploy
 
@@ -10,7 +10,7 @@ export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export BETTER_AUTH_SECRET="$(openssl rand -base64 32)"
 export PUBLIC_URL="https://salon.example"          # the public origin, no trailing slash
 export SMTP_URL="smtps://user:pass@smtp.example:465"
-export NOTIFY_EMAIL_FROM="Citame <no-reply@salon.example>"
+export NOTIFY_EMAIL_FROM="Nileo <no-reply@salon.example>"
 
 # 2. Build and start (migrations run first, in the one-shot `migrate` service)
 docker compose -f compose.prod.yaml up -d --build --wait
@@ -152,7 +152,7 @@ Verify the restored appointments and allocations in Postgres while the gateway a
 ```bash
 # Bundled proxy deployments. Pass the same Compose options used above.
 "${compose[@]}" up -d --no-build --no-deps --pull never --wait worker web &&
-  bun --no-env-file scripts/reopen-recovery-ingress.ts https://citame.example "${compose_options[@]}"
+  bun --no-env-file scripts/reopen-recovery-ingress.ts https://nileo.example "${compose_options[@]}"
 ```
 
 The bundled-proxy command requires Python 3 and expects one stopped Caddy container. It compares the database, cache namespace and sync generation of the running API and worker with the selected Compose settings. It checks that the supplied origin matches the web container's `PUBLIC_URL`, that web can reach the API and that the notification worker is ready. It opens that Caddy container, verifies a successful public `/api/ready` request against its access log and checks storage and worker readiness again. A failed check or interruption by SIGINT or SIGTERM after trying to open Caddy triggers a stop of the same container. If Docker cannot confirm the stop, the command reports that ingress needs immediate attention. Run recovery commands from one Docker administration host and coordinate them with any other deployment automation. If a forced termination leaves a lock, confirm the attempt has ended and check whether Caddy is running before removing the reported lock directory. When using an external proxy, hold ingress before stopping writers. Start worker and web, reopen the proxy through its own deployment procedure and check `/api/ready` publicly.
@@ -345,7 +345,7 @@ apply. Sign-in, recovery and marketing email use the server configuration.
 - **Gmail / Google Workspace** uses the sender mailbox and its Google app
   password over TLS. The Google account must support app passwords. The Gmail
   preset does not start a Google account authorization flow.
-- **Resend** uses a sending API key and an address on a verified domain. Citame
+- **Resend** uses a sending API key and an address on a verified domain. Nileo
   passes the reminder ID as the provider's idempotency key on retries.
 
 After saving, use **Send test email** to check provider acceptance using the

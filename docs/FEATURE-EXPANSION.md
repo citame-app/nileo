@@ -1,6 +1,6 @@
-# Citame — operational feature expansion
+# Nileo — operational feature expansion
 
-Requested 2026-11-15. This supersedes the original v1 non-goals for the features below. Scope confirmed by the owner: one Citame business and one location today; multisite and a multi-business marketplace are future phases. Existing booking, offline desktop, security and accessibility behavior must remain working.
+Requested 2026-11-15. This supersedes the original v1 non-goals for the features below. Scope confirmed by the owner: one Nileo business and one location today; multisite and a multi-business marketplace are future phases. Existing booking, offline desktop, security and accessibility behavior must remain working.
 
 The release is not complete merely because a table or endpoint exists. Each operational feature needs authorization, transactional invariants, accessible English/Spanish UI, empty/loading/error states and runnable regression coverage. External services remain disabled until configured. No real bank charges, campaigns or app-store publication are part of local verification.
 

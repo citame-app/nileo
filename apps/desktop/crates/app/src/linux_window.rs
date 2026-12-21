@@ -73,7 +73,7 @@ pub(crate) fn prefer_native_gnome_decorations() {
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("WAYLAND_SOCKET")
             .exec();
-        eprintln!("Citame could not start through XWayland: {error}");
+        eprintln!("Nileo could not start through XWayland: {error}");
     }
 }
 
@@ -106,7 +106,7 @@ pub(crate) fn retry_on_wayland() {
             .env_remove("DISPLAY")
             .env_remove(WAYLAND_AFTER_X11_FAILURE)
             .exec();
-        eprintln!("Citame could not restart through Wayland: {error}");
+        eprintln!("Nileo could not restart through Wayland: {error}");
     }
 }
 

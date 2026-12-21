@@ -25,7 +25,7 @@ import {
 } from "./protocol";
 
 export interface Account {
-  /** The salon's Citame, an origin. */
+  /** The salon's Nileo, an origin. */
   server: string;
   deviceId: string;
 }
@@ -48,7 +48,7 @@ export type SignedOutReason = "revoked" | "no_access";
 export const signedOutReason = signal<SignedOutReason | null>(null);
 
 /**
- * Whether the salon's Citame answered the last time the app asked it for a token: false while
+ * Whether the salon's Nileo answered the last time the app asked it for a token: false while
  * it cannot be reached (the device is online but the server is down or unreachable).
  */
 export const serverReachable = signal(true);
@@ -64,7 +64,7 @@ let access: { token: string; expiresAt: number } | null = null;
 let renewing: { account: Account; token: Promise<string | null> } | null = null;
 /** Server time minus this device's, in ms, learnt from a refused proof's `Date` header. */
 let clockOffsetMs = 0;
-/** A request to the salon's Citame gives up after this long (a hung connection never wedges). */
+/** A request to the salon's Nileo gives up after this long (a hung connection never wedges). */
 const REQUEST_TIMEOUT_MS = 20_000;
 /** A difference with the server's clock worth correcting (its window is ±120 s). */
 const SKEW_TOLERANCE_MS = 30_000;
@@ -137,7 +137,7 @@ function deviceLabel(): string {
     windows: "Windows",
     linux: "Linux",
   };
-  return `Citame · ${names[platform.os] ?? platform.os}`;
+  return `Nileo · ${names[platform.os] ?? platform.os}`;
 }
 
 /** The browser's sign-in on a phone: the system's sheet, back through the `citame://` scheme. */
@@ -179,7 +179,7 @@ async function desktopAuthorization(
     throw new SignInError("unavailable", "No browser opened the sign-in page");
   }
   const callback = await Loopback.wait(state, {
-    title: "Citame",
+    title: "Nileo",
     done: t("platform.signIn.browserDone"),
     invalid: t("platform.signIn.browserInvalid"),
   });

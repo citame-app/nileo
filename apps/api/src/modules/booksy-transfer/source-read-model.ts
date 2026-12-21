@@ -253,7 +253,7 @@ export async function prepareBooksySourceReadModel(
   } | null = null;
   const fullResources = new Map<number, z.infer<typeof resourceSchema>>();
   let inventory: { at: string; rows: Record<string, unknown>[] } | null = null;
-  let businessName = "Citame · Copia de Booksy";
+  let businessName = "Nileo · Copia de Booksy";
   const sourceColors = new Map<string, { at: string; color: string }>();
   let sourceCapturedAt = "";
   let addons: { at: string; rows: Record<string, unknown>[] } | null = null;

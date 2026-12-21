@@ -273,7 +273,7 @@ export async function cloudVisitCommand(
                 }
               : {}),
             ...(policy.enabled && input.cash
-              ? { protectionWaiverReason: "Cítame Cloud · Pago en efectivo en el centro" }
+              ? { protectionWaiverReason: "Nileo Cloud · Pago en efectivo en el centro" }
               : {}),
             priceTermsAccepted: input.priceTermsAccepted,
           },

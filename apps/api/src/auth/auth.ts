@@ -92,7 +92,7 @@ export function createAuth({
   });
   const defaultLocale = config.notifications.defaultLocale;
   const auth = betterAuth({
-    appName: "Citame",
+    appName: "Nileo",
     baseURL: config.auth.baseURL,
     secret: config.auth.secret,
     trustedOrigins: config.auth.trustedOrigins,
@@ -251,17 +251,17 @@ export function createAuth({
           ? [
               {
                 identifier: config.oauth.mcpResource,
-                name: "Citame MCP server",
+                name: "Nileo MCP server",
                 allowedScopes: [...MCP_SCOPES],
               },
               {
                 identifier: desktopResource(config.auth.baseURL),
-                name: "Citame Desktop",
+                name: "Nileo Desktop",
                 allowedScopes: [DESKTOP_SIGN_IN_SCOPE, "offline_access"],
               },
               {
                 identifier: appResource(config.auth.baseURL),
-                name: "Citame app",
+                name: "Nileo app",
                 allowedScopes: [APP_SIGN_IN_SCOPE],
               },
             ]

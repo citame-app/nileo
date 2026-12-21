@@ -6,7 +6,7 @@ export const drawerEn = {
   "badge.importUnchanged": "Already imported, no changes",
   "badge.import": "Import Booksy details",
   "badge.importDescription":
-    "Add preferences, billing indicators and comments to future appointments already linked in Citame. The prepared JSON file must map each Booksy service to its Citame appointment and service.",
+    "Add preferences, billing indicators and comments to future appointments already linked in Nileo. The prepared JSON file must map each Booksy service to its Nileo appointment and service.",
   "badge.importSafety":
     "Copies details only. Appointments in Booksy stay untouched. Payments and revenue are not generated, and no messages are sent to clients.",
   "badge.importFile": "Prepared import file (JSON, up to 500 services)",
@@ -29,8 +29,8 @@ export const drawerEn = {
   "badge.customer": "Client comment from booking",
   "badge.private": "Only visible to the team with access to this appointment.",
   "badge.paidBooksy": "Paid in Booksy",
-  "badge.paidCitame": "Paid in Citame",
-  "badge.invoicedCitame": "Sale recorded in Citame",
+  "badge.paidCitame": "Paid in Nileo",
+  "badge.invoicedCitame": "Sale recorded in Nileo",
   "badge.invoicedBooksy": "Invoiced in Booksy",
   "badge.loadError": "Could not load the comments. Please reopen the appointment.",
   "badge.saveError": "Could not save. Reload the appointment before retrying.",
@@ -82,7 +82,7 @@ export const drawerEsES: Record<keyof typeof drawerEn, string> = {
   "badge.importUnchanged": "Ya importado, sin cambios",
   "badge.import": "Importar detalles de Booksy",
   "badge.importDescription":
-    "Añade preferencias, indicadores de facturación y comentarios a citas futuras ya vinculadas en Citame. El archivo JSON preparado debe relacionar cada servicio de Booksy con su cita y servicio en Citame.",
+    "Añade preferencias, indicadores de facturación y comentarios a citas futuras ya vinculadas en Nileo. El archivo JSON preparado debe relacionar cada servicio de Booksy con su cita y servicio en Nileo.",
   "badge.importSafety":
     "Solo copia detalles. Las citas de Booksy permanecen intactas. No genera cobros ni ingresos ni envía mensajes a clientes.",
   "badge.importFile": "Archivo de importación preparado (JSON, hasta 500 servicios)",
@@ -105,8 +105,8 @@ export const drawerEsES: Record<keyof typeof drawerEn, string> = {
   "badge.customer": "Comentario al reservar",
   "badge.private": "Solo las ve el equipo con acceso a esta cita.",
   "badge.paidBooksy": "Pagada en Booksy",
-  "badge.paidCitame": "Pagada en Citame",
-  "badge.invoicedCitame": "Venta registrada en Citame",
+  "badge.paidCitame": "Pagada en Nileo",
+  "badge.invoicedCitame": "Venta registrada en Nileo",
   "badge.invoicedBooksy": "Facturada en Booksy",
   "badge.loadError": "No se pudieron cargar los comentarios. Vuelve a abrir la cita.",
   "badge.saveError": "No se ha podido guardar. Recarga la cita antes de intentarlo de nuevo.",

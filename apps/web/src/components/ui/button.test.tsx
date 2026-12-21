@@ -45,7 +45,7 @@ describe("Button", () => {
 });
 
 describe("Button with shadcn names", () => {
-  test("shadcn's variants render Citame's buttons", () => {
+  test("shadcn's variants render Nileo's buttons", () => {
     expect(buttonClasses({ variant: "default" })).toBe(buttonClasses({ variant: "primary" }));
     expect(buttonClasses({ variant: "outline" })).toBe(buttonClasses({ variant: "secondary" }));
     expect(buttonClasses({ variant: "destructive" })).toBe(buttonClasses({ variant: "danger" }));

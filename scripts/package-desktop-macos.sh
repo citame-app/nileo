@@ -24,32 +24,32 @@ metadata="${RELEASE_OUTPUT_DIR:-.release}/metadata.json"
 version="$(bun -e 'console.log((await Bun.file(process.argv[1]).json()).version)' "$metadata")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-app="$work/Citame.app"
+app="$work/Nileo.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$output"
 output="$(cd "$output" && pwd)"
 cp "$binary" "$app/Contents/MacOS/sob-desktop"
 cp LICENSE apps/desktop/README.md "$metadata" "$app/Contents/Resources/"
-iconset="$work/Citame.iconset"
+iconset="$work/Nileo.iconset"
 mkdir "$iconset"
 for size in 16 32 128 256 512; do
-  sips -z "$size" "$size" apps/web/public/icon-512.png \
+  sips -z "$size" "$size" apps/app/assets/brand/icon-macos.png \
     --out "$iconset/icon_${size}x${size}.png" >/dev/null
   double=$((size * 2))
-  sips -z "$double" "$double" apps/web/public/icon-512.png \
+  sips -z "$double" "$double" apps/app/assets/brand/icon-macos.png \
     --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
-iconutil -c icns "$iconset" -o "$app/Contents/Resources/Citame.icns"
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/Nileo.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>app.citame.desktop</string>
-    <key>CFBundleName</key><string>Citame</string>
-    <key>CFBundleDisplayName</key><string>Citame</string>
+    <key>CFBundleName</key><string>Nileo</string>
+    <key>CFBundleDisplayName</key><string>Nileo</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleExecutable</key><string>sob-desktop</string>
-    <key>CFBundleIconFile</key><string>Citame.icns</string>
+    <key>CFBundleIconFile</key><string>Nileo.icns</string>
     <key>CFBundleShortVersionString</key><string>${version%%-*}</string>
     <key>CFBundleVersion</key><string>${version%%-*}</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
@@ -81,7 +81,7 @@ else
   codesign --force --sign - "$app"
   codesign --verify --strict "$app"
 fi
-name="citame-desktop-$version-macos-$arch.zip"
+name="nileo-desktop-$version-macos-$arch.zip"
 archive="$work/$name"
 ditto -c -k --keepParent "$app" "$archive"
 if [ -n "$identity" ]; then

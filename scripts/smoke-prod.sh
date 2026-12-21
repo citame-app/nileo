@@ -30,7 +30,7 @@ export WEB_TRUST_PROXY=true
 # refuses to start with verification required and no provider, see ADR 0011).
 export AUTH_REQUIRE_EMAIL_VERIFICATION=false NOTIFY_EMAIL_PROVIDER=none NOTIFY_SMS_PROVIDER=none PAYMENT_PROVIDER=none REDSYS_RECURRING_ENABLED=false
 export PAYMENT_TOKEN_ENCRYPTION_KEY="" PAYMENT_TOKEN_ENCRYPTION_KEY_FILE=""
-export SMTP_URL="" SMTP_URL_FILE="" NOTIFY_EMAIL_FROM="Citame Smoke <smoke-sender@example.com>" NOTIFY_DEFAULT_LOCALE=en
+export SMTP_URL="" SMTP_URL_FILE="" NOTIFY_EMAIL_FROM="Nileo Smoke <smoke-sender@example.com>" NOTIFY_DEFAULT_LOCALE=en
 export META_WHATSAPP_APP_ID="" META_WHATSAPP_CONFIG_ID="" META_WHATSAPP_APP_SECRET="" META_WHATSAPP_VERIFY_TOKEN=""
 export META_WHATSAPP_APP_SECRET_FILE="" META_WHATSAPP_VERIFY_TOKEN_FILE=""
 export MCP_RESOURCE_URL="" MCP_ALLOWED_ORIGINS=""
@@ -407,7 +407,7 @@ if [ "${SMOKE_EMAIL:-0}" = 1 ]; then
       -H 'content-type: application/json' -d '{"revision":null}' \
       "$BASE/api/admin/email-delivery/test-reviewed" >/dev/null || fail "owner SMTP test"
   fi
-  await_mail "$OWNER_EMAIL" 'Citame · Prueba de correo' 0 || fail "owner test delivery"
+  await_mail "$OWNER_EMAIL" 'Nileo · Prueba de correo' 0 || fail "owner test delivery"
 
   disabled=$(email_mode null disabled) || fail "disable appointment email"
   revision=$(json "json.dumps(d['revision'])" <<<"$disabled")

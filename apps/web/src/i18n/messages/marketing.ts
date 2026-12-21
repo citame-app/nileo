@@ -44,7 +44,7 @@ export const marketingEn = {
     "Hello {{first_name}}, book your next visit to {{salon_name}} here: {{booking_url}}",
   "marketing.invitationContacts": "Clients to invite",
   "marketing.invitationHelp":
-    "Select up to {count} clients. Citame checks their marketing consent before delivery.",
+    "Select up to {count} clients. Nileo checks their marketing consent before delivery.",
   "marketing.invitationSelected": "{count} selected",
   "marketing.invitationRemove": "Remove {name}",
   "marketing.invitationUnavailable": "unavailable client",
@@ -276,7 +276,7 @@ export const marketingEs: Record<keyof typeof marketingEn, string> = {
     "Hola, {{first_name}}. Reserva tu próxima cita en {{salon_name}} aquí: {{booking_url}}",
   "marketing.invitationContacts": "Clientes a invitar",
   "marketing.invitationHelp":
-    "Selecciona hasta {count} clientes. Citame comprueba su consentimiento comercial antes del envío.",
+    "Selecciona hasta {count} clientes. Nileo comprueba su consentimiento comercial antes del envío.",
   "marketing.invitationSelected": "{count} seleccionados",
   "marketing.invitationRemove": "Quitar a {name}",
   "marketing.invitationUnavailable": "ficha no disponible",

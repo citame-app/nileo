@@ -138,9 +138,9 @@ describe("Reseñas", () => {
         rating: 4,
         body: " Muy bien ",
         services: [{ name: "Corte" }],
-        salonName: "Citame",
+        salonName: "Nileo",
       }),
-    ).toBe("★★★★☆\n“Muy bien”\n— Lucía · Corte\nCitame");
+    ).toBe("★★★★☆\n“Muy bien”\n— Lucía · Corte\nNileo");
   });
 });
 

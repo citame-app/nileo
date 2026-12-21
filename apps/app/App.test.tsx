@@ -4,15 +4,15 @@ describe("signed out", () => {
   test("asks for the salon's address", async () => {
     const app = await open("./App.tsx", { locale: "es-ES" });
     await app.waitFor("text:Continuar");
-    expect(app.texts()).toContain("Dirección de Citame de tu salón");
+    expect(app.texts()).toContain("Dirección de Nileo de tu salón");
   });
 
-  test("explains an address that can't be a Citame server", async () => {
+  test("explains an address that can't be a Nileo server", async () => {
     const app = await open("./App.tsx", { locale: "en-US" });
     await app.waitFor("id:server");
     await app.type("id:server", "http://salon.example.com");
     await app.press("id:sign-in");
-    await app.waitFor("text:That doesn't look like a Citame address. Check it and try again.");
+    await app.waitFor("text:That doesn't look like a Nileo address. Check it and try again.");
   });
 
   test("remembers the last salon", async () => {
@@ -196,10 +196,10 @@ describe("desktop sign-in", () => {
     expect(exchange.get("code")).toBe("the-code");
     // The browser's page after the redirect is in the app's language.
     expect(calls.pages[0]).toEqual({
-      title: "Citame",
-      done: "Ya has iniciado sesión. Vuelve a Citame para seguir.",
+      title: "Nileo",
+      done: "Ya has iniciado sesión. Vuelve a Nileo para seguir.",
       invalid:
-        "Esta página no es de un inicio de sesión de Citame en curso. Vuelve a la app e inténtalo de nuevo.",
+        "Esta página no es de un inicio de sesión de Nileo en curso. Vuelve a la app e inténtalo de nuevo.",
     });
   });
 
@@ -228,7 +228,7 @@ describe("shell robustness", () => {
     );
     await app.waitFor("id:signed-out-notice");
     expect(app.texts()).toContain(
-      "Este dispositivo se ha desconectado de Citame. Vuelve a iniciar sesión para seguir.",
+      "Este dispositivo se ha desconectado de Nileo. Vuelve a iniciar sesión para seguir.",
     );
     await app.waitFor("id:server");
   });
@@ -286,7 +286,7 @@ describe("shell robustness", () => {
       },
     });
     await app.waitFor(
-      "text:Citame no ha aceptado este dispositivo: revisa la fecha y hora del dispositivo y vuelve a intentarlo.",
+      "text:Nileo no ha aceptado este dispositivo: revisa la fecha y hora del dispositivo y vuelve a intentarlo.",
     );
     expect(app.count("id:signed-out-notice")).toBe(0);
     expect(app.storage()["citame.account"]).toBeDefined();
@@ -354,7 +354,7 @@ describe("shell robustness", () => {
     await app.waitUntil(() => app.count("id:connection-banner") === 0);
   });
 
-  test("says when the salon's Citame can't be reached, with a retry", async () => {
+  test("says when the salon's Nileo can't be reached, with a retry", async () => {
     let down = false;
     const app = await open(
       "./App.tsx",
@@ -364,7 +364,7 @@ describe("shell robustness", () => {
     down = true;
     await app.setLifecycle("background");
     await app.setLifecycle("active");
-    await app.waitFor("text:Ahora mismo no se puede conectar con Citame.");
+    await app.waitFor("text:Ahora mismo no se puede conectar con Nileo.");
     down = false;
     await app.press("id:connection-retry");
     await app.waitUntil(() => app.count("id:connection-banner") === 0);

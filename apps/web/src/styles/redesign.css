@@ -1,7 +1,7 @@
 /* biome-ignore-all lint/style/noDescendingSpecificity: independent route families intentionally use separate descendant compositions */
-/* Citame: the shared workspace controls. The public pages live in public.css. */
+/* Nileo: the shared workspace controls. The public pages live in public.css. */
 :root {
-  /* Bind the shared motion layer to Citame's light/dark color roles. */
+  /* Bind the shared motion layer to Nileo's light/dark color roles. */
   --action: var(--accent);
   --action-ink: var(--accent-fg);
   --card: var(--surface);

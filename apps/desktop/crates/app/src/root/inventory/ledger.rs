@@ -262,7 +262,7 @@ impl Root {
         panel.export_notice = None;
         cx.notify();
         prompt_csv_export(
-            "citame-stock-movements.csv",
+            "nileo-stock-movements.csv",
             |_| true,
             move |output| {
                 transport

@@ -17,7 +17,7 @@ import { uploadPortfolio } from "./portfolio";
 
 /**
  * Instagram API with Instagram Login: the owner pastes a long-lived token of the salon's
- * professional account. Citame reads its posts and copies chosen images into the portfolio
+ * professional account. Nileo reads its posts and copies chosen images into the portfolio
  * as private drafts. Nothing is published to or from Instagram automatically.
  */
 const GRAPH = "https://graph.instagram.com";

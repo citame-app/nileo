@@ -141,7 +141,7 @@ async function revoke(db: Database, id: string, userId: string) {
 }
 
 /**
- * `/me/desktop-devices`: the account's linked Citame Desktop and Citame app devices. A device
+ * `/me/desktop-devices`: the account's linked Nileo Desktop and Nileo app devices. A device
  * belongs to the client whose consent (grant) enrolled it, so the kind needs no column.
  */
 export function desktopDeviceAccountRoutes(db: Database) {

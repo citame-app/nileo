@@ -128,7 +128,7 @@ export function TimeClock() {
   async function punch() {
     const current = status();
     if (!current || punching()) return;
-    // Phones and the app's desktops alike: the record says the punch came from the Citame app.
+    // Phones and the app's desktops alike: the record says the punch came from the Nileo app.
     const input: TimeClockPunch = { source: "app" };
     punching.set(true);
     failure.set(null);

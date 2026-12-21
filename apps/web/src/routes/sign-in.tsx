@@ -49,7 +49,7 @@ function SignInPage() {
   // The desktop app only accepts owner and team accounts, which the salon creates: a customer
   // sign-up link would lead nowhere useful, so it gives way to a note on where accounts come from.
   const desktop = oauth?.scopes.includes("desktop:sign-in") ?? false;
-  // The Citame app has the same rule (ADR 0033).
+  // The Nileo app has the same rule (ADR 0033).
   const app = oauth?.scopes.includes("app:sign-in") ?? false;
   const centre = desktop || app;
   const form = (

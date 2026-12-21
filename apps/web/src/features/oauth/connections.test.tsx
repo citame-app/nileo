@@ -85,7 +85,7 @@ test("removing Desktop access clears linked devices before the new fetch and dis
         : [
             {
               clientId: DESKTOP_CLIENT_ID,
-              name: "Citame Desktop",
+              name: "Nileo Desktop",
               updatedAt: time,
               scopes: ["desktop:sign-in"],
             },

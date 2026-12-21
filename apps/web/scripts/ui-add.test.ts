@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { adaptComponent } from "./ui-add";
 
 describe("adaptComponent", () => {
-  test("points shadcn's helper at Citame's cn", () => {
+  test("points shadcn's helper at Nileo's cn", () => {
     expect(adaptComponent('import { cn } from "cn"')).toBe('import { cn } from "~/lib/cn"');
     expect(adaptComponent('import { cn } from "@/lib/utils"')).toBe(
       'import { cn } from "~/lib/cn"',
@@ -15,7 +15,7 @@ describe("adaptComponent", () => {
     );
   });
 
-  test("leaves the roles Citame resolves itself", () => {
+  test("leaves the roles Nileo resolves itself", () => {
     const kept = "text-muted-foreground text-accent-foreground bg-accent-soft text-muted";
     expect(adaptComponent(kept)).toBe(kept);
   });

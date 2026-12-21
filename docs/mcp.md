@@ -1,4 +1,4 @@
-# Connecting an AI assistant to Citame (MCP)
+# Connecting an AI assistant to Nileo (MCP)
 
 The API is also a [Model Context Protocol](https://modelcontextprotocol.io) server. An assistant signs in as a real user through OAuth 2.1, and everything it does is limited by that user's role. Design and threat model: [ADR 0009](adr/0009-oauth-and-mcp.md).
 
@@ -35,7 +35,7 @@ Hosts must send the RFC 8707 `resource` parameter (the MCP URL) when authorizing
 | `schedule:read` (staff and owner accounts only) | Read the staff schedule and look up clients                  | `list_schedule`, `find_client`                               |
 | `offline_access`                                | Stay connected until you remove access                       | refresh tokens                                               |
 
-A token's powers are the intersection of its scopes, the current consent, the registered client and the user's current role and access preset. Citame checks them on every call. Access tokens last 15 minutes; hosts refresh them with a rotating refresh token (14 days).
+A token's powers are the intersection of its scopes, the current consent, the registered client and the user's current role and access preset. Nileo checks them on every call. Access tokens last 15 minutes; hosts refresh them with a rotating refresh token (14 days).
 
 ## Centre management
 
@@ -51,7 +51,7 @@ Management permissions must be selected explicitly in the consent screen. The OA
 | `sales:write` | Create idempotent checkout drafts for services, products, packages, manual-renewal memberships and gift cards, and discard unpaid drafts |
 | `billing:write` | Save verified prices for imported appointments and reconcile full or partial payments already made in Booksy. Available to the owner only. |
 | `cash:write` | Open and close the cash register, record physical cash deposits and withdrawals, record confirmed cash or external card receipts |
-| `commissions:write` | Update versioned commission rates and record payouts already made outside Citame. Requires the account's commission-management permission. |
+| `commissions:write` | Update versioned commission rates and record payouts already made outside Nileo. Requires the account's commission-management permission. |
 | `settings:write` | Change owner settings, the booking, waiting-list and loyalty policies and WhatsApp appointment rules |
 
 The web service still enforces its own resource ownership, role checks, reviewed versions and replay keys. Managed responses wrap their validated result in `structuredContent.data`. Cash recording accepts only `cash` or `external_card`. Online charges, automatic membership renewals, refunds, issuing redemption codes, sending marketing campaigns, account and role administration, bulk exports and customer documents remain dashboard operations. The MCP profile strips internal notes and sensitive fields from its projections, including tax/address details in contact listings, waiting-list offer details in the general queue and bank references in checkout and commission summaries.
@@ -64,11 +64,11 @@ To book for a client, approve `schedule:write`, look up the client, service and 
 
 To move a booking, read its version and original service IDs with `get_calendar`. Pass those IDs in booking order to `find_reschedule_availability` with the desired date. After the operator approves a returned time and professional, submit the version and changes to `update_appointment` with `schedule:write`.
 
-For an imported booking with an unknown price, an owner can use `get_imported_price_review` to retrieve the current appointment version and the affected service lines. After checking the original quote, use `record_imported_price_review` with `billing:write` to save each verified amount in cents. Citame preserves the source price and blocks the review when Booksy shows payment or invoicing or Citame already has an active checkout.
+For an imported booking with an unknown price, an owner can use `get_imported_price_review` to retrieve the current appointment version and the affected service lines. After checking the original quote, use `record_imported_price_review` with `billing:write` to save each verified amount in cents. Nileo preserves the source price and blocks the review when Booksy shows payment or invoicing or Nileo already has an active checkout.
 
-For a payment already made in Booksy, use `get_imported_settlement` or `get_imported_partial_payment` with `operations:read`. The owner checks the original receipt and confirms the appointment, current version, verified amount in euro cents and evidence reference. Submit those values to `record_imported_settlement` or `record_imported_partial_payment` with `billing:write`. A full settlement removes the appointment from checkout. For a partial payment, checkout collects only what remains due. Citame keeps the evidence reference in its business audit and omits it from MCP responses.
+For a payment already made in Booksy, use `get_imported_settlement` or `get_imported_partial_payment` with `operations:read`. The owner checks the original receipt and confirms the appointment, current version, verified amount in euro cents and evidence reference. Submit those values to `record_imported_settlement` or `record_imported_partial_payment` with `billing:write`. A full settlement removes the appointment from checkout. For a partial payment, checkout collects only what remains due. Nileo keeps the evidence reference in its business audit and omits it from MCP responses.
 
-For recurring bookings, `preview_appointment_series` calculates the dates, availability and price. `create_appointment_series` takes the same reviewed input, its review hash and a stable idempotency key. Citame books the entire series in one transaction. `get_appointment_series` reads the saved visits.
+For recurring bookings, `preview_appointment_series` calculates the dates, availability and price. `create_appointment_series` takes the same reviewed input, its review hash and a stable idempotency key. Nileo books the entire series in one transaction. `get_appointment_series` reads the saved visits.
 
 For catalogue changes, the owner can use `list_catalog_services` and pass the current service version to `configure_service` to save its details, professional assignments and optional variant or add-on settings together. Use `list_service_combinations` to find saved combinations and their versions, `create_service_combination` with a stable idempotency key to create one, and `update_service_combination` with the reviewed version to change or deactivate it.
 
@@ -76,7 +76,7 @@ For physical cash movements, read the active session with `get_cash_session` and
 
 Use `get_staff_work_report` with `operations:read`, the professional's `staffId`, and two inclusive local calendar dates for `from` and `to`. The result matches the daily Web and Desktop report and includes a 14-day window starting today in the centre's time zone. Staff with operational report access and their own calendar only can read their own figures. The report includes durations and unavailable intervals. If a long report reaches the 256 KiB MCP response limit, request shorter date ranges.
 
-Approve the exact booking, cash count or other change in the host before calling a write tool. Review a schedule-exception preview before applying its hash. Reuse the same idempotency key for a retry of the same action. Tool annotations are advisory to hosts; OAuth authorization and the normal service checks are enforced by Citame.
+Approve the exact booking, cash count or other change in the host before calling a write tool. Review a schedule-exception preview before applying its hash. Reuse the same idempotency key for a retry of the same action. Tool annotations are advisory to hosts; OAuth authorization and the normal service checks are enforced by Nileo.
 
 ## Booking tools
 
@@ -112,7 +112,7 @@ Appointment notes are written by clients, so staff and owner tokens receive `not
 - In **My account → Profile → Connected apps** the account holder can review scopes and revoke access for one client. Revocation removes the grant and refresh credentials. Authorization codes, refresh tokens and access JWTs are bound to the grant that authorized them. After upgrading, hosts with older unbound refresh tokens need to reconnect once. Set `oauth_client.disabled = true` to block a client for everyone.
 - `MCP_ALLOWED_ORIGINS` accepts a comma-separated list of exact browser origins, including scheme and port. The public auth and MCP origins are included automatically. This setting only applies to bearer-authenticated `/mcp` calls. OAuth discovery, registration and the token endpoint retain public CORS without credentials.
 - Administrative write attempts record the authenticated user, OAuth client and tool in `audit_log` with action `mcp.write_requested`. Normal business audits record successful mutations.
-- In production, `BETTER_AUTH_URL` and `MCP_RESOURCE_URL` require HTTPS. Loopback HTTP is supported for local testing. JWT access tokens are ES256, audience-bound and short-lived. Citame stops accepting MCP calls when its rate limiter cannot be reached.
+- In production, `BETTER_AUTH_URL` and `MCP_RESOURCE_URL` require HTTPS. Loopback HTTP is supported for local testing. JWT access tokens are ES256, audience-bound and short-lived. Nileo stops accepting MCP calls when its rate limiter cannot be reached.
 - Send one JSON-RPC message per MCP HTTP request. The maximum request body is 64 KiB.
-- A Booksy consultation copy blocks MCP POST requests. Connect assistants to the operational Citame instance when it is ready.
+- A Booksy consultation copy blocks MCP POST requests. Connect assistants to the operational Nileo instance when it is ready.
 - [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).

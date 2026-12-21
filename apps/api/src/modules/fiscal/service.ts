@@ -246,7 +246,7 @@ async function issue(tx: Tx, settings: SettingsRow, now: Date, spec: IssueSpec) 
       : null,
     previous: previous ?? null,
     software: {
-      name: "Citame",
+      name: "Nileo",
       id: "CT",
       version: "1.0",
       vendorTaxId: settings.taxId,

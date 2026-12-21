@@ -31,7 +31,7 @@ test("changing a selection never displays a QR from an older asynchronous render
   const jobs: { url: string; resolve: (value: string) => void }[] = [];
   renderApp(
     <BookingLinks
-      salonName="Citame"
+      salonName="Nileo"
       origin="https://booking.example"
       makeQr={(url) =>
         new Promise((resolve) => {
@@ -102,7 +102,7 @@ test("a professional removed meanwhile cannot be shared and the choices can be e
   ) as unknown as typeof fetch;
   const view = renderApp(
     <BookingLinks
-      salonName="Citame"
+      salonName="Nileo"
       origin="https://booking.example"
       makeQr={async () => "data:image/png;base64,cXI="}
     />,

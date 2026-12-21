@@ -11,7 +11,7 @@ En una recepción compartida, la app de escritorio y la web de gestión se bloqu
 
 ## Quién puede desbloquear
 
-Solo pueden desbloquear las personas que tienen su propia cuenta en Citame (una ficha de equipo con usuario y un rol que no sea cliente). Además, sus permisos deben estar dentro de los de la cuenta con la que se inició sesión en el dispositivo. Una cuenta de recepción no puede convertirse en propietaria tecleando un PIN.
+Solo pueden desbloquear las personas que tienen su propia cuenta en Nileo (una ficha de equipo con usuario y un rol que no sea cliente). Además, sus permisos deben estar dentro de los de la cuenta con la que se inició sesión en el dispositivo. Una cuenta de recepción no puede convertirse en propietaria tecleando un PIN.
 
 ## Cómo funciona
 

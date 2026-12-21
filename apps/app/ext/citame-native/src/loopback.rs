@@ -208,9 +208,9 @@ fn response(status: &str, title: &str, message: &str) -> String {
         "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
          content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>\
          body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;\
-         font-family:system-ui,sans-serif;background:#fbf8f5;color:#2c2325}}\
-         main{{max-width:28rem;padding:2rem;text-align:center}}h1{{color:#8f3c50;font-size:1.5rem}}\
-         @media (prefers-color-scheme:dark){{body{{background:#171214;color:#f3ecee}}h1{{color:#e0a0b6}}}}\
+         font-family:system-ui,sans-serif;background:#fbfaf6;color:#162e2b}}\
+         main{{max-width:28rem;padding:2rem;text-align:center}}h1{{color:#07564f;font-size:1.5rem}}\
+         @media (prefers-color-scheme:dark){{body{{background:#111d1b;color:#f5f5ec}}h1{{color:#8cdcc7}}}}\
          </style></head><body><main><h1>{title}</h1><p>{message}</p></main></body></html>",
         title = escape(title),
         message = escape(message),
@@ -267,7 +267,7 @@ mod tests {
     use super::*;
 
     fn page() -> Page {
-        Page { title: "Citame".into(), done: "Back to <Citame>".into(), invalid: "Nope".into() }
+        Page { title: "Nileo".into(), done: "Back to <Nileo>".into(), invalid: "Nope".into() }
     }
 
     fn hit(uri: &str, path_and_query: &str) -> String {
@@ -302,7 +302,7 @@ mod tests {
         let url = listener.wait("s 1", &page(), Duration::from_secs(10)).unwrap().unwrap();
         let answer = browser.join().unwrap();
         assert!(answer.starts_with("HTTP/1.1 200"));
-        assert!(answer.contains("Back to &lt;Citame&gt;"));
+        assert!(answer.contains("Back to &lt;Nileo&gt;"));
         assert!(answer.contains("Cache-Control: no-store"));
         assert_eq!(url, format!("http://127.0.0.1:{}/callback?code=abc%2Fd&state=s%201", listener.port));
     }

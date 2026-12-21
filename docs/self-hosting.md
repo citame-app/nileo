@@ -37,7 +37,7 @@ POSTGRES_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=')
 BETTER_AUTH_SECRET=$(openssl rand -base64 32)
 PUBLIC_URL=https://salon.example
 SMTP_URL=smtps://user:password@smtp.example:465
-NOTIFY_EMAIL_FROM=Citame <no-reply@salon.example>
+NOTIFY_EMAIL_FROM=Nileo <no-reply@salon.example>
 SITE_ADDRESS=salon.example
 SOB_TAG=local
 EOF

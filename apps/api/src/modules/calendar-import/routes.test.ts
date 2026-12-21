@@ -135,7 +135,7 @@ test("a staff member imports their calendar and its busy times block online book
     ).json(),
   );
   expect(calendar.timeOff).toEqual([expect.objectContaining({ external: true })]);
-  // Copied busy times are changed in the source calendar, not in Citame.
+  // Copied busy times are changed in the source calendar, not in Nileo.
   const edit = await call(owner, `/admin/staff/${f.anaId}/time-off/${copy?.id}`, "DELETE");
   expect(await code(edit)).toBe("invalid_state");
 });

@@ -735,7 +735,7 @@ test.each(["current", "legacy", "refunded"] as const)(
       const refund = (amountCents: number) =>
         call(owner, `/admin/commerce/payments/${paymentId}/refunds`, "POST", {
           amountCents,
-          reason: "Return the previous Citame balance",
+          reason: "Return the previous Nileo balance",
           idempotencyKey: crypto.randomUUID(),
         });
       const command = {
@@ -824,7 +824,7 @@ test.each(["current", "legacy", "refunded"] as const)(
   },
 );
 
-test("the owner can verify a full Booksy payment after the Citame receipt is fully refunded", async () => {
+test("the owner can verify a full Booksy payment after the Nileo receipt is fully refunded", async () => {
   await t.db.insert(appointmentContext).values({
     appointmentId,
     servicePosition: 0,
@@ -896,7 +896,7 @@ test("the owner can verify a full Booksy payment after the Citame receipt is ful
   const refund = (amountCents: number) =>
     call(owner, `/admin/commerce/payments/${payment.id}/refunds`, "POST", {
       amountCents,
-      reason: "Returned the Citame payment",
+      reason: "Returned the Nileo payment",
       idempotencyKey: crypto.randomUUID(),
     });
   expect((await refund(2000)).status).toBe(201);

@@ -1,4 +1,4 @@
-//! Citame front-desk client: GPUI shell over the offline-first `sob-core`.
+//! Nileo front-desk client: GPUI shell over the offline-first `sob-core`.
 
 mod config;
 mod field;
@@ -50,7 +50,7 @@ fn install_menus(locale: Locale, cx: &mut App) {
     ]);
     cx.set_menus(vec![
         Menu {
-            name: "Citame".into(),
+            name: "Nileo".into(),
             disabled: false,
             items: vec![
                 MenuItem::action(t(locale, Key::MenuHideApp), Hide),
@@ -99,10 +99,10 @@ fn main() {
     {
         match check_installation() {
             Ok(()) => {
-                println!("Citame {} SQLite ready", env!("CARGO_PKG_VERSION"))
+                println!("Nileo {} SQLite ready", env!("CARGO_PKG_VERSION"))
             }
             Err(error) => {
-                eprintln!("Citame could not verify its local SQLite replica: {error}");
+                eprintln!("Nileo could not verify its local SQLite replica: {error}");
                 std::process::exit(1);
             }
         }
@@ -121,11 +121,11 @@ fn main() {
             .set(lock)
             .expect("initialize the profile lock once"),
         Ok(None) => {
-            eprintln!("Citame is already open with this local profile.");
+            eprintln!("Nileo is already open with this local profile.");
             return;
         }
         Err(error) => {
-            eprintln!("Citame could not lock its local profile: {error}");
+            eprintln!("Nileo could not lock its local profile: {error}");
             std::process::exit(1);
         }
     }
@@ -142,7 +142,7 @@ fn main() {
             }
             let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
             let title = t(config.locale, Key::AppTitle);
-            // The front desk keeps Citame as its main window: on a Mac it opens zoomed to the screen.
+            // The front desk keeps Nileo as its main window: on a Mac it opens zoomed to the screen.
             let window_bounds = if cfg!(target_os = "macos") {
                 WindowBounds::Maximized(bounds)
             } else {
@@ -166,7 +166,7 @@ fn main() {
                     if report_startup {
                         window.on_next_frame(move |_, _| {
                             eprintln!(
-                                "citame startup first frame callback: {} ms",
+                                "nileo startup first frame callback: {} ms",
                                 startup.elapsed().as_millis()
                             );
                         });
@@ -174,11 +174,6 @@ fn main() {
                     root
                 },
             );
-            if let Err(error) = opened {
-                #[cfg(target_os = "linux")]
-                linux_window::retry_on_wayland();
-                panic!("open the main window: {error:#}");
-            }
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     // The X11 close callback still holds the platform client borrow.
@@ -194,6 +189,15 @@ fn main() {
                 }
             })
             .detach();
-            cx.activate(true);
+            cx.spawn(async move |cx| {
+                if let Err(error) = opened.await {
+                    #[cfg(target_os = "linux")]
+                    linux_window::retry_on_wayland();
+                    eprintln!("Could not open the main window: {error:#}");
+                    std::process::exit(1);
+                }
+                cx.update(|cx| cx.activate(true));
+            })
+            .detach();
         });
 }

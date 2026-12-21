@@ -15,7 +15,7 @@ export const externalCalendarsEn = {
   "extcal.connect": "Import",
   "extcal.cancel": "Cancel",
   "extcal.connectFailed":
-    "Citame could not read that calendar. Check that it is the secret iCal address (Google) or the public calendar link (iCloud) and try again.",
+    "Nileo could not read that calendar. Check that it is the secret iCal address (Google) or the public calendar link (iCloud) and try again.",
   "extcal.refresh": "Update now",
   "extcal.remove": "Stop importing",
   "extcal.removed": "Calendar removed. Its upcoming busy times no longer block bookings.",
@@ -63,7 +63,7 @@ export const externalCalendarsEsES: Record<keyof typeof externalCalendarsEn, str
   "extcal.connect": "Importar",
   "extcal.cancel": "Cancelar",
   "extcal.connectFailed":
-    "Citame no ha podido leer ese calendario. Comprueba que es la dirección secreta en formato iCal (Google) o el enlace de calendario público (iCloud) e inténtalo de nuevo.",
+    "Nileo no ha podido leer ese calendario. Comprueba que es la dirección secreta en formato iCal (Google) o el enlace de calendario público (iCloud) e inténtalo de nuevo.",
   "extcal.refresh": "Actualizar ahora",
   "extcal.remove": "Dejar de importar",
   "extcal.removed": "Calendario quitado. Sus próximas horas ocupadas ya no bloquean reservas.",

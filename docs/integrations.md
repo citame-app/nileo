@@ -2,7 +2,7 @@
 
 Una **API key** deja que otro sistema (una centralita de voz, tu web, una automatización) consulte
 precios y huecos y gestione citas sin iniciar sesión como una persona. Se crea y se revoca en
-**Ajustes → Integraciones** (solo el propietario). La clave se muestra una única vez; Citame guarda
+**Ajustes → Integraciones** (solo el propietario). La clave se muestra una única vez; Nileo guarda
 solo su huella (SHA-256).
 
 ## Permisos
@@ -73,7 +73,7 @@ Crea una herramienta de tipo MCP:
 }
 ```
 
-Vapi envía el teléfono de quien llama en `X-Customer-Number`. Cuando llega esa cabecera, Citame
+Vapi envía el teléfono de quien llama en `X-Customer-Number`. Cuando llega esa cabecera, Nileo
 **solo permite consultar, reservar y cancelar con ese número**, diga lo que diga la conversación, y
 el modelo no necesita preguntarlo. [Documentación de Vapi](https://docs.vapi.ai/tools/mcp).
 

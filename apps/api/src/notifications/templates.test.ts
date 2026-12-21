@@ -4,7 +4,7 @@ import { buildIcs, type MessageData, renderEmail, renderSms } from "./templates"
 const data = (over: Partial<MessageData> = {}): MessageData => ({
   kind: "confirmation",
   locale: "en",
-  salonName: "Citame",
+  salonName: "Nileo",
   timeZone: "America/Argentina/Buenos_Aires",
   startsAt: new Date("2026-03-09T12:00:00Z"),
   endsAt: new Date("2026-03-09T13:00:00Z"),
@@ -41,7 +41,7 @@ describe("renderEmail", () => {
 
   test("includes services, staff, salon and the manage links", () => {
     const { text, html } = renderEmail(data());
-    for (const part of ["Haircut", "Color", "Ana", "Citame", "/account"]) {
+    for (const part of ["Haircut", "Color", "Ana", "Nileo", "/account"]) {
       expect(text).toContain(part);
       expect(html).toContain(part);
     }
@@ -109,7 +109,7 @@ describe("renderSms", () => {
     const body = renderSms(data({ kind: "reminder_2h", locale: "es-ES" }));
     expect(body.length).toBeLessThan(320);
     expect(body).toContain("STOP");
-    expect(body).toContain("Citame");
+    expect(body).toContain("Nileo");
   });
 
   test("inserts the salon name literally, even when it looks like a replacement pattern", () => {

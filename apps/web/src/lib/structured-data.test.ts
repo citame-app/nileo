@@ -17,7 +17,7 @@ const profile = {
 
 test("describes the salon with its booking action, hours and public images", () => {
   const data = salonStructuredData({
-    origin: "https://citame.example",
+    origin: "https://nileo.example",
     name: "Centro",
     profile,
     openingSchedule: {
@@ -48,13 +48,13 @@ test("describes the salon with its booking action, hours and public images", () 
   });
   expect(data).toMatchObject({
     "@type": "BeautySalon",
-    url: "https://citame.example/",
+    url: "https://nileo.example/",
     telephone: "+34 600 000 000",
     sameAs: ["https://instagram.com/centro", "https://example.es"],
-    logo: "https://citame.example/api/salon/profile/images/0190d2d6-1111-7000-8000-000000000001/0190d2d6-1111-7000-8000-000000000002",
+    logo: "https://nileo.example/api/salon/profile/images/0190d2d6-1111-7000-8000-000000000001/0190d2d6-1111-7000-8000-000000000002",
     potentialAction: {
       "@type": "ReserveAction",
-      target: { urlTemplate: "https://citame.example/book" },
+      target: { urlTemplate: "https://nileo.example/book" },
     },
   });
   expect(data.openingHoursSpecification).toEqual([
@@ -73,16 +73,14 @@ test("describes the salon with its booking action, hours and public images", () 
 });
 
 test("the serialized block cannot close its script element", () => {
-  const text = jsonLd(
-    salonStructuredData({ origin: "https://citame.example", name: "C", profile }),
-  );
+  const text = jsonLd(salonStructuredData({ origin: "https://nileo.example", name: "C", profile }));
   expect(text).not.toContain("</script");
   expect(text).not.toContain("<");
   expect(JSON.parse(text).description).toBe(profile.description);
 });
 
 test("an unpublished profile still exposes the name and booking action only", () => {
-  const data = salonStructuredData({ origin: "https://citame.example", name: "C", profile: null });
+  const data = salonStructuredData({ origin: "https://nileo.example", name: "C", profile: null });
   expect(Object.keys(data).sort()).toEqual([
     "@context",
     "@id",

@@ -1,4 +1,4 @@
-// Writes theme.json, the app's default theme, from the shared Citame theme (`bun scripts/theme.ts`).
+// Writes theme.json, the app's default theme, from the shared Nileo theme (`bun scripts/theme.ts`).
 // `bun scripts/theme.ts --check` fails when the file is out of date.
 import { DEFAULT_THEME_ID, THEMES } from "../../../packages/contracts/src/index";
 import { toNshTheme } from "../src/theme/tokens";

@@ -45,7 +45,7 @@ También son opcionales:
   - `displayWeight`, de 400 a 700.
 - `radius`: las esquinas `sm`, `md`, `lg` y `xl` en píxeles, de 0 a 32.
 
-Si no los pones, se usan las fuentes y las esquinas de Citame.
+Si no los pones, se usan las fuentes y las esquinas de Nileo.
 
 ## 3. Generar el catálogo
 
@@ -67,7 +67,7 @@ fallan si un tema no llega al contraste mínimo.
 
 El selector muestra:
 
-1. Citame, el tema por defecto.
+1. Nileo, el tema por defecto.
 2. Los temas con modo claro.
 3. Los temas solo oscuros.
 

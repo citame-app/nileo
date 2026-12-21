@@ -16,7 +16,7 @@ describe("cn", () => {
     expect(cn("text-accent-fg", "text-fg")).toBe("text-fg");
   });
 
-  test("keeps Citame's own classes", () => {
+  test("keeps Nileo's own classes", () => {
     expect(cn("btn btn--primary", "min-h-11")).toBe("btn btn--primary min-h-11");
   });
 });

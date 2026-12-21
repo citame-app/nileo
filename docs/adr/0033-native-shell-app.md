@@ -4,11 +4,11 @@ Date: 2026-12-09. Status: accepted.
 
 ## Context
 
-The centre's team works from the web dashboard and from Citame Desktop (GPUI, ADR 0030), which only
+The centre's team works from the web dashboard and from Nileo Desktop (GPUI, ADR 0030), which only
 runs on desktops. Staff and owners asked for an app on their phones (iOS and Android) that covers
 everything the dashboard does, with push notifications. Clients keep the web for now.
 
-The API only accepts bearer tokens from Citame Desktop, for a fixed list of routes
+The API only accepts bearer tokens from Nileo Desktop, for a fixed list of routes
 (`DESKTOP_PROXY_ROUTE`): the desktop works offline against `/sync` and its token was scoped to what
 that client needs. There is no push notification support anywhere.
 
@@ -28,7 +28,7 @@ does; the API keeps enforcing every permission itself.
 **Sign-in.** A first-party public OAuth client, `sob-app`, with PKCE and the scope `app:sign-in`:
 
 - Phones open `/api/auth/oauth2/authorize` in the system browser and come back through the
-  `citame://oauth/callback` redirect; desktops use a loopback redirect, as Citame Desktop does.
+  `citame://oauth/callback` redirect; desktops use a loopback redirect, as Nileo Desktop does.
 - After the code exchange the app links the device with an Ed25519 key kept in the platform's
   secure store (Keychain, Android Keystore, Windows Credential Manager, Secret Service) and from then
   on asks for short-lived access tokens with a signed nonce, exactly like the desktop device flow.
@@ -47,7 +47,7 @@ shows.
 
 ## Consequences
 
-- Citame Desktop (GPUI) stays until the NSH app matches it on desktops, offline work included; the
+- Nileo Desktop (GPUI) stays until the NSH app matches it on desktops, offline work included; the
   NSH app reuses `sob-core` (SQLite outbox and sync) through a Rust crate for that step.
 - NSH is pre-1.0 (0.9.0): every minor release may break the app. Upgrades are deliberate, pinned in
   `apps/app/nsh.json`, and checked with `nsh test`.

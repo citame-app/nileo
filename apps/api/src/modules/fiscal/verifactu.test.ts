@@ -67,7 +67,7 @@ describe("VeriFactu records", () => {
       corrects: { number: "T2026-000001", issueDate: "2026-12-05" },
       previous: { number: "T2026-000002", issueDate: "2026-12-06" },
       software: {
-        name: "Citame",
+        name: "Nileo",
         id: "CT",
         version: "1",
         vendorTaxId: "B12345674",

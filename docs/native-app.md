@@ -1,4 +1,4 @@
-# Citame app (Native Shell) plan
+# Nileo app (Native Shell) plan
 
 The decision and its reasons are in [ADR 0033](adr/0033-native-shell-app.md). This file tracks the
 scope and the order of work. Everything is built in parallel where it does not depend on another
@@ -37,7 +37,7 @@ part; the phases are the order in which areas become usable.
 - [x] Desktop sign-in through the loopback redirect (`http://127.0.0.1:<port>/callback`,
       `citame-native`'s `Loopback`); the phones keep the `citame://` scheme.
 - [x] Shell robustness: a page that throws shows a retry screen (the rest of the app keeps
-      working), a strip says when the device is offline or the salon's Citame does not answer
+      working), a strip says when the device is offline or the salon's Nileo does not answer
       (with a retry), a disconnected device goes back to sign-in saying why, and coming back to
       the front (or back online) checks the device and refreshes the inbox.
 - [x] Release readiness: icon, adaptive icon and launch screens from the brand mark, version and
@@ -58,7 +58,7 @@ part; the phases are the order in which areas become usable.
 - [x] WhatsApp desk: owners open it from Messages; the connected number, which automatic
       messages go by WhatsApp (with their Meta template) and the latest sends with Meta's
       delivery state (`GET /admin/whatsapp/desk`). Clients cannot write to the salon by WhatsApp
-      through Citame, so the desk only reads; connecting and choosing templates stay in Settings.
+      through Nileo, so the desk only reads; connecting and choosing templates stay in Settings.
 - [x] Time clock (own punches, recorded with `source: "app"`; corrections stay with managers).
 
 ### Phase 1 follow-ups
@@ -111,8 +111,8 @@ would ripple through availability, reports, commissions, sync and the desktop's
 
 ## Phase 4: desktops
 
-- [ ] Offline work through `sob-core` (SQLite outbox and `/sync`), as Citame Desktop does.
-- [ ] Packages for macOS, Windows and Linux; then Citame Desktop (GPUI) is retired.
+- [ ] Offline work through `sob-core` (SQLite outbox and `/sync`), as Nileo Desktop does.
+- [ ] Packages for macOS, Windows and Linux; then Nileo Desktop (GPUI) is retired.
 
 ## Sign-in
 
@@ -162,7 +162,7 @@ The wire protocol of the `sob-app` client. Shapes are Zod schemas in
 6. **Disconnect** from the app with `POST BASE/api/auth/app/revoke` and a proof whose action
    line is `revoke` (204). People can also disconnect app devices on the web under
    **My account → Profile → Linked devices** (`GET` / `DELETE /me/desktop-devices`, where app
-   devices have `"kind": "app"`), or remove the whole Citame app connection.
+   devices have `"kind": "app"`), or remove the whole Nileo app connection.
 
 Errors use `{ "error": { "code", "message" } }`:
 
@@ -249,11 +249,11 @@ nsh package App.tsx --target android --run            # debug-signed APK on a de
 keytool -genkeypair -v -keystore citame-upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000
 NSH_KEYSTORE_PASSWORD=… nsh package App.tsx --target android --format aab \
   --keystore citame-upload.jks --key-alias upload --build 42
-NSH_PLAY_CREDENTIALS=~/secrets/play.json nsh publish android .nsh/out/Citame.aab
+NSH_PLAY_CREDENTIALS=~/secrets/play.json nsh publish android .nsh/out/Nileo.aab
 ```
 
 Without `--keystore` the package is signed with the debug key (fine for testing, refused by Google
-Play). Use Play App Signing: the keystore above is the upload key. The **Citame app** workflow
+Play). Use Play App Signing: the keystore above is the upload key. The **Nileo app** workflow
 builds the same signed bundle on demand (`workflow_dispatch` with `android`), from the secrets
 above, and keeps it as an artifact. Backups are off (`android.allowBackup: false`): the device's
 sign-in stays on the device.
@@ -269,7 +269,7 @@ it; the API's `APNS_ENVIRONMENT` must match the build (`sandbox` for development
 nsh package App.tsx --target ios-simulator --run
 nsh package App.tsx --target ios \
   --sign "Apple Distribution: … (TEAMID)" --profile Citame_AppStore.mobileprovision --build 42
-nsh publish ios .nsh/out/Citame.ipa                    # App Store Connect API key, see nsh docs
+nsh publish ios .nsh/out/Nileo.ipa                    # App Store Connect API key, see nsh docs
 ```
 
 `nsh-extra`'s push adds the `remote-notification` background mode. The app asks for no other
