@@ -12,7 +12,6 @@ export async function invoiceQr(url: string): Promise<string> {
 
 const percent = formatTaxRate;
 
-/** Invoice data only, with the QR and the "VERI*FACTU" legend on top as the AEAT requires. */
 export function printableInvoice(
   doc: Document,
   invoice: FiscalInvoice,
@@ -46,8 +45,19 @@ export function printableInvoice(
   image.src = qr;
   image.alt = t("fiscal.qr", { number: invoice.number });
   image.style.cssText = "width:36mm;height:36mm";
-  code.append(text("p", "VERI*FACTU", "margin:0;font-weight:700"), image);
-  code.append(text("figcaption", t("fiscal.verifiable"), "font-size:10px"));
+  const production = invoice.qrUrl.startsWith(
+    "https://www2.agenciatributaria.gob.es/wlpl/TIKE-CONT/ValidarQR?",
+  );
+  const verified = production && invoice.aeatStatus === "accepted";
+  if (verified) code.append(text("p", "VERI*FACTU", "margin:0;font-weight:600"));
+  code.append(
+    image,
+    text(
+      "figcaption",
+      t(verified ? "fiscal.verifiable" : production ? "fiscal.unconfirmed" : "fiscal.testQr"),
+      "font-size:10px",
+    ),
+  );
   header.append(issuer, code);
   main.append(header);
   main.append(
@@ -57,7 +67,15 @@ export function printableInvoice(
       `${t("fiscal.date")}: ${new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${invoice.issueDate}T00:00:00Z`))}`,
     ),
   );
-  if (invoice.corrects) main.append(text("p", t("fiscal.corrects", { number: invoice.corrects })));
+  if (invoice.corrects)
+    main.append(
+      text(
+        "p",
+        t(invoice.kind === "F3" ? "fiscal.replaces" : "fiscal.corrects", {
+          number: invoice.corrects,
+        }),
+      ),
+    );
   if (invoice.recipient)
     main.append(
       text("h3", t("fiscal.recipient"), "font-size:14px;margin-bottom:0"),

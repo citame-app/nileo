@@ -20,17 +20,17 @@ export function aeatDate(isoDate: string) {
 }
 
 /** Spanish calendar date of an instant. */
-export function fiscalDate(at: Date) {
+export function fiscalDate(at: Date, zone = FISCAL_TIME_ZONE) {
   return Temporal.Instant.fromEpochMilliseconds(at.getTime())
-    .toZonedDateTimeISO(FISCAL_TIME_ZONE)
+    .toZonedDateTimeISO(zone)
     .toPlainDate()
     .toString();
 }
 
 /** FechaHoraHusoGenRegistro: local Spanish time with its UTC offset, whole seconds. */
-export function recordTimestamp(at: Date) {
+export function recordTimestamp(at: Date, zone = FISCAL_TIME_ZONE) {
   return Temporal.Instant.fromEpochMilliseconds(Math.floor(at.getTime() / 1000) * 1000)
-    .toZonedDateTimeISO(FISCAL_TIME_ZONE)
+    .toZonedDateTimeISO(zone)
     .toString({ timeZoneName: "never", fractionalSecondDigits: 0 });
 }
 
@@ -79,7 +79,7 @@ export function verificationUrl(
   return `${QR_BASE[environment]}?${query.toString()}`;
 }
 
-const xml = (value: string) =>
+export const xml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export interface BreakdownDetail {
@@ -124,6 +124,7 @@ export function breakdownDetail(regime: TaxRegimeCode, b: BreakdownDetail) {
 }
 
 export interface PayloadInput extends RecordFields {
+  correction?: "S" | "N";
   issuerName: string;
   description: string;
   recipient: { name: string; taxId: string } | null;
@@ -132,7 +133,14 @@ export interface PayloadInput extends RecordFields {
   breakdown: BreakdownDetail[];
   corrects: { number: string; issueDate: string } | null;
   previous: { number: string; issueDate: string } | null;
-  software: { name: string; id: string; version: string; vendorTaxId: string; vendorName: string };
+  software: {
+    name: string;
+    id: string;
+    version: string;
+    vendorTaxId: string;
+    vendorName: string;
+    installation?: string;
+  };
 }
 
 /**
@@ -150,6 +158,12 @@ export function registrationPayload(p: PayloadInput) {
     `<sum1:FechaExpedicionFactura>${aeatDate(p.issueDate)}</sum1:FechaExpedicionFactura>`,
     "</sum1:IDFactura>",
     `<sum1:NombreRazonEmisor>${xml(p.issuerName)}</sum1:NombreRazonEmisor>`,
+    ...(p.correction
+      ? [
+          "<sum1:Subsanacion>S</sum1:Subsanacion>",
+          `<sum1:RechazoPrevio>${p.correction}</sum1:RechazoPrevio>`,
+        ]
+      : []),
     `<sum1:TipoFactura>${p.kind}</sum1:TipoFactura>`,
   ];
   if (p.kind.startsWith("R")) lines.push("<sum1:TipoRectificativa>I</sum1:TipoRectificativa>");
@@ -178,8 +192,34 @@ export function registrationPayload(p: PayloadInput) {
     "</sum1:Desglose>",
     `<sum1:CuotaTotal>${formatAmount(p.taxCents)}</sum1:CuotaTotal>`,
     `<sum1:ImporteTotal>${formatAmount(p.totalCents)}</sum1:ImporteTotal>`,
-    "<sum1:Encadenamiento>",
   );
+  return lines.join("") + trailer(p, recordHash(p)) + "</sum1:RegistroAlta>";
+}
+
+type Cancellation = Pick<
+  PayloadInput,
+  "issuerTaxId" | "number" | "issueDate" | "previousHash" | "timestamp" | "previous" | "software"
+>;
+export function cancellationHash(p: Omit<Cancellation, "software" | "previous">) {
+  return createHash("sha256")
+    .update(
+      [
+        `IDEmisorFacturaAnulada=${p.issuerTaxId}`,
+        `NumSerieFacturaAnulada=${p.number}`,
+        `FechaExpedicionFacturaAnulada=${aeatDate(p.issueDate)}`,
+        `Huella=${p.previousHash ?? ""}`,
+        `FechaHoraHusoGenRegistro=${p.timestamp}`,
+      ].join("&"),
+      "utf8",
+    )
+    .digest("hex")
+    .toUpperCase();
+}
+export function cancellationPayload(p: Cancellation, retry = false) {
+  return `<sum1:RegistroAnulacion><sum1:IDVersion>1.0</sum1:IDVersion><sum1:IDFactura><sum1:IDEmisorFacturaAnulada>${xml(p.issuerTaxId)}</sum1:IDEmisorFacturaAnulada><sum1:NumSerieFacturaAnulada>${xml(p.number)}</sum1:NumSerieFacturaAnulada><sum1:FechaExpedicionFacturaAnulada>${aeatDate(p.issueDate)}</sum1:FechaExpedicionFacturaAnulada></sum1:IDFactura>${retry ? "<sum1:RechazoPrevio>S</sum1:RechazoPrevio>" : ""}${trailer(p, cancellationHash(p))}</sum1:RegistroAnulacion>`;
+}
+function trailer(p: Cancellation, hash: string) {
+  const lines = ["<sum1:Encadenamiento>"];
   if (p.previous && p.previousHash)
     lines.push(
       "<sum1:RegistroAnterior>",
@@ -198,15 +238,14 @@ export function registrationPayload(p: PayloadInput) {
     `<sum1:NombreSistemaInformatico>${xml(p.software.name)}</sum1:NombreSistemaInformatico>`,
     `<sum1:IdSistemaInformatico>${xml(p.software.id)}</sum1:IdSistemaInformatico>`,
     `<sum1:Version>${xml(p.software.version)}</sum1:Version>`,
-    "<sum1:NumeroInstalacion>1</sum1:NumeroInstalacion>",
+    `<sum1:NumeroInstalacion>${xml(p.software.installation ?? "1")}</sum1:NumeroInstalacion>`,
     "<sum1:TipoUsoPosibleSoloVerifactu>N</sum1:TipoUsoPosibleSoloVerifactu>",
     "<sum1:TipoUsoPosibleMultiOT>N</sum1:TipoUsoPosibleMultiOT>",
     "<sum1:IndicadorMultiplesOT>N</sum1:IndicadorMultiplesOT>",
     "</sum1:SistemaInformatico>",
     `<sum1:FechaHoraHusoGenRegistro>${p.timestamp}</sum1:FechaHoraHusoGenRegistro>`,
     "<sum1:TipoHuella>01</sum1:TipoHuella>",
-    `<sum1:Huella>${recordHash(p)}</sum1:Huella>`,
-    "</sum1:RegistroAlta>",
+    `<sum1:Huella>${hash}</sum1:Huella>`,
   );
   return lines.join("");
 }

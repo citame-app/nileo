@@ -32,6 +32,7 @@ describe("VeriFactu records", () => {
     expect(formatAmount(7)).toBe("0.07");
     expect(aeatDate("2026-12-06")).toBe("06-12-2026");
     // 23:30 UTC on 31 December is already 1 January in Madrid.
+    expect(fiscalDate(new Date("2026-12-31T23:30:00Z"), "Atlantic/Canary")).toBe("2026-12-31");
     expect(fiscalDate(new Date("2026-12-31T23:30:00Z"))).toBe("2027-01-01");
     expect(recordTimestamp(new Date("2026-12-06T09:20:30.789Z"))).toBe("2026-12-06T10:20:30+01:00");
     expect(recordTimestamp(new Date("2026-07-06T09:20:30Z"))).toBe("2026-07-06T11:20:30+02:00");

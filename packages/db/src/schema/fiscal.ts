@@ -145,7 +145,7 @@ export const fiscalInvoice = pgTable(
     recordTimestamp: text().notNull(),
     qrUrl: text().notNull(),
     aeatStatus: text()
-      .$type<"not_sent" | "pending" | "accepted" | "rejected">()
+      .$type<"not_sent" | "pending" | "accepted" | "rejected" | "review" | "cancelled">()
       .notNull()
       .default("not_sent"),
     aeatPayload: text().notNull(),
@@ -177,3 +177,60 @@ export const fiscalInvoice = pgTable(
     ),
   ],
 );
+
+export const fiscalDelivery = pgTable(
+  "fiscal_delivery",
+  {
+    invoiceId: uuid()
+      .notNull()
+      .references(() => fiscalInvoice.id),
+    environment: text().$type<"test" | "production">().notNull(),
+    sequence: integer().primaryKey(),
+    response: text(),
+    attempts: integer().notNull().default(0),
+    nextAttempt: timestamptz().notNull().defaultNow(),
+    finishedAt: timestamptz(),
+    outcome: text(),
+  },
+  (t) => [
+    index("fiscal_delivery_waiting")
+      .on(t.sequence)
+      .where(sql`${t.finishedAt} is null`),
+    check("fiscal_delivery_environment_check", sql`${t.environment} in ('test','production')`),
+  ],
+);
+
+export const fiscalAction = pgTable(
+  "fiscal_action",
+  {
+    sequence: integer()
+      .primaryKey()
+      .references(() => fiscalDelivery.sequence),
+    invoiceId: uuid()
+      .notNull()
+      .references(() => fiscalInvoice.id),
+    operation: text().$type<"correct" | "cancel">().notNull(),
+    requestId: uuid().notNull().unique(),
+    actorId: text().notNull(),
+    description: text(),
+    reason: text().notNull(),
+    previousHash: text().notNull(),
+    hash: text().notNull(),
+    stamp: text().notNull(),
+    payload: text().notNull(),
+  },
+  (t) => [check("fiscal_action_operation_check", sql`${t.operation} in ('correct','cancel')`)],
+);
+
+export const fiscalJournal = pgTable("fiscal_journal", {
+  position: integer().primaryKey(),
+  occurredAt: timestamptz().notNull(),
+  invoiceId: uuid()
+    .unique()
+    .references(() => fiscalInvoice.id),
+  event: text().notNull(),
+  previousHash: text(),
+  hash: text().notNull(),
+  document: text().notNull(),
+  signedRecord: text(),
+});

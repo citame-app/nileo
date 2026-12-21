@@ -67,7 +67,9 @@ export const fiscalSettingsSchema = z.object({
   environment: fiscalEnvironmentSchema,
   enabledAt: instantSchema.nullable(),
   /** Submission to the AEAT needs the salon's certificate; until then records are kept. */
-  submission: z.literal("off"),
+  declarationVersion: z.string().optional(),
+  localSigning: z.boolean().optional(),
+  submission: z.enum(["off", "test", "production"]),
   invoicesIssued: z.number().int().nonnegative(),
   canManage: z.boolean(),
 });
@@ -151,7 +153,7 @@ export const fiscalInvoiceSchema = z.object({
   previousHash: z.string().nullable(),
   recordTimestamp: z.string(),
   qrUrl: z.string(),
-  aeatStatus: z.enum(["not_sent", "pending", "accepted", "rejected"]),
+  aeatStatus: z.enum(["not_sent", "pending", "accepted", "rejected", "review", "cancelled"]),
 });
 export type FiscalInvoice = z.infer<typeof fiscalInvoiceSchema>;
 

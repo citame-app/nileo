@@ -66,7 +66,9 @@ export function CheckoutInvoices({
 export function InvoiceRow({
   invoice,
   footer = null,
+  exportsEnabled = false,
 }: {
+  exportsEnabled?: boolean;
   invoice: FiscalInvoice;
   footer?: string | null;
 }) {
@@ -96,8 +98,16 @@ export function InvoiceRow({
           {formatMoney(invoice.totalCents, "EUR", locale)}
           {invoice.recipient && ` · ${invoice.recipient.name} (${invoice.recipient.taxId})`}
         </p>
+        <p className="text-sm text-muted">
+          {invoice.qrUrl.startsWith("https://prewww2.aeat.es/") && <>{t("fiscal.testQr")} · </>}
+          {t(`fiscal.status.${invoice.aeatStatus}`)}
+        </p>
         {invoice.corrects && (
-          <p className="text-sm text-muted">{t("fiscal.corrects", { number: invoice.corrects })}</p>
+          <p className="text-sm text-muted">
+            {t(invoice.kind === "F3" ? "fiscal.replaces" : "fiscal.corrects", {
+              number: invoice.corrects,
+            })}
+          </p>
         )}
         {invoice.replacedBy && (
           <p className="text-sm text-muted">
@@ -105,6 +115,22 @@ export function InvoiceRow({
           </p>
         )}
       </div>
+      {exportsEnabled && (
+        <div className="flex flex-wrap gap-3 text-sm">
+          {invoice.recipient && invoice.aeatStatus !== "cancelled" && (
+            <a download className="underline" href={`/api/admin/fiscal/invoices/${invoice.id}/ubl`}>
+              UBL
+            </a>
+          )}
+          <a
+            download
+            className="underline"
+            href={`/api/admin/fiscal/invoices/${invoice.id}/record`}
+          >
+            {t("fiscal.exportRecord")}
+          </a>
+        </div>
+      )}
       <Button variant="ghost" onClick={() => void printInvoice(invoice, locale, t, footer)}>
         {t("fiscal.print")}
       </Button>

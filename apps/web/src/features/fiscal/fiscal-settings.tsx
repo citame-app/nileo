@@ -11,7 +11,7 @@ import { useToast } from "~/components/ui/toast";
 import { UnsavedGuard } from "~/features/admin/unsaved-guard";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
-import { formatMoney } from "~/lib/format";
+
 import { InvoiceRow } from "./checkout-invoices";
 
 const toForm = (s: FiscalSettings): UpdateFiscalSettings => ({
@@ -41,6 +41,13 @@ export function FiscalSettingsPanel() {
           {t("fiscal.title")}
         </h2>
         <p className="text-sm text-muted">{t("fiscal.lead")}</p>
+        {query.data.declarationVersion ? (
+          <a className="text-sm underline" download href="/api/admin/fiscal/declaration">
+            {t("fiscal.declaration")} · {query.data.declarationVersion}
+          </a>
+        ) : (
+          <p className="text-sm text-muted">{t("fiscal.noDeclaration")}</p>
+        )}
         <SettingsForm key={query.dataUpdatedAt} settings={query.data} />
       </section>
       {query.data.invoicesIssued > 0 && <InvoiceRegister />}
@@ -148,6 +155,7 @@ function SettingsForm({ settings }: { settings: FiscalSettings }) {
         />
       </fieldset>
       <p role="note" className="rounded-xl border border-line bg-surface p-3 text-sm text-muted">
+        {settings.localSigning ? t("fiscal.signed") : t(`fiscal.mode.${settings.submission}`)}{" "}
         {t("fiscal.submission")}
       </p>
       {save.isError && <ErrorState error={save.error} />}
@@ -161,7 +169,7 @@ function SettingsForm({ settings }: { settings: FiscalSettings }) {
 }
 
 function InvoiceRegister() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const [page, setPage] = useState(1);
   const query = useQuery({
     queryKey: fiscalInvoicesKey(page),
@@ -173,7 +181,7 @@ function InvoiceRegister() {
   if (query.isError) return null;
   const data = query.data;
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
-  const total = data.invoices.reduce((sum, invoice) => sum + invoice.totalCents, 0);
+
   return (
     <section aria-labelledby="fiscal-register" className="space-y-3">
       <h2 id="fiscal-register" className="text-heading">
@@ -185,15 +193,13 @@ function InvoiceRegister() {
       >
         {data.chainValid ? t("fiscal.chainValid") : t("fiscal.chainBroken")}
       </p>
-      <p className="text-sm text-muted">
-        {t("fiscal.issued", { count: data.total })} · {formatMoney(total, "EUR", locale)}
-      </p>
+      <p className="text-sm text-muted">{t("fiscal.issued", { count: data.total })}</p>
       {data.invoices.length === 0 ? (
         <p className="text-muted">{t("fiscal.registerEmpty")}</p>
       ) : (
         <ul className="space-y-2">
           {data.invoices.map((invoice) => (
-            <InvoiceRow key={invoice.id} invoice={invoice} />
+            <InvoiceRow exportsEnabled key={invoice.id} invoice={invoice} />
           ))}
         </ul>
       )}

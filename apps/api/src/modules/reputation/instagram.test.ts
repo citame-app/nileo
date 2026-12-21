@@ -27,7 +27,7 @@ async function instagramFetch(url: string) {
   calls.push(url);
   const parsed = new URL(url);
   if (parsed.hostname !== "graph.instagram.com") {
-    return new Response(image, { headers: { "content-type": "image/jpeg" } });
+    return new Response(new Uint8Array(image), { headers: { "content-type": "image/jpeg" } });
   }
   if (parsed.searchParams.get("access_token") !== TOKEN)
     return Response.json({ error: { code: 190 } }, { status: 400 });

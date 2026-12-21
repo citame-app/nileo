@@ -89,6 +89,7 @@ services:
   api:
     <<: [*api-image, *hardened]
     environment: &api-env
+      NILEO_SIMPLIFIED_LIMIT_EUR: ${NILEO_SIMPLIFIED_LIMIT_EUR:-400}
       NODE_ENV: production
       DATABASE_URL: postgres://sob:${POSTGRES_PASSWORD}@postgres:5432/${SOB_DATABASE_NAME:-sob}
       VALKEY_URL: redis://valkey:6379

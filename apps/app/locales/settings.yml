@@ -709,8 +709,8 @@ settings.fiscal.environment.production:
   en: "Production"
   es: "Producción"
 settings.fiscal.submission:
-  en: "Sending records to the tax agency (VeriFactu) is off until the salon's digital certificate is installed. The records are already chained and kept."
-  es: "El envío de registros a la AEAT (VeriFactu) está desactivado hasta instalar el certificado digital del salón. Los registros ya se encadenan y guardan."
+  en: "Nileo keeps chained records. The server controls submission to the AEAT. Choosing a QR environment alone does not enable it."
+  es: "Nileo guarda los registros encadenados. El envío a la AEAT se configura en el servidor. Elegir el entorno del QR no activa el envío."
 settings.homeVisits.title:
   en: "Home visits"
   es: "Servicio a domicilio"

@@ -1,3 +1,8 @@
+import { supplierPre } from "./spfe";
+import { submitPre } from "./spfe";
+import { sendPending, receivePending } from "./exchange";
+import { startFiscalInvoicing } from "./runtime";
+import { summarize } from "./journal";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { CheckoutInvoices, FiscalInvoicePage, FiscalSettings } from "@sob/contracts";
 import {
@@ -253,6 +258,90 @@ test("a full invoice replaces the simplified one, then refunds rectify the full 
   await refund(receipt.paymentId, 1500);
   const after = await invoices(receipt.id);
   const rectifying = after.invoices[2];
+  const download = (i: number) => call(`/admin/fiscal/invoices/${after.invoices[i]?.id}/ubl`);
+  expect((await download(0)).status).toBe(409);
+  const fullXml = await (await download(1)).text();
+  expect(fullXml).toContain("<cbc:ID>F2026-000001</cbc:ID>");
+  expect(fullXml).toContain("X1234567L");
+  expect(fullXml).toContain('<cbc:PayableAmount currencyID="EUR">0.00');
+  const requestId = crypto.randomUUID();
+  const sendPath = "/admin/fiscal/b2b/send/" + after.invoices[1]?.id;
+  const sent = await call(sendPath, { requestId });
+  expect(sent.status).toBe(200);
+  const { reference } = (await sent.json()) as { reference: string };
+  expect((await call(sendPath, { requestId })).status).toBe(200);
+  const incoming = "/admin/fiscal/b2b/incoming";
+  const accepted = {
+    id: crypto.randomUUID(),
+    date: "2026-03-02",
+    body: { state: "accepted", reference },
+  };
+  expect((await call(incoming, accepted)).status).toBe(200);
+  expect((await call(incoming, accepted)).status).toBe(200);
+  expect(
+    (
+      await call(incoming, {
+        ...accepted,
+        id: crypto.randomUUID(),
+        body: { state: "rejected", reason: "x", reference },
+      })
+    ).status,
+  ).toBe(409);
+  const received = {
+    id: crypto.randomUUID(),
+    date: "2026-03-02",
+    body: {
+      state: "invoice",
+      xml: fullXml
+        .replaceAll("12345678Z", "TEMP")
+        .replaceAll("X1234567L", "12345678Z")
+        .replaceAll("TEMP", "X1234567L"),
+    },
+  };
+  const inbox = await call(incoming, received);
+  expect(inbox.status).toBe(200);
+  const inbound = ((await inbox.json()) as { reference: string }).reference;
+  expect(
+    (
+      await call("/admin/fiscal/b2b/status", {
+        ...accepted,
+        id: crypto.randomUUID(),
+        body: { state: "accepted", reference: inbound },
+      })
+    ).status,
+  ).toBe(200);
+  const payment = (amount: number, state: string) => ({
+    ...accepted,
+    id: crypto.randomUUID(),
+    body: { reference, state, amount },
+  });
+  const partial = payment(1500, "partial");
+  let ackCount = 0;
+  const poll = async (_url: unknown, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      expect(JSON.parse(String(init.body)).received).toBe(partial.id);
+      ackCount++;
+      return new Response(null, { status: 204 });
+    }
+    return Response.json([partial]);
+  };
+  for (let i = 0; i < 2; i++)
+    await receivePending(t.db, "https://relay.example/inbox", "test", poll as typeof fetch);
+  expect(ackCount).toBe(2);
+  expect((await call(incoming, payment(2501, "paid"))).status).toBe(409);
+  expect((await call(incoming, payment(2500, "paid"))).status).toBe(200);
+  let calls = 0;
+  const relay = async (_url: unknown, init?: RequestInit) => {
+    calls++;
+    return Response.json({ id: JSON.parse(String(init?.body)).id, receipt: "ok" });
+  };
+  for (let i = 0; i < 2; i++)
+    await sendPending(t.db, "https://relay.example", "test", relay as typeof fetch);
+  expect(calls).toBe(2);
+  const creditXml = await (await download(2)).text();
+  expect(creditXml).toContain("<CreditNote ");
+  expect(creditXml).toContain('<cbc:TaxInclusiveAmount currencyID="EUR">15.00');
+
   expect(rectifying).toMatchObject({
     kind: "R1",
     number: "R2026-000001",
@@ -280,7 +369,7 @@ test("refunds of a simplified invoice are rectified by differences and never exc
 
 test("receipts above the simplified limit wait for a full invoice", async () => {
   await enable();
-  const receipt = await sale([{ amount: 350_000 }]);
+  const receipt = await sale([{ amount: 40_001 }]);
   const view = await invoices(receipt.id);
   expect(view).toMatchObject({ pending: true, invoices: [], canIssueFull: true });
   const full = await call(`/admin/fiscal/checkouts/${receipt.id}/full`, {
@@ -291,7 +380,7 @@ test("receipts above the simplified limit wait for a full invoice", async () => 
   expect(((await full.json()) as CheckoutInvoices).invoices[0]).toMatchObject({
     kind: "F1",
     number: "F2026-000001",
-    totalCents: 350_000,
+    totalCents: 40_001,
   });
 });
 
@@ -424,4 +513,333 @@ test("tip-only refunds leave room for later corrections in a batch of one", asyn
   const first = await issuePendingInvoices(deps, 1),
     second = await issuePendingInvoices(deps, 1);
   expect(first + second).toBe(1);
+});
+
+test("delivery is opt-in, serialized and bound to the exact invoice", async () => {
+  const { deliver, deliveryConfig } = await import("./delivery");
+  await enable();
+  const before = await sale([{ amount: 1210 }]);
+  expect((await invoices(before.id)).invoices[0]?.aeatStatus).toBe("not_sent");
+  const env = {
+    NILEO_VERIFACTU: "test",
+    NILEO_FISCAL_ISSUER: SETTINGS.taxId,
+    NILEO_VENDOR_NIF: "B12345674",
+    NILEO_VENDOR_NAME: "Productor & Co",
+    NILEO_FISCAL_VERSION: "2027.1",
+    NILEO_INSTALLATION: "test1",
+    NILEO_AEAT_CERT: "fake.pem",
+    NILEO_AEAT_KEY: "fake.key",
+  };
+  const original = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  try {
+    const config = deliveryConfig();
+    if (!config) throw Error();
+    const receipt = await sale([{ amount: 1210 }]);
+    const inv = (await invoices(receipt.id)).invoices[0];
+    if (!inv) throw Error();
+    expect(inv.aeatStatus).toBe("pending");
+    const ns =
+      "https://www2.agenciatributaria.gob.es/static_files/common/internet/dep/aplicaciones/es/aeat/tike/cont/ws/";
+    const reply = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><RespuestaRegFactuSistemaFacturacion xmlns="${ns}RespuestaSuministro.xsd" xmlns:i="${ns}SuministroInformacion.xsd"><CSV>ABC</CSV><TiempoEsperaEnvio>60</TiempoEsperaEnvio><EstadoEnvio>Correcto</EstadoEnvio><RespuestaLinea><IDFactura><i:IDEmisorFactura>${SETTINGS.taxId}</i:IDEmisorFactura><i:NumSerieFactura>${inv.number}</i:NumSerieFactura><i:FechaExpedicionFactura>${inv.issueDate.split("-").reverse().join("-")}</i:FechaExpedicionFactura></IDFactura><Operacion><i:TipoOperacion>Alta</i:TipoOperacion></Operacion><EstadoRegistro>Correcto</EstadoRegistro></RespuestaLinea></RespuestaRegFactuSistemaFacturacion></s:Body></s:Envelope>`;
+    const { parseReply } = await import("./delivery");
+    const ref = { issuerTaxId: SETTINGS.taxId, fullNumber: inv.number, issueDate: inv.issueDate };
+    expect(
+      parseReply(reply.replace("<EstadoRegistro>Correcto", "<EstadoRegistro>Incorrecto"), ref)
+        .accepted,
+    ).toBe(false);
+    expect(() => parseReply(reply.replace("<CSV>ABC</CSV>", ""), ref)).toThrow();
+    await expect(
+      deliver(t.db, config, async () => reply.replace(inv.number, "other")),
+    ).rejects.toThrow("Unrelated");
+    let calls = 0;
+    const send = async (_: typeof config, body: string) => {
+      calls++;
+      expect(body).toContain("Productor &amp; Co");
+      expect(body).toContain(inv.number);
+      return reply;
+    };
+    await deliver(t.db, config, send);
+    expect(calls).toBe(0);
+    await t.db.execute(sql`update fiscal_delivery set next_attempt=now()`);
+    await Promise.all([deliver(t.db, config, send), deliver(t.db, config, send)]);
+    expect(calls).toBe(1);
+    const path = "/admin/fiscal/invoices/" + inv.id + "/record";
+    const staff = await actor(t, "staff", "no-record@example.com");
+    expect((await call(path, undefined, "GET", staff)).status).toBe(403);
+    const response = await call(path);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(await response.json()).toMatchObject({
+      number: inv.number,
+      status: "accepted",
+      response: reply,
+      hash: inv.hash,
+    });
+    const second = await sale([{ amount: 40000 }]);
+    expect((await invoices(second.id)).invoices[0]?.kind).toBe("F2");
+    await deliver(t.db, config, send);
+    expect(calls).toBe(1);
+    expect((await invoices(receipt.id)).invoices[0]?.aeatStatus).toBe("accepted");
+    expect((await invoices(before.id)).invoices[0]?.aeatStatus).toBe("not_sent");
+    const action = "/admin/fiscal/invoices/" + inv.id + "/actions";
+    const cancel = {
+      requestId: crypto.randomUUID(),
+      number: inv.number,
+      operation: "cancel",
+      reason: "Duplicado de prueba",
+    };
+    expect((await call(action, cancel, "POST", staff)).status).toBe(403);
+    const accepted = await call(action, cancel);
+    expect(accepted.status).toBe(202);
+    expect(await (await call(action, cancel)).json()).toEqual(await accepted.json());
+    const next = (await invoices(second.id)).invoices[0]!;
+    const release = () => t.db.execute(sql`update fiscal_delivery set next_attempt=now()`);
+    await release();
+    const response2 = reply.replace(inv.number, next.number);
+    await deliver(t.db, config, async () =>
+      response2
+        .replace("<EstadoRegistro>Correcto", "<EstadoRegistro>Incorrecto")
+        .replace("<EstadoEnvio>Correcto", "<EstadoEnvio>Incorrecto"),
+    );
+    await release();
+    await deliver(t.db, config, async (_, body) => {
+      expect(body).toContain("<sum1:RegistroAnulacion>");
+      return reply.replace(">Alta<", ">Anulacion<");
+    });
+    expect((await invoices(receipt.id)).invoices[0]?.aeatStatus).toBe("cancelled");
+    const fix = {
+      operation: "correct",
+      requestId: crypto.randomUUID(),
+      number: next.number,
+      description: "Corte & peinado",
+      reason: "Descripción incompleta",
+    };
+    expect((await call("/admin/fiscal/invoices/" + next.id + "/actions", fix)).status).toBe(202);
+    await release();
+    await deliver(t.db, config, async (_, body) => {
+      expect(body).toContain("<sum1:RechazoPrevio>S");
+      expect(body).toContain("Corte &amp; peinado");
+      return response2;
+    });
+    expect((await invoices(second.id)).invoices[0]?.aeatStatus).toBe("accepted");
+    await invoices((await sale([{ amount: 1200 }])).id);
+    expect(await (await call("/admin/fiscal/invoices")).json()).toMatchObject({ chainValid: true });
+  } finally {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("local signed records and events are atomic and never queued", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const dir = await mkdtemp(tmpdir() + "/nileo-fiscal-");
+  const env = {
+    NILEO_LOCAL_SIGNING: "true",
+    NILEO_VERIFACTU: "off",
+    NILEO_FISCAL_ISSUER: SETTINGS.taxId,
+    NILEO_VENDOR_NIF: "B12345674",
+    NILEO_VENDOR_NAME: "Productor & Co",
+    NILEO_FISCAL_VERSION: "2027.1",
+    NILEO_INSTALLATION: "test1",
+    NILEO_AEAT_CERT: dir + "/cert",
+    NILEO_AEAT_KEY: dir + "/key",
+  };
+  const original = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  try {
+    const pair = Bun.spawnSync([
+      "openssl",
+      "req",
+      "-x509",
+      "-newkey",
+      "rsa:2048",
+      "-nodes",
+      "-subj",
+      "/CN=Nileo Pruebas",
+      "-days",
+      "1",
+      "-keyout",
+      env.NILEO_AEAT_KEY,
+      "-out",
+      env.NILEO_AEAT_CERT,
+    ]);
+    expect(pair.exitCode).toBe(0);
+    Object.assign(process.env, env);
+    await enable();
+    const receipt = await sale([{ amount: 1210 }]);
+    const inv = (await invoices(receipt.id)).invoices[0]!;
+    const record = (await (await call("/admin/fiscal/invoices/" + inv.id + "/record")).json()) as {
+      signedRecord: string;
+      status: string;
+    };
+    expect(record.status).toBe("not_sent");
+    expect(record.signedRecord).toContain("SignedProperties");
+    expect(record.signedRecord).toContain(inv.hash);
+    const events = (await (await call("/admin/fiscal/journal")).json()) as {
+      events: { hash: string; previousHash: string; document: string }[];
+    };
+    expect(events.events.length).toBe(3);
+    expect(events.events[2]?.document).toContain(inv.id + " record");
+    const now = new Date();
+    const summary = (at: Date, force = false) => t.db.transaction((tx) => summarize(tx, at, force));
+    await startFiscalInvoicing(t.db).stop();
+    const later = new Date(now.getTime() + 6 * 3600000);
+    await Promise.all([summary(later), summary(later)]);
+    const summaries = await t.db.execute(
+      sql`SELECT document FROM fiscal_journal WHERE event='summary' ORDER BY position`,
+    );
+    expect((await call("/admin/fiscal/journal/restored", {})).status).toBe(200);
+    expect(await (await call("/admin/fiscal/journal/audit", {})).json()).toMatchObject({
+      invoicesValid: true,
+      eventsValid: true,
+    });
+    if (process.env.FISCAL_TEST_OUT) {
+      const out = process.env.FISCAL_TEST_OUT;
+      await Bun.write(out + "/cert", Bun.file(dir + "/cert"));
+      for (const row of await t.db.execute(sql`select position,document from fiscal_journal`))
+        await Bun.write(out + "/" + row.position + ".xml", String(row.document));
+    }
+    expect(summaries).toHaveLength(2);
+    expect(summaries[0]?.document).toContain("<sf:TipoEvento>02</sf:TipoEvento>");
+    expect(summaries[0]?.document).toContain("<sf:SumaImporteTotalAlta>12.10");
+    expect(events.events[1]?.previousHash).toBe(events.events[0]?.hash);
+    expect(events.events[1]?.document).toContain("SignedProperties");
+    expect(await t.db.execute(sql`SELECT * FROM fiscal_delivery`)).toHaveLength(0);
+    await expect(t.db.execute(sql`DELETE FROM fiscal_journal`)).rejects.toThrow();
+  } finally {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the producer declaration is available only for the configured file digest", async () => {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { createHash } = await import("node:crypto");
+  const dir = await mkdtemp(tmpdir() + "/nileo-pdf-");
+  const data = "%PDF-1.7\nSynthetic fixture";
+  const env = {
+    NILEO_DECLARATION_PDF: dir + "/declaration.pdf",
+    NILEO_FISCAL_VERSION: "2027.1",
+    NILEO_DECLARATION_SHA256: createHash("sha256").update(data).digest("hex"),
+  };
+  const saved = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  try {
+    Object.assign(process.env, env);
+    await writeFile(env.NILEO_DECLARATION_PDF, data);
+    const path = "/admin/fiscal/declaration";
+    expect(await (await call(path)).text()).toBe(data);
+    await writeFile(env.NILEO_DECLARATION_PDF, data + "changed");
+    expect((await call(path)).status).toBe(404);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("SPFE PRE validates a Nileo replacement before one submission and isolates the receipt", async () => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const dir = await mkdtemp((await import("node:os")).tmpdir() + "/nileo-pre-");
+  const env = {
+    NILEO_SPFE: "pre",
+    NILEO_SPFE_NIF: SETTINGS.taxId,
+    NILEO_SPFE_CERT: dir + "/cert",
+    NILEO_SPFE_KEY: dir + "/key",
+  };
+  const saved = Object.entries(env).map(([key]) => [key, process.env[key]] as const);
+  try {
+    expect(
+      Bun.spawnSync([
+        "openssl",
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-subj",
+        "/CN=PRE",
+        "-days",
+        "1",
+        "-keyout",
+        env.NILEO_SPFE_KEY,
+        "-out",
+        env.NILEO_SPFE_CERT,
+      ]).exitCode,
+    ).toBe(0);
+    await enable();
+    const receipt = await sale([{ amount: 4000 }]);
+    await invoices(receipt.id);
+    const full = await call("/admin/fiscal/checkouts/" + receipt.id + "/full", {
+      name: "Ana López",
+      taxId: "X1234567L",
+      address: "Calle Sol 2, 41001 Sevilla",
+    });
+    const invoice = ((await full.json()) as CheckoutInvoices).invoices[1]!;
+    const requestId = crypto.randomUUID();
+    expect((await call("/admin/fiscal/b2b/send/" + invoice.id, { requestId })).status).toBe(200);
+    expect((await call("/admin/fiscal/b2b/spfe/" + requestId + "/submit", {})).status).toBe(409);
+    Object.assign(process.env, env);
+    const ack = `<DocumentStatus xmlns="urn:oasis:names:specification:ubl:schema:xsd:DocumentStatus-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"><cbc:ID>PRE-1</cbc:ID><cac:DocumentResponse><cac:Response><cbc:ResponseCode>200</cbc:ResponseCode></cac:Response><cac:DocumentReference><cbc:ID>${invoice.number}</cbc:ID><cbc:IssueDate>${invoice.issueDate}</cbc:IssueDate><cbc:DocumentStatusCode>200</cbc:DocumentStatusCode><cbc:DocumentDescription>Ok</cbc:DocumentDescription><cac:IssuerParty><cac:PartyTaxScheme><cbc:CompanyID>${SETTINGS.taxId}</cbc:CompanyID></cac:PartyTaxScheme></cac:IssuerParty></cac:DocumentReference></cac:DocumentResponse></DocumentStatus>`;
+    const actions: string[] = [];
+    const send = async (_config: unknown, action: string, doc: string) => {
+      actions.push(action);
+      expect(doc).toContain("urn:aeat.es:spfe");
+      return [ack];
+    };
+    await expect(
+      submitPre(t.db, requestId, false, async () => [ack.replace(invoice.number, "OTHER")]),
+    ).rejects.toThrow();
+    expect(await submitPre(t.db, requestId, false, send)).toMatchObject({
+      stage: "submission",
+      accepted: true,
+    });
+    expect(actions).toEqual(["VALIDATEINVOICE", "SUBMITINVOICE"]);
+    const settled = await supplierPre(
+      t.db,
+      requestId,
+      { code: "SETTLEMENT", effective: invoice.issueDate, due: invoice.issueDate },
+      new Date("2026-12-31T12:00:00Z"),
+      async (_config, action, doc) => {
+        expect(action).toBe("ACCOUNTINGSUPPLIERPARTYACTION");
+        expect(doc).toContain(">SETTLEMENT<");
+        return [ack];
+      },
+    );
+    expect(settled.accepted).toBe(true);
+    await expect(
+      supplierPre(
+        t.db,
+        requestId,
+        { code: "CANCELINVOICE", effective: invoice.issueDate, reason: "Error" },
+        new Date("2026-12-31T12:00:00Z"),
+        async () => {
+          throw Error("timeout");
+        },
+      ),
+    ).rejects.toThrow("Unconfirmed");
+    expect(
+      await t.db.execute(
+        sql`select id from fiscal_spfe_pre where message_id=${requestId} and state='unknown'`,
+      ),
+    ).toHaveLength(1);
+    await expect(submitPre(t.db, requestId, false, send)).rejects.toThrow("Existing SPFE");
+    expect(actions.filter((a) => a === "SUBMITINVOICE")).toHaveLength(1);
+    expect(
+      await t.db.execute(sql`select * from fiscal_b2b_receipt where message_id=${requestId}`),
+    ).toHaveLength(0);
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
 });

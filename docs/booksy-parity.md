@@ -30,7 +30,7 @@ Se contrastaron los flujos de un centro con la revisión anterior y las referenc
 
 | Diferencia | Estado en Nileo |
 | --- | --- |
-| Numeración fiscal de facturas | Resuelto: factura simplificada en cada cobro, completa (o en sustitución) con los datos del cliente y rectificativa por diferencias en cada devolución, con series correlativas sin huecos, huella encadenada y QR de la AEAT. El envío VeriFactu a la AEAT queda preparado y apagado hasta instalar el certificado. [Facturas fiscales](fiscal-invoices.md). |
+| Numeración fiscal de facturas | Resuelto: factura simplificada en cada cobro, completa (o en sustitución) con los datos del cliente y rectificativa por diferencias en cada devolución, con series correlativas sin huecos, huella encadenada y QR de la AEAT. El envío de altas es opcional y falta validarlo con la AEAT. [Facturas fiscales](fiscal-invoices.md). |
 | Precio mínimo de los 30 días previos en ofertas | Resuelto: las ofertas flash muestran el precio actual y el más bajo de los 30 días anteriores por servicio. [Guía](booking-promotions.md#public-flash-offers) |
 | Importar fotos de Instagram al portafolio | Resuelto: Reputación › Portafolio › Importar desde Instagram lista las fotos de la cuenta profesional vinculada y las copia como borradores privados. Publicarlas exige la misma confirmación de permiso. [Portafolio](portfolio.md#importar-desde-instagram). |
 | Reservar con Google, Instagram y Facebook | Resuelto sin integración de socio: Marketing → Enlaces explica cómo poner el enlace en el botón de reserva de cada plataforma y la portada publica datos schema.org con `ReserveAction`. La reserva integrada dentro de Google o Meta exige ser socio. |

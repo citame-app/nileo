@@ -546,6 +546,10 @@ fn invoice_document(invoice: &FiscalInvoice, locale: Locale, nonce: &str) -> Str
                 .to_string()
         },
     );
+    let production = invoice
+        .qr_url
+        .starts_with("https://www2.agenciatributaria.gob.es/wlpl/TIKE-CONT/ValidarQR?");
+    let verified = production && invoice.aeat_status == "accepted";
     let title = format!("{} {}", label(invoice.kind.label()), invoice.number);
     let party = |party: &crate::http::fiscal::FiscalParty| {
         format!(
@@ -560,7 +564,16 @@ fn invoice_document(invoice: &FiscalInvoice, locale: Locale, nonce: &str) -> Str
         let _ = write!(
             body,
             "<p>{}</p>",
-            escaped(&fill(label(Key::FiscalCorrects), &[("number", corrects)]))
+            escaped(&fill(
+                label(
+                    if invoice.kind == crate::http::fiscal::FiscalInvoiceKind::F3 {
+                        Key::FiscalReplaces
+                    } else {
+                        Key::FiscalCorrects
+                    }
+                ),
+                &[("number", corrects)]
+            ))
         );
     }
     if let Some(recipient) = &invoice.recipient {
@@ -622,7 +635,7 @@ button{{font:inherit;padding:.65rem 1rem;background:#823054;color:white;border:0
 </style>
 <main><button type="button" id="print">{print}</button>
 <header><div><h1>{issuer_name}</h1><p>NIF {issuer_tax_id}</p><p>{issuer_address}</p></div>
-<figure><p><strong>VERI*FACTU</strong></p>{qr}<figcaption>{verifiable}</figcaption></figure></header>
+<figure>{legend}{qr}<figcaption>{verifiable}</figcaption></figure></header>
 <h2>{title}</h2><p>{date_label}: {date}</p>{body}
 <p class="total">{total_label} {total}</p><p class="hash">{hash_label}: {hash}</p></main>
 <script nonce="{nonce}">document.getElementById("print").addEventListener("click", () => window.print());</script></html>"#,
@@ -632,7 +645,18 @@ button{{font:inherit;padding:.65rem 1rem;background:#823054;color:white;border:0
         issuer_tax_id = escaped(&invoice.issuer.tax_id),
         issuer_address = escaped(&invoice.issuer.address),
         qr = qr_svg(&invoice.qr_url),
-        verifiable = label(Key::FiscalVerifiable),
+        legend = if verified {
+            "<p><strong>VERI*FACTU</strong></p>"
+        } else {
+            ""
+        },
+        verifiable = label(if verified {
+            Key::FiscalVerifiable
+        } else if production {
+            Key::FiscalUnconfirmed
+        } else {
+            Key::FiscalTestQr
+        }),
         date_label = label(Key::FiscalDate),
         total_label = label(Key::FiscalTotal),
         total = money(invoice.total_cents),
@@ -668,18 +692,19 @@ mod tests {
             "NIF B12345674",
             "Empresa &amp; Co",
             "NIF 12345678Z",
-            "Rectifica T2026-000051",
+            "Sustituye a T2026-000051",
             "Corte × 2",
             "21 %",
             "Base imponible 30,00 €",
             "IVA 21 % 6,30 €",
             "Total 36,30 €",
-            "VERI*FACTU",
+            "QR de pruebas",
             "Huella del registro: ABCDEF0123",
             "09/12/2026",
         ] {
             assert!(page.contains(expected), "missing {expected}");
         }
+        assert!(!page.contains("VERI*FACTU"));
         // The AEAT code is drawn inline: the page's policy blocks every image source.
         assert!(page.contains("<svg") && !page.contains("<img"));
         let preview = ReceiptPreview::invoice(&invoice, Locale::Es).unwrap();

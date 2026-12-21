@@ -1184,6 +1184,41 @@
       "when": 1798500000000,
       "tag": "0169_cloud_visits",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1798600000000,
+      "tag": "0170_fiscal_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1798700000000,
+      "tag": "0171_fiscal_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0172_fiscal_journal",
+      "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1798800001000,
+      "tag": "0173_b2b",
+      "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1798800002000,
+      "tag": "0174_spfe",
+      "breakpoints": true
     }
   ]
 }

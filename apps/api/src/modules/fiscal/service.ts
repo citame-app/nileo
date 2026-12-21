@@ -1,3 +1,7 @@
+import { fiscalDeclaration } from "./declaration";
+import { journal } from "./journal";
+import { ublDocument } from "./ubl";
+import { deliveryConfig, localConfig, envelope } from "./delivery";
 import {
   type CheckoutInvoices,
   type FiscalInvoice,
@@ -18,6 +22,9 @@ import {
   type FiscalTaxBreakdown,
   type FiscalTaxExemption,
   type FiscalTaxRegime,
+  fiscalAction,
+  fiscalDelivery,
+  fiscalJournal,
   fiscalChain,
   fiscalCounter,
   fiscalInvoice,
@@ -34,6 +41,8 @@ import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
 import type { Tx } from "../../tx";
 import {
+  cancellationHash,
+  cancellationPayload,
   fiscalDate,
   recordHash,
   recordTimestamp,
@@ -56,7 +65,8 @@ type SettingsRow = typeof fiscalSettings.$inferSelect;
 type InvoiceRow = typeof fiscalInvoice.$inferSelect;
 
 /** Simplified invoices are allowed up to 3,000 € in hairdressing and beauty (RD 1619/2012). */
-export const SIMPLIFIED_LIMIT_CENTS = 300_000;
+export const SIMPLIFIED_LIMIT_CENTS =
+  process.env.NILEO_SIMPLIFIED_LIMIT_EUR === "3000" ? 300_000 : 40_000;
 const PAGE = 50;
 
 async function settingsOf(db: Db): Promise<SettingsRow> {
@@ -97,7 +107,9 @@ export async function getFiscalSettings(deps: FiscalDeps, p: Principal): Promise
     rectifyingSeries: row.rectifyingSeries,
     environment: row.environment,
     enabledAt: row.enabledAt?.toISOString() ?? null,
-    submission: "off",
+    submission: deliveryConfig()?.mode ?? "off",
+    declarationVersion: (await fiscalDeclaration())?.version,
+    localSigning: !!localConfig(),
     invoicesIssued: Number(count?.n ?? 0),
     canManage: perms.manageSettings,
   };
@@ -111,6 +123,16 @@ export async function updateFiscalSettings(
   requirePermission(p, "manageSettings");
   const now = deps.now();
   const taxId = input.taxId.toUpperCase().replace(/[\s.-]/g, "");
+  const delivery = deliveryConfig();
+  const local = localConfig();
+  if (input.enabled && local && taxId !== local.issuer)
+    throw new DomainError("invalid_state", "Wrong signing issuer");
+  if (
+    input.enabled &&
+    delivery &&
+    (taxId !== delivery.issuer || input.environment !== delivery.mode)
+  )
+    throw new DomainError("invalid_state", "Fiscal issuer or environment mismatch");
   await deps.db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('fiscal-chain', 0))`);
     const current = await settingsOf(tx);
@@ -138,6 +160,7 @@ export async function updateFiscalSettings(
       .insert(fiscalSettings)
       .values({ id: 1, ...values })
       .onConflictDoUpdate({ target: fiscalSettings.id, set: values });
+    await journal(tx, "settings", now, undefined, p.userId);
     await recordAudit(tx, {
       actorUserId: p.userId,
       action: "fiscal.settings",
@@ -195,7 +218,15 @@ async function issue(tx: Tx, settings: SettingsRow, now: Date, spec: IssueSpec) 
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('fiscal-chain', 0))`);
   await tx.insert(fiscalChain).values({ id: 1 }).onConflictDoNothing();
   const [chain] = await tx.select().from(fiscalChain).where(eq(fiscalChain.id, 1)).for("update");
-  const issueDate = fiscalDate(now);
+  const delivery = deliveryConfig();
+  const local = localConfig();
+  if (local && settings.taxId !== local.issuer)
+    throw new DomainError("invalid_state", "Wrong signing issuer");
+  if (delivery && (settings.taxId !== delivery.issuer || settings.environment !== delivery.mode))
+    throw new DomainError("invalid_state", "Fiscal issuer or environment mismatch");
+  const taxRegime = spec.taxRegime ?? (await salonTaxRegime(tx));
+  const zone = taxRegime === "igic" ? "Atlantic/Canary" : "Europe/Madrid";
+  const issueDate = fiscalDate(now, zone);
   const year = Number(issueDate.slice(0, 4));
   const series = spec.kind.startsWith("R")
     ? settings.rectifyingSeries
@@ -219,10 +250,10 @@ async function issue(tx: Tx, settings: SettingsRow, now: Date, spec: IssueSpec) 
         .where(eq(fiscalInvoice.id, chain.lastInvoiceId))
     : [];
   const breakdown = breakdownOf(spec.lines);
-  const taxRegime = spec.taxRegime ?? (await salonTaxRegime(tx));
+
   const totalCents = spec.lines.reduce((sum, line) => sum + line.amountCents, 0);
   const taxCents = spec.lines.reduce((sum, line) => sum + line.taxCents, 0);
-  const timestamp = recordTimestamp(now);
+  const timestamp = recordTimestamp(now, zone);
   const record = {
     issuerTaxId: settings.taxId,
     number,
@@ -245,13 +276,14 @@ async function issue(tx: Tx, settings: SettingsRow, now: Date, spec: IssueSpec) 
       ? { number: spec.corrects.fullNumber, issueDate: spec.corrects.issueDate }
       : null,
     previous: previous ?? null,
-    software: {
-      name: "Nileo",
-      id: "CT",
-      version: "1.0",
-      vendorTaxId: settings.taxId,
-      vendorName: settings.legalName,
-    },
+    software: delivery?.software ??
+      local?.software ?? {
+        name: "Nileo",
+        id: "CT",
+        version: "1.0",
+        vendorTaxId: settings.taxId,
+        vendorName: settings.legalName,
+      },
   });
   const [row] = await tx
     .insert(fiscalInvoice)
@@ -281,10 +313,16 @@ async function issue(tx: Tx, settings: SettingsRow, now: Date, spec: IssueSpec) 
       recordTimestamp: timestamp,
       qrUrl: verificationUrl(settings.environment, record),
       aeatPayload: payload,
+      aeatStatus: delivery ? "pending" : "not_sent",
       createdBy: spec.createdBy,
     })
     .returning();
   if (!row) throw new Error("Invoice insert returned no row");
+  if (local) await journal(tx, "issue", now, { id: row.id, payload }, spec.createdBy ?? undefined);
+  if (delivery)
+    await tx.execute(
+      sql`INSERT INTO fiscal_delivery(invoice_id,environment,sequence) VALUES (${row.id},${delivery.mode},${row.sequence})`,
+    );
   await tx
     .update(fiscalChain)
     .set({ lastHash: hash, lastInvoiceId: row.id, records: sql`${fiscalChain.records} + 1` })
@@ -683,24 +721,48 @@ export async function issueFullInvoice(
 }
 
 /** Recomputes every record's hash in chain order. */
-async function chainValid(db: Db) {
+export async function chainValid(db: Database) {
+  const common = {
+    issuerTaxId: fiscalInvoice.issuerTaxId,
+    number: fiscalInvoice.fullNumber,
+    issueDate: fiscalInvoice.issueDate,
+    kind: fiscalInvoice.kind,
+    taxCents: fiscalInvoice.taxCents,
+    totalCents: fiscalInvoice.totalCents,
+  };
   const rows = await db
     .select({
-      issuerTaxId: fiscalInvoice.issuerTaxId,
-      number: fiscalInvoice.fullNumber,
-      issueDate: fiscalInvoice.issueDate,
-      kind: fiscalInvoice.kind,
-      taxCents: fiscalInvoice.taxCents,
-      totalCents: fiscalInvoice.totalCents,
+      ...common,
       previousHash: fiscalInvoice.previousHash,
       timestamp: fiscalInvoice.recordTimestamp,
       hash: fiscalInvoice.hash,
+      sequence: fiscalInvoice.sequence,
+      operation: sql<string>`'issue'`,
     })
     .from(fiscalInvoice)
-    .orderBy(asc(fiscalInvoice.sequence));
+    .unionAll(
+      db
+        .select({
+          ...common,
+          previousHash: fiscalAction.previousHash,
+          timestamp: fiscalAction.stamp,
+          hash: fiscalAction.hash,
+          sequence: fiscalAction.sequence,
+          operation: fiscalAction.operation,
+        })
+        .from(fiscalAction)
+        .innerJoin(fiscalInvoice, eq(fiscalInvoice.id, fiscalAction.invoiceId)),
+    )
+    .orderBy(sql`sequence`);
   let previous: string | null = null;
+  let index = 0;
   for (const row of rows) {
-    if (row.previousHash !== previous || recordHash(row) !== row.hash) return false;
+    if (
+      row.sequence !== ++index ||
+      row.previousHash !== previous ||
+      (row.operation === "cancel" ? cancellationHash(row) : recordHash(row)) !== row.hash
+    )
+      return false;
     previous = row.hash;
   }
   return true;
@@ -736,4 +798,224 @@ export async function listInvoices(
     total,
     chainValid: await chainValid(deps.db),
   };
+}
+
+export async function fiscalRecord(deps: FiscalDeps, p: Principal, id: string) {
+  requirePermission(p, "financialReports");
+  const [row] = await deps.db.select().from(fiscalInvoice).where(eq(fiscalInvoice.id, id));
+  if (!row) throw new DomainError("not_found", "Invoice not found");
+  if (localConfig())
+    await deps.db.transaction((tx) =>
+      journal(tx, "invoice-export", deps.now(), undefined, p.userId, id + " record"),
+    );
+  return {
+    number: row.fullNumber,
+    sequence: row.sequence,
+    hash: row.hash,
+    previousHash: row.previousHash,
+    qrUrl: row.qrUrl,
+    signedRecord:
+      (
+        await deps.db
+          .select({ xml: fiscalJournal.signedRecord })
+          .from(fiscalJournal)
+          .where(eq(fiscalJournal.invoiceId, id))
+      )[0]?.xml ?? null,
+    registration: envelope(row),
+    deliveries: await deps.db
+      .select({
+        sequence: fiscalDelivery.sequence,
+        operation: fiscalAction.operation,
+        payload: fiscalAction.payload,
+        hash: fiscalAction.hash,
+        response: fiscalDelivery.response,
+        outcome: fiscalDelivery.outcome,
+      })
+      .from(fiscalDelivery)
+      .leftJoin(fiscalAction, eq(fiscalAction.sequence, fiscalDelivery.sequence))
+      .where(eq(fiscalDelivery.invoiceId, id))
+      .orderBy(asc(fiscalDelivery.sequence)),
+    status: row.aeatStatus,
+    response: row.aeatResponse,
+  };
+}
+
+export async function fiscalUbl(deps: FiscalDeps, p: Principal, id: string) {
+  requirePermission(p, "financialReports");
+  const [row] = await deps.db.select().from(fiscalInvoice).where(eq(fiscalInvoice.id, id));
+  if (!row) throw new DomainError("not_found", "Invoice not found");
+  if (row.aeatStatus === "cancelled")
+    throw new DomainError("invalid_state", "Cancelled registration");
+  if (!row.recipient)
+    throw new DomainError("invalid_state", "A business invoice requires recipient details");
+  const [invoice] = await present(deps.db, [row]);
+  if (!invoice) throw new DomainError("not_found", "Invoice not found");
+  const [original] = row.correctsId
+    ? await deps.db
+        .select({ date: fiscalInvoice.issueDate })
+        .from(fiscalInvoice)
+        .where(eq(fiscalInvoice.id, row.correctsId))
+    : [];
+  const document = ublDocument(invoice, original?.date);
+  if (localConfig())
+    await deps.db.transaction((tx) =>
+      journal(tx, "invoice-export", deps.now(), undefined, p.userId, id + " UBL"),
+    );
+  return document;
+}
+
+export async function fiscalActionRequest(
+  deps: FiscalDeps,
+  p: Principal,
+  id: string,
+  input: {
+    operation: "correct" | "cancel";
+    requestId: string;
+    reason: string;
+    number: string;
+    description?: string;
+  },
+) {
+  requirePermission(p, "manageSettings");
+  requirePermission(p, "financialReports");
+  const cfg = deliveryConfig();
+  if (!cfg) throw new DomainError("invalid_state", "Submission is disabled");
+  return deps.db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('fiscal-chain',0))`);
+    const [row] = await tx
+      .select()
+      .from(fiscalInvoice)
+      .where(eq(fiscalInvoice.id, id))
+      .for("update");
+    if (!row) throw new DomainError("not_found", "Invoice not found");
+    if (row.fullNumber !== input.number || row.issuerTaxId !== cfg.issuer)
+      throw new DomainError("invalid_state", "Wrong invoice or issuer");
+    const [saved] = await tx
+      .select()
+      .from(fiscalAction)
+      .where(eq(fiscalAction.requestId, input.requestId));
+    if (saved) {
+      if (
+        saved.invoiceId !== id ||
+        saved.operation !== input.operation ||
+        saved.reason !== input.reason ||
+        saved.actorId !== p.userId ||
+        saved.description !== (input.description ?? null)
+      )
+        throw new DomainError("invalid_state", "Request ID already in use");
+      return { sequence: saved.sequence, hash: saved.hash };
+    }
+    const [last] = await tx
+      .select()
+      .from(fiscalDelivery)
+      .where(eq(fiscalDelivery.invoiceId, id))
+      .orderBy(sql`${fiscalDelivery.sequence} desc`)
+      .limit(1);
+    if (!last?.finishedAt || last.environment !== cfg.mode)
+      throw new DomainError("invalid_state", "Missing or pending delivery");
+    const [prior] = await tx
+      .select()
+      .from(fiscalAction)
+      .where(eq(fiscalAction.sequence, last.sequence));
+    const cancel = input.operation === "cancel";
+    const retry = prior?.operation === "cancel" && row.aeatStatus === "rejected";
+    if (
+      cancel
+        ? row.aeatStatus !== "accepted" && !retry
+        : prior?.operation === "cancel" ||
+          !["review", "rejected"].includes(row.aeatStatus) ||
+          !input.description
+    )
+      throw new DomainError("invalid_state", "Unsupported fiscal transition");
+    if (last.response?.includes("RegistroDuplicado"))
+      throw new DomainError("invalid_state", "Reconcile duplicate first");
+    const [chain] = await tx.select().from(fiscalChain).where(eq(fiscalChain.id, 1)).for("update");
+    if (!chain?.lastInvoiceId || !chain.lastHash)
+      throw new DomainError("invalid_state", "Missing chain");
+    const [previous] = await tx
+      .select({ number: fiscalInvoice.fullNumber, issueDate: fiscalInvoice.issueDate })
+      .from(fiscalInvoice)
+      .where(eq(fiscalInvoice.id, chain.lastInvoiceId));
+    if (!previous) throw new DomainError("invalid_state", "Missing previous invoice");
+    const sequence = chain.records + 1;
+    const fields = {
+      issuerTaxId: row.issuerTaxId,
+      issuerName: row.issuerName,
+      number: row.fullNumber,
+      issueDate: row.issueDate,
+      kind: row.kind,
+      totalCents: row.totalCents,
+      taxCents: row.taxCents,
+      previousHash: chain.lastHash,
+      timestamp: recordTimestamp(
+        deps.now(),
+        row.taxRegime === "igic" ? "Atlantic/Canary" : "Europe/Madrid",
+      ),
+      previous,
+      software: cfg.software,
+    };
+    const [corrects] = row.correctsId
+      ? await tx
+          .select({ number: fiscalInvoice.fullNumber, issueDate: fiscalInvoice.issueDate })
+          .from(fiscalInvoice)
+          .where(eq(fiscalInvoice.id, row.correctsId))
+      : [];
+    const hash = cancel ? cancellationHash(fields) : recordHash(fields);
+    const payload = cancel
+      ? cancellationPayload(fields, retry)
+      : registrationPayload({
+          ...fields,
+          description: input.description ?? "",
+          correction: row.aeatStatus === "rejected" ? "S" : "N",
+          recipient: row.recipient,
+          taxRegime: row.taxRegime,
+          breakdown: row.breakdown,
+          corrects: corrects ?? null,
+        });
+    await tx.insert(fiscalDelivery).values({ invoiceId: id, sequence, environment: cfg.mode });
+    await tx.insert(fiscalAction).values({
+      sequence,
+      invoiceId: id,
+      requestId: input.requestId,
+      reason: input.reason,
+      description: input.description ?? null,
+      actorId: p.userId,
+      operation: input.operation,
+      stamp: fields.timestamp,
+      previousHash: chain.lastHash,
+      hash,
+      payload,
+    });
+    await tx
+      .update(fiscalChain)
+      .set({ records: sequence, lastInvoiceId: id, lastHash: hash })
+      .where(eq(fiscalChain.id, 1));
+    await tx
+      .update(fiscalInvoice)
+      .set({ aeatStatus: "pending", aeatResponse: null })
+      .where(eq(fiscalInvoice.id, id));
+    return { sequence, hash };
+  });
+}
+
+export async function exportJournal(deps: FiscalDeps, p: Principal, after: number) {
+  requirePermission(p, "financialReports");
+  requirePermission(p, "manageSettings");
+  return deps.db.transaction(async (tx) => {
+    const rows = await tx
+      .select({
+        position: fiscalJournal.position,
+        event: fiscalJournal.event,
+        hash: fiscalJournal.hash,
+        previousHash: fiscalJournal.previousHash,
+        document: fiscalJournal.document,
+        invoiceId: fiscalJournal.invoiceId,
+      })
+      .from(fiscalJournal)
+      .where(sql`${fiscalJournal.position}>${after}`)
+      .orderBy(asc(fiscalJournal.position))
+      .limit(101);
+    if (after === 0) await journal(tx, "export", deps.now(), undefined, p.userId);
+    return { events: rows.slice(0, 100), next: rows.length > 100 ? rows[99]?.position : null };
+  });
 }

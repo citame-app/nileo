@@ -262,6 +262,8 @@ pub struct FiscalInvoice {
     pub tax_cents: i64,
     pub hash: String,
     pub qr_url: String,
+    #[serde(default)]
+    pub aeat_status: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

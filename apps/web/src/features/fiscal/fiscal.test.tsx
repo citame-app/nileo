@@ -119,7 +119,7 @@ test("the owner switches invoicing on only with a valid issuer", async () => {
   expect(save.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText("NIF"), { target: { value: "12345678-z" } });
   expect(save.disabled).toBe(false);
-  expect(screen.getByText(/está desactivado hasta instalar el certificado/)).toBeTruthy();
+  expect(screen.getByText(/Elegir el entorno del QR no activa el envío/)).toBeTruthy();
   fireEvent.click(save);
   await waitFor(() => expect(requests.some((r) => r.method === "PUT")).toBe(true));
   expect(requests.find((r) => r.method === "PUT")?.body).toMatchObject({
@@ -176,7 +176,7 @@ test("nothing shows while invoicing is off", async () => {
   await waitFor(() => expect(container.querySelector("section")).toBeNull());
 });
 
-test("the printed invoice carries the VERI*FACTU QR, tax breakdown and fingerprint", () => {
+test("a test QR never claims AEAT verification", () => {
   const t = (key: string, vars?: Record<string, unknown>) =>
     vars ? `${key} ${JSON.stringify(vars)}` : key;
   const html = printableInvoice(
@@ -186,7 +186,25 @@ test("the printed invoice carries the VERI*FACTU QR, tax breakdown and fingerpri
     "es-ES",
     t as never,
   );
-  expect(html.textContent).toContain("VERI*FACTU");
+  expect(html.textContent).not.toContain("VERI*FACTU");
+  expect(html.textContent).toContain("fiscal.testQr");
+  for (const aeatStatus of ["not_sent", "pending", "rejected", "accepted"] as const) {
+    const page = printableInvoice(
+      document,
+      {
+        ...simplified,
+        kind: "F3",
+        corrects: simplified.number,
+        aeatStatus,
+        qrUrl: simplified.qrUrl.replace("prewww2.aeat.es", "www2.agenciatributaria.gob.es"),
+      },
+      "data:image/png;base64,AAAA",
+      "es-ES",
+      t as never,
+    );
+    expect(page.textContent).toContain("fiscal.replaces");
+    expect(page.textContent?.includes("VERI*FACTU")).toBe(aeatStatus === "accepted");
+  }
   expect(html.textContent).toContain("NIF 12345678Z");
   expect(html.textContent).toContain("T2026-000001");
   expect(html.textContent).toContain("A".repeat(64));
