@@ -31,6 +31,7 @@ import { marketingEs } from "./marketing";
 import { messagesEsES } from "./messages";
 import { notificationsEsES } from "./notifications";
 import { operationsEsES } from "./operations";
+import { paymentHooksEsES } from "./payment-hooks";
 import { passesEsES } from "./passes";
 import { portfolioEsES } from "./portfolio";
 import { posEs } from "./pos";
@@ -381,6 +382,7 @@ export const esES: Record<MessageKey, string> = {
   ...commerceEsES,
   ...notificationsEsES,
   ...operationsEsES,
+  ...paymentHooksEsES,
   ...accountSecurityEsES,
   ...uxRefreshEsES,
 };

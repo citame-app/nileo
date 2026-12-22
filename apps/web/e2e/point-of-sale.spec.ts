@@ -75,7 +75,7 @@ for (const scheme of ["light", "dark"] as const) {
       await receipt
         .getByRole("radio", { name: "Card — already collected externally", exact: true })
         .check({ force: true });
-      await receipt.getByRole("button", { name: "Record payment", exact: true }).click();
+      await receipt.getByRole("button", { name: /^Charge / }).click();
       await expect(receipt.getByRole("status").filter({ hasText: /^Paid$/ })).toBeVisible();
       await expectNoSeriousA11yViolations(page, `POS receipt ${scheme}`);
       await closeReceipt(page);

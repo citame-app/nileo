@@ -43,6 +43,8 @@ export const counterPaymentMethodSchema = z.object({
   kind: counterMethodKindSchema,
   enabled: z.boolean(),
   position: z.number().int().min(0).max(1000),
+  /** Choosing it sends the amount to a connected terminal or cash machine. */
+  terminal: z.boolean().optional(),
 });
 export type CounterPaymentMethod = z.infer<typeof counterPaymentMethodSchema>;
 export const counterPaymentMethodListSchema = z.object({
@@ -363,9 +365,19 @@ export const checkoutLineSchema = z.object({
   taxBasisPoints: z.number().int(),
   passPeriodId: idSchema.nullable().optional(),
   discountCents: z.number().int().nonnegative().max(2_147_483_647).optional(),
+  /** Added at the counter to an appointment's booked services. */
+  extra: z.boolean().optional(),
   /** Professional credited with the line; null or absent means the receipt's seller. */
   staffId: idSchema.nullable().optional(),
 });
+/** Replaces an unpaid appointment receipt: the booked services stay, the rest is what is sent. */
+export const reviseCheckoutSchema = z.strictObject({
+  lines: z.array(checkoutLineInputSchema).max(100),
+  discountCents: moneyCentsSchema,
+  tipCents: moneyCentsSchema,
+  idempotencyKey: idempotencyKeySchema,
+});
+export type ReviseCheckout = z.infer<typeof reviseCheckoutSchema>;
 export const checkoutPricesSchema = z
   .object({
     version: z.number().int().positive(),
@@ -420,6 +432,8 @@ export const checkoutSchema = z.object({
   // Gross may exceed the payable limit when a valid discount reduces the total.
   subtotalCents: z.number().int().nonnegative().max(2_147_483_647),
   discountCents: z.number().int().nonnegative().max(2_147_483_647),
+  /** The discount the operator asked for, without membership discounts. */
+  manualDiscountCents: moneyCentsSchema.optional(),
   tipCents: moneyCentsSchema,
   taxCents: moneyCentsSchema,
   totalCents: moneyCentsSchema,

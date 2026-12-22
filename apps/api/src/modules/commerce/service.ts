@@ -8,6 +8,7 @@ import {
   needsFinalPrice,
   permissionsFor,
   type RefundRequest,
+  type ReviseCheckout,
   type StartPaymentInput,
 } from "@sob/contracts";
 import {
@@ -25,6 +26,7 @@ import {
   type Database,
   salonSettings,
   staffProfile,
+  terminalCharge,
   user,
 } from "@sob/db";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
@@ -92,7 +94,7 @@ import { allocateDiscount, completedRefundStatus, recordedPaymentStatuses } from
 
 type Connection = Database | Tx;
 const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
-const idemHash = ({ idempotencyKey: _, ...body }: Record<string, unknown>) => hash(body);
+export const idemHash = ({ idempotencyKey: _, ...body }: Record<string, unknown>) => hash(body);
 export function requireOperator(principal: Principal, refundAccess = false) {
   requirePermission(principal, refundAccess ? "refunds" : "commerce");
 }
@@ -234,6 +236,7 @@ async function snapshot(
     pricingVersion: row.pricingVersion,
     subtotalCents: row.subtotalCents,
     discountCents: row.discountCents,
+    manualDiscountCents: row.manualDiscountCents,
     tipCents: row.tipCents,
     taxCents: row.taxCents,
     totalCents: row.totalCents,
@@ -268,6 +271,7 @@ async function snapshot(
       taxBasisPoints: line.taxBasisPoints,
       passPeriodId: line.passPeriodId,
       discountCents: line.discountCents,
+      extra: line.extra,
       staffId: line.staffId ?? row.staffId,
     })),
     payments: payments.map((payment) => ({
@@ -426,37 +430,83 @@ export async function refreshAppointmentCheckout(tx: Tx, appointmentId: string, 
   for (const row of rows) await refreshStatus(tx, row.id, now);
 }
 export async function voidCheckout(db: Database, id: string, principal: Principal) {
+  return db.transaction((tx) => voidCheckoutInTransaction(tx, id, principal));
+}
+async function voidCheckoutInTransaction(tx: Tx, id: string, principal: Principal) {
+  const row = await saleRow(tx, id, principal, true);
+  if (row.status === "void") return snapshot(tx, row);
+  await assertNoTerminalCharge(tx, id);
+  if (row.appointmentId && (await protectionView(tx, row.appointmentId)))
+    throw new DomainError("invalid_state", "Cancel the appointment to release its deposit hold");
+  const payments = await tx
+    .select()
+    .from(checkoutPayment)
+    .where(eq(checkoutPayment.checkoutId, id));
+  if (row.status !== "open" || row.fulfilledAt || payments.some((p) => p.status !== "failed"))
+    throw new DomainError(
+      "invalid_state",
+      "Only unpaid checkouts without unresolved payment attempts can be voided",
+    );
+  await releaseCheckoutInventory(tx, id);
+  await voidCheckoutGifts(tx, id);
+  await voidCheckoutPasses(tx, id, principal.userId);
+  await releaseCheckoutReward(tx, id);
+  const [updated] = await tx
+    .update(checkout)
+    .set({ status: "void" })
+    .where(eq(checkout.id, id))
+    .returning();
+  if (!updated) throw new Error("Checkout void failed");
+  await recordAudit(tx, {
+    actorUserId: principal.userId,
+    action: "commerce.checkout_voided",
+    entity: "checkout",
+    entityId: id,
+  });
+  return snapshot(tx, updated);
+}
+/**
+ * Changes what an unpaid appointment receipt charges: extra lines, discount and tip. The receipt
+ * is replaced in one transaction, so stock reservations and taxes come from the same code as a
+ * new one. Prices already agreed for the booked services are kept.
+ */
+export async function reviseCheckout(
+  db: Database,
+  id: string,
+  input: ReviseCheckout,
+  principal: Principal,
+) {
+  requireOperator(principal);
   return db.transaction(async (tx) => {
     const row = await saleRow(tx, id, principal, true);
-    if (row.status === "void") return snapshot(tx, row);
-    if (row.appointmentId && (await protectionView(tx, row.appointmentId)))
-      throw new DomainError("invalid_state", "Cancel the appointment to release its deposit hold");
-    const payments = await tx
-      .select()
-      .from(checkoutPayment)
-      .where(eq(checkoutPayment.checkoutId, id));
-    if (row.status !== "open" || row.fulfilledAt || payments.some((p) => p.status !== "failed"))
+    if (!row.appointmentId)
+      throw new DomainError("invalid_state", "Only appointment receipts can be revised");
+    const view = await snapshot(tx, row);
+    if (row.status !== "void" && (view.externalBalance || view.reward))
+      throw new DomainError("invalid_state", "This receipt cannot be revised");
+    if (row.status !== "void") await voidCheckoutInTransaction(tx, id, principal);
+    const agreed = view.lines.filter(
+      (line) => line.kind === "service" && !line.extra && !line.pricePending,
+    );
+    const revised = await createCheckoutInTransaction(
+      tx,
+      { ...input, appointmentId: row.appointmentId, currency: "EUR" },
+      principal,
+      {
+        // A repeated request finds its receipt by key; a stale one must not replace a newer one.
+        replayOnly: row.status === "void",
+        agreedPrices: agreed.map((line) => ({
+          serviceId: line.serviceId ?? "",
+          unitAmountCents: line.unitAmountCents,
+        })),
+      },
+    );
+    if (input.discountCents > 0 && revised.lines.some((line) => line.pricePending))
       throw new DomainError(
-        "invalid_state",
-        "Only unpaid checkouts without unresolved payment attempts can be voided",
+        "validation_error",
+        "Set the final service amounts before applying a manual discount",
       );
-    await releaseCheckoutInventory(tx, id);
-    await voidCheckoutGifts(tx, id);
-    await voidCheckoutPasses(tx, id, principal.userId);
-    await releaseCheckoutReward(tx, id);
-    const [updated] = await tx
-      .update(checkout)
-      .set({ status: "void" })
-      .where(eq(checkout.id, id))
-      .returning();
-    if (!updated) throw new Error("Checkout void failed");
-    await recordAudit(tx, {
-      actorUserId: principal.userId,
-      action: "commerce.checkout_voided",
-      entity: "checkout",
-      entityId: id,
-    });
-    return snapshot(tx, updated);
+    return revised;
   });
 }
 export async function createCheckout(
@@ -533,7 +583,13 @@ export async function createCheckoutInTransaction(
   tx: Tx,
   input: CreateCheckoutInput,
   principal: Principal,
-  options: { giftPurchase?: { priceCents: number }; now?: Date } = {},
+  options: {
+    giftPurchase?: { priceCents: number };
+    now?: Date;
+    replayOnly?: boolean;
+    /** Final prices of booked services with an open price, from the receipt being replaced. */
+    agreedPrices?: { serviceId: string; unitAmountCents: number }[];
+  } = {},
 ) {
   const giftPurchase =
     options.giftPurchase !== undefined &&
@@ -584,6 +640,8 @@ export async function createCheckoutInTransaction(
     checkReplay(existing, requestHash);
     return snapshot(tx, existing, options.now);
   }
+  if (options.replayOnly)
+    throw new DomainError("invalid_state", "The receipt was already replaced; reload it");
   let clientId = input.clientId ?? null;
   let staffId = input.staffId ?? (principal.role === "staff" ? principal.staffId : null);
   if (
@@ -624,6 +682,7 @@ export async function createCheckoutInTransaction(
     pricePending?: boolean;
     minimumUnitAmountCents?: number;
     taxBasisPoints: number;
+    extra?: boolean;
     discountCents?: number;
     taxCents?: number;
   }[] = [];
@@ -696,25 +755,39 @@ export async function createCheckoutInTransaction(
         tx,
         booked.map((s) => s.serviceId),
       );
+      const agreed = [...(options.agreedPrices ?? [])];
+      const agreedPrice = (serviceId: string | null) => {
+        const index = agreed.findIndex((price) => price.serviceId === serviceId);
+        return index < 0 ? undefined : agreed.splice(index, 1)[0]?.unitAmountCents;
+      };
       lines.push(
-        ...booked.map((s) => ({
-          kind: "service",
-          staffId: booking.staffId,
-          serviceId: s.serviceId,
-          description: s.name,
-          quantity: 1,
-          unitAmountCents: s.reviewedPriceCents ?? s.priceCents,
-          pricePending: s.reviewedPriceCents === null && needsFinalPrice(s.priceType),
-          minimumUnitAmountCents: s.priceType === "from" ? s.priceCents : 0,
-          taxBasisPoints: rates.of(s.serviceId),
-        })),
+        ...booked.map((s) => {
+          const open = s.reviewedPriceCents === null && needsFinalPrice(s.priceType);
+          const final = open ? agreedPrice(s.serviceId) : undefined;
+          return {
+            kind: "service",
+            staffId: booking.staffId,
+            serviceId: s.serviceId,
+            description: s.name,
+            quantity: 1,
+            unitAmountCents: final ?? s.reviewedPriceCents ?? s.priceCents,
+            pricePending: open && final === undefined,
+            minimumUnitAmountCents: s.priceType === "from" ? s.priceCents : 0,
+            taxBasisPoints: rates.of(s.serviceId),
+          };
+        }),
       );
       const travel = travelFeeLine(booking, rates.fallback);
       if (travel) lines.push({ ...travel, staffId: booking.staffId });
     }
   }
+  const bookedLines = lines.length;
   const products = await loadCheckoutProducts(tx, input.lines);
-  const services = await checkoutServices(tx, input);
+  const services = await checkoutServices(
+    tx,
+    input,
+    lines.flatMap((line) => (line.kind === "service" && line.serviceId ? [line.serviceId] : [])),
+  );
   const serviceRates = await serviceTaxRates(tx, [...services.keys()]);
   if (clientId && !input.appointmentId) {
     const root = await lockClientRoot(tx, clientId);
@@ -849,6 +922,7 @@ export async function createCheckoutInTransaction(
       staffId,
       subtotalCents,
       discountCents,
+      manualDiscountCents: Math.min(reviewedDiscount, subtotalCents),
       tipCents: input.tipCents,
       taxCents,
       totalCents,
@@ -861,7 +935,13 @@ export async function createCheckoutInTransaction(
   if (!row) throw new Error("Checkout insert failed");
   const insertedLines = await tx
     .insert(checkoutLine)
-    .values(lines.map((line) => ({ ...line, checkoutId: row.id })))
+    .values(
+      lines.map((line, index) => ({
+        ...line,
+        extra: Boolean(input.appointmentId) && index >= bookedLines,
+        checkoutId: row.id,
+      })),
+    )
     .returning();
   await reserveCheckoutProducts(tx, row.id, insertedLines);
   if (totalCents === 0 && !lines.some((l) => l.pricePending))
@@ -878,6 +958,21 @@ export async function createCheckoutInTransaction(
     },
   });
   return snapshot(tx, row, options.now);
+}
+/** The amount is already on a terminal: nothing else may touch the receipt until it answers. */
+async function assertNoTerminalCharge(tx: Tx, checkoutId: string) {
+  const [waiting] = await tx
+    .select({ id: terminalCharge.id })
+    .from(terminalCharge)
+    .where(
+      and(
+        eq(terminalCharge.checkoutId, checkoutId),
+        eq(terminalCharge.status, "waiting"),
+        sql`${terminalCharge.expiresAt} > now()`,
+      ),
+    );
+  if (waiting)
+    throw new DomainError("invalid_state", "Wait for the terminal or cancel its charge first");
 }
 async function lockCashRegister(tx: Tx) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('sob.cash-session', 0))`);
@@ -1003,6 +1098,7 @@ export async function startPaymentInTransaction(
   let payment = previous;
   if (previous) checkReplay(previous, requestHash);
   else {
+    await assertNoTerminalCharge(tx, id);
     const view = await snapshot(tx, sale);
     if (
       view.externalBalance &&

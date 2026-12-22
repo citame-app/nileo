@@ -126,6 +126,10 @@ export interface AppDeps {
   chainFetch?: (url: string, init?: RequestInit) => Promise<Response>;
   /** Host name resolution used to keep chain reads on public addresses. */
   chainLookup?: (host: string) => Promise<string[]>;
+  /** Requests to payment hooks and connected terminals. */
+  hookFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** Host name resolution used to keep those requests on public addresses. */
+  hookLookup?: (host: string) => Promise<string[]>;
   emailFetch?: typeof fetch;
   smsFetch?: typeof fetch;
   /** Disables manual provider tests in an isolated local instance. */

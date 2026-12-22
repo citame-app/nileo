@@ -23,6 +23,7 @@ const view = (row: Row): CounterPaymentMethod => ({
   kind: row.kind,
   enabled: row.enabled,
   position: row.position,
+  terminal: row.terminalUrl !== null,
 });
 
 /** Same rows as migration 0160; restored if a reset removed them. */

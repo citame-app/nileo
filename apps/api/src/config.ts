@@ -107,6 +107,9 @@ const envSchema = z.object({
   ADDON_REBATE_PASSWORD: z.string().optional(),
   ADDON_ENVIRONMENT: z.enum(["test", "live"]).default("test"),
 
+  /** Lets payment hooks and terminals use http and addresses of the salon's own network. */
+  PAYMENT_HOOKS_ALLOW_PRIVATE: z.stringbool().default(false),
+
   /** Runs the notification worker inside the API process (see also `bun run worker`). */
   NOTIFY_WORKER_ENABLED: z.stringbool().default(false),
   NOTIFY_EXTERNAL_WORKER_ENABLED: z.stringbool().default(false),
@@ -228,6 +231,7 @@ export interface MaintenanceConfig {
 
 export interface AppConfig {
   syncReplicaGeneration: string;
+  paymentHooksAllowPrivate: boolean;
   payments: PaymentProvidersConfig & {
     bizumEnabled: boolean;
     recurringEnabled: boolean;
@@ -440,6 +444,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
   for (const provider of ["redsys", "stripe", "addon"] as const) buildGateway(provider, providers);
   return {
     syncReplicaGeneration: e.SYNC_REPLICA_GENERATION,
+    paymentHooksAllowPrivate: e.PAYMENT_HOOKS_ALLOW_PRIVATE,
     payments: {
       ...providers,
       bizumEnabled: e.REDSYS_BIZUM_ENABLED && e.PAYMENT_PROVIDER === "redsys",

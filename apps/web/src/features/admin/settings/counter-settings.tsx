@@ -12,6 +12,7 @@ import { useI18n } from "~/i18n/react";
 import { adminSettingsQuery } from "~/lib/admin-queries";
 import { api } from "~/lib/api/instance";
 import { paymentMethodName } from "../commerce/payment-method";
+import { PaymentHooks, TerminalConnection } from "./payment-hooks";
 
 const methodsKey = ["commerce", "counter-methods"] as const;
 
@@ -28,6 +29,7 @@ export function CounterSettings() {
     <div className="max-w-2xl space-y-10">
       <TipsAndFooter />
       <CounterMethods />
+      <PaymentHooks />
     </div>
   );
 }
@@ -253,6 +255,7 @@ function MethodRow({ method, onChanged }: { method: CounterPaymentMethod; onChan
         <span>{t("settings.counter.enabled")}</span>
       </label>
       {update.isError && <p className="text-sm text-danger-fg">{t("settings.counter.error")}</p>}
+      {method.enabled && <TerminalConnection method={method} onChanged={onChanged} />}
     </li>
   );
 }

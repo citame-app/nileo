@@ -682,6 +682,7 @@ function DrawerBody({
                 mode="admin"
                 role={billingRole}
                 primary
+                clientDiscount={!appointment.externalBalance}
               />
             )}
             {onRebook && !readOnly && (

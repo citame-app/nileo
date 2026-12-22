@@ -13,6 +13,7 @@ export function AppointmentCheckout({
   role,
   disabled,
   primary = false,
+  clientDiscount = false,
 }: {
   appointmentId: string;
   mode: CommerceMode;
@@ -20,6 +21,8 @@ export function AppointmentCheckout({
   disabled?: boolean;
   /** The drawer's main call to action: a primary "Charge" button. */
   primary?: boolean;
+  /** Applies the client's own discount, as the point of sale does. */
+  clientDiscount?: boolean;
 }) {
   const { t } = useI18n();
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
@@ -32,6 +35,7 @@ export function AppointmentCheckout({
           currency: "EUR",
           lines: [],
           discountCents: 0,
+          ...(clientDiscount ? { useClientDiscount: true } : {}),
           tipCents: 0,
           idempotencyKey: requestKey,
         },
@@ -67,7 +71,15 @@ export function AppointmentCheckout({
         title={t("commerce.receipt")}
         size="lg"
       >
-        {selected && <CheckoutPanel id={selected} mode={mode} role={role} />}
+        {selected && (
+          <CheckoutPanel
+            key={selected}
+            id={selected}
+            mode={mode}
+            role={role}
+            onReplaced={setSelected}
+          />
+        )}
       </Sheet>
     </>
   );

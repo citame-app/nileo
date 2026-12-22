@@ -25,6 +25,7 @@ import {
   reconcileRefundSchema,
   refundRequestSchema,
   settlementImportSchema,
+  reviseCheckoutSchema,
   startPaymentSchema,
   updateCounterPaymentMethodSchema,
   visitPaymentInputSchema,
@@ -60,6 +61,7 @@ import {
 import { reassignCheckoutLines } from "./attribution";
 import { checkoutCatalogPrice } from "./catalog";
 import { createCounterMethod, listCounterMethods, updateCounterMethod } from "./counter-methods";
+import { paymentHookRoutes } from "./hook-routes";
 import { bizumAvailable, checkoutBankTenders, gatewayFor, gatewaysFor } from "./hosted-tenders";
 import { payoutTransactions, providerPayouts, reconcileSettlement } from "./payouts";
 import { finalizeCheckoutPrices } from "./prices";
@@ -78,6 +80,7 @@ import {
   openCashSession,
   receiveBankNotification,
   reconcilePayment,
+  reviseCheckout,
   reconcileRefund,
   reopenCashSession,
   requireOperator,
@@ -85,6 +88,7 @@ import {
   startPayment,
   voidCheckout,
 } from "./service";
+import { receiveTerminalOutcome } from "./terminal";
 import { unpaidAppointments } from "./unpaid";
 import { collectVisitPayment, prepareVisitCheckouts } from "./visit-checkouts";
 
@@ -130,6 +134,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
   };
   return new Hono<AppEnv>()
     .use("*", operator)
+    .route("/", paymentHookRoutes(deps))
     .route("/checkouts", checkoutRewardRoutes(deps))
     .route("/checkouts", hostedContinuation(deps, gateway))
     .get("/catalog-price", async (c) => {
@@ -371,6 +376,16 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
     .post("/checkouts/:id/void", async (c) =>
       c.json(await voidCheckout(deps.db, checkoutId(c.req.param("id")), c.get("principal"))),
     )
+    .post("/checkouts/:id/revise", async (c) => {
+      const principal = c.get("principal");
+      const receipt = await reviseCheckout(
+        deps.db,
+        checkoutId(c.req.param("id")),
+        parseOrThrow(reviseCheckoutSchema, await readJson(c)),
+        principal,
+      );
+      return c.json(withActions(receipt, principal), 201);
+    })
     .put("/checkouts/:id/attribution", async (c) => {
       const principal = c.get("principal");
       const receipt = await reassignCheckoutLines(
@@ -641,7 +656,16 @@ export function commerceClientRoutes(deps: AppDeps) {
  */
 export function paymentNotificationRoutes(deps: AppDeps) {
   const gateways = gatewaysFor(deps);
-  return new Hono().post("/:provider/notify", async (c) => {
+  const callbacks = new Hono().post("/terminal/:id", async (c) => {
+    await receiveTerminalOutcome(
+      deps,
+      checkoutId(c.req.param("id")),
+      await c.req.text(),
+      c.req.header("x-nileo-signature"),
+    );
+    return c.json({ received: true });
+  });
+  return callbacks.post("/:provider/notify", async (c) => {
     const provider = c.req.param("provider");
     const gateway = isPaymentProvider(provider) ? gateways.get(provider) : null;
     if (!gateway)

@@ -63,10 +63,18 @@ export const counterPaymentMethod = pgTable(
     kind: text().$type<"cash" | "card" | "other">().notNull(),
     enabled: boolean().notNull().default(true),
     position: integer().notNull().default(0),
+    /** Card terminal or cash machine that receives the amount when the method is chosen. */
+    terminalUrl: text(),
+    /** Its signing secret, sealed. */
+    terminalSecret: text(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    check(
+      "counter_payment_method_terminal_valid",
+      sql`(${t.terminalUrl} is null) = (${t.terminalSecret} is null) and (${t.terminalUrl} is null or length(${t.terminalUrl}) between 1 and 2000)`,
+    ),
     unique("counter_payment_method_builtin_unique").on(t.builtin),
     check(
       "counter_payment_method_builtin_valid",
@@ -92,6 +100,8 @@ export const checkout = pgTable(
     pricingVersion: integer().notNull().default(1),
     subtotalCents: integer().notNull(),
     discountCents: integer().notNull().default(0),
+    /** Discount the operator asked for, before membership discounts. */
+    manualDiscountCents: integer().notNull().default(0),
     tipCents: integer().notNull().default(0),
     taxCents: integer().notNull().default(0),
     totalCents: integer().notNull(),
@@ -155,6 +165,8 @@ export const checkoutLine = pgTable(
     discountCents: integer().notNull().default(0),
     taxCents: integer().notNull().default(0),
     taxBasisPoints: integer().notNull().default(0),
+    /** Added at the counter to an appointment's booked services. */
+    extra: boolean().notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [

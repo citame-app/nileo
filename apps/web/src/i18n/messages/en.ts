@@ -30,6 +30,7 @@ import { marketingEn } from "./marketing";
 import { messagesEn } from "./messages";
 import { notificationsEn } from "./notifications";
 import { operationsEn } from "./operations";
+import { paymentHooksEn } from "./payment-hooks";
 import { passesEn } from "./passes";
 import { portfolioEn } from "./portfolio";
 import { posEn } from "./pos";
@@ -370,6 +371,7 @@ export const en = {
   ...commerceEn,
   ...notificationsEn,
   ...operationsEn,
+  ...paymentHooksEn,
   ...accountSecurityEn,
   ...uxRefreshEn,
 } as const;

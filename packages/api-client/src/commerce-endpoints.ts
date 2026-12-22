@@ -6,6 +6,7 @@ import {
   type CheckoutPrices,
   type CreateCheckoutInput,
   type CreateCounterPaymentMethod,
+  type CreatePaymentHook,
   cancellationFeeListSchema,
   cancellationFeeSchema,
   cashDrawersSchema,
@@ -16,6 +17,8 @@ import {
   checkoutSchema,
   counterPaymentMethodListSchema,
   counterPaymentMethodSchema,
+  currentTerminalChargeSchema,
+  hookTestResultSchema,
   hostedPaymentFormSchema,
   type ImportedPriceReview,
   type ImportedSettlement,
@@ -25,13 +28,21 @@ import {
   importedUnpaidReviewResponseSchema,
   paymentCapabilitiesSchema,
   payoutTransactionsSchema,
+  paymentHookListSchema,
+  paymentHookSchema,
   providerPayoutsSchema,
   receiptEmailRecipientSchema,
   receiptEmailResultSchema,
+  type ReviseCheckout,
   type StartPaymentInput,
+  type StartTerminalCharge,
   settlementReconciliationSchema,
   startedPaymentSchema,
+  terminalChargeSchema,
+  terminalConnectionSchema,
   type UpdateCounterPaymentMethod,
+  type UpdatePaymentHook,
+  type UpdateTerminalConnection,
   unpaidAppointmentsSchema,
   type VisitPaymentInput,
   visitCheckoutSchema,
@@ -181,6 +192,61 @@ export function commerceEndpoints(client: ApiClient) {
       client.post("/admin/commerce/counter-methods", input, counterPaymentMethodSchema),
     updateCounterMethod: (id: string, input: UpdateCounterPaymentMethod) =>
       client.patch(`/admin/commerce/counter-methods/${id}`, input, counterPaymentMethodSchema),
+    revise: (id: string, input: ReviseCheckout) =>
+      client.post(`/admin/commerce/checkouts/${id}/revise`, input, checkoutSchema),
+    terminal: (methodId: string) =>
+      client.get(`/admin/commerce/counter-methods/${methodId}/terminal`, terminalConnectionSchema, {
+        cache: "no-store",
+      }),
+    connectTerminal: (methodId: string, input: UpdateTerminalConnection) =>
+      client.put(
+        `/admin/commerce/counter-methods/${methodId}/terminal`,
+        input,
+        terminalConnectionSchema,
+      ),
+    disconnectTerminal: (methodId: string) =>
+      client.delete(`/admin/commerce/counter-methods/${methodId}/terminal`, terminalConnectionSchema),
+    testTerminal: (methodId: string) =>
+      client.post(
+        `/admin/commerce/counter-methods/${methodId}/terminal/test`,
+        {},
+        hookTestResultSchema,
+      ),
+    /** Sends the amount to the method's terminal; the answer arrives in `terminalCharge`. */
+    chargeTerminal: (checkoutId: string, input: StartTerminalCharge) =>
+      client.post(
+        `/admin/commerce/checkouts/${checkoutId}/terminal-charges`,
+        input,
+        terminalChargeSchema,
+      ),
+    /** The attempt in course or the last one, when it still matters. */
+    terminalCharge: (checkoutId: string, signal?: AbortSignal) =>
+      client.get(
+        `/admin/commerce/checkouts/${checkoutId}/terminal-charges/current`,
+        currentTerminalChargeSchema,
+        { signal, cache: "no-store" },
+      ),
+    cancelTerminalCharge: (id: string) =>
+      client.post(`/admin/commerce/terminal-charges/${id}/cancel`, {}, terminalChargeSchema),
+    /** A collected amount the receipt could not take: record it now, or mark it reviewed. */
+    settleTerminalCharge: (id: string, action: "record" | "resolve") =>
+      client.post(`/admin/commerce/terminal-charges/${id}/${action}`, {}, terminalChargeSchema),
+    paymentHooks: () =>
+      client.get("/admin/commerce/payment-hooks", paymentHookListSchema, { cache: "no-store" }),
+    createPaymentHook: (input: CreatePaymentHook) =>
+      client.post("/admin/commerce/payment-hooks", input, paymentHookSchema),
+    updatePaymentHook: (id: string, input: UpdatePaymentHook) =>
+      client.patch(`/admin/commerce/payment-hooks/${id}`, input, paymentHookSchema),
+    deletePaymentHook: (id: string) =>
+      client.delete(`/admin/commerce/payment-hooks/${id}`, z.object({ ok: z.literal(true) })),
+    testPaymentHook: (id: string) =>
+      client.post(`/admin/commerce/payment-hooks/${id}/test`, {}, hookTestResultSchema),
+    retryPaymentHook: (id: string, deliveryId: string) =>
+      client.post(
+        `/admin/commerce/payment-hooks/${id}/deliveries/${deliveryId}/retry`,
+        {},
+        paymentHookSchema,
+      ),
     reassignLines: (id: string, input: CheckoutAttribution) =>
       client.put(`/admin/commerce/checkouts/${id}/attribution`, input, checkoutSchema),
     receiptRecipient: (id: string) =>

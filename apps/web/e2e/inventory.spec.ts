@@ -537,7 +537,7 @@ for (const scheme of ["light", "dark"] as const) {
       await receipt
         .getByRole("radio", { name: "Card — already collected externally", exact: true })
         .check({ force: true });
-      await receipt.getByRole("button", { name: "Record payment", exact: true }).click();
+      await receipt.getByRole("button", { name: /^Charge / }).click();
       await expect(receipt.getByRole("status").filter({ hasText: /^Paid$/ })).toBeVisible();
       await receipt.getByText("Return product to stock", { exact: true }).first().click();
       await receipt.getByLabel("Reason", { exact: true }).fill("Unopened customer return");

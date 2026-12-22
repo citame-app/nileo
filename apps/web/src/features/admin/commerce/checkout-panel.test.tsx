@@ -178,7 +178,7 @@ test("unresolved prices block payment until the operator reviews and saves the f
   renderApp(<CheckoutPanel id={id} mode="admin" role="owner" />);
   const amount = await screen.findByLabelText("Haircut");
   expect(amount).toHaveValue("");
-  expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Charge / })).toBeNull();
   fireEvent.change(amount, { target: { value: "75,50" } });
   fireEvent.click(screen.getByRole("button", { name: "Set final prices" }));
   await waitFor(() =>
@@ -220,12 +220,12 @@ test("shows the server receipt and records a cash payment once", async () => {
   renderApp(<CheckoutPanel id={id} mode="admin" role="owner" />);
   await screen.findByText("Haircut");
   fireEvent.click(screen.getByRole("radio", { name: "Cash" }));
-  fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Charge / }));
   await screen.findByText("Paid", { selector: "p" });
   const posted = requests.filter((r) => r.method === "POST");
   expect(posted).toHaveLength(1);
   expect(posted[0]?.body).toMatchObject({ amountCents: 2500, method: "cash" });
-  expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Charge / })).toBeNull();
 });
 test("a hosted payment shows the bank form without claiming the order is paid", async () => {
   online = true;
@@ -363,7 +363,7 @@ test("clearing the amount does not silently charge the full balance", async () =
   const input = await screen.findByLabelText("Amount");
   fireEvent.change(input, { target: { value: "" } });
   expect(input).toHaveValue("");
-  fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Charge / }));
   await screen.findByText("Enter an amount greater than zero and no more than the balance due.");
   expect(requests.filter((request) => request.method === "POST")).toHaveLength(0);
 });
@@ -382,7 +382,7 @@ test("only an owner is offered bank reconciliation for a stale pending attempt",
   ];
   renderApp(<CheckoutPanel id={id} mode="admin" role="owner" />);
   await screen.findByLabelText("Bank confirmation reference");
-  expect(screen.queryByRole("button", { name: "Record payment" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Charge / })).toBeNull();
 });
 test("an unpaid receipt offers an explicit void action", async () => {
   renderApp(<CheckoutPanel id={id} mode="admin" role="owner" />);

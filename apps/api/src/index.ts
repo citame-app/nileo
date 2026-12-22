@@ -10,6 +10,7 @@ import { startApprovalExpiry } from "./modules/appointments/approval";
 import { startBookingExpiry } from "./modules/booking-protection/runtime";
 import { startCalendarImport } from "./modules/calendar-import/runtime";
 import { startChainRefresh } from "./modules/chain/runtime";
+import { startPaymentHooks } from "./modules/commerce/payment-hooks";
 import { startFiscalInvoicing } from "./modules/fiscal/runtime";
 import { startGiftDelivery } from "./modules/gift-cards/delivery";
 import { startLowStockAlerts } from "./modules/inventory/low-stock-alerts";
@@ -56,6 +57,7 @@ const rewardsExpiry = startRewardsExpiry(db);
 const waitlist = startWaitlist(db);
 const calendarImport = startCalendarImport(db, config.auth.secret);
 const cloudEvents = startCloudEvents(db);
+const paymentHooks = startPaymentHooks({ db, config });
 const chainRefresh = startChainRefresh(db, config.auth.secret, config.auth.baseURL);
 const fiscalInvoicing = startFiscalInvoicing(db);
 
@@ -109,6 +111,7 @@ async function shutdown(signal: string) {
       waitlist.stop(),
       calendarImport.stop(),
       chainRefresh.stop(),
+      paymentHooks.stop(),
       cloudEvents.stop(),
       fiscalInvoicing.stop(),
       membershipBilling?.stop(),

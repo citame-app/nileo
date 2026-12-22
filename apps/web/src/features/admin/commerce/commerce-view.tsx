@@ -191,6 +191,7 @@ export function CommerceView({
             mode="admin"
             role={role}
             bankPaymentId={bankPaymentId}
+            onReplaced={(id) => open(id)}
           />
         )}
       </Sheet>

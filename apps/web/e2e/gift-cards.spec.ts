@@ -25,7 +25,7 @@ for (const scheme of ["light", "dark"] as const) {
       await purchase
         .getByRole("radio", { name: "Card — already collected externally", exact: true })
         .check({ force: true });
-      await purchase.getByRole("button", { name: "Record payment", exact: true }).click();
+      await purchase.getByRole("button", { name: /^Charge / }).click();
       await expect(detail.getByText("Active", { exact: true })).toBeVisible();
       await detail.getByRole("button", { name: "Show gift code", exact: true }).click();
       const codeGroup = detail.getByRole("group", { name: "Gift card code", exact: true });

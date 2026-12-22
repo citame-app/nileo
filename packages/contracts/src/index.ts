@@ -57,6 +57,7 @@ export * from "./messages";
 export * from "./notifications";
 export * from "./oauth";
 export * from "./passes";
+export * from "./payment-hooks";
 export * from "./payouts";
 export * from "./peak-prices";
 export * from "./permissions";

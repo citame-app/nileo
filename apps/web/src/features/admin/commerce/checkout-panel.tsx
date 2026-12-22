@@ -9,10 +9,11 @@ import {
   type UserRole,
 } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, buttonClasses } from "~/components/ui/button";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
+import { PlusIcon } from "~/components/ui/icons";
 import { SelectField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { CheckoutInvoices } from "~/features/fiscal/checkout-invoices";
@@ -26,13 +27,16 @@ import { cashDrawersKey } from "./cash-drawers";
 import { ChainTender } from "./chain-tender";
 import { CheckoutPricesForm } from "./checkout-prices";
 import { invalidateCommerce } from "./invalidate";
+import { MethodIcon } from "./method-icon";
 import { centsInput, inputCents } from "./money";
 import { PassPurchaseRefund, PassTender } from "./pass-tender";
 import { paymentMethodName } from "./payment-method";
 import { printReceipt, receiptNumber } from "./print-receipt";
 import { AssignSale, ReceiptEmail } from "./receipt-actions";
+import { canRevise, ReviseCheckout } from "./revise-checkout";
 import { RewardReceipt, RewardTender } from "./reward-tender";
 import { StockReturn } from "./stock-return";
+import { TerminalChargeStatus, terminalChargeKey } from "./terminal-charge";
 
 export function CheckoutPanel({
   id,
@@ -40,12 +44,15 @@ export function CheckoutPanel({
   role,
   bankPaymentId,
   viewerScope,
+  onReplaced,
 }: {
   id: string;
   mode: CommerceMode;
   role: UserRole;
   bankPaymentId?: string;
   viewerScope?: string;
+  /** Lets an unpaid appointment receipt be changed; the new receipt takes its place. */
+  onReplaced?: (id: string) => void;
 }) {
   const { t, locale, timeZone } = useI18n();
   const queries = useQueryClient();
@@ -77,6 +84,7 @@ export function CheckoutPanel({
   const [error, setError] = useState(false);
   const [drawerClosedError, setDrawerClosedError] = useState(false);
   const [tendered, setTendered] = useState("");
+  const [revising, setRevising] = useState(false);
   const [amountError, setAmountError] = useState(false);
   // Cash needs an open drawer; only a positive "none open" disables it (unknown keeps it).
   const drawers = useQuery({
@@ -107,6 +115,19 @@ export function CheckoutPanel({
           },
         ])
       : [];
+  const hasTerminal = counterMethods.some((item) => "terminal" in item && item.terminal);
+  const terminal = useQuery({
+    queryKey: terminalChargeKey(id),
+    queryFn: ({ signal }) => api().commerce.terminalCharge(id, signal),
+    enabled: hasTerminal,
+    refetchInterval: (query) => (query.state.data?.charge?.status === "waiting" ? 1500 : false),
+  });
+  const terminalCharge = terminal.data?.charge ?? null;
+  // The payment was written by the terminal's answer, not by this screen.
+  const settledPayment = terminalCharge?.status === "approved" ? terminalCharge.paymentId : null;
+  useEffect(() => {
+    if (settledPayment) void invalidateCommerce(queries);
+  }, [settledPayment, queries]);
   const counterOptions = counterMethods
     .filter((counter) => counter.enabled)
     .map((counter) => ({
@@ -114,6 +135,7 @@ export function CheckoutPanel({
       label: counter.name ?? paymentMethodName(t, counter.builtin ?? "external_other"),
       method: COUNTER_KIND_METHOD[counter.kind],
       counterMethodId: capabilities.data?.counterMethods ? counter.id : undefined,
+      terminal: "terminal" in counter && counter.terminal === true,
     }));
   const options = [
     ...counterOptions,
@@ -177,6 +199,19 @@ export function CheckoutPanel({
       }
     },
   });
+  const sendToTerminal = useMutation({
+    mutationFn: (amountCents: number) =>
+      api().commerce.chargeTerminal(id, {
+        counterMethodId: counter?.counterMethodId ?? "",
+        amountCents,
+        idempotencyKey: requestKey,
+      }),
+    onSuccess: (charge) => {
+      setAmount(null);
+      setRequestKey(crypto.randomUUID());
+      queries.setQueryData(terminalChargeKey(id), { charge });
+    },
+  });
   const resume = useMutation({
     mutationFn: (paymentId: string) => api().commerce.continueBankPayment(id, paymentId, mode),
     onSuccess: (value, paymentId) => setBankForm({ paymentId, value }),
@@ -230,9 +265,44 @@ export function CheckoutPanel({
           .filter((r) => r.paymentId === id && r.status !== "failed")
           .reduce((sum, r) => sum + r.amountCents, 0),
     );
+  const waitingTerminal = terminalCharge?.status === "waiting" && order.status === "open";
+  const enteredCents = inputCents(amount ?? centsInput(payableCents, locale));
+  const amountLabel =
+    enteredCents !== null && enteredCents > 0 ? money(enteredCents) : money(payableCents);
+  const changeTender = () => {
+    setRequestKey(crypto.randomUUID());
+    setError(false);
+    sendToTerminal.reset();
+  };
+  /** The amount in cents once every field of the payment is valid. */
+  const checkedAmount = () => {
+    if (enteredCents === null || enteredCents <= 0 || enteredCents > payableCents) {
+      setAmountError(true);
+      return null;
+    }
+    setAmountError(false);
+    if (method === "gift_card" && !giftCardCodeSchema.safeParse(giftCode).success) {
+      setGiftCodeError(true);
+      return null;
+    }
+    setGiftCodeError(false);
+    return enteredCents;
+  };
   const review = order.payments.some(
     (p) => p.status === "reconciliation" && refundedFor(p.id) < p.amountCents,
   );
+  if (revising && onReplaced && canRevise(order))
+    return (
+      <ReviseCheckout
+        order={order}
+        tipsEnabled={capabilities.data?.tipsEnabled ?? true}
+        onCancel={() => setRevising(false)}
+        onDone={(revised) => {
+          setRevising(false);
+          onReplaced(revised);
+        }}
+      />
+    );
   return (
     <section
       aria-label={t("commerce.receipt")}
@@ -336,6 +406,12 @@ export function CheckoutPanel({
             </div>
           ))}
       </dl>
+      {mode === "admin" && onReplaced && canRevise(order) && !waitingTerminal && (
+        <Button variant="secondary" disabled={!online} onClick={() => setRevising(true)}>
+          <PlusIcon />
+          {t("commerce.revise.open")}
+        </Button>
+      )}
       {unresolved &&
         (mode === "admin" ? (
           <CheckoutPricesForm
@@ -437,6 +513,7 @@ export function CheckoutPanel({
         order.appointmentId &&
         !order.externalBalance &&
         order.clientId &&
+        !waitingTerminal &&
         !unresolved && <PassTender checkoutId={order.id} mode={mode} />}
       {mode === "admin" &&
         order.status === "open" &&
@@ -446,6 +523,7 @@ export function CheckoutPanel({
         !form &&
         !order.externalBalance &&
         !unresolved &&
+        !waitingTerminal &&
         !order.lines.some((line) => line.kind === "gift_card") && (
           <ChainTender
             checkoutId={order.id}
@@ -453,141 +531,167 @@ export function CheckoutPanel({
             payableCents={payableCents}
           />
         )}
-      {order.status === "open" && payableCents > 0 && !pending && !review && !form && (
-        <div>
-          {capabilities.isPending ? (
-            <Skeleton className="h-20" />
-          ) : options.length ? (
-            <form
-              className="grid gap-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const cents = inputCents(amount ?? centsInput(payableCents, locale));
-                if (cents === null || cents <= 0 || cents > payableCents) {
-                  setAmountError(true);
-                  return;
-                }
-                setAmountError(false);
-                if (method === "gift_card" && !giftCardCodeSchema.safeParse(giftCode).success) {
-                  setGiftCodeError(true);
-                  return;
-                }
-                setGiftCodeError(false);
-                pay.mutate(cents);
-              }}
-            >
-              <TextField
-                label={t("commerce.amount")}
-                inputMode="decimal"
-                value={amount ?? centsInput(payableCents, locale)}
-                onChange={(event) => {
-                  setAmount(event.target.value);
-                  setAmountError(false);
-                  setError(false);
-                  setRequestKey(crypto.randomUUID());
+      {terminalCharge &&
+        (order.status === "open" || terminalCharge.status === "unrecorded") &&
+        !pay.isSuccess && <TerminalChargeStatus charge={terminalCharge} money={money} />}
+      {order.status === "open" &&
+        payableCents > 0 &&
+        !pending &&
+        !review &&
+        !form &&
+        !waitingTerminal && (
+          <div>
+            {capabilities.isPending ? (
+              <Skeleton className="h-20" />
+            ) : options.length ? (
+              <form
+                className="grid gap-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const cents = checkedAmount();
+                  if (cents === null) return;
+                  if (counter?.terminal) sendToTerminal.mutate(cents);
+                  else pay.mutate(cents);
                 }}
-                error={amountError ? t("commerce.amountError") : undefined}
-              />
-              <fieldset className="space-y-2">
-                <legend className="mb-2 text-sm font-medium">{t("commerce.method")}</legend>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  {options.map((option) => {
-                    const disabled = optionDisabled(option);
-                    return (
-                      <label
-                        key={option.value}
-                        className={cn(
-                          "relative flex min-h-16 cursor-pointer items-center justify-center rounded-lg border border-line-strong bg-surface px-3 py-2 text-center text-sm font-semibold",
-                          "has-[:checked]:border-accent has-[:checked]:bg-accent-soft has-[:checked]:text-accent-soft-fg",
-                          "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-ring",
-                          disabled && "cursor-not-allowed border-dashed bg-sunken text-muted",
-                        )}
-                      >
-                        <input
-                          type="radio"
-                          name={`method-${order.id}`}
-                          value={option.value}
-                          className="sr-only"
-                          checked={selected === option.value}
-                          disabled={disabled}
-                          onChange={() => {
-                            setMethod(option.value);
-                            setRequestKey(crypto.randomUUID());
-                            setError(false);
-                          }}
-                        />
-                        {option.label}
-                      </label>
-                    );
-                  })}
-                </div>
-                {cashClosed && options.some((option) => optionDisabled(option)) && (
-                  <OpenDrawerPrompt
-                    canOpen={canManageCash}
-                    onOpened={() => {
-                      setDrawerClosedError(false);
-                      setError(false);
-                      void drawers.refetch();
-                    }}
-                  />
-                )}
-              </fieldset>
-              {method === "cash" && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <TextField
-                    label={t("commerce.tendered")}
-                    hint={t("commerce.tenderedHint")}
-                    inputMode="decimal"
-                    value={tendered}
-                    onChange={(event) => setTendered(event.target.value)}
-                  />
-                  <ChangeDue
-                    tendered={tendered}
-                    dueCents={inputCents(amount ?? centsInput(payableCents, locale))}
-                    money={money}
-                  />
-                </div>
-              )}
-              {method === "gift_card" && (
-                <TextField
-                  label={t("gift.code")}
-                  value={giftCode}
-                  autoComplete="off"
-                  maxLength={80}
-                  onChange={(event) => {
-                    setGiftCode(event.target.value);
-                    setGiftCodeError(false);
-                    setError(false);
-                    setRequestKey(crypto.randomUUID());
-                  }}
-                  error={giftCodeError ? t("gift.invalidCode") : undefined}
-                />
-              )}
-              {error && !drawerClosedError && (
-                <p role="alert" className="text-danger-fg">
-                  {t(method === "gift_card" ? "gift.paymentError" : "commerce.paymentError")}
-                </p>
-              )}
-              <Button
-                type="submit"
-                size="lg"
-                className="justify-self-stretch sm:justify-self-end"
-                disabled={pay.isPending || !online || (method === "cash" && cashClosed)}
               >
-                {t(
-                  method === "gift_card"
-                    ? "gift.redeem"
-                    : method.startsWith("online_")
-                      ? "commerce.continue"
-                      : "commerce.record",
+                <TextField
+                  label={t("commerce.amount")}
+                  inputMode="decimal"
+                  value={amount ?? centsInput(payableCents, locale)}
+                  onChange={(event) => {
+                    setAmount(event.target.value);
+                    setAmountError(false);
+                    changeTender();
+                  }}
+                  error={amountError ? t("commerce.amountError") : undefined}
+                />
+                <fieldset className="space-y-2">
+                  <legend className="mb-2 text-sm font-medium">{t("commerce.method")}</legend>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {options.map((option) => {
+                      const disabled = optionDisabled(option);
+                      return (
+                        <label
+                          key={option.value}
+                          className={cn(
+                            "group relative flex min-h-20 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface px-3 py-3 text-center text-sm font-semibold",
+                            "has-[:checked]:border-accent has-[:checked]:bg-accent-soft has-[:checked]:text-accent-soft-fg",
+                            "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-ring",
+                            disabled && "cursor-not-allowed border-dashed bg-sunken text-muted",
+                          )}
+                        >
+                          <input
+                            type="radio"
+                            name={`method-${order.id}`}
+                            value={option.value}
+                            className="sr-only"
+                            checked={selected === option.value}
+                            disabled={disabled}
+                            onChange={() => {
+                              setMethod(option.value);
+                              changeTender();
+                            }}
+                          />
+                          <MethodIcon
+                            method={"method" in option ? option.method : option.value}
+                            label={option.label}
+                            terminal={"terminal" in option && option.terminal}
+                          />
+                          {option.label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {cashClosed && options.some((option) => optionDisabled(option)) && (
+                    <OpenDrawerPrompt
+                      canOpen={canManageCash}
+                      onOpened={() => {
+                        setDrawerClosedError(false);
+                        setError(false);
+                        void drawers.refetch();
+                      }}
+                    />
+                  )}
+                </fieldset>
+                {method === "cash" && (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <TextField
+                      label={t("commerce.tendered")}
+                      hint={t("commerce.tenderedHint")}
+                      inputMode="decimal"
+                      value={tendered}
+                      onChange={(event) => setTendered(event.target.value)}
+                    />
+                    <ChangeDue
+                      tendered={tendered}
+                      dueCents={inputCents(amount ?? centsInput(payableCents, locale))}
+                      money={money}
+                    />
+                  </div>
                 )}
-              </Button>
-            </form>
-          ) : (
-            <p>{t("commerce.unavailable")}</p>
-          )}
-        </div>
-      )}
+                {method === "gift_card" && (
+                  <TextField
+                    label={t("gift.code")}
+                    value={giftCode}
+                    autoComplete="off"
+                    maxLength={80}
+                    onChange={(event) => {
+                      setGiftCode(event.target.value);
+                      setGiftCodeError(false);
+                      setError(false);
+                      setRequestKey(crypto.randomUUID());
+                    }}
+                    error={giftCodeError ? t("gift.invalidCode") : undefined}
+                  />
+                )}
+                {error && !drawerClosedError && (
+                  <p role="alert" className="text-danger-fg">
+                    {t(method === "gift_card" ? "gift.paymentError" : "commerce.paymentError")}
+                  </p>
+                )}
+                {sendToTerminal.isError && (
+                  <p role="alert" className="text-danger-fg">
+                    {t("commerce.terminal.sendError")}
+                  </p>
+                )}
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  {counter?.terminal && (
+                    <Button
+                      variant="ghost"
+                      size="lg"
+                      loading={pay.isPending}
+                      disabled={
+                        sendToTerminal.isPending || !online || (method === "cash" && cashClosed)
+                      }
+                      onClick={() => {
+                        const cents = checkedAmount();
+                        if (cents !== null) pay.mutate(cents);
+                      }}
+                    >
+                      {t("commerce.terminal.manual")}
+                    </Button>
+                  )}
+                  <Button
+                    type="submit"
+                    size="lg"
+                    loading={sendToTerminal.isPending || (pay.isPending && !counter?.terminal)}
+                    disabled={pay.isPending || !online || (method === "cash" && cashClosed)}
+                  >
+                    {method === "gift_card"
+                      ? t("gift.redeem")
+                      : method.startsWith("online_")
+                        ? t("commerce.continue")
+                        : counter?.terminal
+                          ? t("commerce.terminal.send", { amount: amountLabel })
+                          : t("commerce.collect", { amount: amountLabel })}
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <p>{t("commerce.unavailable")}</p>
+            )}
+          </div>
+        )}
       {order.payments.length > 0 && (
         <div className="space-y-3">
           <h3 className="font-semibold">{t("commerce.history")}</h3>
