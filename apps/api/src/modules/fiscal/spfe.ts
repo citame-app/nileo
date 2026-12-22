@@ -1,8 +1,8 @@
-import { managedPath } from "./certificate";
+import { managedPath, credentials as loadCredentials } from "./vault";
 import { supplierDocument } from "./spfe-doc";
 import { registered } from "./spfe-response";
 import { xml } from "./verifactu";
-import { readFile } from "node:fs/promises";
+
 import { createPrivateKey, X509Certificate } from "node:crypto";
 import { fiscalSettings, type Database } from "@sob/db";
 import { taxIdSchema } from "@sob/contracts";
@@ -31,8 +31,10 @@ export async function preConfig(db: Database) {
   const [settings] = await db.select().from(fiscalSettings).limit(1);
   if (!settings?.enabled || settings.environment !== "test" || settings.taxId !== e.NILEO_SPFE_NIF)
     blocked("SPFE test issuer mismatch");
-  const cert = await readFile(e.NILEO_SPFE_CERT || managedPath(), "utf8"),
-    key = await readFile(e.NILEO_SPFE_KEY || managedPath(), "utf8");
+  const { cert, key } = await loadCredentials({
+    cert: e.NILEO_SPFE_CERT || managedPath(),
+    key: e.NILEO_SPFE_KEY || managedPath(),
+  });
   const x = new X509Certificate(cert);
   if (
     !x.checkPrivateKey(createPrivateKey(key)) ||

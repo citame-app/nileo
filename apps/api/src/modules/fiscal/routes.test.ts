@@ -847,6 +847,11 @@ test("SPFE PRE validates a Nileo replacement before one submission and isolates 
 test("owner imports PKCS12 and a bad password preserves the active certificate", async () => {
   const { mkdtemp, rm, stat } = await import("node:fs/promises");
   const dir = await mkdtemp((await import("node:os")).tmpdir() + "/nileo-cert-");
+  const keyDir = await mkdtemp((await import("node:os")).tmpdir() + "/nileo-master-");
+  const savedKey = process.env.NILEO_CERTIFICATE_KEY_DIR;
+  const savedFile = process.env.NILEO_CERTIFICATE_KEY_FILE;
+  delete process.env.NILEO_CERTIFICATE_KEY_FILE;
+  process.env.NILEO_CERTIFICATE_KEY_DIR = keyDir;
   const saved = process.env.NILEO_CERTIFICATE_DIR;
   process.env.NILEO_CERTIFICATE_DIR = dir;
   try {
@@ -871,38 +876,96 @@ test("owner imports PKCS12 and a bad password preserves the active certificate",
         dir + "/crt",
       ]).exitCode,
     ).toBe(0);
-    const pfx = Bun.spawnSync([
-      "openssl",
-      "pkcs12",
-      "-export",
-      "-inkey",
-      dir + "/key",
-      "-in",
-      dir + "/crt",
-      "-passout",
-      "pass:sample",
-    ]);
+    const exportArchive = (options: string[]) =>
+      Bun.spawnSync([
+        "openssl",
+        "pkcs12",
+        ...options,
+        "-export",
+        "-inkey",
+        dir + "/key",
+        "-in",
+        dir + "/crt",
+        "-passout",
+        "pass:sample",
+      ]);
+    const pfx = exportArchive([]);
     expect(pfx.exitCode).toBe(0);
     const bundle = pfx.stdout.toString("base64");
     const res = await call(endpoint, { bundle, password: "sample", expected: null });
     expect(res.status).toBe(200);
     const current = (await res.json()) as { fingerprint: string };
+    const mac = exportArchive([
+      "-legacy",
+      "-certpbe",
+      "PBE-SHA1-RC2-40",
+      "-keypbe",
+      "PBE-SHA1-3DES",
+      "-macalg",
+      "sha1",
+    ]);
+    expect(mac.exitCode).toBe(0);
+    const macBundle = mac.stdout.toString("base64");
+    expect(
+      (
+        await call(endpoint, {
+          bundle: macBundle,
+          password: "wrong",
+          expected: current.fingerprint,
+        })
+      ).ok,
+    ).toBe(false);
+    const imported = await call(endpoint, {
+      bundle: macBundle,
+      password: "sample",
+      expected: current.fingerprint,
+    });
+    expect(imported.status).toBe(200);
+    expect(await imported.json()).toEqual(current);
     expect(current.fingerprint).toHaveLength(95);
     expect(await (await call("/admin/fiscal/settings")).json()).toMatchObject({
       certificate: current,
       certificateExternal: false,
     });
     expect((await call(endpoint, { bundle, password: "sample", expected: null })).ok).toBe(false);
-    expect((await stat(dir + "/active.pem")).mode & 0o777).toBe(0o600);
+    expect((await stat(dir + "/active.enc")).mode & 0o777).toBe(0o600);
     expect(
       (await call(endpoint, { bundle, password: "incorrect", expected: current.fingerprint })).ok,
     ).toBe(false);
     expect(await (await call(endpoint)).json()).toMatchObject({ current });
     const { signFiscalXml } = await import("./signature");
     expect(
-      await signFiscalXml("<Test/>", { cert: dir + "/active.pem", key: dir + "/active.pem" }),
+      await signFiscalXml("<Test/>", { cert: dir + "/active.enc", key: dir + "/active.enc" }),
     ).toContain("SignedProperties");
+    const { readFile, writeFile, rename } = await import("node:fs/promises");
+    const { readManaged, managedPath, migrateCertificate, credentials } = await import("./vault");
+    const encrypted = await readFile(managedPath());
+    expect(encrypted.includes("PRIVATE KEY")).toBe(false);
+    expect(encrypted.includes("CERTIFICATE")).toBe(false);
+    const tls = await credentials({ cert: managedPath(), key: managedPath() });
+    expect(tls.cert.includes("PRIVATE KEY")).toBe(false);
+    const master = keyDir + "/master.key";
+    expect((await stat(master)).mode & 0o777).toBe(0o600);
+    await rename(master, master + ".saved");
+    await expect(readManaged()).rejects.toThrow();
+    await writeFile(master, Buffer.alloc(32), { mode: 0o600 });
+    await expect(readManaged()).rejects.toThrow();
+    await rename(master + ".saved", master);
+    const corrupt = Buffer.from(encrypted);
+    corrupt[45] = corrupt[45]! ^ 1;
+    await writeFile(managedPath(), corrupt);
+    await expect(readManaged()).rejects.toThrow();
+    await rm(managedPath());
+    await writeFile(dir + "/active.pem", Buffer.concat([tls.cert, tls.key]), { mode: 0o600 });
+    await migrateCertificate();
+    await migrateCertificate();
+    expect(await Bun.file(dir + "/active.pem").exists()).toBe(false);
+    expect(await (await call(endpoint)).json()).toMatchObject({ current });
   } finally {
+    if (savedKey === undefined) delete process.env.NILEO_CERTIFICATE_KEY_DIR;
+    else process.env.NILEO_CERTIFICATE_KEY_DIR = savedKey;
+    if (savedFile !== undefined) process.env.NILEO_CERTIFICATE_KEY_FILE = savedFile;
+    await rm(keyDir, { recursive: true, force: true });
     if (saved === undefined) delete process.env.NILEO_CERTIFICATE_DIR;
     else process.env.NILEO_CERTIFICATE_DIR = saved;
     await rm(dir, { recursive: true, force: true });

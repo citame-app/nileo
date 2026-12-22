@@ -1,5 +1,6 @@
+import { credentials as loadCredentials } from "./vault";
 import { createPrivateKey, X509Certificate } from "node:crypto";
-import { readFile } from "node:fs/promises";
+
 import { DOMImplementation, DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import { Application, Parse, SignedXml, setNodeDependencies } from "xadesjs";
 import xpath from "xpath";
@@ -8,8 +9,10 @@ setNodeDependencies({ DOMImplementation, DOMParser, XMLSerializer, xpath });
 Application.setEngine("Bun", globalThis.crypto);
 
 export async function signFiscalXml(source: string, config: { cert: string; key: string }) {
-  const certificate = new X509Certificate(await readFile(config.cert));
-  const key = createPrivateKey(await readFile(config.key));
+  const material = await loadCredentials(config);
+  const certificate = new X509Certificate(material.cert);
+  const key = createPrivateKey(material.key);
+  material.key.fill(0);
   if (
     key.asymmetricKeyType !== "rsa" ||
     (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048 ||

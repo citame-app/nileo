@@ -1,5 +1,6 @@
+import { credentials as loadCredentials } from "./vault";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+
 import { request } from "node:https";
 import { gunzipSync } from "node:zlib";
 
@@ -369,7 +370,7 @@ export async function spfeCall(
   payload: string,
 ): Promise<string[]> {
   const message = buildSpfeRequest(action, config.nif, payload);
-  const [cert, key] = await Promise.all([readFile(config.cert), readFile(config.key)]);
+  const { cert, key } = await loadCredentials(config);
   return new Promise((resolve, reject) => {
     const outgoing = request(
       {

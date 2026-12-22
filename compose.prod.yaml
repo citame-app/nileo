@@ -89,9 +89,11 @@ services:
   api:
     volumes:
       - fiscal-certificates:/var/lib/nileo-certificates
+      - fiscal-key:/var/lib/nileo-key
     <<: [*api-image, *hardened]
     environment: &api-env
       NILEO_CERTIFICATE_DIR: /var/lib/nileo-certificates
+      NILEO_CERTIFICATE_KEY_DIR: /var/lib/nileo-key
       NILEO_SIMPLIFIED_LIMIT_EUR: ${NILEO_SIMPLIFIED_LIMIT_EUR:-400}
       NODE_ENV: production
       DATABASE_URL: postgres://sob:${POSTGRES_PASSWORD}@postgres:5432/${SOB_DATABASE_NAME:-sob}
@@ -317,6 +319,7 @@ services:
 
 volumes:
   fiscal-certificates:
+  fiscal-key:
   postgres-data:
   valkey-data:
   caddy-data:

@@ -1,5 +1,5 @@
-import { managedPath } from "./certificate";
-import { readFileSync } from "node:fs";
+import { managedPath, credentials as loadCredentials } from "./vault";
+
 import { taxIdSchema } from "@sob/contracts";
 import { type Database, fiscalInvoice, fiscalAction } from "@sob/db";
 import { DOMParser, type Element } from "@xmldom/xmldom";
@@ -116,8 +116,7 @@ async function send(config: Config, body: string) {
       signal: AbortSignal.timeout(12000),
       headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: '""' },
       tls: {
-        cert: readFileSync(config.cert),
-        key: readFileSync(config.key),
+        ...(await loadCredentials(config)),
         rejectUnauthorized: true,
       },
     },

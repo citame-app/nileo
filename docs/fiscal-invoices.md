@@ -190,16 +190,41 @@ Ejecutar `scripts/validate-spfe.sh` para comprobar los ejemplos públicos de alt
 
 ### Importar opcionalmente un certificado .p12 o .pfx
 
-En el servidor con Bun y OpenSSL, ejecutar `scripts/import-fiscal-certificate.sh /ruta/certificado.p12`. OpenSSL solicita la contraseña por terminal. El script comprueba la vigencia y la correspondencia de la clave con el primer certificado del archivo. No comprueba revocación ni representación ante Hacienda.
-
-Cada importación genera un directorio privado nuevo en `$XDG_CONFIG_HOME/nileo/certificates` o `~/.config/nileo/certificates`. La clave PEM se guarda sin contraseña, con permisos 0600. Proteger las copias de seguridad y permitir lectura solo al usuario del servicio. El script imprime las rutas para configurar SPFE. Para VERI*FACTU se pueden usar las mismas rutas en `NILEO_AEAT_CERT` y `NILEO_AEAT_KEY`. Recrear el servicio tras cambiar las rutas. La importación no activa envíos ni sustituye el certificado anterior.
+En el servidor, con Bun, OpenSSL y las dependencias instaladas, ejecutar `scripts/import-fiscal-certificate.sh /ruta/certificado.p12` con el usuario y el almacenamiento de la API. El script pide la contraseña por terminal y usa el mismo almacén cifrado que la interfaz. Solo permite la primera importación. Para sustituir un certificado usar Ajustes → Facturas. La importación no activa envíos.
 
 ### Importación desde la interfaz web
 
 Como propietario, abre Ajustes → Facturas → Certificado digital. Usa HTTPS. Selecciona un .p12 o .pfx de hasta 256 KiB con un certificado RSA de al menos 2048 bits y su clave. Introduce la contraseña y pulsa Importar certificado. Si ya hay uno, confirma la sustitución. Comprueba la fecha de caducidad y los últimos caracteres de la huella.
 
-El servidor usa OpenSSL y guarda el certificado y la clave privada sin contraseña en `active.pem` con permisos 0600. Protege el volumen `fiscal-certificates` y sus copias. Fuera de Docker se usa `NILEO_CERTIFICATE_DIR` o `~/.config/nileo/certificates`. La contraseña solo se utiliza durante la importación. Se comprueba vigencia y correspondencia de clave, sin comprobar revocación ni representación.
+La API pasa el archivo y la contraseña a OpenSSL por tuberías independientes. Verifica la vigencia y la correspondencia de la clave. No comprueba revocación ni representación ante Hacienda. La contraseña no se conserva. El archivo original del dispositivo sigue siendo responsabilidad de su propietario.
+
+#### Custodia y recuperación
+
+El almacén administrado cifra el certificado y la clave privada en `active.enc`. Usa ML-KEM-1024, HKDF-SHA-512 y AES-256-GCM. Cada escritura genera una encapsulación y un nonce nuevos. El formato del contenedor es propio de Nileo. Las firmas fiscales y la autenticación TLS siguen usando la credencial RSA exigida por el servicio.
+
+| Elemento | Docker | Instalación sin Docker |
+|---|---|---|
+| Archivo cifrado | Volumen `fiscal-certificates` | `NILEO_CERTIFICATE_DIR` o `~/.config/nileo/certificates` |
+| Secreto de 32 bytes | Volumen `fiscal-key` | `NILEO_CERTIFICATE_KEY_DIR` o `~/.local/share/nileo/fiscal` |
+
+La primera importación crea `master.key` con permisos 0600. Para administrarlo externamente, configurar desde el principio `NILEO_CERTIFICATE_KEY_FILE` con la ruta absoluta de un fichero de 32 bytes aleatorios binarios, solo legible por el usuario de la API. Mantener el secreto fuera del directorio del certificado. No cambiarlo al reiniciar. En instalaciones replicadas todas las API necesitan el mismo secreto y almacenamiento compartido con operaciones atómicas.
+
+Guardar copias cifradas y separadas del archivo y del secreto, con controles de acceso independientes. El volcado PostgreSQL no incluye ninguno. Ensayar la restauración de ambos en un entorno aislado. Si se pierde el secreto, recuperar su copia o volver a importar desde el original en un almacén nuevo. No borrar el volumen de claves para solucionar errores.
+
+Al iniciar la API, Nileo migra el antiguo `active.pem` después de comprobar el par, descifrar el nuevo archivo y comparar los bytes. Solo entonces elimina el antiguo. Una discrepancia detiene la migración. La eliminación no borra instantáneas ni copias históricas. Revisar también los PEM generados con el antiguo script y los ficheros de secretos externos, que quedan fuera de esta migración. Si pudo haber exposición, revocar y sustituir el certificado.
+
+El cifrado protege una copia aislada del volumen de certificados. Un administrador del host o un proceso comprometido con acceso a ambas piezas puede usar la clave. Para exigir claves no exportables hace falta un proveedor de firma y TLS respaldado por hardware. Evitar volcados de memoria y registros de cuerpos HTTP en proxies y monitorización.
 
 Para usar el certificado importado en Docker, añade `-f compose.fiscal-managed.yaml` tras `-f compose.prod.yaml` con los datos fiscales del centro y del productor. Los modos de firma y envío siguen desactivados por defecto. SPFE requiere una instalación aislada con `NILEO_SPFE=pre` y `NILEO_SPFE_NIF`. Las rutas PEM configuradas explícitamente en las otras superposiciones tienen prioridad. No reutilices el volumen de pruebas en producción.
 
-En las aplicaciones móvil y de escritorio, abre Ajustes → Facturas con la cuenta propietaria. Introduce la contraseña y elige el archivo en el selector del dispositivo. La importación requiere conexión con el servidor del centro. Todas las interfaces usan el mismo certificado y solo reciben la huella y caducidad. La web vuelve a consultar esos datos cada 30 segundos mientras la pantalla está activa. En las aplicaciones vuelve a abrir Facturas para ver cambios de otro dispositivo. Si otra persona ha cambiado el certificado desde que se abrió la pantalla, vuelve a cargar los datos antes de sustituirlo.
+En las aplicaciones móvil y de escritorio, abre Ajustes → Facturas con la cuenta propietaria. En escritorio, pulsa **Importar archivo .p12 o .pfx** para abrir el campo de contraseña. Introduce la contraseña y elige el archivo en el selector del dispositivo. La importación requiere conexión con el servidor del centro. Todas las interfaces usan el mismo certificado y solo reciben la huella y caducidad. La web vuelve a consultar esos datos cada 30 segundos mientras la pantalla está activa. En las aplicaciones vuelve a abrir Facturas para ver cambios de otro dispositivo. Si otra persona ha cambiado el certificado desde que se abrió la pantalla, vuelve a cargar los datos antes de sustituirlo.
+
+La aplicación de escritorio solo ofrece el almacén del sistema que está ejecutando. Requiere HTTPS y una identidad candidata. Si el servidor ya tiene credenciales externas configuradas, las opciones de importación se ocultan. La comprobación inicial consulta los datos públicos. Solo al confirmar la copia se solicita la exportación de la clave privada. El proveedor puede denegarla incluso si el certificado aparece en el selector.
+
+En Windows se consulta el almacén **Personal** del usuario actual (`CurrentUser\My`). Elige la identidad en el selector de Windows y comprueba la dirección del centro antes de confirmar. Las claves protegidas contra exportación no se pueden transferir.
+
+En Linux se consultan las bases NSS de usuario en `~/.pki/nssdb` y `~/.local/share/pki/nssdb`. Se necesitan Zenity, OpenSSL, certutil y pk12util en `/usr/bin` (en Debian y Ubuntu, paquetes `zenity`, `openssl` y `libnss3-tools`). La exportación directa requiere una base sin contraseña y acceso a `/proc`. Si el certificado está en un perfil privado de Firefox o la base requiere contraseña, utiliza la importación por archivo sin desactivar las protecciones de tu almacén.
+
+En macOS, la cuenta propietaria también puede elegir **Importar desde el Llavero de macOS** en Ajustes → Facturas. No hace falta introducir la contraseña de un archivo. Identifica el certificado por el titular y los últimos 12 dígitos de su huella SHA-256. Verifica la dirección HTTPS del centro antes de pulsar **Copiar al servidor**. macOS puede pedir autorización adicional. Si cancelas, Nileo no envía el certificado.
+
+Esta opción necesita una clave privada RSA exportable de al menos 2048 bits. El certificado original sigue en el Llavero. Nileo genera un PKCS#12 en memoria con una contraseña aleatoria y transmite ambos al servidor del centro por HTTPS. El servidor guarda la clave cifrada y puede utilizarla con el Mac apagado. Si el Llavero protege la clave contra exportación, no es posible usarla con este flujo. Las rutas PEM externas configuradas en el servidor siguen teniendo prioridad.

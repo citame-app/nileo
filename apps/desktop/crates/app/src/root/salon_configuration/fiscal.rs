@@ -1,6 +1,11 @@
 //! Ajustes › Facturas: the salon's invoicing details and series, and the invoice register.
 //! Everything is read and saved online; the server numbers and issues every invoice.
 use super::*;
+use zeroize::Zeroizing;
+
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+mod keychain;
+
 use sob_core::http::fiscal::{
     FiscalEnvironment, FiscalField, FiscalInvoicePage, FiscalSettings, FiscalSettingsDraft,
 };
@@ -9,6 +14,8 @@ use sob_core::http::fiscal::{
 pub(super) struct FiscalDesk {
     pub open: bool,
     pub busy: bool,
+    has_store: bool,
+    file_import: bool,
     settings: Option<FiscalSettings>,
     /// Only for whoever manages the settings.
     form: Option<Form>,
@@ -68,6 +75,17 @@ impl Form {
             rectifying_series: text(&self.rectifying),
             environment: self.environment,
         }
+    }
+}
+
+fn store_available() -> bool {
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    {
+        keychain::available()
+    }
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+    {
+        false
     }
 }
 
@@ -134,7 +152,19 @@ impl Root {
         }
     }
 
-    fn pick_certificate(&mut self, cx: &mut Context<Self>) {
+    fn toggle_certificate_file(&mut self, cx: &mut Context<Self>) {
+        if let Overlay::SalonConfiguration(desk) = &mut self.overlay {
+            let panel = &mut desk.fiscal;
+            panel.file_import = !panel.file_import;
+            panel.notice = None;
+            if let Some(form) = &panel.form {
+                form.password.update(cx, |field, cx| field.set_text("", cx));
+            }
+            cx.notify();
+        }
+    }
+
+    fn pick_certificate(&mut self, from_keychain: bool, cx: &mut Context<Self>) {
         if self.status.connectivity != Connectivity::Online {
             return;
         }
@@ -154,31 +184,56 @@ impl Root {
             return;
         };
         let expected = settings.certificate.as_ref().map(|c| c.fingerprint.clone());
-        let password = form.password.read(cx).text().to_owned();
+        #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+        let spanish = self.locale == Locale::Es;
+        let password = Zeroizing::new(form.password.read(cx).text().to_owned());
         form.password.update(cx, |field, cx| field.set_text("", cx));
         panel.busy = true;
         panel.notice = None;
-        let picker = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(
-                self.t(if expected.is_some() {
-                    Key::FiscalReplace
-                } else {
-                    Key::FiscalImportCert
-                })
-                .into(),
-            ),
+        let picker = (!from_keychain).then(|| {
+            cx.prompt_for_paths(gpui::PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some(
+                    self.t(if expected.is_some() {
+                        Key::FiscalReplace
+                    } else {
+                        Key::FiscalImportCert
+                    })
+                    .into(),
+                ),
+            })
         });
         cx.notify();
         cx.spawn(async move |root, cx| {
-            let selected = picker.await;
+            let selected = match picker {
+                Some(picker) => Some(picker.await),
+                None => None,
+            };
             let result = cx
                 .background_executor()
                 .spawn(async move {
                     use std::io::Read;
+                    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+                    if from_keychain {
+                        let destination = transport.keychain_destination().ok_or(())?;
+                        let Some(bundle) =
+                            keychain::choose(&destination, spanish, expected.is_some())?
+                        else {
+                            return Ok(None);
+                        };
+                        return transport
+                            .import_fiscal_certificate(
+                                &bundle.bytes,
+                                bundle.password()?,
+                                expected.as_deref(),
+                            )
+                            .map(Some)
+                            .map_err(|_| ());
+                    }
                     let Some(path) = selected
+                        .ok_or(())?
                         .map_err(|_| ())?
                         .map_err(|_| ())?
                         .and_then(|v| v.into_iter().next())
@@ -194,7 +249,7 @@ impl Root {
                     if !file.metadata().map_err(|_| ())?.is_file() {
                         return Err(());
                     }
-                    let mut bytes = Vec::new();
+                    let mut bytes = Zeroizing::new(Vec::new());
                     file.take(262145).read_to_end(&mut bytes).map_err(|_| ())?;
                     if bytes.is_empty() || bytes.len() > 262144 {
                         return Err(());
@@ -219,12 +274,17 @@ impl Root {
                 panel.busy = false;
                 panel.notice = match result {
                     Ok(Some(cert)) => {
+                        panel.file_import = false;
                         if let Some(settings) = &mut panel.settings {
                             settings.certificate = Some(cert);
                         }
                         Some(Key::FiscalCertSaved)
                     }
                     Ok(None) => None,
+                    Err(()) if from_keychain && cfg!(target_os = "linux") => {
+                        Some(Key::FiscalNssError)
+                    }
+                    Err(()) if from_keychain => Some(Key::FiscalKeychainError),
                     Err(()) => Some(Key::FiscalCertError),
                 };
                 cx.notify();
@@ -270,21 +330,27 @@ impl Root {
         let page = panel.register.as_ref().map_or(1, |page| page.page);
         cx.notify();
         cx.spawn(async move |root, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let settings = match &request {
-                        Request::Save(draft) => Some(transport.update_fiscal_settings(draft)),
-                        Request::Load => Some(transport.fiscal_settings()),
-                        Request::Page(_) => None,
-                    };
-                    let register = match &request {
-                        Request::Page(page) => transport.fiscal_invoices(*page),
-                        _ => transport.fiscal_invoices(page),
-                    };
-                    (request, settings, register)
-                })
-                .await;
+            let result =
+                cx.background_executor()
+                    .spawn(async move {
+                        let settings = match &request {
+                            Request::Save(draft) => Some(transport.update_fiscal_settings(draft)),
+                            Request::Load => Some(transport.fiscal_settings()),
+                            Request::Page(_) => None,
+                        };
+                        let register = match &request {
+                            Request::Page(page) => transport.fiscal_invoices(*page),
+                            _ => transport.fiscal_invoices(page),
+                        };
+                        let has_store = settings.as_ref().map(|settings| {
+                            settings.as_ref().is_ok_and(|s| {
+                                s.can_manage && s.certificate_external == Some(false)
+                            }) && transport.keychain_destination().is_some()
+                                && store_available()
+                        });
+                        (request, settings, register, has_store)
+                    })
+                    .await;
             let _ = root.update(cx, |root, cx| {
                 if !Arc::ptr_eq(&root.svc.session, &session) {
                     return;
@@ -295,7 +361,10 @@ impl Root {
                 if !Arc::ptr_eq(&desk.instance, &instance) {
                     return;
                 }
-                let (request, settings, register) = result;
+                let (request, settings, register, has_store) = result;
+                if let Some(available) = has_store {
+                    desk.fiscal.has_store = available;
+                }
                 let panel = &mut desk.fiscal;
                 panel.busy = false;
                 let saving = matches!(request, Request::Save(_));
@@ -466,40 +535,73 @@ impl Root {
                     .as_ref()
                     .filter(|s| s.certificate_external.is_some()),
                 |body, s| {
-                    body.child(div().text_sm().child(self.t(Key::FiscalCertHint)))
-                        .when(s.certificate_external == Some(true), |body| {
-                            body.child(div().text_sm().child(self.t(Key::FiscalExternal)))
-                        })
-                        .when_some(s.certificate.as_ref(), |body, cert| {
-                            body.child(self.render_fiscal_value(
-                                "certificate-expiry",
-                                Key::FiscalExpires,
-                                &format!(
+                    body.when(s.certificate_external == Some(true), |body| {
+                        body.child(div().text_sm().child(self.t(Key::FiscalExternal)))
+                    })
+                    .when_some(s.certificate.as_ref(), |body, cert| {
+                        body.child(self.render_fiscal_value(
+                            "certificate-expiry",
+                            Key::FiscalExpires,
+                            &format!(
                                         "{} · {}",
                                         cert.expires.get(..10).unwrap_or_default(),
                                         cert.fingerprint
                                             .get(cert.fingerprint.len().saturating_sub(17)..)
                                             .unwrap_or_default()
                                     ),
-                            ))
-                        })
-                        .when(online && !panel.busy, |body| {
-                            body.child(self.render_fiscal_field(
-                                "certificate-password",
-                                Key::FiscalPassword,
-                                &form.password,
-                            ))
-                            .child(self.button(
-                                "certificate-import",
-                                self.t(if s.certificate.is_some() {
-                                    Key::FiscalReplace
-                                } else {
-                                    Key::FiscalImportCert
-                                }),
-                                Kind::Ghost,
-                                cx.listener(|root, _, _, cx| root.pick_certificate(cx)),
-                            ))
-                        })
+                        ))
+                    })
+                    .when(
+                        online && !panel.busy && s.certificate_external == Some(false),
+                        |body| {
+                            if !panel.file_import {
+                                let body = body.when(panel.has_store, |body| {
+                                    body.child(self.button(
+                                        "certificate-keychain",
+                                        self.t(if cfg!(windows) {
+                                            Key::FiscalWindows
+                                        } else if cfg!(target_os = "linux") {
+                                            Key::FiscalNss
+                                        } else {
+                                            Key::FiscalKeychain
+                                        }),
+                                        Kind::Ghost,
+                                        cx.listener(|root, _, _, cx| {
+                                            root.pick_certificate(true, cx)
+                                        }),
+                                    ))
+                                });
+                                return body.child(self.button(
+                                    "certificate-file",
+                                    self.t(Key::FiscalFile),
+                                    Kind::Ghost,
+                                    cx.listener(|root, _, _, cx| root.toggle_certificate_file(cx)),
+                                ));
+                            }
+                            body.child(div().text_sm().child(self.t(Key::FiscalCertHint)))
+                                .child(self.render_fiscal_field(
+                                    "certificate-password",
+                                    Key::FiscalPassword,
+                                    &form.password,
+                                ))
+                                .child(self.button(
+                                    "certificate-import",
+                                    self.t(if s.certificate.is_some() {
+                                        Key::FiscalReplace
+                                    } else {
+                                        Key::FiscalImportCert
+                                    }),
+                                    Kind::Ghost,
+                                    cx.listener(|root, _, _, cx| root.pick_certificate(false, cx)),
+                                ))
+                                .child(self.button(
+                                    "certificate-cancel",
+                                    self.t(Key::Cancel),
+                                    Kind::Ghost,
+                                    cx.listener(|root, _, _, cx| root.toggle_certificate_file(cx)),
+                                ))
+                        },
+                    )
                 },
             )
             .when(online && !panel.busy && panel.dirty(cx), |body| {

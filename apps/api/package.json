@@ -18,6 +18,7 @@
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.31",
     "@modelcontextprotocol/sdk": "1.32.3",
+    "@noble/post-quantum": "0.8.0",
     "@sob/contracts": "workspace:*",
     "@sob/db": "workspace:*",
     "@xmldom/xmldom": "0.9.12",

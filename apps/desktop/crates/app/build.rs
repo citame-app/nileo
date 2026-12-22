@@ -3,6 +3,27 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/keychain.m");
+        cc::Build::new()
+            .file("src/keychain.m")
+            .flag("-fobjc-arc")
+            .flag("-fblocks")
+            .compile("nileo_keychain");
+        println!("cargo:rustc-link-lib=framework=Security");
+        println!("cargo:rustc-link-lib=framework=LocalAuthentication");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=Foundation");
+    }
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rerun-if-changed=src/windows_cert.c");
+        cc::Build::new()
+            .file("src/windows_cert.c")
+            .compile("nileo_windows_cert");
+        for lib in ["cryptui", "crypt32", "bcrypt", "user32"] {
+            println!("cargo:rustc-link-lib={lib}");
+        }
+    }
     let catalogue = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
         .join("../../../../packages/contracts/src/themes.catalogue.json");
     println!("cargo:rerun-if-changed={}", catalogue.display());

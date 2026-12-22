@@ -33,11 +33,13 @@ describe("logger", () => {
     const { logger, lines } = capture();
     logger.info("login", {
       password: "hunter2",
+      bundle: "private-archive",
+      privateKey: "private-rsa",
       nested: { accessToken: "abc", Authorization: "Bearer xyz", cookie: "a=b", ok: 1 },
       list: [{ secret: "s" }],
     });
     const text = lines.join("");
-    for (const leaked of ["hunter2", "abc", "xyz", "a=b", '"s"'])
+    for (const leaked of ["hunter2", "private-archive", "private-rsa", "abc", "xyz", "a=b", '"s"'])
       expect(text).not.toContain(leaked);
     expect(text).toContain('"ok":1');
     expect(text).toContain("[redacted]");

@@ -17,3 +17,9 @@ docs
 .agents
 .taste-skill
 skills-lock.json
+
+**/*.[pP]12
+**/*.[pP][fF][xX]
+**/*.[pP][eE][mM]
+**/*.[kK][eE][yY]
+**/active.enc

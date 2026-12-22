@@ -6807,10 +6807,12 @@ dependencies = [
 name = "sob-desktop"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "chrono",
  "chrono-tz",
  "gpui",
  "gpui-kit",
+ "libc",
  "rusqlite",
  "serde_json",
  "sob-core",
@@ -6820,6 +6822,7 @@ dependencies = [
  "url",
  "uuid",
  "x11rb",
+ "zeroize",
 ]
 
 [[package]]

@@ -339,7 +339,43 @@ fn checkout_path(id: &str) -> Result<uuid::Uuid, TransportError> {
     uuid::Uuid::parse_str(id).map_err(|_| TransportError::BadRequest("Invalid receipt".into()))
 }
 
+fn certificate_destination(base: &str) -> Option<String> {
+    let url = url::Url::parse(base).ok()?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || base.contains('\\')
+    {
+        return None;
+    }
+    Some(url.to_string())
+}
+
+#[test]
+fn keychain_destination_requires_an_unambiguous_https_server() {
+    assert_eq!(
+        certificate_destination("https://example.org:9443/api").as_deref(),
+        Some("https://example.org:9443/api")
+    );
+    for bad in [
+        "http://example.org",
+        "https://a@b",
+        "https://a?secret",
+        "https://a#b",
+        "file:///tmp",
+        "https://a\\@b",
+    ] {
+        assert!(certificate_destination(bad).is_none());
+    }
+}
+
 impl HttpTransport {
+    pub fn keychain_destination(&self) -> Option<String> {
+        certificate_destination(&self.base_url)
+    }
+
     pub fn fiscal_settings(&self) -> Result<FiscalSettings, TransportError> {
         read_response(
             self.get(&self.agent, "/admin/fiscal/settings", None)?,

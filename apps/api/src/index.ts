@@ -1,3 +1,4 @@
+import { migrateCertificate } from "./modules/fiscal/vault";
 import { assertNotBooksyReviewDatabase, createDb } from "@sob/db";
 import { RedisClient } from "bun";
 import { createApp } from "./app";
@@ -29,6 +30,7 @@ const config = loadConfig();
 assertNotBooksyReviewDatabase(config.databaseUrl);
 const { db, close: closeDb } = createDb(config.databaseUrl);
 await checkServiceDatabase(db);
+await migrateCertificate();
 const valkey = new RedisClient(config.valkeyUrl);
 await valkey.send("PING", []);
 await ensureOAuthSeeds(db, config);
