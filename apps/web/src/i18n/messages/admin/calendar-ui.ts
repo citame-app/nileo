@@ -22,7 +22,7 @@ export const calendarUiEn = {
   "calendar.inbox.restore": "Restore",
 
   "calendar.account": "Account and preferences",
-  "calendar.live.new": "You have a new appointment!",
+  "calendar.live.new": "You have a new appointment",
   "calendar.live.rescheduled": "Appointment rescheduled",
   "calendar.live.cancelled": "Appointment cancelled",
   "calendar.live.open": "View appointment",
@@ -139,7 +139,7 @@ export const calendarUiEsES: Record<keyof typeof calendarUiEn, string> = {
   "calendar.inbox.restore": "Restaurar",
 
   "calendar.account": "Cuenta y preferencias",
-  "calendar.live.new": "¡Tienes una cita nueva!",
+  "calendar.live.new": "Tienes una cita nueva",
   "calendar.live.rescheduled": "Cita cambiada de hora",
   "calendar.live.cancelled": "Cita cancelada",
   "calendar.live.open": "Ver cita",

@@ -200,6 +200,7 @@ export function requireAuth(
         method === "GET" ||
         (path.endsWith("/intake") && method === "POST") ||
         (path.endsWith("/controls") && method === "PATCH") ||
+        (path.endsWith("/booking-invitation") && method === "POST") ||
         ((path === "/admin/clients/import" ||
           path === "/admin/clients/import/preview" ||
           path.endsWith("/photos")) &&
@@ -288,6 +289,7 @@ export function requireAuth(
         ([
           "/me",
           "/me/desktop-workspaces",
+          "/appointments/calendar",
           "/appointments/peak-price",
           "/appointments/combination-availability",
           "/admin/reports/staff-work",
@@ -301,8 +303,20 @@ export function requireAuth(
           "/admin/chain/overview",
           "/admin/chain/settlement",
           "/admin/chain/centres",
+          "/admin/time-clock",
+          "/admin/time-clock/entries",
+          "/admin/time-clock/entries/export",
+          "/admin/messages",
+          "/admin/reports/client-ranking",
+          "/admin/reports/client-ranking/export",
         ].includes(path) &&
           method !== "GET") ||
+        // Corrections of the working-time record stay on the web, with their audited reason.
+        (path.startsWith("/admin/time-clock/clock-") && method !== "POST") ||
+        (/^\/admin\/messages\/[\da-f-]+$/.test(path) && method !== "GET" && method !== "POST") ||
+        (/^\/admin\/messages\/[\da-f-]+\/read$/.test(path) && method !== "POST") ||
+        (path.startsWith("/admin/commerce/visits/") && method !== "POST") ||
+        (path.endsWith("/imported-unpaid") && method !== "PUT") ||
         (path.startsWith("/admin/inventory/") && !inventoryAllowed) ||
         (path === "/admin/passes/refund-quote" && method !== "POST") ||
         (path === "/admin/benefit-plans" && method !== "GET" && method !== "POST") ||

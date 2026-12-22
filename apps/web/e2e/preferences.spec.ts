@@ -43,15 +43,15 @@ test.describe("theme", () => {
     const page = await context.newPage();
     await page.goto("/");
     const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    await expect.poll(background).toBe("rgb(23, 18, 20)");
+    await expect.poll(background).toBe("rgb(17, 29, 27)");
     await expectNoSeriousA11yViolations(page, "home dark");
 
     await page.getByRole("button", { name: "Switch to light mode" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await expect.poll(background).toBe("rgb(251, 248, 245)");
+    await expect.poll(background).toBe("rgb(251, 250, 246)");
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await expect.poll(background).toBe("rgb(251, 248, 245)");
+    await expect.poll(background).toBe("rgb(251, 250, 246)");
     await expectNoSeriousA11yViolations(page, "home light");
     await context.close();
   });

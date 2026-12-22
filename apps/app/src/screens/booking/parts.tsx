@@ -5,12 +5,12 @@
 import { ApiError } from "@sob/api-client";
 import type { Slot } from "@sob/contracts";
 import type { JSX } from "nsh";
-import { cleanup, effect, Scroll, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "nsh/i18n";
 import { displayLocale } from "../../data/preferences";
 import { timeZone } from "../../data/workspace";
-import { addDays, dateIn, formatTime, startOfDay, startOfWeek } from "../../format";
+import { addDays, dateIn, formatTime, sentenceCase, startOfDay, startOfWeek } from "../../format";
 import { ActionButton, failureText } from "../../ui/kit";
 import { DateChoice } from "../catalog/shared";
 
@@ -62,7 +62,7 @@ const dayName = (date: string) => {
     day: "numeric",
     month: "short",
   }).format(at);
-  return { weekday: weekday.replace(".", ""), dayMonth: dayMonth.replace(".", "") };
+  return { weekday: sentenceCase(weekday.replace(".", "")), dayMonth: dayMonth.replace(".", "") };
 };
 
 /** The salon's today. */
@@ -95,7 +95,7 @@ export function DayStrip(props: { value: string; onChange: (date: string) => voi
         min={today}
       />
       <View class="-mx-4">
-        <Scroll horizontal scrollbar={false} contentClass="gap-2 px-4 py-1">
+        <Scroll horizontal scrollbar={false} contentClass="flex-row gap-2 px-4 py-1">
           <Each of={days()}>
             {(date) => (
               <Chip
@@ -107,7 +107,7 @@ export function DayStrip(props: { value: string; onChange: (date: string) => voi
                 class="w-20 px-2"
               >
                 <Text
-                  class={`text-xs font-semibold uppercase ${props.value === date() ? "text-primary-foreground" : "text-muted-foreground"}`}
+                  class={`text-xs font-semibold ${props.value === date() ? "text-primary-foreground" : "text-muted-foreground"}`}
                 >
                   {label(date())}
                 </Text>
@@ -136,6 +136,20 @@ export function uniqueSlots(slots: readonly Slot[], staffId?: string | null): Sl
   return out.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
 
+/** Above this many free times the hour is chosen first, so the main button stays within reach. */
+const MANY_SLOTS = 24;
+
+/** The hour the salon's clock shows at `startsAt`. */
+const slotHour = (startsAt: string) => Math.floor(wallMinutes(new Date(startsAt), timeZone()) / 60);
+
+function hourLabel(startsAt: string) {
+  const hour = new Intl.DateTimeFormat(displayLocale(), {
+    timeZone: timeZone(),
+    hour: "numeric",
+  }).format(new Date(startsAt));
+  return /^\d+$/.test(hour) ? `${hour} h` : hour;
+}
+
 /** The free times of a day as tappable chips, or why there are none. */
 export function SlotGrid(props: {
   slots: Slot[] | undefined;
@@ -149,6 +163,31 @@ export function SlotGrid(props: {
   current?: string;
 }) {
   const time = (slot: Slot) => formatTime(slot.startsAt, displayLocale(), timeZone());
+  const pickedHour = signal<number | null>(null);
+  /** The first free time of every hour, only when there are too many times to show at once. */
+  const hours = computed(() => {
+    const slots = props.slots ?? [];
+    if (slots.length <= MANY_SLOTS) return [];
+    const first = new Map<number, string>();
+    for (const slot of slots) {
+      const hour = slotHour(slot.startsAt);
+      if (!first.has(hour)) first.set(hour, slot.startsAt);
+    }
+    return [...first].map(([hour, startsAt]) => ({ hour, label: hourLabel(startsAt) }));
+  });
+  const hour = () => {
+    const offered = (wanted: number | null) => hours().some((entry) => entry.hour === wanted);
+    const picked = pickedHour();
+    if (offered(picked)) return picked;
+    const chosen = props.selected ? slotHour(props.selected) : null;
+    return offered(chosen) ? chosen : (hours()[0]?.hour ?? null);
+  };
+  const shown = computed(() => {
+    const slots = props.slots ?? [];
+    if (hours().length === 0) return slots;
+    const wanted = hour();
+    return slots.filter((slot) => slotHour(slot.startsAt) === wanted);
+  });
   return (
     <If
       when={props.slots}
@@ -179,11 +218,30 @@ export function SlotGrid(props: {
             </View>
           }
         >
+          <If when={hours().length > 0}>
+            <View class="-mx-4 pb-3">
+              <Scroll horizontal scrollbar={false} contentClass="flex-row gap-2 px-4 py-1">
+                <Each of={hours()}>
+                  {(entry) => (
+                    <Chip
+                      testID={`hour-${entry().hour}`}
+                      selected={hour() === entry().hour}
+                      onPress={() => pickedHour.set(entry().hour)}
+                    >
+                      <Text class={`text-sm font-semibold ${chipText(hour() === entry().hour)}`}>
+                        {entry().label}
+                      </Text>
+                    </Chip>
+                  )}
+                </Each>
+              </Scroll>
+            </View>
+          </If>
           <View
             class={`flex-row flex-wrap gap-2 ${props.loading ? "opacity-60" : ""}`}
             role="radiogroup"
           >
-            <Each of={slots()}>
+            <Each of={shown()}>
               {(slot) => (
                 <Chip
                   testID={`slot-${time(slot())}`}

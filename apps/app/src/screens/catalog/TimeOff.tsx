@@ -12,7 +12,15 @@ import { requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { permissions, timeZone } from "../../data/workspace";
 import { addDays, dateIn, sentenceCase } from "../../format";
-import { ActionButton, EmptyState, ErrorState, Loading, Pill, Segmented } from "../../ui/kit";
+import {
+  ActionButton,
+  EmptyState,
+  ErrorState,
+  Loading,
+  Pill,
+  Segmented,
+  HeaderActions,
+} from "../../ui/kit";
 import {
   AddButton,
   ConflictsNotice,
@@ -103,7 +111,7 @@ export function TimeOffPage(props: { staffId: string }) {
       testID="catalog-time-off"
       title={t("catalog.timeOff.title")}
       right={
-        <If when={canEdit()}>
+        <HeaderActions when={canEdit()}>
           <AddButton
             testID="time-off-add"
             label={t("catalog.timeOff.add")}
@@ -112,7 +120,7 @@ export function TimeOffPage(props: { staffId: string }) {
               adding.set(true);
             }}
           />
-        </If>
+        </HeaderActions>
       }
     >
       <If when={canEdit()} else={<EmptyState title={t("catalog.noAccessTitle")} />}>

@@ -18,6 +18,7 @@ import {
   ilike,
   inArray,
   isNull,
+  lte,
   max,
   ne,
   or,
@@ -38,12 +39,16 @@ export interface AdminActor {
 }
 
 /** Visit statistics over non-cancelled appointments, joined onto the client rows. */
-function visitStats(db: Pick<Database, "select">) {
+/** `lastVisit` counts only appointments that have started: a future booking is not a visit. */
+function visitStats(db: Pick<Database, "select">, now: Date) {
   const individual = db
     .select({
       clientId: appointment.clientId,
       visits: count().as("visits"),
-      lastVisit: max(appointment.startsAt).as("last_visit"),
+      lastVisit:
+        sql<string>`max(${appointment.startsAt}) filter (where ${lte(appointment.startsAt, now)})`.as(
+          "last_visit",
+        ),
     })
     .from(appointment)
     .where(and(ne(appointment.status, "cancelled"), isNull(appointment.deletedAt)))
@@ -89,7 +94,7 @@ export async function listClients(
   query: ClientListQuery,
   now: Date = new Date(),
 ): Promise<ListClientsResponse> {
-  const stats = visitStats(db);
+  const stats = visitStats(db, now);
   const where = and(...clientFilterConditions(query, await filterContext(db, now), searchFilter));
   const direction = query.order === "desc" ? desc : asc;
   const byName = sql`lower(${clientProfile.name})`;
@@ -154,8 +159,9 @@ export async function listClients(
 export async function getAdminClient(
   db: Pick<Database, "select">,
   id: string,
+  now: Date = new Date(),
 ): Promise<AdminClient> {
-  const stats = visitStats(db);
+  const stats = visitStats(db, now);
   const [row] = await db
     .select({
       id: clientProfile.id,
@@ -193,11 +199,15 @@ export async function getAdminClient(
   };
 }
 
-export async function getClientDetail(db: Database, id: string): Promise<ClientDetailResponse> {
+export async function getClientDetail(
+  db: Database,
+  id: string,
+  now: Date = new Date(),
+): Promise<ClientDetailResponse> {
   return db.transaction(
     async (tx) => {
       const root = await clientRoot(tx, id);
-      const client = await getAdminClient(tx, id);
+      const client = await getAdminClient(tx, id, now);
       const identities = await clientIdentityIds(tx, id);
       const profiles =
         identities.length > 1

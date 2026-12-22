@@ -2,12 +2,14 @@ import { idSchema } from "@sob/contracts";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { OwnReviews } from "~/features/reputation/reviews";
 import { useI18n } from "~/i18n/react";
+import { accountHead } from "~/features/account/route-head";
 
 export const Route = createFileRoute("/account/reviews")({
   validateSearch: (search): { appointmentId?: string } => {
     const id = idSchema.safeParse(search.appointmentId);
     return id.success ? { appointmentId: id.data } : {};
   },
+  head: accountHead("reviews.title"),
   component: AccountReviews,
 });
 

@@ -6,17 +6,19 @@ import { t } from "nsh/i18n";
 import { requireApi } from "../data/api";
 import { displayLocale } from "../data/preferences";
 import { timeZone } from "../data/workspace";
-import { formatDateTime } from "../format";
+import { formatDateTime, sentenceCase } from "../format";
 import { useNav } from "../nav";
 import {
   EmptyState,
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
-  type PillTone,
   Screen,
   Segmented,
+  type PillTone,
 } from "../ui/kit";
 import { PendingApprovalsList, refreshPendingApprovals } from "./PendingApprovals";
 
@@ -83,7 +85,8 @@ export function Inbox() {
   return (
     <NavPage
       testID="inbox"
-      headerTitle={<Text>{t("tabs.inbox")}</Text>}
+      headerTitle={<PageTitle>{t("tabs.inbox")}</PageTitle>}
+      headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border px-4 py-3">
           <Text class="pb-3 text-xl font-semibold text-foreground">{t("tabs.inbox")}</Text>
@@ -156,7 +159,9 @@ export function Inbox() {
                       <View class="flex-row items-center justify-between">
                         <Pill label={KIND[notice().kind].label()} tone={KIND[notice().kind].tone} />
                         <Text class="text-xs text-muted-foreground">
-                          {formatDateTime(notice().createdAt, displayLocale(), timeZone())}
+                          {sentenceCase(
+                            formatDateTime(notice().createdAt, displayLocale(), timeZone()),
+                          )}
                         </Text>
                       </View>
                       <Text class="text-base font-semibold text-foreground">
@@ -166,7 +171,9 @@ export function Inbox() {
                         {notice().serviceNames.join(" · ")}
                       </Text>
                       <Text class="text-sm text-foreground">
-                        {formatDateTime(notice().appointmentStartsAt, displayLocale(), timeZone())}
+                        {sentenceCase(
+                          formatDateTime(notice().appointmentStartsAt, displayLocale(), timeZone()),
+                        )}
                       </Text>
                     </Button>
                     <View class="h-px bg-border" />

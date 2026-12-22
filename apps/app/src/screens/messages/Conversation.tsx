@@ -27,7 +27,15 @@ import { requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { permissions, timeZone } from "../../data/workspace";
 import { dateIn, formatTime } from "../../format";
-import { EmptyState, ErrorState, failureText, Loading, Screen } from "../../ui/kit";
+import {
+  EmptyState,
+  ErrorState,
+  failureText,
+  Loading,
+  PAGE_HEADER,
+  PageTitle,
+  Screen,
+} from "../../ui/kit";
 import { dayLabel, threadsChanged } from "./shared";
 
 /** How often an open conversation looks for new messages. */
@@ -167,7 +175,8 @@ export function Conversation(props: { clientId: string }) {
     <NavPage
       testID="conversation"
       hidesBottomBarWhenPushed
-      headerTitle={<Text>{title()}</Text>}
+      headerTitle={<PageTitle>{title()}</PageTitle>}
+      headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border px-4 py-3">
           <Text class="text-xl font-semibold text-foreground">{title()}</Text>
@@ -287,7 +296,7 @@ export function Conversation(props: { clientId: string }) {
                   placeholder={t("messages.placeholder")}
                   accessibilityLabel={t("messages.placeholder")}
                   readonly={sending()}
-                  class="min-h-11 flex-1 rounded-(--radius-xl) border border-input bg-background px-3 py-2.5 text-base text-foreground"
+                  class="min-h-11 flex-1 rounded-(--radius-xl) border border-input bg-background px-3 py-2.5 text-base text-foreground placeholder:text-muted-foreground"
                   style={{ maxHeight: 140 }}
                 />
                 <Button

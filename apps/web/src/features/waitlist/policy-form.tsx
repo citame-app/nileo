@@ -68,6 +68,7 @@ export function WaitlistPolicyForm({ initial }: { initial: WaitlistPolicy }) {
         <span>{t("waitlist.enabled")}</span>
       </label>
       <TextField
+        className="max-w-56"
         disabled={save.isPending || reload.isPending}
         label={t("waitlist.minutes")}
         type="number"
@@ -93,15 +94,18 @@ export function WaitlistPolicyForm({ initial }: { initial: WaitlistPolicy }) {
         <Button type="submit" loading={save.isPending} disabled={!online || reload.isPending}>
           {t("waitlist.policySave")}
         </Button>
-        <Button
-          variant="secondary"
-          loading={reload.isPending}
-          disabled={!online || save.isPending}
-          className="whitespace-normal!"
-          onClick={() => reload.mutate()}
-        >
-          {t("waitlist.reload")}
-        </Button>
+        {/* Someone else may have saved first; only then is there anything to reload. */}
+        {(save.isError || reload.isPending || reload.isError) && (
+          <Button
+            variant="secondary"
+            loading={reload.isPending}
+            disabled={!online || save.isPending}
+            className="whitespace-normal!"
+            onClick={() => reload.mutate()}
+          >
+            {t("waitlist.reload")}
+          </Button>
+        )}
       </div>
     </form>
   );

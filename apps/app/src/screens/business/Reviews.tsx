@@ -23,6 +23,7 @@ import {
   type PillTone,
   Row,
   Segmented,
+  HeaderActions,
 } from "../../ui/kit";
 import {
   confirm,
@@ -164,13 +165,13 @@ export function Reviews() {
       testID="business-reviews"
       title={t("business.reviews.title")}
       headerRight={
-        <If when={automatic()?.emailEnabled}>
+        <HeaderActions when={automatic()?.emailEnabled}>
           <HeaderButton
             testID="reviews-automatic"
             label={t("business.reviews.autoButton")}
             onPress={() => automaticOpen.set(true)}
           />
-        </If>
+        </HeaderActions>
       }
     >
       <If

@@ -41,7 +41,12 @@ export function StaffChoice(props: {
   return (
     <View class="gap-1.5">
       <Text class="text-sm font-medium text-foreground">{props.label}</Text>
-      <Scroll horizontal scrollbar={false} contentClass="gap-2" keyboardShouldPersistTaps="handled">
+      <Scroll
+        horizontal
+        scrollbar={false}
+        contentClass="flex-row gap-2"
+        keyboardShouldPersistTaps="handled"
+      >
         <Chip
           testID={`${prefix()}-none`}
           selected={props.value === null}

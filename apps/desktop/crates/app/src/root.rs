@@ -780,7 +780,7 @@ impl Root {
             return;
         }
         let auth = self.svc.auth.clone();
-        let Ok(flow) = auth.begin_browser_sign_in() else {
+        let Ok(flow) = auth.begin_browser_sign_in(self.locale) else {
             self.login.error = Some(Key::ErrNetwork);
             cx.notify();
             return;
@@ -2312,7 +2312,6 @@ impl Root {
 
     fn render_login(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = |k| self.t(k);
-        let mark = t(Key::AppTitle).chars().next().unwrap_or('C').to_string();
         div()
             .size_full()
             .flex()
@@ -2334,16 +2333,9 @@ impl Root {
                     .child(
                         div()
                             .size(px(48.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
                             .rounded(crate::theme::radius_lg())
-                            .bg(theme::accent())
-                            .text_color(theme::on_accent())
-                            .font_family(crate::theme::display_font())
-                            .font_weight(FontWeight::BOLD)
-                            .text_2xl()
-                            .child(mark),
+                            .overflow_hidden()
+                            .child(gpui::img(shell::product_mark()).size_full()),
                     )
                     .child(
                         div()
@@ -2564,6 +2556,10 @@ impl Root {
             .join(", ");
         let indicators = appointment_badges::calendar(item);
         let can_focus = can_focus && matches!(self.overlay, Overlay::None);
+        // Two lines of 16 px and the padding: a shorter visit shows its service beside the name
+        // instead of a second line cut in half.
+        let one_line = end - start < 38.;
+        let inline_services = one_line.then(|| SharedString::from(services.clone()));
         let card = div()
             .id(SharedString::from(format!("appt-{}-{date}", a.id)))
             .debug_selector(|| format!("calendar-appointment-{}", a.id))
@@ -2617,7 +2613,13 @@ impl Root {
                     .gap_1()
                     .child(
                         div()
-                            .flex_1()
+                            .map(|name| {
+                                if one_line {
+                                    name.flex_initial()
+                                } else {
+                                    name.flex_1()
+                                }
+                            })
                             .min_w_0()
                             .font_weight(FontWeight::SEMIBOLD)
                             .truncate()
@@ -2628,6 +2630,16 @@ impl Root {
                                     .map_or_else(|| item.client_name.clone(), |a| a.name.clone()),
                             )),
                     )
+                    .when_some(inline_services, |d, services| {
+                        d.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme::text())
+                                .child(services),
+                        )
+                    })
                     .when(indicators.iter().any(Option::is_some), |d| {
                         d.child(
                             div()
@@ -2647,30 +2659,29 @@ impl Root {
                         )
                     }),
             )
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_color(theme::muted())
-                            .child(SharedString::from(format!(
+            .when(!one_line, |card| {
+                card.child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .min_w_0()
+                        .child(div().flex_none().text_color(theme::muted()).child(
+                            SharedString::from(format!(
                                 "{} – {}",
                                 self.hhmm(a.starts_at),
                                 self.hhmm(a.ends_at),
-                            ))),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(theme::text())
-                            .child(SharedString::from(services)),
-                    ),
-            )
+                            )),
+                        ))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme::text())
+                                .child(SharedString::from(services)),
+                        ),
+                )
+            })
             .when_some(self.booking_control_marks(a), |d, marks| {
                 d.child(
                     div()
@@ -3490,6 +3501,7 @@ impl Root {
         };
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap_2()
             .child(mk("d-", Key::MovePrevDay, -1440, cx))
@@ -3700,7 +3712,7 @@ impl Root {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(self.label(Key::Staff))
+                    .child(self.label(Key::TimeClockProfessional))
                     .child(self.writable_staff_chips(
                         combination_staff.as_deref().unwrap_or(&self.staff),
                         "new-staff",
@@ -3982,7 +3994,7 @@ impl Root {
                 self.t(Key::ServiceSelection),
                 &[
                     ("count", &f.services.len().to_string()),
-                    ("minutes", &selected_minutes.to_string()),
+                    ("duration", &i18n::minutes_label(selected_minutes)),
                 ],
             )))
             .when_some(selected_price, |row, price| {
@@ -3996,6 +4008,7 @@ impl Root {
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .gap_2()
                     .child(self.button(
                         "new-cancel",
@@ -4132,7 +4145,7 @@ impl Root {
         let id = service.id.clone();
         let displayed_quote = service.quote_hash.clone();
         let selected = form.services.contains(&id);
-        let mut duration = format!("{} min", service.duration_minutes);
+        let mut duration = i18n::minutes_label(service.duration_minutes);
         if let Some(processing) = &service.processing {
             duration.push_str(" · ");
             duration.push_str(&i18n::fill(
@@ -4924,7 +4937,8 @@ impl Root {
             );
         self.modal_with_height(
             div().tab_group().child(content).child(footer),
-            px(560.),
+            // Wide enough for the whole "move to" row.
+            px(680.),
             (viewport_height - px(24.)).clamp(px(0.), px(720.)),
             (!changed
                 && !editing_note

@@ -171,10 +171,7 @@ export function IntakeAdmin({ onDirtyChange }: { onDirtyChange?: (dirty: boolean
   const failure = save.error ?? publish.error ?? archive.error ?? reload.error;
   if (forms.isPending && !forms.data) return <Skeleton className="h-24" />;
   return (
-    <section
-      aria-label={t("intake.title")}
-      className="max-w-3xl space-y-5 border-t border-line pt-8"
-    >
+    <section aria-label={t("intake.title")} className="max-w-3xl space-y-5">
       <h2 className="text-heading">{t("intake.title")}</h2>
       <p className="text-muted">{t("intake.blank")}</p>
       {forms.isError && <ErrorState error={forms.error} onRetry={() => void forms.refetch()} />}

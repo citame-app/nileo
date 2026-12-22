@@ -434,12 +434,22 @@ impl Root {
                 .border_b_1()
                 .border_color(theme::line())
         };
-        let cell = |width| div().w(width).flex_none().px_3().py_2();
+        let cell = |width| {
+            div()
+                .w(width)
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_3()
+                .py_2()
+        };
         let scroll_days = |id: ElementId, contents: gpui::Div| {
             let mut viewport = div()
                 .id(id)
                 .flex_1()
                 .min_w_0()
+                .flex()
                 .overflow_x_scroll()
                 .track_scroll(&desk.horizontal.handle)
                 .child(contents.w(days_width).flex_none().flex());

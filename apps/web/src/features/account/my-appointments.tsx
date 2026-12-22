@@ -104,7 +104,10 @@ export function MyAppointments({
           {t("account.upcoming")}
         </h2>
         {split.upcoming.length === 0 ? (
-          <EmptyState title={t("account.upcoming.none")}>
+          <EmptyState
+            icon={<CalendarIcon width={24} height={24} />}
+            title={t("account.upcoming.none")}
+          >
             <Link to="/book" className={buttonClasses({ variant: "secondary" })}>
               {t("home.cta")}
             </Link>

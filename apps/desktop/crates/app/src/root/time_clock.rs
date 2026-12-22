@@ -237,9 +237,20 @@ impl Root {
         if let Some(error) = desk.error {
             content = content.child(
                 div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
                     .text_sm()
-                    .text_color(theme::conflict_fg())
-                    .child(self.t(error)),
+                    .child(div().text_color(theme::conflict_fg()).child(self.t(error)))
+                    .when(!desk.busy && desk.status.is_none(), |row| {
+                        row.child(self.button(
+                            "time-clock-retry",
+                            self.t(Key::InboxRefresh),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| root.run_time_clock(Action::Load, cx)),
+                        ))
+                    }),
             );
         }
         if desk.busy && desk.status.is_none() {
@@ -269,7 +280,7 @@ impl Root {
                 .gap_2()
                 .child(self.button(
                     "time-clock-prev-week",
-                    self.t(Key::InboxPrevious),
+                    self.t(Key::ShiftPreviousWeek),
                     Kind::Ghost,
                     cx.listener(|root, _, _, cx| root.shift_time_clock_week(false, cx)),
                 ))
@@ -280,7 +291,7 @@ impl Root {
                 )))
                 .child(self.button(
                     "time-clock-next-week",
-                    self.t(Key::InboxNext),
+                    self.t(Key::ShiftNextWeek),
                     Kind::Ghost,
                     cx.listener(|root, _, _, cx| root.shift_time_clock_week(true, cx)),
                 ))

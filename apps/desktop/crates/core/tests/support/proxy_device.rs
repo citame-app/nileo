@@ -34,7 +34,9 @@ impl ProxyDevice {
             "expected a plain origin for the disposable review fixture"
         );
         let auth = Arc::new(BetterAuthSession::new(origin));
-        let flow = auth.begin_browser_sign_in().unwrap();
+        let flow = auth
+            .begin_browser_sign_in(sob_core::i18n::Locale::En)
+            .unwrap();
         let request_url = Url::parse(&flow.url).unwrap();
         let callback = request_url
             .query_pairs()

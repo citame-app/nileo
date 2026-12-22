@@ -21,6 +21,16 @@ impl Locale {
     }
 }
 
+/// "45 min", "1 h", "1 h 30 min": the same in English and Spanish.
+pub fn minutes_label(minutes: impl Into<i64>) -> String {
+    let minutes = minutes.into();
+    match (minutes / 60, minutes % 60) {
+        (0, rest) => format!("{rest} min"),
+        (hours, 0) => format!("{hours} h"),
+        (hours, rest) => format!("{hours} h {rest} min"),
+    }
+}
+
 /// A number of cents for display: `1,234.50` in English and `1.234,50` in Spain.
 pub fn decimal_label(locale: Locale, cents: u64) -> String {
     let (group, decimal) = if locale == Locale::Es {
@@ -558,8 +568,11 @@ keys! {
     ServerUrl => ("Server", "Servidor"),
     ChangeServer => ("Change server", "Cambiar servidor"),
     BrowserSignIn => ("Sign in in your browser", "Iniciar sesión en el navegador"),
+    BrowserPageDone => ("You are signed in. Go back to Nileo to continue.", "Ya has iniciado sesión. Vuelve a Nileo para seguir."),
+    BrowserPageFailed => ("Sign-in failed. Go back to Nileo and try again.", "No se ha podido iniciar sesión. Vuelve a Nileo e inténtalo de nuevo."),
+    BrowserPageUnrelated => ("This page did not complete the sign-in.", "Esta página no ha completado el inicio de sesión."),
     BrowserSignInWaiting => ("Waiting for your browser…", "Esperando al navegador…"),
-    BrowserSignInHelp => ("Use the owner or staff account for this centre.", "Usa una cuenta de propietario o del equipo de este centro."),
+    BrowserSignInHelp => ("Use the owner or staff account for this centre.", "Usa la cuenta titular o la de alguien del equipo de este centro."),
     ServerHelp => ("Enter the address you use to open Nileo for your centre.", "Introduce la dirección con la que abres Nileo para tu centro."),
     ServerUse => ("Use this server", "Usar este servidor"),
     ServerInvalid => ("Enter a server address such as https://nileo.example. HTTP is supported for local development only.", "Introduce una dirección como https://nileo.example. HTTP solo está disponible en servidores locales."),
@@ -1696,7 +1709,7 @@ keys! {
     InboxRestore => ("Restore", "Recuperar"),
     InboxRescheduled => ("Appointment moved", "Cita reprogramada"),
     InboxCancelled => ("Appointment cancelled", "Cita cancelada"),
-    InboxEmpty => ("No notifications on this page", "No hay avisos en esta página"),
+    InboxEmpty => ("No notifications", "No hay avisos"),
     InboxCached => ("Showing the last saved page", "Mostrando la última página guardada"),
     InboxUnavailable => ("Could not load the inbox. Try again when connected.", "No se ha podido actualizar la bandeja. Vuelve a intentarlo con conexión."),
     InboxArchiveFailed => ("Could not confirm the change. Refresh before retrying.", "No se ha podido confirmar el cambio. Actualiza antes de reintentar."),
@@ -2511,7 +2524,7 @@ keys! {
     WaitlistImportNeedsPause => ("Pause automatic offers before saving this Booksy request.", "Pausa las ofertas automáticas antes de guardar esta solicitud de Booksy."),
     WaitlistConfirmProfessional => ("Confirm the professional or choose any available professional.", "Confirma la profesional o elige cualquier profesional disponible."),
     WaitlistPaused => ("Offers are paused", "Las ofertas están pausadas"),
-    WaitlistEmpty => ("No requests on this page", "No hay solicitudes en esta página"),
+    WaitlistEmpty => ("No requests", "No hay solicitudes"),
     WaitlistPageNotSaved => ("Connect to load this waitlist page.", "Conéctate para cargar esta página de la lista de espera."),
     WaitlistSavedPage => ("Saved page. There may be newer changes in Cloud.", "Página guardada. Puede haber cambios más recientes en Cloud."),
     WaitlistLoading => ("Updating waitlist…", "Actualizando lista de espera…"),
@@ -2668,7 +2681,7 @@ keys! {
     RecordCurrentForms => ("Review current forms", "Revisar formularios vigentes"),
     RecordReloadCatalog => ("Reload services", "Recargar servicios"),
     RecordInvalidServices => ("The service selection has changed. Check the selected services.", "La selección de servicios ha cambiado. Revisa los servicios elegidos."),
-    RecordServiceOption => ("{name} · {minutes} min · {id}", "{name} · {minutes} min · {id}"),
+    RecordServiceOption => ("{name} · {duration} · {id}", "{name} · {duration} · {id}"),
     RecordNoForms => ("There are no published forms for these services.", "No hay formularios publicados para estos servicios."),
     BookingIntakeTitle => ("Review booking and forms", "Revisar reserva y formularios"),
     SeriesRepeat => ("Repeat", "Repetir"),
@@ -2871,7 +2884,7 @@ keys! {
     SearchServices => ("Search services", "Buscar servicios"),
     NoMatchingServices => ("No services match the search", "No hay servicios que coincidan"),
     NoStaffServices => ("No services available for this team member", "Esta profesional no tiene servicios disponibles"),
-    ServiceSelection => ("{count} selected · {minutes} min", "{count} seleccionados · {minutes} min"),
+    ServiceSelection => ("{count} selected · {duration}", "{count} seleccionados · {duration}"),
     ServiceSelectionPrice => ("Total {price}", "Total {price}"),
     ServiceSelectionPriceFrom => ("From {price}", "Desde {price}"),
     Start => ("Start", "Inicio"),

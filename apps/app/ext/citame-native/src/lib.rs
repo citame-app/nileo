@@ -67,6 +67,7 @@ impl DeviceKey {
     /// The public key of `account`'s device key (32 bytes, base64url without padding), making the key
     /// when the account has none.
     pub async fn public_key(account: String) -> Result<String, String> {
+        store::locate();
         off_thread(move || {
             let key = load_or_create(&account)?;
             Ok(URL_SAFE_NO_PAD.encode(key.verifying_key().as_bytes()))
@@ -77,6 +78,7 @@ impl DeviceKey {
     /// The Ed25519 signature of `message` (UTF-8) with `account`'s device key, base64url without
     /// padding. Rejects when the account has no key.
     pub async fn sign(account: String, message: String) -> Result<String, String> {
+        store::locate();
         off_thread(move || {
             let key = load(&account)?.ok_or_else(|| "no device key".to_owned())?;
             Ok(URL_SAFE_NO_PAD.encode(key.sign(message.as_bytes()).to_bytes()))
@@ -86,11 +88,13 @@ impl DeviceKey {
 
     /// Whether `account` has a device key.
     pub async fn exists(account: String) -> Result<bool, String> {
+        store::locate();
         off_thread(move || Ok(load(&account)?.is_some())).await
     }
 
     /// Removes `account`'s device key (signing out). Nothing happens when it has none.
     pub async fn forget(account: String) -> Result<(), String> {
+        store::locate();
         off_thread(move || store::remove(&account)).await
     }
 }

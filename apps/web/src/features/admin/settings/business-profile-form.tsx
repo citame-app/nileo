@@ -162,7 +162,7 @@ function ProfileEditor({ latest }: { latest: Snapshot }) {
       }}
     >
       <UnsavedGuard dirty={!!draft} preserveOnSearchChange />
-      <h2 id="business-profile-heading" className="text-heading">
+      <h2 id="business-profile-heading" className="sr-only">
         {t("settings.profile.title")}
       </h2>
       <p className="text-sm text-muted">{t("settings.profile.help")}</p>

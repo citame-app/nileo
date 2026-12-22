@@ -6,6 +6,7 @@ import { Button, buttonClasses } from "~/components/ui/button";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { SelectField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
+import { ScissorsIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { UnsavedGuard } from "~/features/admin/unsaved-guard";
@@ -57,26 +58,35 @@ export function PublicPortfolio() {
     queryFn: () => api().portfolio.public({ before, serviceId: serviceId || undefined }),
     staleTime: 0,
   });
+  // An empty page has nothing to filter or reload.
+  const isEmpty = query.data?.photos.length === 0 && !serviceId && !before;
   return (
     <section aria-label={t("portfolio.title")} className="space-y-6">
       <p className="max-w-prose text-muted">{t("portfolio.publicLead")}</p>
-      <div className="max-w-sm">
-        <SelectField
-          label={t("portfolio.service")}
-          value={serviceId}
-          options={[
-            { value: "", label: t("reviews.allServices") },
-            ...(catalog.data ?? []).map((service) => ({ value: service.id, label: service.name })),
-          ]}
-          onChange={(value) => {
-            setServiceId(value);
-            setBefore(undefined);
-          }}
-        />
-      </div>
+      {!isEmpty && (
+        <div className="max-w-sm">
+          <SelectField
+            label={t("portfolio.service")}
+            value={serviceId}
+            options={[
+              { value: "", label: t("reviews.allServices") },
+              ...(catalog.data ?? []).map((service) => ({
+                value: service.id,
+                label: service.name,
+              })),
+            ]}
+            onChange={(value) => {
+              setServiceId(value);
+              setBefore(undefined);
+            }}
+          />
+        </div>
+      )}
       {query.isPending && <Skeleton className="h-48" />}
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
-      {query.data?.photos.length === 0 && <EmptyState title={t("portfolio.empty")} />}
+      {query.data?.photos.length === 0 && (
+        <EmptyState icon={<ScissorsIcon width={24} height={24} />} title={t("portfolio.empty")} />
+      )}
       <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {query.data?.photos.map((photo) => (
           <li key={photo.id} className="min-w-0 rounded-xl border border-line bg-surface p-3">
@@ -95,25 +105,27 @@ export function PublicPortfolio() {
           </li>
         ))}
       </ul>
-      <div className="flex flex-wrap gap-3">
-        <Button
-          variant="ghost"
-          onClick={() => {
-            setBefore(undefined);
-            void query.refetch();
-          }}
-        >
-          {t("portfolio.reload")}
-        </Button>
-        {query.data?.nextBefore && (
+      {!isEmpty && (
+        <div className="flex flex-wrap gap-3">
           <Button
-            variant="secondary"
-            onClick={() => setBefore(query.data?.nextBefore ?? undefined)}
+            variant="ghost"
+            onClick={() => {
+              setBefore(undefined);
+              void query.refetch();
+            }}
           >
-            {t("portfolio.more")}
+            {t("portfolio.reload")}
           </Button>
-        )}
-      </div>
+          {query.data?.nextBefore && (
+            <Button
+              variant="secondary"
+              onClick={() => setBefore(query.data?.nextBefore ?? undefined)}
+            >
+              {t("portfolio.more")}
+            </Button>
+          )}
+        </div>
+      )}
       <Sheet
         open={Boolean(selected)}
         onOpenChange={(open) => {
@@ -197,7 +209,12 @@ export function PortfolioAdmin({
       {!associatedService && <InstagramImport />}
       {query.isPending && <Skeleton className="h-40" />}
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
-      {visiblePhotos?.length === 0 && <EmptyState title={t("portfolio.draftsEmpty")} />}
+      {visiblePhotos?.length === 0 && (
+        <EmptyState
+          icon={<ScissorsIcon width={24} height={24} />}
+          title={t("portfolio.draftsEmpty")}
+        />
+      )}
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {visiblePhotos?.map((photo) => (
           <li

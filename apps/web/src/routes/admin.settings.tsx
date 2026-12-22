@@ -205,7 +205,10 @@ function SettingsPage() {
           <ChevronLeftIcon width={16} height={16} />
           {t("settingsUx.back")}
         </Link>
-        {section && <h2 className="text-heading">{t(sections[section][0])}</h2>}
+        {/* Every other section opens with its own heading. */}
+        {(section === "business" || section === "profile") && (
+          <h2 className="text-heading">{t(sections[section][0])}</h2>
+        )}
       </div>
       <div className={section ? "hidden" : "space-y-8"}>
         <search aria-label={t("settings.search")}>

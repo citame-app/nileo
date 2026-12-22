@@ -25,11 +25,13 @@ import {
   Divider,
   EmptyState,
   failureText,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
-  type PillTone,
   Row,
   Screen,
   SectionTitle,
+  type PillTone,
 } from "../../ui/kit";
 import { markClientsChanged } from "./changes";
 
@@ -157,7 +159,11 @@ export function ContactsImport() {
   }
 
   return (
-    <NavPage testID="contacts-import" headerTitle={<Text>{t("clients.import.title")}</Text>}>
+    <NavPage
+      testID="contacts-import"
+      headerTitle={<PageTitle>{t("clients.import.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
+    >
       <Screen>
         <If
           when={allowed()}

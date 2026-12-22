@@ -1,6 +1,8 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { useI18n } from "~/i18n/react";
+import { useEffect } from "react";
 import { buttonClasses } from "./ui/button";
+import { SearchIcon } from "./ui/icons";
 import { EmptyState, ErrorState } from "./ui/states";
 
 export function PageContainer({
@@ -15,10 +17,19 @@ export function PageContainer({
 
 export function NotFoundPage() {
   const { t } = useI18n();
+  const title = t("notFound.title");
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
   return (
     <PageContainer width="max-w-xl">
       <div className="py-16">
-        <EmptyState title={t("notFound.title")} description={t("notFound.body")}>
+        <EmptyState
+          as="h1"
+          title={t("notFound.title")}
+          description={t("notFound.body")}
+          icon={<SearchIcon width={24} height={24} />}
+        >
           <Link to="/" className={buttonClasses({ variant: "primary" })}>
             {t("notFound.home")}
           </Link>

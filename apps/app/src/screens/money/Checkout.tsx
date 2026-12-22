@@ -20,7 +20,8 @@ import { requireApi } from "../../data/api";
 import { appointmentsChanged } from "../../data/changes";
 import { displayLocale } from "../../data/preferences";
 import { permissions, timeZone } from "../../data/workspace";
-import { dateIn, dayRange, formatDateTime } from "../../format";
+import { dateIn, dayRange, formatDateTime, sentenceCase } from "../../format";
+import { formatDuration } from "../../ui/duration";
 import {
   ActionButton,
   Avatar,
@@ -361,7 +362,7 @@ function SaleDraft(props: { appointment?: CalendarAppointment; onCreated: (id: s
             <View class="flex-1 gap-0.5">
               <Text class="text-lg font-semibold text-foreground">{appointment().clientName}</Text>
               <Text class="text-sm text-muted-foreground">
-                {formatDateTime(appointment().startsAt, displayLocale(), timeZone())}
+                {sentenceCase(formatDateTime(appointment().startsAt, displayLocale(), timeZone()))}
               </Text>
             </View>
           </View>
@@ -767,7 +768,7 @@ function ItemPicker(props: {
                                   title={service().name}
                                   subtitle={
                                     fits()
-                                      ? t("agenda.minutes", { count: service().durationMinutes })
+                                      ? formatDuration(service().durationMinutes)
                                       : t("money.sale.extraNeedsService")
                                   }
                                   trailing={

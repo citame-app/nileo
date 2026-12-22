@@ -119,7 +119,7 @@ export async function confirm(options: {
 }
 
 export const FIELD =
-  "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground";
+  "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground";
 
 /** A labelled text field of a form. */
 export function Field(props: {
@@ -130,11 +130,7 @@ export function Field(props: {
   placeholder?: string;
   hint?: string;
   keyboardType?:
-    | "default"
-    | "decimal-pad"
-    | "number-pad"
-    | "numbers-and-punctuation"
-    | "email-address";
+    "default" | "decimal-pad" | "number-pad" | "numbers-and-punctuation" | "email-address";
   maxLength?: number;
   multiline?: boolean;
   disabled?: boolean;
@@ -192,9 +188,7 @@ export function Message(props: { text: string; tone?: "danger" | "warning" | "su
 export function Figure(props: { label: string; value: string; testID?: string }) {
   return (
     <View class="min-w-32 flex-1 gap-1 rounded-(--radius-lg) border border-border bg-card p-3">
-      <Text class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        {props.label}
-      </Text>
+      <Text class="text-xs font-semibold text-muted-foreground">{props.label}</Text>
       <Text testID={props.testID} class="text-xl font-semibold text-foreground">
         {props.value}
       </Text>
@@ -392,7 +386,7 @@ export function ChoiceStrip<T extends string>(props: {
   disabled?: boolean;
 }) {
   return (
-    <Scroll horizontal scrollbar={false} contentClass="gap-2 py-1">
+    <Scroll horizontal scrollbar={false} contentClass="flex-row gap-2 py-1">
       <Each of={props.options}>
         {(option) => (
           <Chip

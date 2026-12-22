@@ -7,7 +7,16 @@ import { requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { timeZone } from "../../data/workspace";
 import { useNav } from "../../nav";
-import { Avatar, EmptyState, ErrorState, Loading, Screen, Segmented } from "../../ui/kit";
+import {
+  Avatar,
+  EmptyState,
+  ErrorState,
+  Loading,
+  PAGE_HEADER,
+  PageTitle,
+  Screen,
+  Segmented,
+} from "../../ui/kit";
 import { WhatsAppDeskEntry, WhatsAppDeskSheet } from "../whatsapp/WhatsAppDesk";
 import { shortWhen, threadsChanged } from "./shared";
 
@@ -74,7 +83,8 @@ export function Messages() {
   return (
     <NavPage
       testID="messages"
-      headerTitle={<Text>{t("messages.title")}</Text>}
+      headerTitle={<PageTitle>{t("messages.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border px-4 py-3">
           <Text class="text-xl font-semibold text-foreground">{t("messages.title")}</Text>

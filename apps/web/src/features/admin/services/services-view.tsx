@@ -153,11 +153,15 @@ export function ServicesView({ initialServiceId }: { initialServiceId?: string }
           header: t("services.col.duration"),
           cell: (c) => formatDuration(c.getValue(), locale),
         }),
-        helper.accessor("bufferMinutes", {
+        helper.accessor((row) => row.bufferMinutes || null, {
           id: "buffer",
           header: t("services.col.buffer"),
           enableSorting: false,
-          cell: (c) => formatDuration(c.getValue(), locale),
+          meta: { cardSkipEmpty: true },
+          cell: (c) => {
+            const minutes = c.getValue();
+            return minutes ? formatDuration(minutes, locale) : "—";
+          },
         }),
         helper.accessor("priceCents", {
           id: "price",

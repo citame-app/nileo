@@ -10,7 +10,7 @@ import { t } from "nsh/i18n";
 import { requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { permissions, timeZone } from "../../data/workspace";
-import { dateIn, formatDateTime, formatMoney } from "../../format";
+import { dateIn, formatDateTime, formatMoney, sentenceCase } from "../../format";
 import {
   Card,
   Divider,
@@ -36,12 +36,7 @@ const FAMILY_KEYS = [
 ] as const;
 
 type Section =
-  | "period"
-  | "totals"
-  | "methods"
-  | "families"
-  | "marginTitle"
-  | AppointmentProfitabilityRow;
+  "period" | "totals" | "methods" | "families" | "marginTitle" | AppointmentProfitabilityRow;
 
 export function Profitability() {
   const today = () => dateIn(new Date(), timeZone());
@@ -354,7 +349,7 @@ function MarginRow(props: { row: AppointmentProfitabilityRow; money: (cents: num
     >
       <View class="flex-row items-center justify-between gap-2">
         <Text class="flex-1 text-sm text-muted-foreground">
-          {formatDateTime(row.startsAt, displayLocale(), timeZone())}
+          {sentenceCase(formatDateTime(row.startsAt, displayLocale(), timeZone()))}
           {row.staffName ? ` · ${row.staffName}` : ""}
         </Text>
         <Text

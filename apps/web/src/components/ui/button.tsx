@@ -26,12 +26,12 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: `btn--primary bg-accent text-accent-fg shadow-sm hover:bg-accent-hover ${DISABLED_SOLID}`,
+        primary: `btn--primary bg-accent text-accent-fg shadow-sm not-disabled:hover:bg-accent-hover ${DISABLED_SOLID}`,
         secondary: "btn--secondary border border-line-strong bg-surface text-fg hover:bg-sunken",
         ghost: "btn--ghost text-accent-text hover:bg-accent-soft",
         danger: "btn--danger bg-danger-fg text-canvas shadow-sm hover:opacity-90",
         link: "btn--link text-accent-text underline-offset-4 hover:underline",
-        default: `btn--primary bg-accent text-accent-fg shadow-sm hover:bg-accent-hover ${DISABLED_SOLID}`,
+        default: `btn--primary bg-accent text-accent-fg shadow-sm not-disabled:hover:bg-accent-hover ${DISABLED_SOLID}`,
         outline: "btn--secondary border border-line-strong bg-surface text-fg hover:bg-sunken",
         destructive: "btn--danger bg-danger-fg text-canvas shadow-sm hover:opacity-90",
       },

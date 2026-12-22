@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
-import { ChevronLeftIcon, ChevronRightIcon } from "~/components/ui/icons";
+import { ChevronLeftIcon, ChevronRightIcon, CreditCardIcon } from "~/components/ui/icons";
 import { SelectField } from "~/components/ui/select-field";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
@@ -171,7 +171,11 @@ export function Transactions({
       ) : result.isError ? (
         <ErrorState error={result.error} onRetry={() => void result.refetch()} />
       ) : !rows.length ? (
-        <EmptyState title={t("commerce.noSales")} description={t("commerce.noSalesHelp")} />
+        <EmptyState
+          icon={<CreditCardIcon width={24} height={24} />}
+          title={t("commerce.noSales")}
+          description={t("commerce.noSalesHelp")}
+        />
       ) : (
         <div className="space-y-5">
           {groupTotals && <p className="text-sm text-muted">{t("pos.transactionTotalsHelp")}</p>}

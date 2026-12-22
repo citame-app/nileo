@@ -53,7 +53,7 @@ test("the whole booking flow can be completed with the keyboard alone", async ({
   await page.keyboard.type("correct horse battery staple");
   // Signing in is the last step: nothing else is left to review, so the booking is confirmed.
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { name: "You're booked!" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You're booked" })).toBeVisible();
 });
 
 test("the skip link is the first tab stop and jumps to the content", async ({ page }) => {

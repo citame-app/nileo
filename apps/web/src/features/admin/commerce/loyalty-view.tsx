@@ -6,6 +6,7 @@ import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
+import { StarIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
@@ -152,7 +153,7 @@ function ClientStatement({
       {canAdjust && clientId && p.enabled && <PointAdjustment clientId={clientId} />}
       <h3 className="font-semibold">{t("loyalty.history")}</h3>
       {!data.movements.length ? (
-        <EmptyState title={t("loyalty.empty")} />
+        <EmptyState icon={<StarIcon width={24} height={24} />} title={t("loyalty.empty")} />
       ) : (
         <ul className="divide-y divide-line">
           {data.movements.map((m) => (

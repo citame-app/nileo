@@ -18,11 +18,14 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
-  type PillTone,
   Row,
   Screen,
   Segmented,
+  type PillTone,
+  HeaderActions,
 } from "../../ui/kit";
 import { plansRevision } from "./PlanEditor";
 import {
@@ -125,8 +128,8 @@ export function Passes() {
     query.set({ ...query(), page: query().page + 1 });
   }
 
-  const addButton = (
-    <If when={canSee()}>
+  const addButton = () => (
+    <HeaderActions when={canSee()}>
       <Button
         testID="pass-new"
         accessibilityLabel={tab() === "plans" ? t("sales.plan.new") : t("sales.passes.sell")}
@@ -136,18 +139,19 @@ export function Passes() {
       >
         <Text class="text-2xl font-light text-accent-text">+</Text>
       </Button>
-    </If>
+    </HeaderActions>
   );
 
   return (
     <NavPage
       testID="passes"
-      headerTitle={<Text>{t("sales.passes.title")}</Text>}
-      headerRight={addButton}
+      headerTitle={<PageTitle>{t("sales.passes.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
+      headerRight={addButton()}
       header={
         <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
           <Text class="text-xl font-semibold text-foreground">{t("sales.passes.title")}</Text>
-          {addButton}
+          {addButton()}
         </View>
       }
     >

@@ -10,7 +10,7 @@ import { t } from "nsh/i18n";
 import { type Api, requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { isOwner, timeZone } from "../../data/workspace";
-import { formatDateTime } from "../../format";
+import { formatDateTime, sentenceCase } from "../../format";
 import {
   Card,
   Divider,
@@ -181,10 +181,8 @@ function WhatsAppDesk(props: { onClose: () => void }) {
                       </If>
                       <Row
                         title={kindLabel(delivery().kind)}
-                        subtitle={formatDateTime(
-                          delivery().scheduledFor,
-                          displayLocale(),
-                          timeZone(),
+                        subtitle={sentenceCase(
+                          formatDateTime(delivery().scheduledFor, displayLocale(), timeZone()),
                         )}
                         trailing={
                           <Pill

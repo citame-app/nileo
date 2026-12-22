@@ -17,7 +17,8 @@ import { requireApi } from "../data/api";
 import { appointmentsChanged, onAppointmentsChanged } from "../data/changes";
 import { displayLocale } from "../data/preferences";
 import { permissions, timeZone } from "../data/workspace";
-import { formatDateTime, formatMoney, formatTime } from "../format";
+import { formatDateTime, formatMoney, formatTime, sentenceCase } from "../format";
+import { formatDuration } from "../ui/duration";
 import { useNav } from "../nav";
 import { processingRanges } from "../processing";
 import {
@@ -28,6 +29,8 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
   Row,
   Screen,
@@ -136,7 +139,11 @@ export function AppointmentDetail(props: { appointmentId: string; onChanged?: ()
   }
 
   return (
-    <NavPage testID="appointment" headerTitle={<Text>{t("appointment.title")}</Text>}>
+    <NavPage
+      testID="appointment"
+      headerTitle={<PageTitle>{t("appointment.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
+    >
       <Screen>
         <If
           when={entry()}
@@ -222,7 +229,9 @@ export function AppointmentDetail(props: { appointmentId: string; onChanged?: ()
               <SectionTitle>{t("appointment.when")}</SectionTitle>
               <Card>
                 <Row
-                  title={formatDateTime(appointment().startsAt, displayLocale(), timeZone())}
+                  title={sentenceCase(
+                    formatDateTime(appointment().startsAt, displayLocale(), timeZone()),
+                  )}
                   subtitle={t("appointment.until", {
                     time: formatTime(appointment().endsAt, displayLocale(), timeZone()),
                   })}
@@ -239,7 +248,7 @@ export function AppointmentDetail(props: { appointmentId: string; onChanged?: ()
                       </If>
                       <Row
                         title={service().name}
-                        subtitle={t("agenda.minutes", { count: service().durationMinutes })}
+                        subtitle={formatDuration(service().durationMinutes)}
                         trailing={
                           <Text class="text-base text-foreground">
                             {service().priceDisplayLabel ??

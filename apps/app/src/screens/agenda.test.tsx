@@ -302,7 +302,7 @@ describe("appointment actions", () => {
     });
     await app.waitFor("text:Enfermedad o imprevisto del centro");
     expect(app.texts()).toContain("Lo sentimos, te llamamos para buscar otra hora.");
-    expect(app.texts()).toContain("MOTIVO DE LA CANCELACIÓN");
+    expect(app.texts()).toContain("Motivo de la cancelación");
   });
 
   test("cancels without a reason or message: neither is sent", async () => {
@@ -318,7 +318,7 @@ describe("appointment actions", () => {
     await app.waitUntil(() => sentBodies(calls, "PATCH").length > 0);
     expect(sentBodies(calls, "PATCH")[0]).toEqual({ version: 1, status: "cancelled" });
     await app.waitFor("text:Cancelada");
-    expect(app.shows("text:MOTIVO DE LA CANCELACIÓN")).toBe(false);
+    expect(app.shows("text:Motivo de la cancelación")).toBe(false);
   });
 
   test("blocks a time of the day for the professional and shows it in the agenda", async () => {

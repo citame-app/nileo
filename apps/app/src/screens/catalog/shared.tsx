@@ -18,14 +18,14 @@ import { t } from "nsh/i18n";
 import { displayLocale } from "../../data/preferences";
 import { timeZone } from "../../data/workspace";
 import { addDays, formatDateTime, formatWeekdayInitial, sentenceCase } from "../../format";
-import { ActionButton, failureText } from "../../ui/kit";
+import { ActionButton, failureText, PAGE_HEADER, PageTitle } from "../../ui/kit";
 
 /** Bumped after a save, so the lists that show what changed load again. */
 export const catalogRevision = signal(0);
 export const catalogChanged = () => catalogRevision.set(catalogRevision() + 1);
 
 export const FIELD =
-  "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground";
+  "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground";
 
 /** Why a save failed, as the form says it: the API's own reason for invalid input. */
 export function saveFailure(error: unknown): string {
@@ -47,7 +47,8 @@ export function Page(props: {
   return (
     <NavPage
       testID={props.testID}
-      headerTitle={<Text>{props.title}</Text>}
+      headerTitle={<PageTitle>{props.title}</PageTitle>}
+      headerClass={PAGE_HEADER}
       headerRight={props.right}
       header={
         <View class="min-h-14 flex-row items-center justify-between gap-3 border-b border-border px-4 py-3">
@@ -299,9 +300,7 @@ export function TimeChoice(props: {
             <Text class="text-lg font-semibold text-foreground">{props.label}</Text>
             <Text class="text-2xl font-semibold text-accent-text">{props.value}</Text>
           </View>
-          <Text class="text-xs font-semibold uppercase text-muted-foreground">
-            {t("catalog.time.hour")}
-          </Text>
+          <Text class="text-xs font-semibold text-muted-foreground">{t("catalog.time.hour")}</Text>
           <View class="flex-row flex-wrap gap-2">
             <Each of={HOURS}>
               {(h) => (
@@ -323,7 +322,7 @@ export function TimeChoice(props: {
               )}
             </Each>
           </View>
-          <Text class="text-xs font-semibold uppercase text-muted-foreground">
+          <Text class="text-xs font-semibold text-muted-foreground">
             {t("catalog.time.minute")}
           </Text>
           <View class="flex-row flex-wrap gap-2">
@@ -404,7 +403,7 @@ export function DateChoice(props: {
           <Text class="text-base text-foreground">
             {sentenceCase(formatShortDay(props.value, displayLocale()))}
           </Text>
-          <Text class="text-xs text-muted-foreground">▾</Text>
+          <Text class="text-xl text-muted-foreground">▾</Text>
         </View>
       }
     />
@@ -514,15 +513,7 @@ export function parseMinutes(input: string, max = 24 * 60): number | null {
   return minutes <= max ? minutes : null;
 }
 
-/** "45 min", "1 h", "1 h 30 min". */
-export function formatDuration(minutes: number): string {
-  if (minutes < 60) return t("catalog.duration.minutes", { count: minutes });
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest
-    ? t("catalog.duration.hoursMinutes", { hours, minutes: rest })
-    : t("catalog.duration.hours", { hours });
-}
+export { formatDuration } from "../../ui/duration";
 
 /** The offset of `timeZone` from UTC at `instant`, in minutes. */
 function offsetMinutes(instant: Date, zone: string): number {

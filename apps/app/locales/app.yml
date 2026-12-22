@@ -93,9 +93,6 @@ agenda.summaryOne:
 agenda.summaryOther:
   en: "%{count} appointments"
   es: "%{count} citas"
-agenda.minutes:
-  en: "%{count} min"
-  es: "%{count} min"
 agenda.emptyTitle:
   en: A free day
   es: Día libre
@@ -262,10 +259,10 @@ more.signOutMessage:
 
 roles.owner:
   en: Owner
-  es: Propietaria
+  es: Titular
 roles.manager:
   en: Manager
-  es: Encargada
+  es: Responsable
 roles.receptionist:
   en: Reception
   es: Recepción
@@ -302,7 +299,7 @@ push.unavailable:
   es: Las notificaciones aún no están disponibles en este dispositivo.
 push.serverOff:
   en: Your salon hasn't turned on app notifications. Ask the owner.
-  es: Tu salón no ha activado las notificaciones de la app. Pregunta a la propietaria.
+  es: Tu salón no ha activado las notificaciones de la app. Pregunta a la persona titular.
 push.serverOffOwner:
   en: Push notifications aren't set up on your Nileo server yet (see the push notifications guide).
   es: Las notificaciones push aún no están configuradas en tu servidor de Nileo (consulta la guía de notificaciones push).

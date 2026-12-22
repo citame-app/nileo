@@ -12,7 +12,9 @@ use sob_core::sync;
 fn browser_oauth_sign_in_authorizes_native_push_and_pull() {
     let base = std::env::var("SOB_TEST_API_URL").expect("Set the synthetic Nileo origin");
     let auth = Arc::new(BetterAuthSession::new(&base));
-    let flow = auth.begin_browser_sign_in().unwrap();
+    let flow = auth
+        .begin_browser_sign_in(sob_core::i18n::Locale::En)
+        .unwrap();
     eprintln!("Authorize at {}", flow.url);
     let session = auth
         .complete_browser_sign_in(flow, &AtomicBool::new(false))

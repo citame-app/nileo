@@ -11,7 +11,16 @@ import { displayLocale } from "../data/preferences";
 import { permissions } from "../data/workspace";
 import { formatMoney } from "../format";
 import { type Route, useNav } from "../nav";
-import { Card, Divider, EmptyState, Row, Screen, SectionTitle } from "../ui/kit";
+import {
+  Card,
+  Divider,
+  EmptyState,
+  PAGE_HEADER,
+  PageTitle,
+  Row,
+  Screen,
+  SectionTitle,
+} from "../ui/kit";
 import { SearchField } from "./business/parts";
 
 const SEARCH_DELAY_MS = 250;
@@ -37,7 +46,7 @@ const matches = (text: string | null | undefined, query: string) =>
 type Key = Parameters<typeof t>[0];
 
 const PLACES: { key: Key; route: Route; allowed: (access: Access) => boolean }[] = [
-  { key: "clients.title", route: { kind: "clients" }, allowed: (a) => a.clients },
+  { key: "tabs.clients", route: { kind: "clients" }, allowed: (a) => a.clients },
   {
     key: "more.waitlist",
     route: { kind: "waitlist" },
@@ -290,7 +299,8 @@ export function Search() {
   return (
     <NavPage
       testID="search"
-      headerTitle={<Text>{t("search.title")}</Text>}
+      headerTitle={<PageTitle>{t("search.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border px-4 py-3">
           <Text class="text-xl font-semibold text-foreground">{t("search.title")}</Text>

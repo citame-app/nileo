@@ -155,7 +155,7 @@ export const settingsEsES: Record<keyof typeof settingsEn, string> = {
   "settings.search": "Buscar en ajustes",
   "settings.search.empty": "No hay ajustes que coincidan con la búsqueda.",
   "settings.section.salon": "Salón",
-  "settings.section.booking": "Reservas en línea",
+  "settings.section.booking": "Reserva online",
   "settings.onlineBookingEnabled": "Aceptar nuevas reservas en línea",
   "settings.onlineBookingHint":
     "Al desactivarlo, la clientela no puede reservar ni apuntarse a la lista de espera en línea. El equipo puede seguir reservando desde la agenda.",

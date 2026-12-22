@@ -19,11 +19,13 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
-  type PillTone,
   Row,
   Screen,
   SectionTitle,
+  type PillTone,
 } from "../../ui/kit";
 import { currentPeriod, kindLabel, PASS_STATUS } from "./Passes";
 import {
@@ -138,7 +140,11 @@ export function PassDetail(props: { id: string }) {
   }
 
   return (
-    <NavPage testID="pass" headerTitle={<Text>{pass()?.name ?? t("sales.passes.title")}</Text>}>
+    <NavPage
+      testID="pass"
+      headerTitle={<PageTitle>{pass()?.name ?? t("sales.passes.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
+    >
       <Screen>
         <If
           when={pass()}

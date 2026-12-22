@@ -541,9 +541,6 @@ business.campaigns.sentCount:
 business.campaigns.emptyTitle:
   en: No campaigns
   es: No hay campañas
-business.campaigns.emptyMessage:
-  en: Campaigns are written on the web.
-  es: Las campañas se redactan en la web.
 business.campaigns.createOnWeb:
   en: New campaigns and their audiences are set up on the web.
   es: Las campañas nuevas y su público se preparan en la web.

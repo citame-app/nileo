@@ -121,6 +121,8 @@ type RewardKind = "promotion" | "points";
 
 /** A promotion code or the client's points, as a discount on a receipt not yet paid. */
 export function RewardRedeem(props: { receipt: Checkout; onApplied: (receipt: Checkout) => void }) {
+  /** Folded until asked for: most receipts have no discount, and charging must stay in view. */
+  const open = signal(false);
   const kind = signal<RewardKind>("promotion");
   const code = signal("");
   const points = signal("");
@@ -211,22 +213,22 @@ export function RewardRedeem(props: { receipt: Checkout; onApplied: (receipt: Ch
     }
   }
 
-  return (
+  const form = (
     <View class="gap-3 pt-2">
       <SectionTitle>{t("money.redeem.rewardTitle")}</SectionTitle>
-      <Segmented<RewardKind>
-        options={[
-          { value: "promotion", label: t("money.redeem.promotion") },
-          ...(statement()?.policy.enabled
-            ? [{ value: "points" as const, label: t("money.redeem.points") }]
-            : []),
-        ]}
-        value={kind()}
-        onChange={(value) => {
-          kind.set(value);
-          edited();
-        }}
-      />
+      <If when={statement()?.policy.enabled}>
+        <Segmented<RewardKind>
+          options={[
+            { value: "promotion", label: t("money.redeem.promotion") },
+            { value: "points", label: t("money.redeem.points") },
+          ]}
+          value={kind()}
+          onChange={(value) => {
+            kind.set(value);
+            edited();
+          }}
+        />
+      </If>
       <If
         when={kind() === "points"}
         else={
@@ -281,5 +283,23 @@ export function RewardRedeem(props: { receipt: Checkout; onApplied: (receipt: Ch
       />
       <Text class="text-sm text-muted-foreground">{t("money.redeem.rewardHint")}</Text>
     </View>
+  );
+  return (
+    <If
+      when={open()}
+      else={
+        <View class="pt-5">
+          <Card>
+            <Row
+              testID="money-redeem-open"
+              title={t("money.redeem.rewardTitle")}
+              onPress={() => open.set(true)}
+            />
+          </Card>
+        </View>
+      }
+    >
+      {form}
+    </If>
   );
 }

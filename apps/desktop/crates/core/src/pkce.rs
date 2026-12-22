@@ -1,5 +1,6 @@
 //! OAuth Authorization Code with PKCE and a loopback callback for the native app.
 
+use crate::i18n::{Key, Locale, t};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
@@ -138,16 +139,43 @@ pub fn authorization_url(
     )
 }
 
+/// The page the browser ends on: no scripts, nothing cached, no referrer (its URL carried the code).
+fn page(locale: Locale, status: &str, message: Key) -> String {
+    let title = t(locale, Key::AppTitle);
+    let message = t(locale, message);
+    let lang = match locale {
+        Locale::En => "en",
+        Locale::Es => "es-ES",
+    };
+    let body = format!(
+        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" \
+         content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>\
+         body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;\
+         font-family:system-ui,sans-serif;background:#fbfaf6;color:#162e2b}}\
+         main{{max-width:28rem;padding:2rem;text-align:center}}h1{{color:#07564f;font-size:1.5rem}}\
+         @media (prefers-color-scheme:dark){{body{{background:#111d1b;color:#f5f5ec}}h1{{color:#8cdcc7}}}}\
+         </style></head><body><main><h1>{title}</h1><p>{message}</p></main></body></html>"
+    );
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n\
+         Referrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\n\
+         X-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
 /// One-shot loopback listener on `127.0.0.1:<ephemeral port>`.
 pub struct LoopbackReceiver {
     listener: std::net::TcpListener,
+    locale: Locale,
 }
 
 impl LoopbackReceiver {
-    pub fn bind() -> std::io::Result<Self> {
+    /// `locale` is the language of the page the browser ends on.
+    pub fn bind(locale: Locale) -> std::io::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         listener.set_nonblocking(true)?;
-        Ok(Self { listener })
+        Ok(Self { listener, locale })
     }
 
     pub fn redirect_uri(&self) -> String {
@@ -199,25 +227,12 @@ impl LoopbackReceiver {
                 .and_then(|_| parse_callback(&line).ok())
                 .filter(|callback| callback.state == expected_state)
                 .map(Callback::authorization);
-            let (status, body) = match &result {
-                Some(Ok(_)) => (
-                    "200 OK",
-                    "<html><body>Return to Nileo to finish signing in. You can close this tab.</body></html>",
-                ),
-                Some(Err(_)) => (
-                    "200 OK",
-                    "<html><body>Sign-in failed. You can close this tab.</body></html>",
-                ),
-                None => (
-                    "400 Bad Request",
-                    "<html><body>This request did not complete sign-in.</body></html>",
-                ),
+            let (status, message) = match &result {
+                Some(Ok(_)) => ("200 OK", Key::BrowserPageDone),
+                Some(Err(_)) => ("200 OK", Key::BrowserPageFailed),
+                None => ("400 Bad Request", Key::BrowserPageUnrelated),
             };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
+            let _ = stream.write_all(page(self.locale, status, message).as_bytes());
             if let Some(result) = result {
                 return result;
             }
@@ -304,7 +319,7 @@ mod tests {
 
     #[test]
     fn loopback_receives_the_code_on_an_ephemeral_port() {
-        let rx = LoopbackReceiver::bind().unwrap();
+        let rx = LoopbackReceiver::bind(Locale::En).unwrap();
         let uri = rx.redirect_uri();
         assert!(uri.starts_with("http://127.0.0.1:") && uri.ends_with("/callback"));
         let t = std::thread::spawn(move || browser_hit(&uri, "code=C1&state=S1"));
@@ -315,7 +330,7 @@ mod tests {
 
     #[test]
     fn loopback_discards_unrelated_requests_and_keeps_waiting_for_the_browser() {
-        let rx = LoopbackReceiver::bind().unwrap();
+        let rx = LoopbackReceiver::bind(Locale::En).unwrap();
         let uri = rx.redirect_uri();
         let t = std::thread::spawn(move || {
             for query in [
@@ -334,7 +349,7 @@ mod tests {
 
     #[test]
     fn loopback_reports_refusal_from_the_active_sign_in() {
-        let rx = LoopbackReceiver::bind().unwrap();
+        let rx = LoopbackReceiver::bind(Locale::En).unwrap();
         let uri = rx.redirect_uri();
         let t = std::thread::spawn(move || browser_hit(&uri, "error=access_denied&state=S1"));
         let err = rx.wait("S1", Duration::from_secs(5)).unwrap_err();
@@ -344,7 +359,7 @@ mod tests {
 
     #[test]
     fn loopback_times_out_when_nobody_comes() {
-        let rx = LoopbackReceiver::bind().unwrap();
+        let rx = LoopbackReceiver::bind(Locale::En).unwrap();
         assert!(
             rx.wait("S", Duration::from_millis(150))
                 .unwrap_err()

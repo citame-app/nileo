@@ -25,8 +25,19 @@ import {
   weekDays,
   weekRange,
 } from "../format";
+import { formatDuration } from "../ui/duration";
 import { useNav } from "../nav";
-import { EmptyState, ErrorState, Loading, Pill, Screen, Segmented } from "../ui/kit";
+import {
+  EmptyState,
+  ErrorState,
+  Loading,
+  PAGE_HEADER,
+  PageTitle,
+  Pill,
+  Screen,
+  Segmented,
+  HeaderActions,
+} from "../ui/kit";
 import { statusLabel, statusTone } from "./status";
 
 type Scope = "mine" | "all";
@@ -40,8 +51,7 @@ type WeekRow =
 
 /** A row of the day's list: an appointment, or a time blocked for a professional. */
 type DayRow =
-  | { kind: "appointment"; appointment: CalendarAppointment }
-  | { kind: "blocked"; entry: TimeOff };
+  { kind: "appointment"; appointment: CalendarAppointment } | { kind: "blocked"; entry: TimeOff };
 
 /** How far a sideways swipe must go, in points, to change the day. */
 const SWIPE_DISTANCE = 60;
@@ -188,7 +198,7 @@ export function Agenda() {
                 ? formatWeek(day(), displayLocale())
                 : sentenceCase(formatDay(day(), displayLocale()))}
             </Text>
-            <Text class="text-xs text-muted-foreground">▾</Text>
+            <Text class="text-lg text-muted-foreground">▾</Text>
           </View>
           <Text class="text-xs text-muted-foreground">{summary()}</Text>
         </View>
@@ -239,7 +249,7 @@ export function Agenda() {
           hitSlop={8}
           class="h-10 w-10 items-center justify-center rounded-full active:bg-muted"
         >
-          <Text class="text-xl text-foreground">‹</Text>
+          <Text class="text-2xl text-foreground">‹</Text>
         </Button>
         <View class="flex-1 items-center">{title}</View>
         <Button
@@ -249,7 +259,7 @@ export function Agenda() {
           hitSlop={8}
           class="h-10 w-10 items-center justify-center rounded-full active:bg-muted"
         >
-          <Text class="text-xl text-foreground">›</Text>
+          <Text class="text-2xl text-foreground">›</Text>
         </Button>
       </View>
       <If when={mode() === "day"}>{strip}</If>
@@ -388,9 +398,10 @@ export function Agenda() {
   return (
     <NavPage
       testID="agenda"
-      headerTitle={<Text>{t("tabs.agenda")}</Text>}
+      headerTitle={<PageTitle>{t("tabs.agenda")}</PageTitle>}
+      headerClass={PAGE_HEADER}
       headerRight={
-        <If when={canBlock()}>
+        <HeaderActions when={canBlock()}>
           <Button
             testID="block-time"
             accessibilityLabel={t("agenda.blockTime")}
@@ -401,7 +412,7 @@ export function Agenda() {
           >
             <Text class="text-sm font-semibold text-accent-text">{t("agenda.blockTime")}</Text>
           </Button>
-        </If>
+        </HeaderActions>
       }
     >
       <Screen>
@@ -492,7 +503,7 @@ function WeekDayHeader(props: {
             : t("agenda.summaryOther", { count: props.count })}
         </Text>
       </If>
-      <Text class="text-lg text-muted-foreground">›</Text>
+      <Text class="text-2xl text-muted-foreground">›</Text>
     </Button>
   );
 }
@@ -561,7 +572,7 @@ function AppointmentCard(props: {
           {formatTime(a().startsAt, displayLocale(), timeZone())}
         </Text>
         <Text class="text-xs text-muted-foreground">
-          {t("agenda.minutes", { count: minutesBetween(a().startsAt, a().endsAt) })}
+          {formatDuration(minutesBetween(a().startsAt, a().endsAt))}
         </Text>
       </View>
       <View class="flex-1 gap-1 py-3 pr-3">

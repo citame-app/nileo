@@ -28,6 +28,7 @@ import {
   Row,
   SectionTitle,
   Segmented,
+  HeaderActions,
 } from "../../ui/kit";
 import { ClientPicker } from "../sales/shared";
 import { activeStaff, StaffChoice } from "../staff-choice";
@@ -160,27 +161,13 @@ export function Inventory(props: { lowStock?: boolean }) {
       testID="business-inventory"
       title={t("business.inventory.title")}
       headerRight={
-        <If when={canSee()}>
-          <View class="flex-row">
-            <If when={canWrite()}>
-              <HeaderButton
-                testID="new-product"
-                label={t("business.product.newShort")}
-                onPress={() => creating.set(true)}
-              />
-            </If>
-            <HeaderButton
-              testID="open-stock-counts"
-              label={t("business.stockTakes.short")}
-              onPress={() => nav.push({ kind: "business.stockTakes" })}
-            />
-            <HeaderButton
-              testID="open-ledger"
-              label={t("business.inventory.movements")}
-              onPress={() => nav.push({ kind: "business.ledger" })}
-            />
-          </View>
-        </If>
+        <HeaderActions when={canSee() && canWrite()}>
+          <HeaderButton
+            testID="new-product"
+            label={t("business.product.newShort")}
+            onPress={() => creating.set(true)}
+          />
+        </HeaderActions>
       }
     >
       <If
@@ -195,6 +182,22 @@ export function Inventory(props: { lowStock?: boolean }) {
         }
       >
         <View class="gap-3 px-4 pt-3">
+          <View class="flex-row gap-3">
+            <ActionButton
+              testID="open-stock-counts"
+              class="flex-1"
+              tone="secondary"
+              label={t("business.stockTakes.short")}
+              onPress={() => nav.push({ kind: "business.stockTakes" })}
+            />
+            <ActionButton
+              testID="open-ledger"
+              class="flex-1"
+              tone="secondary"
+              label={t("business.inventory.movements")}
+              onPress={() => nav.push({ kind: "business.ledger" })}
+            />
+          </View>
           <SearchField
             testID="inventory-search"
             value={typed()}
@@ -261,6 +264,14 @@ export function Inventory(props: { lowStock?: boolean }) {
                     query().filter === "low" && !query().search
                       ? t("business.inventory.noLowMessage")
                       : undefined
+                  }
+                  action={
+                    canWrite() && query().filter === "all" && !query().search ? (
+                      <ActionButton
+                        label={t("business.product.new")}
+                        onPress={() => creating.set(true)}
+                      />
+                    ) : undefined
                   }
                 />
               )}

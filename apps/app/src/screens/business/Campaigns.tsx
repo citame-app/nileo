@@ -157,13 +157,15 @@ export function Campaigns() {
               empty={() => (
                 <EmptyState
                   title={t("business.campaigns.emptyTitle")}
-                  message={t("business.campaigns.emptyMessage")}
+                  message={t("business.campaigns.createOnWeb")}
                 />
               )}
               footer={() => (
-                <Text class="px-1 pt-4 text-xs text-muted-foreground">
-                  {t("business.campaigns.createOnWeb")}
-                </Text>
+                <If when={(list()?.campaigns.length ?? 0) > 0}>
+                  <Text class="px-1 pt-4 text-xs text-muted-foreground">
+                    {t("business.campaigns.createOnWeb")}
+                  </Text>
+                </If>
               )}
             >
               {(campaign) => (

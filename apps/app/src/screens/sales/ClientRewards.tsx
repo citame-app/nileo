@@ -19,12 +19,14 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
-  type PillTone,
   Row,
   Screen,
   SectionTitle,
   Segmented,
+  type PillTone,
 } from "../../ui/kit";
 import {
   confirm,
@@ -74,7 +76,8 @@ export function ClientRewards(props: { clientId: string; name?: string }) {
   return (
     <NavPage
       testID="client-rewards"
-      headerTitle={<Text>{props.name ?? t("sales.rewards.title")}</Text>}
+      headerTitle={<PageTitle>{props.name ?? t("sales.rewards.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
     >
       <Screen>
         <If when={permissions()} else={<Loading />}>

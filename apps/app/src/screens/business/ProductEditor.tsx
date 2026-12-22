@@ -124,8 +124,10 @@ export function ProductForm(props: {
   // One key per opening: a retry after a lost answer creates the product once.
   const key = idempotencyKey();
   const save = useSave(failureText);
-  const set = <K extends keyof ProductDraft>(field: K) => (value: ProductDraft[K]) =>
-    draft.set({ ...draft(), [field]: value });
+  const set =
+    <K extends keyof ProductDraft>(field: K) =>
+    (value: ProductDraft[K]) =>
+      draft.set({ ...draft(), [field]: value });
 
   async function submit() {
     await save.run(async () => {

@@ -50,6 +50,9 @@ export interface Nav {
   popToRoot(): void;
 }
 
+/** Whether the section the page is in is the one on screen. */
+export const SectionShown = context<() => boolean>(() => true);
+
 const fallback: Nav = { push() {}, pop() {}, replace() {}, popToRoot() {} };
 
 /** The stack the page is in. */

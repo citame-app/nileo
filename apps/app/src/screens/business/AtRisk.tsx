@@ -16,6 +16,7 @@ import {
   Card,
   Divider,
   EmptyState,
+  HeaderActions,
   ErrorState,
   failureText,
   Loading,
@@ -64,13 +65,13 @@ export function AtRisk() {
       testID="business-at-risk"
       title={t("business.atRisk.title")}
       headerRight={
-        <If when={data()}>
+        <HeaderActions when={data()}>
           <HeaderButton
             testID="at-risk-copy-csv"
             label={t("business.finance.copyCsv")}
             onPress={() => void copy()}
           />
-        </If>
+        </HeaderActions>
       }
     >
       <If

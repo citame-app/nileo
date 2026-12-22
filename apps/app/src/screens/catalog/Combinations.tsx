@@ -21,6 +21,7 @@ import {
   Loading,
   Pill,
   SectionTitle,
+  HeaderActions,
 } from "../../ui/kit";
 import { Toggle } from "../../ui/Toggle";
 import {
@@ -70,13 +71,13 @@ export function Combinations() {
       testID="catalog-combinations"
       title={t("catalog.combinations.title")}
       right={
-        <If when={canEdit()}>
+        <HeaderActions when={canEdit()}>
           <AddButton
             testID="combination-add"
             label={t("catalog.combinations.add")}
             onPress={() => nav.push({ kind: "catalog.combination" })}
           />
-        </If>
+        </HeaderActions>
       }
     >
       <If when={canEdit()} else={<EmptyState title={t("catalog.noAccessTitle")} />}>
@@ -126,7 +127,7 @@ export function Combinations() {
                       </If>
                     </View>
                   </View>
-                  <Text class="text-lg text-muted-foreground">›</Text>
+                  <Text class="text-2xl text-muted-foreground">›</Text>
                 </Button>
               )}
             </List>

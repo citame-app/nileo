@@ -16,6 +16,7 @@ import { useId, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
+import { StarIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
@@ -225,7 +226,8 @@ function CardList({
   choose?: (selection: Selection) => void;
 }) {
   const { t } = useI18n();
-  if (!cards.length) return <EmptyState title={t("stamps.empty")} />;
+  if (!cards.length)
+    return <EmptyState icon={<StarIcon width={24} height={24} />} title={t("stamps.empty")} />;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       {cards.map((card) => (

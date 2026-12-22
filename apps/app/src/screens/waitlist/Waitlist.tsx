@@ -21,10 +21,12 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
-  type PillTone,
   Screen,
   Segmented,
+  type PillTone,
 } from "../../ui/kit";
 
 type Filter = "active" | "all";
@@ -236,7 +238,8 @@ export function Waitlist() {
   return (
     <NavPage
       testID="waitlist"
-      headerTitle={<Text>{t("waitlist.title")}</Text>}
+      headerTitle={<PageTitle>{t("waitlist.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border px-4 py-3">
           <Text class="text-xl font-semibold text-foreground">{t("waitlist.title")}</Text>

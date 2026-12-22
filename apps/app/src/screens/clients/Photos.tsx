@@ -15,7 +15,7 @@ import { Haptics } from "nsh/mobile";
 import { accessToken, account } from "../../auth/session";
 import { requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
-import { formatDay } from "../../format";
+import { formatDay, sentenceCase } from "../../format";
 import { ActionButton, Card, ErrorState, failureText, Loading, SectionTitle } from "../../ui/kit";
 import { Toggle } from "../../ui/Toggle";
 
@@ -178,7 +178,7 @@ export function PhotosSection(props: { clientId: string }) {
               <If when={photo().capturedOn}>
                 {(date) => (
                   <Text class="text-sm text-muted-foreground">
-                    {formatDay(date(), displayLocale())}
+                    {sentenceCase(formatDay(date(), displayLocale()))}
                   </Text>
                 )}
               </If>
@@ -276,7 +276,7 @@ function UploadForm(props: {
           onChange={(event) => caption.set(event.value)}
           placeholder={t("clients.photos.captionPlaceholder")}
           maxLength={300}
-          class="min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground"
+          class="min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground"
         />
       </View>
       <Toggle

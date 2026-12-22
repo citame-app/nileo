@@ -107,6 +107,13 @@ export function GiftCardsView({
         <GiftDetail id={selected} mode={mode} role={role} accessPreset={accessPreset} />
       </div>
     );
+  // A client without gift cards has nothing to search or filter.
+  const nothingToFilter =
+    mode === "client" &&
+    !searchInput &&
+    !status &&
+    cards.isSuccess &&
+    cards.data.pagination.total === 0;
   return (
     <section aria-label={t("gift.title")} className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -165,37 +172,44 @@ export function GiftCardsView({
         />
       )}
       <GiftBalanceChecker mode={mode} />
-      <TextField
-        label={t("gift.search")}
-        value={searchInput}
-        onChange={(event) => {
-          const value = event.target.value;
-          const code = giftCardCodeSchema.safeParse(value);
-          setSearchInput(code.success ? code.data.slice(-4) : value);
-          setPage(1);
-        }}
-      />
-      {/* One filter instead of a third row of tabs: sold cards by status, or the online
+      {!nothingToFilter && (
+        <>
+          <TextField
+            label={t("gift.search")}
+            value={searchInput}
+            onChange={(event) => {
+              const value = event.target.value;
+              const code = giftCardCodeSchema.safeParse(value);
+              setSearchInput(code.success ? code.data.slice(-4) : value);
+              setPage(1);
+            }}
+          />
+          {/* One filter instead of a third row of tabs: sold cards by status, or the online
           orders still waiting for payment. */}
-      <SelectField
-        label={t("gift.filter")}
-        value={pendingOffer ? PENDING_ONLINE : (status ?? "")}
-        options={[
-          { value: "", label: t(mode === "admin" ? "gift.storefront.sold" : "pos.allStatuses") },
-          ...giftCardStatusSchema.options.map((value) => ({
-            value,
-            label: t(`gift.status.${value}`),
-          })),
-          ...(mode === "admin"
-            ? [{ value: PENDING_ONLINE, label: t("gift.storefront.pending") }]
-            : []),
-        ]}
-        onChange={(v) => {
-          setPendingOffer(v === PENDING_ONLINE);
-          setStatus(v && v !== PENDING_ONLINE ? (v as GiftCard["status"]) : undefined);
-          setPage(1);
-        }}
-      />
+          <SelectField
+            label={t("gift.filter")}
+            value={pendingOffer ? PENDING_ONLINE : (status ?? "")}
+            options={[
+              {
+                value: "",
+                label: t(mode === "admin" ? "gift.storefront.sold" : "pos.allStatuses"),
+              },
+              ...giftCardStatusSchema.options.map((value) => ({
+                value,
+                label: t(`gift.status.${value}`),
+              })),
+              ...(mode === "admin"
+                ? [{ value: PENDING_ONLINE, label: t("gift.storefront.pending") }]
+                : []),
+            ]}
+            onChange={(v) => {
+              setPendingOffer(v === PENDING_ONLINE);
+              setStatus(v && v !== PENDING_ONLINE ? (v as GiftCard["status"]) : undefined);
+              setPage(1);
+            }}
+          />
+        </>
+      )}
       {cards.isPending ? (
         <Skeleton className="h-48" />
       ) : cards.isError ? (
@@ -203,11 +217,15 @@ export function GiftCardsView({
       ) : cards.data.cards.length === 0 ? (
         <EmptyState
           title={t(search || status ? "gift.noMatch" : "gift.empty")}
-          description={search || status ? undefined : t("gift.emptyHelp")}
+          description={
+            search || status
+              ? undefined
+              : t(mode === "admin" ? "gift.emptyHelp" : "gift.clientEmptyHelp")
+          }
         >
-          {!search && !status && !pendingOffer && !unavailable && (
+          {mode === "admin" && !search && !status && !pendingOffer && !unavailable && (
             <Button variant="secondary" disabled={purchaseLocked} onClick={() => setCreating(true)}>
-              {t(mode === "admin" ? "gift.new" : "gift.buy")}
+              {t("gift.new")}
             </Button>
           )}
         </EmptyState>

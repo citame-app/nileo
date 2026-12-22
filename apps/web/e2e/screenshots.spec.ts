@@ -48,7 +48,7 @@ test.describe("screenshots", () => {
     await expect(page.getByRole("button", { name: "Confirm booking" })).toBeVisible();
     await shoot(page, project, "booking-review-signed-in");
     await page.getByRole("button", { name: "Confirm booking" }).click();
-    await expect(page.getByRole("heading", { name: "You're booked!" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "You're booked" })).toBeVisible();
     await shoot(page, project, "booking-confirmed");
     await page.getByRole("link", { name: "Manage appointment" }).click();
     await expect(page.getByText("Just booked")).toBeVisible();

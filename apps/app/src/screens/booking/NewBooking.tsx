@@ -31,6 +31,7 @@ import {
   formatTime,
   sentenceCase,
 } from "../../format";
+import { formatDuration } from "../../ui/duration";
 import { useNav } from "../../nav";
 import {
   ActionButton,
@@ -39,6 +40,8 @@ import {
   Divider,
   ErrorState,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
   Row,
   Screen,
@@ -127,7 +130,7 @@ export function comboServices(
 }
 
 const INPUT =
-  "min-h-12 rounded-(--radius-lg) border border-input bg-card px-4 text-base text-foreground";
+  "min-h-12 rounded-(--radius-lg) border border-input bg-card px-4 text-base text-foreground placeholder:text-muted-foreground";
 
 /** Services a client books on their own: add-ons only ride along another service. */
 const bookable = (service: Service) => service.catalog?.kind !== "addon";
@@ -848,7 +851,7 @@ export function NewBooking(props: {
                     <Row
                       testID={`service-${service().id}`}
                       title={service().name}
-                      subtitle={`${t("agenda.minutes", { count: service().durationMinutes })} · ${formatMoney(
+                      subtitle={`${formatDuration(service().durationMinutes)} · ${formatMoney(
                         withStaffPrices([service()], staffId())[0]?.priceCents ??
                           service().priceCents,
                         service().currency,
@@ -1143,7 +1146,7 @@ export function NewBooking(props: {
             </If>
             <View class="mt-2 flex-row items-end justify-between border-t border-border pt-3">
               <Text class="text-sm text-muted-foreground">
-                {t("booking.duration", { minutes: totalMinutes() })}
+                {t("booking.duration", { duration: formatDuration(totalMinutes()) })}
               </Text>
               <View class="items-end">
                 <Text testID="total" class="text-xl font-semibold text-foreground">
@@ -1163,7 +1166,8 @@ export function NewBooking(props: {
   return (
     <NavPage
       testID="new-booking-page"
-      headerTitle={<Text>{t("booking.newTitle")}</Text>}
+      headerTitle={<PageTitle>{t("booking.newTitle")}</PageTitle>}
+      headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border bg-background px-4 py-3">
           <Text class="text-lg font-semibold text-foreground">{t("booking.newTitle")}</Text>

@@ -91,7 +91,7 @@ export function BookingSummary({
           id={detailsId}
           className={cn(
             "max-h-[45dvh] overflow-y-auto pt-4 lg:max-h-none lg:overflow-visible lg:pt-0",
-            !expanded && "max-lg:hidden",
+            (!expanded || totals.count === 0) && "max-lg:hidden",
           )}
         >
           {combinationName && <p className="pb-2 font-semibold wrap-anywhere">{combinationName}</p>}
@@ -164,12 +164,18 @@ export function BookingSummary({
         </div>
 
         <div className="flex items-center gap-3 py-3 lg:flex-col lg:items-stretch lg:border-t lg:border-line lg:pt-4 lg:pb-0 lg:mt-3">
+          {totals.count === 0 && (
+            <p className="flex min-h-11 min-w-0 flex-1 items-center text-sm text-muted lg:hidden">
+              {t("booking.summary.empty")}
+            </p>
+          )}
           <button
             type="button"
+            hidden={totals.count === 0}
             aria-expanded={expanded}
             aria-controls={detailsId}
             onClick={() => setExpanded((value) => !value)}
-            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left lg:hidden"
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left lg:hidden [&[hidden]]:hidden"
           >
             <ChevronUpIcon
               width={18}

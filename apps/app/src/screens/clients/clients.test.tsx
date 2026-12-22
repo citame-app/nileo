@@ -346,8 +346,8 @@ describe("clients", () => {
     expect(app.texts()).toContain("Alergia al látex");
     expect(app.texts()).toContain("vip");
     // Upcoming first (booked), then the history (done), in the salon's time.
-    expect(app.texts()).toContain("mar, 15 dic, 11:00");
-    expect(app.texts()).toContain("vie, 20 nov, 10:30");
+    expect(app.texts()).toContain("Mar, 15 dic, 11:00");
+    expect(app.texts()).toContain("Vie, 20 nov, 10:30");
     expect(app.texts()).toContain("Reservada");
     expect(app.texts()).toContain("Realizada");
     await app.press(`id:client-appointment-${past.id}`);

@@ -11,7 +11,7 @@ import { Haptics } from "nsh/mobile";
 import { requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { permissions, timeZone } from "../../data/workspace";
-import { formatDateTime } from "../../format";
+import { formatDateTime, sentenceCase } from "../../format";
 import { useNav } from "../../nav";
 import { ActionButton, Card, Divider, Row, SectionTitle } from "../../ui/kit";
 import { moneyFailure } from "./errors";
@@ -66,7 +66,7 @@ export function CancellationFees() {
                 <Row
                   testID={`money-fee-${fee().id}`}
                   title={`${fee().clientName} · ${feeKindLabel(fee())}`}
-                  subtitle={`${formatDateTime(fee().startsAt, displayLocale(), timeZone())} · ${
+                  subtitle={`${sentenceCase(formatDateTime(fee().startsAt, displayLocale(), timeZone()))} · ${
                     fee().coveredCents > 0
                       ? t("money.fees.covered", { amount: euros(fee().coveredCents) })
                       : fee().serviceNames.join(", ")

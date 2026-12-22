@@ -68,7 +68,7 @@ export function DateShifts(props: { staffId: string }) {
             onPress={() => move(-DAYS)}
             class="h-12 w-12 items-center justify-center rounded-full active:bg-muted"
           >
-            <Text class="text-xl text-foreground">‹</Text>
+            <Text class="text-2xl text-foreground">‹</Text>
           </Button>
           <Text class="flex-1 text-center text-base font-semibold text-foreground">{label()}</Text>
           <Button
@@ -77,7 +77,7 @@ export function DateShifts(props: { staffId: string }) {
             onPress={() => move(DAYS)}
             class="h-12 w-12 items-center justify-center rounded-full active:bg-muted"
           >
-            <Text class="text-xl text-foreground">›</Text>
+            <Text class="text-2xl text-foreground">›</Text>
           </Button>
         </View>
         <If
@@ -125,7 +125,7 @@ export function DateShifts(props: { staffId: string }) {
                             }
                           />
                         </If>
-                        <Text class="text-lg text-muted-foreground">›</Text>
+                        <Text class="text-2xl text-muted-foreground">›</Text>
                       </Button>
                     )}
                   </Each>

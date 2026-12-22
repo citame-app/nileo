@@ -1,6 +1,7 @@
 import type { ReportClients } from "@sob/contracts";
 import { useId } from "react";
 import { Button } from "~/components/ui/button";
+import { UsersIcon } from "~/components/ui/icons";
 import { EmptyState } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { formatDateWithYear, formatMoney } from "~/lib/format";
@@ -111,7 +112,10 @@ export function ClientReportView({
           </table>
         </section>
       ) : (
-        <EmptyState title={t("reports.clients.empty")} />
+        <EmptyState
+          icon={<UsersIcon width={24} height={24} />}
+          title={t("reports.clients.empty")}
+        />
       )}
       {report.groups && (
         <ClientBreakdown

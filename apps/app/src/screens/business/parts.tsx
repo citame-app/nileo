@@ -17,7 +17,7 @@ import { t } from "nsh/i18n";
 import { Haptics } from "nsh/mobile";
 import { displayLocale } from "../../data/preferences";
 import { addDays, formatWeekdayInitial, sentenceCase } from "../../format";
-import { ActionButton, Segmented } from "../../ui/kit";
+import { ActionButton, PAGE_HEADER, PageTitle, Segmented } from "../../ui/kit";
 import { change, type Period, type PeriodKind, presetRange } from "./period";
 
 /** A business page: the system header on phones, a title bar on the desktops. */
@@ -30,7 +30,8 @@ export function Page(props: {
   return (
     <NavPage
       testID={props.testID}
-      headerTitle={<Text>{props.title}</Text>}
+      headerTitle={<PageTitle>{props.title}</PageTitle>}
+      headerClass={PAGE_HEADER}
       headerRight={props.headerRight}
       header={
         <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
@@ -244,9 +245,7 @@ export function Kpi(props: {
       accessible
       accessibilityLabel={`${props.label}: ${props.value}. ${deltaText()}`}
     >
-      <Text class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        {props.label}
-      </Text>
+      <Text class="text-xs font-medium text-muted-foreground">{props.label}</Text>
       <Text class="text-2xl font-semibold text-foreground">{props.value}</Text>
       <If when={deltaText()}>
         <Text class={`text-xs font-semibold ${tone()}`}>{deltaText()}</Text>
@@ -365,7 +364,7 @@ export function Notice(props: {
 }
 
 export const FIELD =
-  "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground";
+  "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground";
 
 /** A labelled text field. */
 export function Field(props: {
@@ -419,7 +418,7 @@ export function SearchField(props: {
       returnKeyType="search"
       autoCorrect={false}
       autoCapitalize="none"
-      class="min-h-12 rounded-(--radius-lg) border border-input bg-card px-3 text-base text-foreground"
+      class="min-h-12 rounded-(--radius-lg) border border-input bg-card px-3 text-base text-foreground placeholder:text-muted-foreground"
     />
   );
 }

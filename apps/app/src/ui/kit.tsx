@@ -11,11 +11,21 @@ import { t } from "nsh/i18n";
 import type { FailureKind } from "../data/api";
 import { failureKind } from "../data/api";
 import { initials } from "../format";
+import { SectionShown } from "../nav";
 
 type Children = { children?: JSX.Element };
 
 export function Screen(props: Children & { class?: string }) {
   return <View class={`flex-1 bg-background ${props.class ?? ""}`}>{props.children}</View>;
+}
+
+/** The system header's colours on phones (`headerClass` of every page): the page's own, not the
+ * platform's default tint. */
+export const PAGE_HEADER = "bg-background text-foreground tint-accent-text";
+
+/** A page's name in the system header. */
+export function PageTitle(props: { children: string }) {
+  return <Text class="truncate text-lg font-semibold text-foreground">{props.children}</Text>;
 }
 
 export function Card(props: Children & { class?: string }) {
@@ -28,9 +38,7 @@ export function Card(props: Children & { class?: string }) {
 
 export function SectionTitle(props: { children: string }) {
   return (
-    <Text class="px-1 pb-2 pt-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-      {props.children}
-    </Text>
+    <Text class="px-1 pb-2 pt-5 text-sm font-semibold text-muted-foreground">{props.children}</Text>
   );
 }
 
@@ -88,10 +96,11 @@ const PILL: Record<PillTone, string> = {
 };
 
 export function Pill(props: { label: string; tone?: PillTone }) {
-  const [bg, fg] = PILL[props.tone ?? "neutral"].split(" ") as [string, string];
+  // Read on every change: the same pill turns from "to collect" to "paid".
+  const tone = (part: 0 | 1) => PILL[props.tone ?? "neutral"].split(" ")[part];
   return (
-    <View class={`self-start rounded-full px-2.5 py-1 ${bg}`}>
-      <Text class={`text-xs font-semibold ${fg}`}>{props.label}</Text>
+    <View class={`self-start rounded-full px-2.5 py-1 ${tone(0)}`}>
+      <Text class={`text-xs font-semibold ${tone(1)}`}>{props.label}</Text>
     </View>
   );
 }
@@ -106,6 +115,21 @@ export function Avatar(props: { name: string; size?: number }) {
       <Text class="font-semibold text-secondary-foreground" style={{ fontSize: size() * 0.38 }}>
         {initials(props.name)}
       </Text>
+    </View>
+  );
+}
+
+/**
+ * What a page header shows at its end, once `when` holds. NSH does not lay a header item out
+ * again when its hidden section shows, so what filled it (or was restyled) meanwhile would stay
+ * without a size: it is drawn only while its section is on screen, and the item keeps a little
+ * width so the native bar does not drop it.
+ */
+export function HeaderActions(props: { when: unknown; children: JSX.Element }) {
+  const shown = SectionShown();
+  return (
+    <View class="min-w-px flex-row items-center gap-1">
+      <If when={shown() && props.when}>{props.children}</If>
     </View>
   );
 }
@@ -136,8 +160,15 @@ export function Row(props: {
       <If when={props.selected}>
         <Text class="text-base font-semibold text-accent-text">✓</Text>
       </If>
-      <If when={props.onPress && !props.trailing && !props.selected && !props.destructive}>
-        <Text class="text-lg text-muted-foreground">›</Text>
+      <If when={props.selected === false && !props.trailing}>
+        <View class="h-5 w-5 rounded-full border border-input" />
+      </If>
+      <If
+        when={
+          props.onPress && !props.trailing && props.selected === undefined && !props.destructive
+        }
+      >
+        <Text class="text-2xl text-muted-foreground">›</Text>
       </If>
     </View>
   );

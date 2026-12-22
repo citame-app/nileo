@@ -36,6 +36,38 @@ describe("route mapping", () => {
     expect(proxy.matches(new URL("http://web/book"))).toBe(false);
   });
 
+  test("every API path written in the desktop client reaches the API", async () => {
+    // A route missing here fails only in the shipped app, as a screen that never loads.
+    const core = new URL("../../../desktop/crates/core/src/", import.meta.url).pathname;
+    const id = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+    // Bases the client extends, a page opened in the browser, and paths whose last part is a word.
+    const partial = [
+      "/admin/calendar",
+      "/admin/rewards/stamps",
+      "/admin/staff",
+      `/admin/intake-forms/${id}/${id}`,
+      `/admin/reports/${id}`,
+      `/admin/reviews/${id}/${id}`,
+      `/admin/commerce/refunds/${id}/${id}`,
+      `/admin/commerce/payouts/${id}/transactions`,
+      `/admin/commerce/checkouts/${id}/reward${id}`,
+    ];
+    const { proxy } = proxyWith();
+    const missing = new Set<string>();
+    for await (const file of new Bun.Glob("**/*.rs").scan(core)) {
+      if (file.endsWith("tests.rs")) continue;
+      const source = (await Bun.file(core + file).text()).split("#[cfg(test)]")[0] ?? "";
+      for (const [, found = ""] of source.matchAll(
+        /"(\/(?:admin|me|sync|intake|appointments)\/[^"\s?]*)/g,
+      )) {
+        const path = found.replace(/\{[^}]*\}/g, id);
+        if (path.startsWith("/admin/chain/") || partial.includes(path)) continue;
+        if (!proxy.matches(new URL(`http://web${path}`))) missing.add(`${file}: ${path}`);
+      }
+    }
+    expect([...missing]).toEqual([]);
+  });
+
   test("the native desktop routes reach the guarded API and other root paths stay private", async () => {
     const { proxy, seen } = proxyWith();
     const paths = [

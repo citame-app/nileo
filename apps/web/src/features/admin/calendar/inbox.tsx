@@ -231,7 +231,12 @@ function InboxContents({
         </EmptyState>
       ) : (
         <>
-          {!query.data.entries.length && <EmptyState title={t("calendar.inbox.empty")} />}
+          {!query.data.entries.length && (
+            <EmptyState
+              icon={<BellIcon width={24} height={24} />}
+              title={t("calendar.inbox.empty")}
+            />
+          )}
           {[...groups].map(([day, notices]) => (
             <section key={day} className="space-y-2">
               <div className="flex items-center justify-between gap-3">

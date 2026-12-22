@@ -481,7 +481,7 @@ describe("money", () => {
     );
     await app.press("id:open-unpaid");
     await app.waitFor(`id:money-fee-charge-${feeId}`);
-    expect(app.texts()).toContain("TASAS DE CANCELACIÓN");
+    expect(app.texts()).toContain("Tasas de cancelación");
     await app.press(`id:money-fee-waive-${feeId}`);
     await app.waitFor("id:money-fee-reason");
     await app.press("id:money-fee-waive-confirm");

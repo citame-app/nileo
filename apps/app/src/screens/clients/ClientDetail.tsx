@@ -18,7 +18,7 @@ import { Haptics } from "nsh/mobile";
 import { failureKind, requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { permissions, timeZone } from "../../data/workspace";
-import { formatDateTime, formatMoney } from "../../format";
+import { formatDateTime, formatMoney, sentenceCase } from "../../format";
 import { useNav } from "../../nav";
 import {
   ActionButton,
@@ -28,6 +28,8 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
   Row,
   Screen,
@@ -166,7 +168,8 @@ export function ClientDetail(props: { id: string }) {
   return (
     <NavPage
       testID="client"
-      headerTitle={<Text>{detail()?.client.name ?? t("clients.title")}</Text>}
+      headerTitle={<PageTitle>{detail()?.client.name ?? t("clients.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
     >
       <Screen>
         <If
@@ -566,7 +569,9 @@ function AppointmentList(props: {
               </If>
               <Row
                 testID={`client-appointment-${appointment().id}`}
-                title={formatDateTime(appointment().startsAt, displayLocale(), timeZone())}
+                title={sentenceCase(
+                  formatDateTime(appointment().startsAt, displayLocale(), timeZone()),
+                )}
                 subtitle={appointment()
                   .services.map((service) => service.name)
                   .join(" · ")}

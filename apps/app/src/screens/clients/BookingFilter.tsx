@@ -136,7 +136,7 @@ function BookingFilterForm(props: {
 
       <View class="gap-1.5">
         <Text class="text-sm font-medium text-foreground">{t("clients.bookings.service")}</Text>
-        <Scroll horizontal scrollbar={false} contentClass="gap-2">
+        <Scroll horizontal scrollbar={false} contentClass="flex-row gap-2">
           <Chip
             testID="client-bookings-service-any"
             selected={serviceId() === null}

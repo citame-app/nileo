@@ -61,7 +61,7 @@ test.describe("public booking flow", () => {
     await page.getByRole("button", { name: "Confirm booking" }).click();
 
     // Success screen with details, calendar export and a way to manage it.
-    await expect(page.getByRole("heading", { name: "You're booked!" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "You're booked" })).toBeVisible();
     await expect(page.getByText("Corte de pelo")).toBeVisible();
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Add to calendar" }).click();
@@ -102,7 +102,7 @@ test.describe("public booking flow", () => {
     await expect(page.getByRole("alert").filter({ hasText: /code/i })).toBeVisible();
     await page.getByRole("textbox", { name: "Code" }).fill(code ?? "");
     await page.getByRole("button", { name: "Confirm and book" }).click();
-    await expect(page.getByRole("heading", { name: "You're booked!" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "You're booked" })).toBeVisible();
     await expect(page.getByText("Corte de pelo")).toBeVisible();
   });
 
@@ -236,7 +236,7 @@ test.describe("slot races", () => {
     await expect(b.getByRole("button", { name: "Confirm booking" })).toBeEnabled();
 
     await a.getByRole("button", { name: "Confirm booking" }).click();
-    await expect(a.getByRole("heading", { name: "You're booked!" })).toBeVisible();
+    await expect(a.getByRole("heading", { name: "You're booked" })).toBeVisible();
 
     await b.getByRole("button", { name: "Confirm booking" }).click();
     await expect(b).toHaveURL(/\/book\/time/);

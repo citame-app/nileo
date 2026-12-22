@@ -869,10 +869,10 @@ impl Root {
                                     div().child(self.t(Key::WaitlistReview))
                                 })
                                 .child(SharedString::from(format!(
-                                    "{} · {} · {} min{}",
+                                    "{} · {} · {}{}",
                                     row.client_name,
                                     row.requested_date,
-                                    row.duration_minutes,
+                                    i18n::minutes_label(row.duration_minutes),
                                     if row.flexible {
                                         format!(" · {}", self.t(Key::WaitlistFlexible))
                                     } else {
@@ -1232,8 +1232,10 @@ impl Root {
             .gap_2()
             .when_some(f.imported.as_ref(), |d, row| {
                 d.child(SharedString::from(format!(
-                    "{} · {} · {} min",
-                    row.client_name, row.requested_date, row.duration_minutes
+                    "{} · {} · {}",
+                    row.client_name,
+                    row.requested_date,
+                    i18n::minutes_label(row.duration_minutes)
                 )))
             })
             .when(f.imported.is_none(), |d| {
@@ -1325,9 +1327,9 @@ impl Root {
                                 self.chip(
                                     SharedString::from(format!("wl-svc-{id}")),
                                     SharedString::from(format!(
-                                        "{} ({} min)",
+                                        "{} ({})",
                                         s.name,
-                                        s.duration_minutes + s.buffer_minutes
+                                        i18n::minutes_label(s.duration_minutes + s.buffer_minutes)
                                     )),
                                     f.services.contains(&id),
                                     cx.listener(move |this, _, _, cx| {

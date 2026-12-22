@@ -1193,7 +1193,7 @@ impl Root {
                         .border_color(theme::line())
                         .child(
                             div()
-                                .min_w(px(if is_breakdown { 560. } else { 680. }))
+                                .min_w(px(if is_breakdown { 630. } else { 750. }))
                                 .child(report_table_row(
                                     self.t(group.label()).to_string(),
                                     [
@@ -1384,7 +1384,7 @@ fn report_table_row(
             row.bg(theme::bg()).font_weight(FontWeight::SEMIBOLD)
         })
         .child(div().flex_1().min_w(px(90.)).child(label))
-        .children(counts.map(|value| div().w(px(84.)).flex_shrink_0().text_right().child(value)))
+        .children(counts.map(|value| div().w(px(98.)).flex_shrink_0().text_right().child(value)))
         .when_some(revenue, |row, value| {
             row.child(div().w(px(114.)).flex_shrink_0().text_right().child(value))
         })

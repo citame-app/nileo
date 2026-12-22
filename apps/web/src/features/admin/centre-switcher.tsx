@@ -1,5 +1,6 @@
 import { chainCentresKey } from "@sob/api-client";
 import { useQuery } from "@tanstack/react-query";
+import { HomeIcon } from "~/components/ui/icons";
 import { PopoverContent, Popover as PopoverRoot, PopoverTrigger } from "~/components/ui/popover";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
@@ -47,6 +48,7 @@ export function CentreSwitcher({ inline = false }: { inline?: boolean }) {
   return (
     <PopoverRoot>
       <PopoverTrigger className="mt-auto flex min-h-11 items-center gap-3 rounded-md px-3 text-left text-[0.95rem] font-medium text-muted transition-colors hover:bg-sunken hover:text-fg">
+        <HomeIcon width={20} height={20} />
         <span className="admin-nav-label">{t("chain.switch")}</span>
       </PopoverTrigger>
       <PopoverContent side="right" align="end" className="w-80 p-4">

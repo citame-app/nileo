@@ -10,7 +10,7 @@ import { Haptics } from "nsh/mobile";
 import { failureKind, requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { permissions, timeZone } from "../../data/workspace";
-import { formatDateTime, formatMoney } from "../../format";
+import { formatDateTime, formatMoney, sentenceCase } from "../../format";
 import { useNav } from "../../nav";
 import {
   ActionButton,
@@ -23,6 +23,7 @@ import {
   Loading,
   Row,
   SectionTitle,
+  HeaderActions,
 } from "../../ui/kit";
 import {
   confirm,
@@ -130,13 +131,13 @@ export function CommissionStatement(props: { staffId: string; name: string }) {
       testID="business-commission"
       title={props.name}
       headerRight={
-        <If when={canManage() && policy()}>
+        <HeaderActions when={canManage() && policy()}>
           <HeaderButton
             testID="commission-edit-rates"
             label={t("business.commissions.editRates")}
             onPress={() => editingRates.set(true)}
           />
-        </If>
+        </HeaderActions>
       }
     >
       <If
@@ -210,7 +211,7 @@ export function CommissionStatement(props: { staffId: string; name: string }) {
                       </If>
                       <Row
                         title={accrual().description}
-                        subtitle={`${formatDateTime(accrual().createdAt, displayLocale(), timeZone())} · ${formatPercent(accrual().rateBasisPoints / 10000, displayLocale())} · ${money(accrual().basisCents)}`}
+                        subtitle={`${sentenceCase(formatDateTime(accrual().createdAt, displayLocale(), timeZone()))} · ${formatPercent(accrual().rateBasisPoints / 10000, displayLocale())} · ${money(accrual().basisCents)}`}
                         trailing={
                           <Text class="text-base font-semibold text-foreground">
                             {money(accrual().adjustedCents)}
@@ -245,7 +246,9 @@ export function CommissionStatement(props: { staffId: string; name: string }) {
                       </If>
                       <Row
                         title={payout().reference}
-                        subtitle={formatDateTime(payout().createdAt, displayLocale(), timeZone())}
+                        subtitle={sentenceCase(
+                          formatDateTime(payout().createdAt, displayLocale(), timeZone()),
+                        )}
                         trailing={
                           <Text class="text-base font-semibold text-foreground">
                             {money(payout().amountCents)}

@@ -11,8 +11,12 @@ import { OAuthConnections } from "~/features/oauth/connections";
 import { DesktopDevices } from "~/features/oauth/desktop-devices";
 import { useI18n } from "~/i18n/react";
 import { bootstrapQuery } from "~/server/request";
+import { accountHead } from "~/features/account/route-head";
 
-export const Route = createFileRoute("/account/profile")({ component: ProfilePage });
+export const Route = createFileRoute("/account/profile")({
+  head: accountHead("account.profile.title"),
+  component: ProfilePage,
+});
 
 function ProfilePage() {
   const { t } = useI18n();
@@ -22,12 +26,9 @@ function ProfilePage() {
   const [intakeDirty, setIntakeDirty] = useState(false);
   if (!session) return null;
   return (
-    <section aria-labelledby="profile-title" className="account-profile">
+    <section aria-label={t("account.profile.title")} className="account-profile">
       <UnsavedGuard dirty={intakeDirty} />
-      <h2 id="profile-title" className="text-heading">
-        {t("account.profile.title")}
-      </h2>
-      <p className="mt-1 mb-6 text-muted">{t("account.profile.lead")}</p>
+      <p className="mb-6 text-muted">{t("account.profile.lead")}</p>
       <ProfileForm
         initial={{ name: session.user.name, email: session.user.email, phone: session.phone }}
         onSaved={(me) => {

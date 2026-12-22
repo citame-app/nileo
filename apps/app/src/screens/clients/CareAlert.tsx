@@ -31,9 +31,7 @@ export function CareAlert(props: { clientId: string | null | undefined; class?: 
           accessibilityLiveRegion="polite"
           class={`gap-1.5 rounded-(--radius-lg) border border-danger-fg bg-danger-soft p-3 ${props.class ?? ""}`}
         >
-          <Text class="text-sm font-semibold uppercase tracking-wide text-danger-fg">
-            {t("clients.careAlert.title")}
-          </Text>
+          <Text class="text-sm font-semibold text-danger-fg">{t("clients.careAlert.title")}</Text>
           <If when={found().alerts}>
             <Text class="text-base text-danger-fg">{found().alerts}</Text>
           </If>

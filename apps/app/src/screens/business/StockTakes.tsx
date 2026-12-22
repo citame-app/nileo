@@ -36,6 +36,7 @@ import {
   Pill,
   Row,
   Segmented,
+  HeaderActions,
 } from "../../ui/kit";
 import {
   confirm,
@@ -84,13 +85,13 @@ export function StockTakes() {
       testID="business-stock-takes"
       title={t("business.stockTakes.title")}
       headerRight={
-        <If when={canWrite()}>
+        <HeaderActions when={canWrite()}>
           <HeaderButton
             testID="stock-take-new"
             label={t("business.stockTakes.new")}
             onPress={() => creating.set(true)}
           />
-        </If>
+        </HeaderActions>
       }
     >
       <If

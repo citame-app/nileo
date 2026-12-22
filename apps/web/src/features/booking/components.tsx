@@ -287,7 +287,7 @@ export function DateStrip({
       aria-label={label}
       className="-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pt-3 pb-2 [scrollbar-width:none] sm:mx-0 sm:scroll-px-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
     >
-      {dates.map((date, index) => {
+      {dates.map((date) => {
         const count = slotCounts[date];
         const unavailable = count === 0;
         const isSelected = date === selected;
@@ -326,15 +326,12 @@ export function DateStrip({
               {date === nextAvailable && !unavailable && (
                 <span
                   className={cn(
-                    "absolute -top-2.5 whitespace-nowrap rounded-full border border-accent/40 bg-accent-soft px-2 text-[0.65rem] font-semibold leading-4 text-accent-soft-fg",
-                    index === 0
-                      ? "left-0"
-                      : index === dates.length - 1
-                        ? "right-0"
-                        : "left-1/2 -translate-x-1/2",
+                    "absolute -top-2 whitespace-nowrap rounded-full border border-accent/40 bg-accent-soft px-2 text-[0.65rem] font-semibold leading-4 text-accent-soft-fg",
+                    "left-1/2 -translate-x-1/2",
                   )}
                 >
-                  {t("booking.date.nextAvailable")}
+                  <span className="sr-only">{t("booking.date.nextAvailable")}</span>
+                  <span aria-hidden="true">{t("booking.date.nextShort")}</span>
                 </span>
               )}
             </label>

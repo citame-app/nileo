@@ -7,7 +7,7 @@ import { Scroll, Text, View } from "nsh";
 import { AlertDialog, Button, Input, NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
 import { useNav } from "../../nav";
-import { ActionButton, ErrorState, Loading, Screen } from "../../ui/kit";
+import { ActionButton, ErrorState, Loading, PAGE_HEADER, PageTitle, Screen } from "../../ui/kit";
 
 /** A settings page: the system header on phones, a header with a back button on desktops. */
 export function SettingsPage(props: {
@@ -27,7 +27,8 @@ export function SettingsPage(props: {
   return (
     <NavPage
       testID={props.testID}
-      headerTitle={<Text>{props.title}</Text>}
+      headerTitle={<PageTitle>{props.title}</PageTitle>}
+      headerClass={PAGE_HEADER}
       popOnBack={!props.dirty}
       onBackPress={() => {
         if (props.dirty) void back();
@@ -117,7 +118,7 @@ export async function confirm(title: string, message: string, label: string): Pr
 }
 
 const FIELD =
-  "min-h-12 rounded-(--radius-lg) border bg-background px-3 text-base text-foreground disabled:opacity-60";
+  "min-h-12 rounded-(--radius-lg) border bg-background px-3 text-base text-foreground placeholder:text-muted-foreground disabled:opacity-60";
 
 /** A labelled text field with an optional hint and error below it. */
 export function Field(props: {

@@ -447,8 +447,8 @@ money.tender.confirmTitle:
   en: "Charge %{amount}?"
   es: "¿Cobrar %{amount}?"
 money.tender.confirmMessage:
-  en: "It will be recorded as %{method}."
-  es: "Se registrará como %{method}."
+  en: "Payment method: %{method}"
+  es: "Forma de pago: %{method}"
 money.tender.confirmCashChange:
   en: "In cash. Hand back %{change} in change."
   es: "En efectivo. Devuelve %{change} de cambio."

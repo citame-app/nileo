@@ -105,7 +105,8 @@ export function PreferencesForm() {
   });
 
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  if (!saved || !draft) return <Skeleton className="h-72" />;
+  // As tall as the loaded form, so the consent and notices below do not jump.
+  if (!saved || !draft) return <Skeleton className="h-[51.75rem] sm:h-[45rem]" />;
 
   const request = diffPreferences(saved, draft);
   const dirty = Object.keys(request).length > 0;

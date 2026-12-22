@@ -18,7 +18,15 @@ import { failureKind, requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { permissions, timeZone } from "../../data/workspace";
 import { formatDateTime } from "../../format";
-import { ActionButton, EmptyState, ErrorState, failureText, Loading, Pill } from "../../ui/kit";
+import {
+  ActionButton,
+  EmptyState,
+  ErrorState,
+  failureText,
+  Loading,
+  Pill,
+  HeaderActions,
+} from "../../ui/kit";
 import { toBase64 } from "../clients/Photos";
 import {
   confirm,
@@ -121,14 +129,14 @@ export function Portfolio() {
       testID="business-portfolio"
       title={t("business.portfolio.title")}
       headerRight={
-        <If when={canSee()}>
+        <HeaderActions when={canSee()}>
           <HeaderButton
             testID="portfolio-add"
             label="+"
             accessibilityLabel={t("business.portfolio.add")}
             onPress={() => void pick()}
           />
-        </If>
+        </HeaderActions>
       }
     >
       <If

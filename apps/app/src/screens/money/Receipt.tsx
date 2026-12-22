@@ -22,7 +22,7 @@ import { requireApi } from "../../data/api";
 import { appointmentsChanged } from "../../data/changes";
 import { displayLocale } from "../../data/preferences";
 import { permissions, timeZone } from "../../data/workspace";
-import { formatDateTime } from "../../format";
+import { formatDateTime, sentenceCase } from "../../format";
 import { useNav } from "../../nav";
 import { breakdownLines, taxName } from "../../tax";
 import {
@@ -222,7 +222,7 @@ export function ReceiptBody(props: { id: string }) {
               {euros(current().totalCents)}
             </Text>
             <Text class="text-sm text-muted-foreground">
-              {formatDateTime(current().createdAt, displayLocale(), timeZone())} · #
+              {sentenceCase(formatDateTime(current().createdAt, displayLocale(), timeZone()))} · #
               {current().id.slice(-8)}
             </Text>
           </View>

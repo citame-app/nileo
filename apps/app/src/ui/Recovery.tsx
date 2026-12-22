@@ -8,14 +8,15 @@ import { ErrorBoundary, network, signal, Text, View } from "nsh";
 import { Button, NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
 import { clockSkewed, refreshSession, serverReachable, signedOutReason } from "../auth/session";
-import { ActionButton, Screen } from "./kit";
+import { ActionButton, PAGE_HEADER, PageTitle, Screen } from "./kit";
 
 /** The page shown instead of one that threw while rendering: try it again, or leave it. */
 export function RouteCrash(props: { onRetry: () => void; onBack?: () => void }) {
   return (
     <NavPage
       testID="route-crash"
-      headerTitle={<Text>Nileo</Text>}
+      headerTitle={<PageTitle>Nileo</PageTitle>}
+      headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border px-4 py-3">
           <Text class="text-xl font-semibold text-foreground">Nileo</Text>

@@ -37,6 +37,18 @@ pub(super) enum Section {
     TimeOff,
 }
 
+/// Nileo's own mark, for the sign-in card and a rail whose salon has no logo.
+pub(super) fn product_mark() -> std::sync::Arc<gpui::Image> {
+    static MARK: std::sync::LazyLock<std::sync::Arc<gpui::Image>> =
+        std::sync::LazyLock::new(|| {
+            std::sync::Arc::new(gpui::Image::from_bytes(
+                gpui::ImageFormat::Png,
+                include_bytes!("../../../../../web/public/icon-192.png").to_vec(),
+            ))
+        });
+    MARK.clone()
+}
+
 impl Root {
     /// Rail workspaces open as a full page beside the rail rather than as a floating dialog.
     pub(super) fn is_workspace_page(&self) -> bool {
@@ -154,13 +166,6 @@ impl Root {
     }
 
     pub(super) fn render_rail(&self, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
-        static MARK: std::sync::LazyLock<std::sync::Arc<gpui::Image>> =
-            std::sync::LazyLock::new(|| {
-                std::sync::Arc::new(gpui::Image::from_bytes(
-                    gpui::ImageFormat::Png,
-                    include_bytes!("../../../../../web/public/icon-192.png").to_vec(),
-                ))
-            });
         let top = div()
             .flex()
             .flex_col()
@@ -194,7 +199,7 @@ impl Root {
                         ),
                         None => cell
                             .overflow_hidden()
-                            .child(gpui::img(MARK.clone()).size_full()),
+                            .child(gpui::img(product_mark()).size_full()),
                     }),
             )
             .child(

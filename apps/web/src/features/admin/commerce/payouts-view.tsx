@@ -3,6 +3,7 @@ import { SETTLEMENT_CSV_MAX } from "@sob/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
+import { CreditCardIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
@@ -67,7 +68,12 @@ export function PayoutsView() {
           <h3 id="payouts-list" className="font-semibold">
             {t("payouts.list")}
           </h3>
-          {query.data.payouts.length === 0 && <EmptyState title={t("payouts.empty")} />}
+          {query.data.payouts.length === 0 && (
+            <EmptyState
+              icon={<CreditCardIcon width={24} height={24} />}
+              title={t("payouts.empty")}
+            />
+          )}
           <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
             {query.data.payouts.map((payout) => (
               <PayoutRow key={payout.id} payout={payout} />

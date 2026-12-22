@@ -367,7 +367,7 @@ test("SSE announces a remote booking, opens its date and recovers after a discon
     expect(response.status(), await response.text()).toBe(201);
     const appointment = await response.json();
     const committed = Date.now();
-    const toast = page.getByRole("region", { name: "You have a new appointment!" });
+    const toast = page.getByRole("region", { name: "You have a new appointment" });
     await expect(toast).toContainText(name);
     await expect(toast).toHaveCount(1);
     await info.attach("calendar-sse-latency", {

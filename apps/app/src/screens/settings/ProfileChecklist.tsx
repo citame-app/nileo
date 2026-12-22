@@ -40,7 +40,9 @@ export function ProfileChecklist() {
         <Each of={completeness()?.items ?? []}>
           {(item) => (
             <View testID={`profile-check-${item().key}`} class="flex-row items-center gap-2">
-              <Text class={item().done ? "text-accent-text" : "text-muted-foreground"}>
+              <Text
+                class={`w-4 text-center ${item().done ? "text-accent-text" : "text-muted-foreground"}`}
+              >
                 {item().done ? "✓" : "○"}
               </Text>
               <Text class="flex-1 text-sm text-foreground">{t(LABELS[item().key])}</Text>

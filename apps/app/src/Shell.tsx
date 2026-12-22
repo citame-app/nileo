@@ -9,7 +9,7 @@ import { t } from "nsh/i18n";
 import { isAvailable as hasTabBar, Icon, TabBar } from "nsh/mobile";
 import { chooseTheme, themeId } from "./data/preferences";
 import { me } from "./data/workspace";
-import { type Nav, NavContext, type Route } from "./nav";
+import { type Nav, NavContext, type Route, SectionShown } from "./nav";
 import { openFromNotification } from "./push/device";
 import { renderRoute } from "./routes";
 import { openNotices } from "./screens/Inbox";
@@ -55,14 +55,16 @@ export function Shell() {
     };
     return (
       <NavContext.Provider value={nav}>
-        <NavStack state={stack} testID={`stack-${section}`} style={{ flex: 1 }}>
-          {(route, index) => (
-            // A page that throws shows a retry screen instead of taking the app down.
-            <RouteBoundary onBack={index() > 0 ? () => stack.remove(route) : undefined}>
-              {renderRoute(route)}
-            </RouteBoundary>
-          )}
-        </NavStack>
+        <SectionShown.Provider value={() => selected() === section}>
+          <NavStack state={stack} testID={`stack-${section}`} style={{ flex: 1 }}>
+            {(route, index) => (
+              // A page that throws shows a retry screen instead of taking the app down.
+              <RouteBoundary onBack={index() > 0 ? () => stack.remove(route) : undefined}>
+                {renderRoute(route)}
+              </RouteBoundary>
+            )}
+          </NavStack>
+        </SectionShown.Provider>
       </NavContext.Provider>
     );
   }

@@ -118,7 +118,7 @@ function ControlsBody(props: {
   }
 
   const field =
-    "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground";
+    "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground";
 
   return (
     <Scroll contentClass="gap-4 p-5 pb-8" keyboardShouldPersistTaps="handled">

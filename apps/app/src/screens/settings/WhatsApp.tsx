@@ -11,21 +11,14 @@ import { Haptics } from "nsh/mobile";
 import { failureKind, requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { timeZone } from "../../data/workspace";
-import { formatDateTime } from "../../format";
+import { formatDateTime, sentenceCase } from "../../format";
 import { ActionButton, Card, Divider, failureText, Pill, Row, SectionTitle } from "../../ui/kit";
 import { Banner, Body, confirm, Fact, Loaded, type Message, SettingsPage, WebOnly } from "./parts";
 
 const KINDS = whatsappKindSchema.options;
 
 type DeliveryState =
-  | "pending"
-  | "processing"
-  | "sent"
-  | "skipped"
-  | "cancelled"
-  | "failed"
-  | "delivered"
-  | "read";
+  "pending" | "processing" | "sent" | "skipped" | "cancelled" | "failed" | "delivered" | "read";
 
 export function WhatsApp() {
   const settings = resource(() => requireApi().admin.whatsapp.get());
@@ -106,7 +99,9 @@ export function WhatsApp() {
                           <Divider />
                           <Fact
                             label={t("settings.whatsapp.expires")}
-                            value={formatDateTime(expires(), displayLocale(), timeZone())}
+                            value={sentenceCase(
+                              formatDateTime(expires(), displayLocale(), timeZone()),
+                            )}
                           />
                         </View>
                       )}

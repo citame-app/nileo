@@ -19,7 +19,7 @@ import { Haptics } from "nsh/mobile";
 import { requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { timeZone } from "../../data/workspace";
-import { dateIn, formatDay } from "../../format";
+import { dateIn, formatDay, sentenceCase } from "../../format";
 import {
   ActionButton,
   Card,
@@ -151,7 +151,7 @@ export function CareSection(props: { clientId: string }) {
             </Card>
             <If when={loaded().profile.alerts.trim()}>
               <View class="gap-1 rounded-(--radius-lg) bg-warning-soft p-3">
-                <Text class="text-xs font-semibold uppercase text-warning-fg">
+                <Text class="text-xs font-semibold text-warning-fg">
                   {t("clients.care.alerts")}
                 </Text>
                 <Text testID="care-alerts" class="text-base text-warning-fg">
@@ -200,7 +200,7 @@ export function CareSection(props: { clientId: string }) {
                         <Divider />
                       </If>
                       <Row
-                        title={`${formatDay(session().performedOn, displayLocale())} · ${regionLabel(session().region)}`}
+                        title={`${sentenceCase(formatDay(session().performedOn, displayLocale()))} · ${regionLabel(session().region)}`}
                         subtitle={[
                           session().fluence !== null
                             ? t("clients.care.fluenceValue", {
@@ -320,7 +320,7 @@ function SessionForm(props: {
   }
 
   const field =
-    "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground";
+    "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground";
 
   return (
     <Scroll contentClass="gap-4 p-5 pb-8" keyboardShouldPersistTaps="handled">

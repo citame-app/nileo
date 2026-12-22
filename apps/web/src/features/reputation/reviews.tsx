@@ -1,11 +1,12 @@
 import { ApiError } from "@sob/api-client";
 import type { ReviewPrivate, ReviewPublic, ReviewSort } from "@sob/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
+import { StarIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { SocialCreative } from "~/features/acquisition/social-creative";
@@ -48,23 +49,30 @@ export function PublicReviews() {
     queryFn: () => api().reviews.public({ before, serviceId: serviceId || undefined }),
     staleTime: 0,
   });
+  // An empty page has nothing to filter or reload; until that is known, the controls wait too.
+  const isEmpty = !serviceId && !before && !query.data?.reviews.length && !query.isError;
   return (
     <section aria-label={t("reviews.title")} className="space-y-6">
       <p className="max-w-prose text-muted">{t("reviews.publicLead")}</p>
-      <div className="max-w-sm">
-        <SelectField
-          label={t("reviews.service")}
-          value={serviceId}
-          options={[
-            { value: "", label: t("reviews.allServices") },
-            ...(catalog.data ?? []).map((service) => ({ value: service.id, label: service.name })),
-          ]}
-          onChange={(value) => {
-            setServiceId(value);
-            setBefore(undefined);
-          }}
-        />
-      </div>
+      {!isEmpty && (
+        <div className="max-w-sm">
+          <SelectField
+            label={t("reviews.service")}
+            value={serviceId}
+            options={[
+              { value: "", label: t("reviews.allServices") },
+              ...(catalog.data ?? []).map((service) => ({
+                value: service.id,
+                label: service.name,
+              })),
+            ]}
+            onChange={(value) => {
+              setServiceId(value);
+              setBefore(undefined);
+            }}
+          />
+        </div>
+      )}
       {query.isPending && <Skeleton className="h-32" />}
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
       {query.data && (
@@ -79,7 +87,9 @@ export function PublicReviews() {
               })}
             </p>
           )}
-          {query.data.reviews.length === 0 && <EmptyState title={t("reviews.empty")} />}
+          {query.data.reviews.length === 0 && (
+            <EmptyState icon={<StarIcon width={24} height={24} />} title={t("reviews.empty")} />
+          )}
           <ul className="grid gap-4 md:grid-cols-2">
             {query.data.reviews.map((review) => (
               <li key={review.id} className="min-w-0 rounded-xl border border-line bg-surface p-5">
@@ -95,25 +105,27 @@ export function PublicReviews() {
           </ul>
         </>
       )}
-      <div className="flex flex-wrap gap-3">
-        <Button
-          variant="ghost"
-          onClick={() => {
-            setBefore(undefined);
-            void query.refetch();
-          }}
-        >
-          {t("reviews.reload")}
-        </Button>
-        {query.data?.nextBefore && (
+      {!isEmpty && (
+        <div className="flex flex-wrap gap-3">
           <Button
-            variant="secondary"
-            onClick={() => setBefore(query.data?.nextBefore ?? undefined)}
+            variant="ghost"
+            onClick={() => {
+              setBefore(undefined);
+              void query.refetch();
+            }}
           >
-            {t("reviews.more")}
+            {t("reviews.reload")}
           </Button>
-        )}
-      </div>
+          {query.data?.nextBefore && (
+            <Button
+              variant="secondary"
+              onClick={() => setBefore(query.data?.nextBefore ?? undefined)}
+            >
+              {t("reviews.more")}
+            </Button>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -154,7 +166,10 @@ export function OwnReviews({ appointmentId }: { appointmentId?: string }) {
       {query.isPending && <Skeleton className="h-32" />}
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
       {query.data?.visits.length === 0 && (
-        <EmptyState title={t(appointmentId ? "reviews.request.unavailable" : "reviews.ownEmpty")} />
+        <EmptyState
+          icon={<StarIcon width={24} height={24} />}
+          title={t(appointmentId ? "reviews.request.unavailable" : "reviews.ownEmpty")}
+        />
       )}
       <ul className="space-y-4">
         {query.data?.visits.map((visit) => (
@@ -343,17 +358,19 @@ export function OwnReviews({ appointmentId }: { appointmentId?: string }) {
     </div>
   );
 }
+const reviewSummaryQuery = queryOptions({
+  queryKey: ["reviews", "summary"],
+  queryFn: () => api().reviews.summary(),
+});
+
 /** Published reviews by stars, 5 first, as horizontal bars. */
 export function ReviewDistribution() {
   const { t, locale } = useI18n();
-  const query = useQuery({
-    queryKey: ["reviews", "summary"],
-    queryFn: () => api().reviews.summary(),
-  });
-  // The loaded card's height: stacked on phones, one row from sm up. The filters below stay put.
-  if (query.isPending) return <Skeleton className="h-[16rem] sm:h-[10rem]" />;
-  if (query.isError) return null;
+  const query = useQuery(reviewSummaryQuery);
+  if (!query.data) return null;
   const summary = query.data;
+  // Five empty bars say less than the list's own empty state.
+  if (summary.total === 0) return null;
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   const max = Math.max(1, ...summary.distribution.map((bucket) => bucket.count));
   return (
@@ -399,6 +416,7 @@ export function ReviewModeration({ salonName }: { salonName?: string } = {}) {
   const [before, setBefore] = useState<string>();
   const [offset, setOffset] = useState<number>();
   const [sharing, setSharing] = useState<ReviewPrivate>();
+  const summary = useQuery(reviewSummaryQuery);
   const query = useQuery({
     queryKey: ["reviews", "admin", status, sort, before, offset],
     queryFn: () => api().reviews.admin({ status: status || undefined, sort, before, offset }),
@@ -408,7 +426,7 @@ export function ReviewModeration({ salonName }: { salonName?: string } = {}) {
   const [dirty, setDirty] = useState(false);
   const [discard, setDiscard] = useState(false);
   const accessDenied = query.error instanceof ApiError && [401, 403].includes(query.error.status);
-  const data = accessDenied ? undefined : query.data;
+  const data = accessDenied || summary.isPending ? undefined : query.data;
   useEffect(() => {
     if (!accessDenied) return;
     setSelected(undefined);
@@ -426,8 +444,11 @@ export function ReviewModeration({ salonName }: { salonName?: string } = {}) {
     <div className="space-y-5">
       <UnsavedGuard dirty={dirty} />
       <p className="text-muted">{t("reviews.lead")}</p>
+      {/* The summary only exists once there are reviews, so nothing below it is painted before
+          knowing: filters that had to move down or up would jump under the pointer. */}
+      {summary.isPending && <Skeleton className="h-[36rem]" />}
       <ReviewDistribution />
-      <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
+      <div className={summary.isPending ? "hidden" : "grid max-w-2xl gap-4 sm:grid-cols-2"}>
         <SelectField
           label={t("reviews.filter")}
           value={status}
@@ -459,9 +480,11 @@ export function ReviewModeration({ salonName }: { salonName?: string } = {}) {
         />
       </div>
       {/* As tall as the empty state (17rem), so the list area does not jump when it loads. */}
-      {query.isPending && <Skeleton className="h-[17rem]" />}
+      {query.isPending && !summary.isPending && <Skeleton className="h-[17rem]" />}
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
-      {data?.reviews.length === 0 && <EmptyState title={t("reviews.manageEmpty")} />}
+      {data?.reviews.length === 0 && (
+        <EmptyState icon={<StarIcon width={24} height={24} />} title={t("reviews.manageEmpty")} />
+      )}
       <ul className="grid gap-4 md:grid-cols-2">
         {data?.reviews.map((review) => (
           <li

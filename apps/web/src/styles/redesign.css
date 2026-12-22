@@ -59,7 +59,7 @@
   min-height: 17rem;
   justify-content: center;
 }
-.empty-state h2 {
+.empty-state :is(h1, h2) {
   font-family: var(--font-text);
   font-weight: 650;
 }

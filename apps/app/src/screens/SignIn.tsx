@@ -63,7 +63,7 @@ export function SignIn() {
               onSubmit={() => void submit()}
               readonly={busy()}
               accessibilityLabel={t("signIn.address")}
-              class="h-12 rounded-(--radius-lg) border border-input bg-card px-4 text-base text-foreground focus:border-ring"
+              class="h-12 rounded-(--radius-lg) border border-input bg-card px-4 text-base text-foreground placeholder:text-muted-foreground focus:border-ring"
             />
             <Text class="text-xs text-muted-foreground">{t("signIn.addressHint")}</Text>
           </View>

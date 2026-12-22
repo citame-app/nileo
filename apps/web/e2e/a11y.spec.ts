@@ -42,7 +42,7 @@ test.describe("accessibility (axe: zero serious or critical violations)", () => 
         await expect(page.getByRole("button", { name: "Confirm booking" })).toBeVisible();
         await expectNoSeriousA11yViolations(page, `review signed in (${scheme})`);
         await page.getByRole("button", { name: "Confirm booking" }).click();
-        await expect(page.getByRole("heading", { name: "You're booked!" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "You're booked" })).toBeVisible();
         await expectNoSeriousA11yViolations(page, `confirmed (${scheme})`);
         await page.getByRole("link", { name: "Manage appointment" }).click();
         await expect(page.getByRole("article").first()).toBeVisible();

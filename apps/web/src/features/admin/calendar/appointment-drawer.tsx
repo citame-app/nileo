@@ -316,8 +316,10 @@ function DrawerBody({
         <dt className="text-muted">{t("drawer.when")}</dt>
         <dd>
           {formatDateLong(localDateOf(appointment.startsAt, timeZone), locale)},{" "}
-          {formatTime(appointment.startsAt, timeZone, locale)} -{" "}
-          {formatTime(appointment.endsAt, timeZone, locale)}
+          <span className="whitespace-nowrap">
+            {formatTime(appointment.startsAt, timeZone, locale)} –{" "}
+            {formatTime(appointment.endsAt, timeZone, locale)}
+          </span>
           <span className="block text-sm text-muted">{formatDuration(minutes, locale)}</span>
         </dd>
         <dt className="text-muted">{t("drawer.staff")}</dt>
@@ -380,16 +382,43 @@ function DrawerBody({
           </h3>
           {client.isPending ? (
             <Skeleton className="h-16" />
-          ) : client.data ? (
+          ) : client.data &&
+            (client.data.client.phone || client.data.client.email || client.data.client.notes) ? (
             <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1 text-sm">
-              <dt className="text-muted">{t("drawer.client.phone")}</dt>
-              <dd>{client.data.client.phone ?? "-"}</dd>
-              <dt className="text-muted">{t("drawer.client.email")}</dt>
-              <dd className="break-all">{client.data.client.email ?? "-"}</dd>
-              <dt className="text-muted">{t("drawer.client.notes")}</dt>
-              <dd className="whitespace-pre-wrap">{client.data.client.notes ?? "-"}</dd>
+              {client.data.client.phone && (
+                <>
+                  <dt className="text-muted">{t("drawer.client.phone")}</dt>
+                  <dd>
+                    <a
+                      className="hover:underline"
+                      href={`tel:${client.data.client.phone.replace(/[^\d+]/g, "")}`}
+                    >
+                      {client.data.client.phone}
+                    </a>
+                  </dd>
+                </>
+              )}
+              {client.data.client.email && (
+                <>
+                  <dt className="text-muted">{t("drawer.client.email")}</dt>
+                  <dd className="break-all">
+                    <a className="hover:underline" href={`mailto:${client.data.client.email}`}>
+                      {client.data.client.email}
+                    </a>
+                  </dd>
+                </>
+              )}
+              {client.data.client.notes && (
+                <>
+                  <dt className="text-muted">{t("drawer.client.notes")}</dt>
+                  <dd className="whitespace-pre-wrap">{client.data.client.notes}</dd>
+                </>
+              )}
             </dl>
           ) : null}
+          {client.data && !client.data.client.phone && !client.data.client.email && (
+            <p className="text-sm text-muted">{t("drawer.client.noContact")}</p>
+          )}
           <Link
             to="/admin/clients/$id"
             params={{ id: appointment.clientId }}

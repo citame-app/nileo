@@ -13,7 +13,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } 
 import { Button } from "~/components/ui/button";
 import { ChartFrame } from "~/components/ui/chart-frame";
 import { DataTable, type DataTableFeatures } from "~/components/ui/data-table";
-import { DownloadIcon } from "~/components/ui/icons";
+import { DownloadIcon, ChartIcon } from "~/components/ui/icons";
 import { SelectField } from "~/components/ui/select-field";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
@@ -492,7 +492,11 @@ export function ReportsView({
           )}
 
           {report.totals.appointments === 0 ? (
-            <EmptyState title={t("reports.empty.title")} description={t("reports.empty.body")} />
+            <EmptyState
+              icon={<ChartIcon width={24} height={24} />}
+              title={t("reports.empty.title")}
+              description={t("reports.empty.body")}
+            />
           ) : (
             <>
               <div id="report-daily" className="grid gap-4 xl:grid-cols-2">

@@ -275,7 +275,7 @@ describe("new booking", () => {
     await app.press("id:slot-14:00");
     await app.waitFor("text:Con Ana");
     expect(app.texts()).toContain("25,00\u00a0€");
-    expect(app.texts()).toContain("60 min en total");
+    expect(app.texts()).toContain("1 h en total");
 
     await app.waitUntil(() => app.enabled("id:book"));
     await app.press("id:book");
@@ -286,6 +286,33 @@ describe("new booking", () => {
       startsAt: "2026-12-09T13:00:00.000Z",
       clientId,
     });
+  });
+
+  test("a day with many free times asks for the hour first", async () => {
+    // Every five minutes from 10:00 to 13:55, the salon's time.
+    const net = network("receptionist", {
+      slots: (staff) =>
+        Array.from({ length: 48 }, (_, i) => {
+          const start = Date.UTC(2026, 11, 9, 9) + i * 300_000;
+          return slot(
+            new Date(start).toISOString(),
+            new Date(start + 3_600_000).toISOString(),
+            staff,
+          );
+        }),
+    });
+    const app = await open("../../../App.tsx", options(net));
+    await app.waitFor("id:new-booking");
+    await app.press("id:new-booking");
+    await app.waitFor(`id:service-${serviceId}`);
+    await app.press(`id:service-${serviceId}`);
+    await app.waitFor("id:slot-10:55");
+    expect(app.shows("id:slot-11:00")).toBe(false);
+    await app.press("id:hour-13");
+    await app.waitFor("id:slot-13:05");
+    expect(app.shows("id:slot-10:55")).toBe(false);
+    await app.press("id:slot-13:05");
+    await app.waitFor("text:Con Ana");
   });
 
   test("a group only offers the times free for every person", async () => {
@@ -479,7 +506,7 @@ describe("new booking follow-ups", () => {
     await app.waitFor("id:slot-14:00");
     await app.press("id:slot-14:00");
     await app.waitFor("id:client-message");
-    expect(app.texts()).toContain("MENSAJE PARA QUIEN TIENE LA CITA");
+    expect(app.texts()).toContain("Mensaje para quien tiene la cita");
     await app.type("id:client-message", "  Trae el pelo limpio, por favor.  ");
     await app.waitUntil(() => app.enabled("id:book"));
     await app.press("id:book");

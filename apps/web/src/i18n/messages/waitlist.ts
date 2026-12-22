@@ -12,6 +12,14 @@ export const waitlistEn = {
   "waitlist.importedChooseStaff": "Confirm the staff preference",
   "waitlist.help":
     "Offers appear in your account and expire if you do not accept them. Joining the waitlist does not sign you up for marketing.",
+  "waitlist.staffLead":
+    "Clients waiting for a time. When a gap opens, Nileo offers it to whoever fits best.",
+  "waitlist.staffHelp":
+    "The client gets the offer in their account and it expires if they do not accept it.",
+  "waitlist.staffPaused":
+    "Automatic offers are paused. An owner can turn them on under Waitlist policy.",
+  "waitlist.staffJoin": "Add a client",
+  "waitlist.noMatch": "No requests with this status",
   "waitlist.empty": "No waitlist requests yet",
   "waitlist.join": "Join the waitlist",
   "waitlist.new": "New waitlist request",
@@ -107,6 +115,13 @@ export const waitlistEsES: Record<keyof typeof waitlistEn, string> = {
   "waitlist.importedChooseStaff": "Confirma la preferencia de profesional",
   "waitlist.help":
     "Las ofertas aparecen en tu cuenta y caducan si no las aceptas. Apuntarte no te suscribe a comunicaciones comerciales.",
+  "waitlist.staffLead":
+    "Clientes que esperan un horario. Cuando queda un hueco, Nileo lo ofrece a quien mejor encaja.",
+  "waitlist.staffHelp": "La oferta llega a la cuenta de cada cliente y caduca si no la acepta.",
+  "waitlist.staffPaused":
+    "Las ofertas automáticas están pausadas. La persona titular puede activarlas en Política de lista de espera.",
+  "waitlist.staffJoin": "Añadir cliente",
+  "waitlist.noMatch": "No hay solicitudes con este estado",
   "waitlist.empty": "Todavía no hay solicitudes de lista de espera",
   "waitlist.join": "Apuntarme a la lista de espera",
   "waitlist.new": "Nueva solicitud de lista de espera",

@@ -214,7 +214,7 @@ clients.controls.tagInvalid:
   es: "Una etiqueta tiene hasta 40 caracteres, sin comas ni punto y coma."
 clients.controls.tooManyTags:
   en: "A client can have up to 20 tags."
-  es: "Un cliente puede tener hasta 20 etiquetas."
+  es: "Cada cliente puede tener hasta 20 etiquetas."
 clients.controls.booking:
   en: "Booking access"
   es: "Acceso a reservas"

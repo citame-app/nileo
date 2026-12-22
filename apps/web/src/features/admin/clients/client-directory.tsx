@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
+import { ChevronLeftIcon, ChevronRightIcon } from "~/components/ui/icons";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
@@ -62,19 +63,31 @@ export function ClientDirectory({ selected }: { selected: string }) {
           {!clients.data.clients.length && (
             <p className="py-5 text-sm text-muted">{t("pos.noCustomers")}</p>
           )}
-          <div className="flex items-center justify-between gap-2">
-            <Button variant="ghost" disabled={page === 1} onClick={() => setPage(page - 1)}>
-              {t("inventory.previous")}
-            </Button>
-            <span className="text-sm">{page}</span>
-            <Button
-              variant="ghost"
-              disabled={page * 20 >= clients.data.total}
-              onClick={() => setPage(page + 1)}
-            >
-              {t("inventory.next")}
-            </Button>
-          </div>
+          {clients.data.total > 20 && (
+            <div className="flex items-center justify-between gap-2 text-sm text-muted">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t("inventory.previous")}
+                disabled={page === 1}
+                onClick={() => setPage(page - 1)}
+              >
+                <ChevronLeftIcon />
+              </Button>
+              <span aria-live="polite">
+                {t("table.page", { page, pages: Math.ceil(clients.data.total / 20) })}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t("inventory.next")}
+                disabled={page * 20 >= clients.data.total}
+                onClick={() => setPage(page + 1)}
+              >
+                <ChevronRightIcon />
+              </Button>
+            </div>
+          )}
         </>
       )}
     </aside>

@@ -10,7 +10,7 @@ import { Haptics } from "nsh/mobile";
 import { requireApi } from "../data/api";
 import { displayLocale } from "../data/preferences";
 import { timeZone } from "../data/workspace";
-import { formatDateTime } from "../format";
+import { formatDateTime, sentenceCase } from "../format";
 import { ActionButton, EmptyState, ErrorState, failureText, Loading, Pill } from "../ui/kit";
 import { Field } from "./settings/parts";
 
@@ -99,7 +99,7 @@ function PendingCard(props: {
         {props.entry.serviceNames.join(" · ")}
       </Text>
       <Text class="text-sm text-foreground">
-        {formatDateTime(props.entry.startsAt, displayLocale(), timeZone())}
+        {sentenceCase(formatDateTime(props.entry.startsAt, displayLocale(), timeZone()))}
       </Text>
       <If when={props.entry.customerComment}>
         <Text class="text-sm text-muted-foreground">

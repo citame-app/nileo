@@ -21,6 +21,8 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
   Row,
   Screen,
@@ -149,7 +151,8 @@ export function TimeClock() {
   return (
     <NavPage
       testID="time-clock"
-      headerTitle={<Text>{t("timeclock.title")}</Text>}
+      headerTitle={<PageTitle>{t("timeclock.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border px-4 py-3">
           <Text class="text-xl font-semibold text-foreground">{t("timeclock.title")}</Text>

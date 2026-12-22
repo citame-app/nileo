@@ -402,6 +402,7 @@ impl Root {
                     div()
                         .flex()
                         .flex_wrap()
+                        .items_center()
                         .gap_2()
                         .child(self.button(
                             "inbox-active",
@@ -639,9 +640,11 @@ impl Root {
                                 }),
                             ))
                         })
-                        .child(SharedString::from(
-                            self.t(Key::InboxPage).replace("{n}", &page.to_string()),
-                        ))
+                        .when(page > 1 || more, |d| {
+                            d.child(SharedString::from(
+                                self.t(Key::InboxPage).replace("{n}", &page.to_string()),
+                            ))
+                        })
                         .when(enabled && !inbox.cached && more, |d| {
                             d.child(self.button(
                                 "inbox-next",

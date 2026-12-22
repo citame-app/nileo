@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { Button, buttonClasses } from "~/components/ui/button";
+import { BellIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
@@ -158,7 +159,7 @@ export function StampNotices({
           ))}
         </ul>
       ) : (
-        <EmptyState title={t("stamps.noticeEmpty")} />
+        <EmptyState icon={<BellIcon width={24} height={24} />} title={t("stamps.noticeEmpty")} />
       )}
       {(page > 1 || Boolean(result && page * result.pageSize < result.total)) && (
         <div className="flex flex-wrap gap-2">

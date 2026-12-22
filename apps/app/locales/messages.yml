@@ -17,7 +17,7 @@ messages.emptyTitle:
   es: Aún no hay mensajes
 messages.emptyMessage:
   en: When a client writes from their account, the conversation shows up here.
-  es: Cuando un cliente te escriba desde su cuenta, la conversación aparecerá aquí.
+  es: Cuando alguien te escriba desde su cuenta, la conversación aparecerá aquí.
 messages.emptyUnread:
   en: All caught up
   es: Todo al día

@@ -594,7 +594,12 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
                         <span className="flex shrink-0 items-center gap-1 font-semibold tabular-nums calendar-card-time">
                           <span>
                             {formatTime(entry.startsAt, timeZone, locale)}
-                            {!compact && <> – {formatTime(entry.endsAt, timeZone, locale)}</>}
+                            {!compact && (
+                              <span className="calendar-card-end">
+                                {" "}
+                                – {formatTime(entry.endsAt, timeZone, locale)}
+                              </span>
+                            )}
                           </span>
                           {appointment.status !== "booked" && (
                             <Icon width={11} height={11} aria-label={status} />
@@ -613,7 +618,7 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
                           {entry.services.join(", ")}
                         </span>{" "}
                         {bill && !bill.unpriced && bill.totalCents > 0 && (
-                          <span className="calendar-card-billing">
+                          <span className="calendar-card-billing" data-due={bill.due || undefined}>
                             <span className="tabular-nums">
                               {formatMoney(bill.totalCents, bill.currency, locale)}
                             </span>

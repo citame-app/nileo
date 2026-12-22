@@ -17,6 +17,8 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
   Row,
   Screen,
@@ -45,7 +47,11 @@ export function Rewards() {
   const lookup = signal<{ id: string; name: string } | null>(null);
 
   return (
-    <NavPage testID="rewards" headerTitle={<Text>{t("sales.rewards.title")}</Text>}>
+    <NavPage
+      testID="rewards"
+      headerTitle={<PageTitle>{t("sales.rewards.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
+    >
       <Screen>
         <If when={permissions()} else={<Loading />}>
           <If

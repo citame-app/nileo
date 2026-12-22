@@ -24,6 +24,12 @@ fn memory<R>(f: impl FnOnce(&mut std::collections::HashMap<String, String>) -> R
     MEMORY.with(|m| m.borrow_mut().as_mut().map(f))
 }
 
+/// Learns where the private files go. Call it on the engine's thread, before any work off it.
+pub fn locate() {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    file::locate();
+}
+
 pub fn get(account: &str) -> Result<Option<String>, String> {
     #[cfg(test)]
     if let Some(value) = memory(|m| m.get(account).cloned()) {
@@ -140,9 +146,22 @@ mod platform {
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod file {
     use std::path::PathBuf;
+    use std::sync::OnceLock;
+
+    /// The app's private data directory. The engine only tells it on its own thread, and the keys are
+    /// read and written off it, so it is asked for first (`locate`).
+    static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+    pub fn locate() {
+        if DATA_DIR.get().is_none()
+            && let Some(dir) = nsh_core::data_dir()
+        {
+            let _ = DATA_DIR.set(dir);
+        }
+    }
 
     fn path(account: &str) -> Result<PathBuf, String> {
-        let dir = nsh_core::data_dir().ok_or_else(|| "no data directory".to_owned())?.join("device-keys");
+        let dir = DATA_DIR.get().ok_or_else(|| "no data directory".to_owned())?.join("device-keys");
         // The account names a server and a user: hex keeps it a plain file name.
         let name: String = account.bytes().map(|b| format!("{b:02x}")).collect();
         Ok(dir.join(name))

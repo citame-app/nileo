@@ -31,6 +31,7 @@ import {
   Row,
   SectionTitle,
   Segmented,
+  HeaderActions,
 } from "../../ui/kit";
 import { discountsCsv, fiscalCsv, receivablesCsv, tipsCsv } from "./finance-csv";
 import { formatCount, HeaderButton, Kpi, KpiGrid, Notice, Page, PeriodPicker } from "./parts";
@@ -134,13 +135,13 @@ export function Finance(props: { tab?: FinanceTab }) {
       testID="business-finance"
       title={t("business.finance.title")}
       headerRight={
-        <If when={shown()}>
+        <HeaderActions when={shown()}>
           <HeaderButton
             testID="finance-copy-csv"
             label={t("business.finance.copyCsv")}
             onPress={() => void copy()}
           />
-        </If>
+        </HeaderActions>
       }
     >
       <If

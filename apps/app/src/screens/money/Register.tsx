@@ -14,7 +14,7 @@ import { Haptics } from "nsh/mobile";
 import { requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { permissions, timeZone } from "../../data/workspace";
-import { formatDateTime, formatTime } from "../../format";
+import { formatDateTime, formatTime, sentenceCase } from "../../format";
 import { useNav } from "../../nav";
 import {
   ActionButton,
@@ -244,10 +244,8 @@ function DrawerOverview(props: {
             <Card class="py-2">
               <TotalRow
                 label={t("money.register.closedAt")}
-                value={formatDateTime(
-                  last().closedAt ?? last().openedAt,
-                  displayLocale(),
-                  timeZone(),
+                value={sentenceCase(
+                  formatDateTime(last().closedAt ?? last().openedAt, displayLocale(), timeZone()),
                 )}
               />
               <TotalRow label={t("money.register.expected")} value={euros(last().expectedCents)} />

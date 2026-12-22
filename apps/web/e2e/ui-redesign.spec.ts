@@ -147,14 +147,19 @@ for (const scheme of ["light", "dark"] as const)
           await expectNoHorizontalScroll(page);
           const heading = page.locator("main h1");
           await expect(heading).toHaveCSS("font-family", /Nunito Sans/);
-          const title = await heading.boundingBox();
+          // The words, not the box: on phones the title is a full row padded clear of the tools.
+          const title = await heading.evaluate((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const { x, width } = range.getBoundingClientRect();
+            return { x, width };
+          });
           const tools = await page.locator(".admin-account-tools").boundingBox();
-          expect(title).not.toBeNull();
           expect(tools).not.toBeNull();
-          if (!title || !tools) throw new Error(`Missing workspace header on ${path}`);
+          if (!tools) throw new Error(`Missing workspace header on ${path}`);
           expect(title.x + title.width).toBeLessThanOrEqual(tools.x);
           if (width >= 768) {
-            await expect(page.locator(".admin-sidebar")).toHaveCSS("width", "64px");
+            await expect(page.locator(".admin-sidebar")).toHaveCSS("width", "84px");
           }
         }
         await expectNoHorizontalScroll(page);
@@ -166,12 +171,24 @@ for (const scheme of ["light", "dark"] as const)
         }
         await expectNoSeriousA11yViolations(page, `${path} ${scheme}`);
       }
+      // Settings opens on an index of cards; every section has a link back to it.
+      const openSettings = async (title: string) => {
+        const back = page.getByRole("link", { name: "All settings", exact: true });
+        if (await back.isVisible()) await back.click();
+        await page
+          .locator("main")
+          .getByRole("link", { name: new RegExp(`^${title}`) })
+          .click();
+        await expect(
+          page.getByRole("heading", { level: 2, name: title, exact: true }),
+        ).toBeVisible();
+      };
       const name = page.getByLabel("Salon name", { exact: true });
+      await openSettings("Business settings");
       const original = await name.inputValue();
       await name.fill("Unsaved design review");
-      const index = page.getByRole("navigation", { name: "Settings", exact: true });
-      await index.getByRole("link", { name: "Forms and consent", exact: true }).click();
-      await index.getByRole("link", { name: "Business settings", exact: true }).click();
+      await openSettings("Forms and consent");
+      await openSettings("Business settings");
       await expect(name).toHaveValue("Unsaved design review");
       await name.fill(original);
       expect(errors).toEqual([]);
@@ -194,9 +211,7 @@ for (const scheme of ["light", "dark"] as const)
       ).toBeVisible();
       await expectNoHorizontalScroll(page);
       await page.getByRole("button", { name: "Confirm booking", exact: true }).click();
-      await expect(
-        page.getByRole("heading", { name: "You're booked!", exact: true }),
-      ).toBeVisible();
+      await expect(page.getByRole("heading", { name: "You're booked", exact: true })).toBeVisible();
       await page.getByRole("link", { name: "Manage appointment", exact: true }).click();
       await expect(page.getByRole("article").first()).toBeVisible();
       for (const path of [

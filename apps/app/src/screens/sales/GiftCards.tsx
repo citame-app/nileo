@@ -21,9 +21,12 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
-  type PillTone,
   Screen,
+  type PillTone,
+  HeaderActions,
 } from "../../ui/kit";
 import {
   ChoiceStrip,
@@ -117,8 +120,8 @@ export function GiftCards() {
     query.set({ ...query(), page: query().page + 1 });
   }
 
-  const addButton = (
-    <If when={canSee()}>
+  const addButton = () => (
+    <HeaderActions when={canSee()}>
       <Button
         testID="gift-new"
         accessibilityLabel={t("sales.gift.new")}
@@ -127,18 +130,19 @@ export function GiftCards() {
       >
         <Text class="text-2xl font-light text-accent-text">+</Text>
       </Button>
-    </If>
+    </HeaderActions>
   );
 
   return (
     <NavPage
       testID="gift-cards"
-      headerTitle={<Text>{t("sales.gift.title")}</Text>}
-      headerRight={addButton}
+      headerTitle={<PageTitle>{t("sales.gift.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
+      headerRight={addButton()}
       header={
         <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
           <Text class="text-xl font-semibold text-foreground">{t("sales.gift.title")}</Text>
-          {addButton}
+          {addButton()}
         </View>
       }
     >

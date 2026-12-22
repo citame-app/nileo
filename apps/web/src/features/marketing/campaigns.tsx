@@ -26,6 +26,7 @@ import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
+import { MegaphoneIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { segmentLabel } from "~/features/admin/clients/clients-view";
 import { usePolicySubmission } from "~/features/admin/policy-submission";
@@ -309,7 +310,11 @@ export function CampaignsView({
             term || status ? (
               <EmptyState title={t("marketing.noMatch")} />
             ) : (
-              <EmptyState title={t("marketing.empty")} description={t("marketing.emptyHelp")}>
+              <EmptyState
+                icon={<MegaphoneIcon width={24} height={24} />}
+                title={t("marketing.empty")}
+                description={t("marketing.emptyHelp")}
+              >
                 <Button
                   disabled={openDraft.isPending}
                   onClick={() => {

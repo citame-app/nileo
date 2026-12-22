@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createColumnHelper } from "@tanstack/react-table";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { renderApp } from "../../../test/render";
 import { DataTable, type DataTableFeatures } from "./data-table";
 
@@ -109,5 +110,29 @@ describe("DataTable", () => {
     const [first] = screen.getAllByRole("button", { name: "Ana" });
     fireEvent.click(first as HTMLElement);
     expect(onRowOpen).toHaveBeenCalledWith(rows[0]);
+  });
+
+  test("columns rebuilt by a data refresh keep the focused control of a row", () => {
+    const build = () =>
+      helper.columns([
+        helper.display({
+          id: "actions",
+          header: "Actions",
+          cell: (cell) => <button type="button">{`More ${cell.row.original.name}`}</button>,
+        }),
+      ]);
+    let refresh = () => {};
+    function Screen() {
+      const [, tick] = useState(0);
+      refresh = () => tick((n) => n + 1);
+      return <DataTable {...base} columns={build()} />;
+    }
+    renderApp(<Screen />);
+    const find = () => within(screen.getByRole("table")).getByRole("button", { name: "More Ana" });
+    const button = find();
+    button.focus();
+    act(() => refresh());
+    expect(find() === button).toBe(true);
+    expect(document.activeElement === button).toBe(true);
   });
 });

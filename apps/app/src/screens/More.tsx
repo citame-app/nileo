@@ -19,6 +19,8 @@ import {
   Avatar,
   Card,
   Divider,
+  PAGE_HEADER,
+  PageTitle,
   Row,
   Screen,
   SectionTitle,
@@ -72,7 +74,8 @@ export function More() {
   return (
     <NavPage
       testID="more"
-      headerTitle={<Text>{t("tabs.more")}</Text>}
+      headerTitle={<PageTitle>{t("tabs.more")}</PageTitle>}
+      headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border px-4 py-3">
           <Text class="text-xl font-semibold text-foreground">{t("tabs.more")}</Text>

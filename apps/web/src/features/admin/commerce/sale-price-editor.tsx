@@ -43,9 +43,10 @@ export function SalePriceEditor({
   return (
     <div className="mt-2">
       <Button
-        variant="secondary"
+        variant="ghost"
+        className="-ml-3 min-h-11 px-3 text-sm"
+        aria-label={label}
         type="button"
-        className="max-w-full whitespace-normal text-left [overflow-wrap:anywhere]"
         disabled={disabled || reload.isPending}
         aria-expanded={open}
         aria-controls={id}
@@ -60,7 +61,7 @@ export function SalePriceEditor({
           onOpenChange(!open);
         }}
       >
-        {label}
+        {t("pos.changePriceShort")}
       </Button>
       <div id={id} hidden={!open}>
         {open && (

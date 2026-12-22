@@ -50,6 +50,9 @@ import { ClientMerge } from "./client-merge";
 import { ClientPhotos } from "./client-photos";
 import { ContactDetailFields, contactDraft, parseContactDraft } from "./contact-details";
 
+/** Appointments listed before "Show all": years of history stay one screen long. */
+const APPOINTMENTS_SHOWN = 10;
+
 export function ClientDetail({
   clientId,
   role,
@@ -69,6 +72,8 @@ export function ClientDetail({
   const toast = useToast();
   const permissions = permissionsFor(role, accessPreset);
   const [tab, setTab] = useState<string>(initialTab);
+  const [allUpcoming, setAllUpcoming] = useState(false);
+  const [allPast, setAllPast] = useState(false);
   const [visited, setVisited] = useState(() => new Set<string>([initialTab]));
   const [receipt, setReceipt] = useState<string | null>(null);
   const selectTab = (value: string) => {
@@ -338,7 +343,6 @@ export function ClientDetail({
                   {client.email}
                 </a>
               )}
-              <span>{t("clients.detail.stats", { count: client.appointmentCount })}</span>
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {(client.tags ?? []).map((tag) => (
@@ -739,7 +743,14 @@ export function ClientDetail({
             {t("clients.detail.upcoming")}
           </h3>
           {upcoming.length > 0 ? (
-            renderAppointments(upcoming)
+            <>
+              {renderAppointments(allUpcoming ? upcoming : upcoming.slice(0, APPOINTMENTS_SHOWN))}
+              {!allUpcoming && upcoming.length > APPOINTMENTS_SHOWN && (
+                <Button variant="ghost" onClick={() => setAllUpcoming(true)}>
+                  {t("clients.detail.showAll", { count: upcoming.length })}
+                </Button>
+              )}
+            </>
           ) : (
             <p className="text-muted">{t("clients.detail.history.empty")}</p>
           )}
@@ -749,7 +760,14 @@ export function ClientDetail({
             {t("clients.detail.past")}
           </h3>
           {past.length > 0 ? (
-            renderAppointments(past, true)
+            <>
+              {renderAppointments(allPast ? past : past.slice(0, APPOINTMENTS_SHOWN), true)}
+              {!allPast && past.length > APPOINTMENTS_SHOWN && (
+                <Button variant="ghost" onClick={() => setAllPast(true)}>
+                  {t("clients.detail.showAll", { count: past.length })}
+                </Button>
+              )}
+            </>
           ) : (
             <p className="text-muted">{t("clients.detail.history.empty")}</p>
           )}
@@ -766,7 +784,7 @@ export function ClientDetail({
             {upcoming.map((a) => (
               <li key={a.id}>
                 {formatDateLong(localDateOf(a.startsAt, timeZone), locale)},{" "}
-                {formatTime(a.startsAt, timeZone, locale)} -{" "}
+                {formatTime(a.startsAt, timeZone, locale)} ·{" "}
                 {a.services.map((s) => s.name).join(", ")}
               </li>
             ))}

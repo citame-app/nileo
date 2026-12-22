@@ -364,7 +364,7 @@ export function clientAdminRoutes({ db, now = () => new Date(), booksyConsultati
     .get("/:id", async (c) => {
       authorizeClientAccess(c.get("principal"));
       const id = parseOrThrow(idSchema, c.req.param("id"));
-      const detail = await getClientDetail(db, id);
+      const detail = await getClientDetail(db, id, now());
       return c.json({
         ...detail,
         client: withSourceStats(detail.client),

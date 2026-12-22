@@ -28,7 +28,10 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Screen,
+  HeaderActions,
 } from "../../ui/kit";
 import { Chip } from "../booking/parts";
 import { type BookingFilter, BookingFilterSheet, bookingFilterCount } from "./BookingFilter";
@@ -294,8 +297,8 @@ export function Clients() {
     creating.set(true);
   }
 
-  const headerActions = (
-    <View class="flex-row items-center gap-1">
+  const headerActions = () => (
+    <HeaderActions when={true}>
       <If when={canMessage() && canSee()}>
         <Button
           testID="clients-select"
@@ -327,18 +330,19 @@ export function Clients() {
           <Text class="text-2xl font-light text-accent-text">+</Text>
         </Button>
       </If>
-    </View>
+    </HeaderActions>
   );
 
   return (
     <NavPage
       testID="clients"
-      headerTitle={<Text>{t("tabs.clients")}</Text>}
-      headerRight={headerActions}
+      headerTitle={<PageTitle>{t("tabs.clients")}</PageTitle>}
+      headerClass={PAGE_HEADER}
+      headerRight={headerActions()}
       header={
         <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
           <Text class="text-xl font-semibold text-foreground">{t("tabs.clients")}</Text>
-          {headerActions}
+          {headerActions()}
         </View>
       }
     >
@@ -363,10 +367,10 @@ export function Clients() {
                 returnKeyType="search"
                 autoCapitalize="none"
                 autoCorrect={false}
-                class="min-h-12 rounded-(--radius-lg) border border-input bg-card px-3 text-base text-foreground"
+                class="min-h-12 rounded-(--radius-lg) border border-input bg-card px-3 text-base text-foreground placeholder:text-muted-foreground"
               />
             </View>
-            <Scroll horizontal scrollbar={false} contentClass="gap-2 px-4 pb-2">
+            <Scroll horizontal scrollbar={false} contentClass="flex-row gap-2 px-4 pb-2">
               <Chip
                 testID="client-bookings"
                 selected={bookingCount() > 0}
@@ -514,7 +518,7 @@ export function Clients() {
                         </Text>
                       </View>
                       <If when={!selecting()}>
-                        <Text class="text-lg text-muted-foreground">›</Text>
+                        <Text class="text-2xl text-muted-foreground">›</Text>
                       </If>
                     </Button>
                   )}

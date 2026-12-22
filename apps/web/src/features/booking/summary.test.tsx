@@ -44,7 +44,9 @@ describe("BookingSummary", () => {
     renderApp(
       <BookingSummary {...base} services={[]} totals={bookingTotals([], [])} ctaDisabled />,
     );
-    expect(screen.getByText("Pick at least one service to continue")).toBeInTheDocument();
+    // Once in the phone bar and once in the details panel; CSS shows one of them.
+    expect(screen.getAllByText("Pick at least one service to continue")).toHaveLength(2);
+    expect(screen.getByText(/^Details/).closest("button")).not.toBeVisible();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
 

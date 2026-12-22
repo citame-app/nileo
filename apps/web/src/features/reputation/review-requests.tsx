@@ -12,6 +12,7 @@ import { Button } from "~/components/ui/button";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
+import { StarIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useCalendarLive } from "~/features/admin/calendar/live-provider";
 import { useI18n } from "~/i18n/react";
@@ -218,7 +219,9 @@ export function ReviewRequests() {
       </form>
       {query.isPending && <Skeleton className="h-40" />}
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
-      {data?.visits.length === 0 && <EmptyState title={t("reviews.request.empty")} />}
+      {data?.visits.length === 0 && (
+        <EmptyState icon={<StarIcon width={24} height={24} />} title={t("reviews.request.empty")} />
+      )}
       {data && data.visits.length > 0 && (
         <ul className="space-y-2">
           {data.visits.map((visit) => (

@@ -691,6 +691,59 @@
 .calendar-card[data-short]:has(> .calendar-card-status) {
   padding-right: 1rem;
 }
+/* Lanes and seven-day columns make short cards narrow. The start time and the amount are what the
+   desk reads at a glance, so the end time and the "due" pill give way first. They stay in the card's
+   accessible name. */
+[data-block] {
+  container-type: inline-size;
+}
+.calendar-card-time > span:first-child {
+  white-space: nowrap;
+}
+@container (max-width: 13rem) {
+  .calendar-card[data-short] .calendar-card-end,
+  .calendar-card[data-short] .calendar-card-due,
+  .calendar-card[data-compact] .calendar-card-due {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .calendar-card[data-short] .calendar-card-billing[data-due],
+  .calendar-card[data-compact] .calendar-card-billing[data-due] {
+    border-radius: 999px;
+    padding: 0 0.35rem;
+    background: var(--warning-soft, color-mix(in srgb, var(--warning-fg) 16%, var(--surface)));
+    color: var(--warning-fg);
+  }
+}
+@container (max-width: 7rem) {
+  .calendar-card-end,
+  .calendar-card-due {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .calendar-card-billing[data-due] {
+    border-radius: 999px;
+    padding: 0 0.35rem;
+    background: var(--warning-soft, color-mix(in srgb, var(--warning-fg) 16%, var(--surface)));
+    color: var(--warning-fg);
+  }
+  .calendar-card:not([data-short], [data-compact]) .calendar-card-services {
+    -webkit-line-clamp: 1;
+    flex-shrink: 0;
+  }
+  .calendar-card[data-short] .calendar-card-billing,
+  .calendar-card[data-compact] .calendar-card-billing {
+    display: none;
+  }
+}
 .calendar-card-due {
   border-radius: 999px;
   padding: 0 0.35rem;

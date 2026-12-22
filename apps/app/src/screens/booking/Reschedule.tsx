@@ -19,6 +19,8 @@ import {
   EmptyState,
   ErrorState,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Row,
   Screen,
   SectionTitle,
@@ -33,7 +35,8 @@ export function Reschedule(props: { appointmentId: string }) {
   return (
     <NavPage
       testID="reschedule-page"
-      headerTitle={<Text>{t("booking.rescheduleTitle")}</Text>}
+      headerTitle={<PageTitle>{t("booking.rescheduleTitle")}</PageTitle>}
+      headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border bg-background px-4 py-3">
           <Text class="text-lg font-semibold text-foreground">{t("booking.rescheduleTitle")}</Text>

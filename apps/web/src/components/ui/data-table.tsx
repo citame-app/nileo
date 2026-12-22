@@ -2,7 +2,6 @@ import { Popover } from "@base-ui/react/popover";
 import {
   type ColumnDef,
   columnVisibilityFeature,
-  flexRender,
   type RowData,
   rowSortingFeature,
   type SortingState,
@@ -68,6 +67,14 @@ export interface DataTableProps<T extends RowData> {
   /** Phone rows of one line: the title and the other card cells joined, without labels. */
   compactCards?: boolean;
 }
+
+/**
+ * Column templates are called as plain functions, not mounted as components (`flexRender`): screens
+ * rebuild their columns when data refreshes, and a new function would remount every cell, closing an
+ * open row menu and dropping keyboard focus. Templates therefore cannot use hooks themselves.
+ */
+const renderTemplate = <C,>(template: ReactNode | ((context: C) => unknown), context: C) =>
+  (typeof template === "function" ? template(context) : template) as ReactNode;
 
 const metaOf = (meta: unknown): DataTableColumnMeta => (meta ?? {}) as DataTableColumnMeta;
 
@@ -167,7 +174,7 @@ export function DataTable<T extends RowData>({
                             aria-label={t("table.sortBy", { column: text })}
                             className="-mx-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 hover:bg-line/50 hover:text-fg"
                           >
-                            {flexRender(column.columnDef.header, header.getContext())}
+                            {renderTemplate(column.columnDef.header, header.getContext())}
                             {sorted ? (
                               sorted.desc ? (
                                 <ChevronDownIcon width={16} height={16} />
@@ -179,7 +186,7 @@ export function DataTable<T extends RowData>({
                             )}
                           </button>
                         ) : (
-                          flexRender(column.columnDef.header, header.getContext())
+                          renderTemplate(column.columnDef.header, header.getContext())
                         )}
                       </th>
                     );
@@ -193,7 +200,10 @@ export function DataTable<T extends RowData>({
                       .getAllCells()
                       .filter((cell) => cell.column.getIsVisible())
                       .map((cell) => {
-                        const content = flexRender(cell.column.columnDef.cell, cell.getContext());
+                        const content = renderTemplate(
+                          cell.column.columnDef.cell,
+                          cell.getContext(),
+                        );
                         const isTitle = cell.column.id === titleColumn?.id;
                         return (
                           <td
@@ -239,18 +249,21 @@ export function DataTable<T extends RowData>({
                     (cell.getValue() == null || cell.getValue() === "")
                   ),
               );
+              // A column without a header is the row's menu or button: it goes beside the title.
+              const action = details.filter((cell) => cell.column.columnDef.header === "");
+              const facts = details.filter((cell) => cell.column.columnDef.header !== "");
               const heading = (
-                <div className="min-w-0 font-medium">
+                <div className="min-w-0 flex-1 font-medium">
                   {title && onRowOpen ? (
                     <button
                       type="button"
                       onClick={() => onRowOpen(row.original)}
                       className="-mx-2 inline-flex min-h-11 max-w-full items-center rounded-md px-2 text-left hover:text-accent-text"
                     >
-                      {flexRender(title.column.columnDef.cell, title.getContext())}
+                      {renderTemplate(title.column.columnDef.cell, title.getContext())}
                     </button>
                   ) : (
-                    title && flexRender(title.column.columnDef.cell, title.getContext())
+                    title && renderTemplate(title.column.columnDef.cell, title.getContext())
                   )}
                 </div>
               );
@@ -262,7 +275,7 @@ export function DataTable<T extends RowData>({
                   >
                     {lead.map((cell) => (
                       <div key={cell.id} className="shrink-0">
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {renderTemplate(cell.column.columnDef.cell, cell.getContext())}
                       </div>
                     ))}
                     <div className="min-w-0 flex-1 pb-1">
@@ -271,7 +284,7 @@ export function DataTable<T extends RowData>({
                         {details.map((cell, index) => (
                           <span key={cell.id} className="min-w-0 truncate">
                             {index > 0 && <span aria-hidden="true">· </span>}
-                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                            {renderTemplate(cell.column.columnDef.cell, cell.getContext())}
                           </span>
                         ))}
                       </p>
@@ -280,20 +293,25 @@ export function DataTable<T extends RowData>({
                 );
               return (
                 <li key={row.id} className="rounded-xl border border-line bg-surface p-4">
-                  {lead.length ? (
+                  {lead.length || action.length ? (
                     <div className="flex items-center gap-2">
                       {lead.map((cell) => (
                         <div key={cell.id} className="shrink-0">
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          {renderTemplate(cell.column.columnDef.cell, cell.getContext())}
                         </div>
                       ))}
                       {heading}
+                      {action.map((cell) => (
+                        <div key={cell.id} className="-mr-2 shrink-0">
+                          {renderTemplate(cell.column.columnDef.cell, cell.getContext())}
+                        </div>
+                      ))}
                     </div>
                   ) : (
                     heading
                   )}
                   <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                    {details.map((cell) => (
+                    {facts.map((cell) => (
                       <div key={cell.id} className="contents">
                         <dt className="text-muted">
                           {typeof cell.column.columnDef.header === "string"
@@ -301,7 +319,7 @@ export function DataTable<T extends RowData>({
                             : cell.column.id}
                         </dt>
                         <dd className="min-w-0 break-words">
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                          {renderTemplate(cell.column.columnDef.cell, cell.getContext())}
                         </dd>
                       </div>
                     ))}

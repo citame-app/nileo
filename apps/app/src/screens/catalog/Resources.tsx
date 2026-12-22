@@ -10,7 +10,7 @@ import { Haptics } from "nsh/mobile";
 import { requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { permissions } from "../../data/workspace";
-import { ActionButton, EmptyState, ErrorState, Loading, Pill } from "../../ui/kit";
+import { ActionButton, EmptyState, ErrorState, Loading, Pill, HeaderActions } from "../../ui/kit";
 import { Toggle } from "../../ui/Toggle";
 import {
   AddButton,
@@ -122,7 +122,7 @@ export function Resources() {
       testID="catalog-resources"
       title={t("catalog.resources.title")}
       right={
-        <If when={canEdit()}>
+        <HeaderActions when={canEdit()}>
           <AddButton
             testID="resource-add"
             label={t("catalog.resources.add")}
@@ -131,7 +131,7 @@ export function Resources() {
               editing.set("new");
             }}
           />
-        </If>
+        </HeaderActions>
       }
     >
       <If when={canEdit()} else={<EmptyState title={t("catalog.noAccessTitle")} />}>
@@ -179,7 +179,7 @@ export function Resources() {
                   <If when={!item().active}>
                     <Pill label={t("catalog.resources.inactive")} />
                   </If>
-                  <Text class="text-lg text-muted-foreground">›</Text>
+                  <Text class="text-2xl text-muted-foreground">›</Text>
                 </Button>
               )}
             </List>

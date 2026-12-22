@@ -2,6 +2,7 @@ import type { Slot } from "@sob/contracts";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { Button } from "~/components/ui/button";
+import { CalendarIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { formatDateLong } from "~/lib/format";
@@ -130,7 +131,11 @@ export function SlotPicker({
             }}
           />
         ) : !activeDate || groups.length === 0 ? (
-          <EmptyState title={t("slots.none.title")} description={t("slots.none.body")}>
+          <EmptyState
+            icon={<CalendarIcon width={24} height={24} />}
+            title={t("slots.none.title")}
+            description={t("slots.none.body")}
+          >
             {nextAvailable && nextAvailable !== activeDate && (
               <Button
                 variant="secondary"

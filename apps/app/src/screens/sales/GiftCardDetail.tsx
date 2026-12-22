@@ -18,6 +18,8 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Pill,
   Row,
   Screen,
@@ -176,7 +178,11 @@ export function GiftCardDetail(props: { id: string }) {
   }
 
   return (
-    <NavPage testID="gift-card" headerTitle={<Text>{card()?.label || t("sales.gift.title")}</Text>}>
+    <NavPage
+      testID="gift-card"
+      headerTitle={<PageTitle>{card()?.label || t("sales.gift.title")}</PageTitle>}
+      headerClass={PAGE_HEADER}
+    >
       <Screen>
         <If
           when={card()}

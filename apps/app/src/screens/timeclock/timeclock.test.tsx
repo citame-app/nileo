@@ -149,7 +149,7 @@ describe("time clock", () => {
   test("shows today's and this week's entries with totals", async () => {
     const { app, queries } = await openTimeClock(true);
     await app.waitFor("text:Fichado desde las 09:02");
-    await app.waitFor("text:AYER");
+    await app.waitFor("text:Ayer");
     const texts = app.texts();
     expect(texts).toContain("Llevas 0:58");
     expect(texts).toContain("Fichar salida");

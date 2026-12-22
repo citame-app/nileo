@@ -23,6 +23,8 @@ import {
   ErrorState,
   failureText,
   Loading,
+  PAGE_HEADER,
+  PageTitle,
   Row,
   Screen,
   SectionTitle,
@@ -163,7 +165,11 @@ export function PlanEditor(props: { id?: string }) {
   const title = () => (props.id ? t("sales.plan.edit") : t("sales.plan.new"));
 
   return (
-    <NavPage testID="plan-editor" headerTitle={<Text>{title()}</Text>}>
+    <NavPage
+      testID="plan-editor"
+      headerTitle={<PageTitle>{title()}</PageTitle>}
+      headerClass={PAGE_HEADER}
+    >
       <Screen>
         <If when={permissions()} else={<Loading />}>
           <If

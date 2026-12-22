@@ -20,6 +20,8 @@ for (const scheme of ["light", "dark"] as const) {
       try {
         await signInThroughUi(page, fixture.ownerEmail, "/admin/clients");
         await switchLocale(page, "Español");
+        // Import and export are occasional tasks: they wait behind one disclosure.
+        await page.getByText("Importar y exportar", { exact: true }).click();
         await page.getByRole("button", { name: "Importar clientes", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Importar clientes", exact: true });
         await dialog

@@ -525,7 +525,7 @@ impl Root {
                                     .take(3)
                                     .map(|(_, item)| self.overview_appointment(date, item, cx)),
                             )
-                            .child(
+                            .children((!rows.is_empty()).then(|| {
                                 div()
                                     .id(SharedString::from(format!("overview-count-{date}")))
                                     .debug_selector(|| format!("overview-count-{date}"))
@@ -540,8 +540,8 @@ impl Root {
                                             root.set_calendar_mode(CalendarMode::List, cx);
                                         }
                                     }))
-                                    .child(count_label),
-                            )
+                                    .child(count_label)
+                            }))
                     }))
             }))
     }

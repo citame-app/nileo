@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
+import { ChatIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useCalendarLive } from "~/features/admin/calendar/live-provider";
 import { useI18n } from "~/i18n/react";
@@ -53,7 +54,9 @@ export function MessageInbox({
         {threads.isError && (
           <ErrorState error={threads.error} onRetry={() => void threads.refetch()} />
         )}
-        {threads.data?.threads.length === 0 && <EmptyState title={t("messages.noThreads")} />}
+        {threads.data?.threads.length === 0 && (
+          <EmptyState icon={<ChatIcon width={24} height={24} />} title={t("messages.noThreads")} />
+        )}
         <ul className="space-y-2">
           {threads.data?.threads.map((thread) => (
             <li key={thread.clientId}>
@@ -104,7 +107,11 @@ export function MessageInbox({
       </section>
       <section
         aria-labelledby="message-thread"
-        className={cn("min-w-0 space-y-3", !selected && "max-lg:hidden")}
+        className={cn(
+          "min-w-0 space-y-3",
+          !selected && "max-lg:hidden",
+          !selected && threads.data?.threads.length === 0 && "hidden",
+        )}
       >
         {selected ? (
           <>
@@ -127,9 +134,11 @@ export function MessageInbox({
             />
           </>
         ) : (
-          <p id="message-thread" className="text-muted">
-            {t("messages.choose")}
-          </p>
+          <div className="grid min-h-[17rem] place-items-center rounded-xl border border-dashed border-line px-6 text-center">
+            <p id="message-thread" className="max-w-xs text-muted">
+              {t("messages.choose")}
+            </p>
+          </div>
         )}
       </section>
     </div>

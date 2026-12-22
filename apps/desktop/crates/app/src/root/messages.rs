@@ -350,6 +350,10 @@ impl Root {
     ) -> gpui::Div {
         let pane = div().flex_1().min_w_0().flex().flex_col().gap_2();
         let Some(page) = desk.thread.as_ref() else {
+            // With no conversation at all the list already says so.
+            if desk.threads.as_ref().is_some_and(|list| list.total == 0) {
+                return pane;
+            }
             return pane.child(
                 div()
                     .text_sm()

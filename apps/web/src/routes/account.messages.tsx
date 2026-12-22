@@ -29,10 +29,7 @@ export const Route = createFileRoute("/account/messages")({
 function AccountMessages() {
   const { t } = useI18n();
   return (
-    <section className="space-y-4" aria-labelledby="account-messages">
-      <h2 id="account-messages" className="text-heading">
-        {t("messages.title")}
-      </h2>
+    <section className="space-y-4" aria-label={t("messages.title")}>
       <p className="text-muted">{t("messages.clientLead")}</p>
       <Conversation
         viewer="client"

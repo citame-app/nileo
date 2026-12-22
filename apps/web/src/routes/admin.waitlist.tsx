@@ -15,7 +15,7 @@ function WaitlistPage() {
   const accessScope = calendarScope(session);
   return (
     <div className="view-waitlist">
-      <PageHeading title={t("waitlist.title")} lead={t("waitlist.lead")} />
+      <PageHeading title={t("waitlist.title")} lead={t("waitlist.staffLead")} />
       <WaitlistView
         key={accessScope}
         mode="admin"

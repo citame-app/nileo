@@ -999,7 +999,7 @@ impl Root {
             self.t(Key::RecordServiceOption),
             &[
                 ("name", &service.name),
-                ("minutes", &service.duration_minutes.to_string()),
+                ("duration", &i18n::minutes_label(service.duration_minutes)),
                 ("id", id.rsplit('-').next().unwrap_or(&id)),
             ],
         );

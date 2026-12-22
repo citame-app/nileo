@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
-import { ClockIcon } from "~/components/ui/icons";
+import { ClockIcon, CheckIcon } from "~/components/ui/icons";
 import { TextAreaField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
@@ -58,7 +58,10 @@ export function PendingApprovals() {
         ) : query.isError ? (
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
         ) : query.data.entries.length === 0 ? (
-          <EmptyState title={t("bookingControls.approval.empty")} />
+          <EmptyState
+            icon={<CheckIcon width={24} height={24} />}
+            title={t("bookingControls.approval.empty")}
+          />
         ) : (
           <ul className="divide-y divide-line">
             {query.data.entries.map((entry) => (

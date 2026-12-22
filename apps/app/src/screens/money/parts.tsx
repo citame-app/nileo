@@ -6,9 +6,10 @@ import { t } from "nsh/i18n";
 import { displayLocale } from "../../data/preferences";
 import { addDays, formatDay, sentenceCase } from "../../format";
 import { salonToday } from "../booking/parts";
+import { PAGE_HEADER, PageTitle } from "../../ui/kit";
 
 export const FIELD =
-  "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground";
+  "min-h-12 rounded-(--radius-lg) border border-input bg-background px-3 text-base text-foreground placeholder:text-muted-foreground";
 
 /** A page of the money area: the system header on phones, a title bar on desktops. */
 export function MoneyPage(props: {
@@ -20,7 +21,8 @@ export function MoneyPage(props: {
   return (
     <NavPage
       testID={props.testID}
-      headerTitle={<Text>{props.title}</Text>}
+      headerTitle={<PageTitle>{props.title}</PageTitle>}
+      headerClass={PAGE_HEADER}
       headerRight={props.headerRight}
       header={
         <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
@@ -132,7 +134,7 @@ export function DayNav(props: { value: string; onChange: (date: string) => void;
         hitSlop={8}
         class="h-11 w-11 items-center justify-center rounded-full active:bg-muted"
       >
-        <Text class="text-xl text-foreground">‹</Text>
+        <Text class="text-2xl text-foreground">‹</Text>
       </Button>
       <Button
         testID={`${props.testID}-today`}
@@ -153,7 +155,7 @@ export function DayNav(props: { value: string; onChange: (date: string) => void;
         hitSlop={8}
         class="h-11 w-11 items-center justify-center rounded-full active:bg-muted"
       >
-        <Text class="text-xl text-foreground">›</Text>
+        <Text class="text-2xl text-foreground">›</Text>
       </Button>
     </View>
   );

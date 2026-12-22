@@ -476,7 +476,7 @@ impl Root {
                                             let label = format!(
                                                 "{} · {} · {}",
                                                 service.name,
-                                                format_args!("{} min", service.duration_minutes),
+                                                i18n::minutes_label(service.duration_minutes),
                                                 service
                                                     .id
                                                     .rsplit('-')

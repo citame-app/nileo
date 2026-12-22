@@ -141,7 +141,11 @@ export function ConsentView({
 
       {host && (
         <p id={`${groupId}-redirect`} className="mt-5 text-sm text-muted">
-          {t("oauth.consent.redirect", { host })}
+          {request.clientId === DESKTOP_CLIENT_ID
+            ? t("oauth.consent.redirectDesktop")
+            : request.clientId === APP_CLIENT_ID
+              ? t("oauth.consent.redirectApp")
+              : t("oauth.consent.redirect", { host })}
         </p>
       )}
 

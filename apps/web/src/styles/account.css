@@ -164,14 +164,20 @@
 }
 @media (max-width: 63.99rem) {
   .account-navigation {
+    flex-wrap: nowrap;
     padding-bottom: var(--space-sm);
     border-bottom: 1px solid var(--border);
   }
   .account-navigation nav {
+    flex: 1;
     flex-wrap: nowrap;
-    width: 100%;
+    min-width: 0;
     overflow-x: auto;
+    position: relative;
     scrollbar-width: none;
+    /* The fade says there are more sections past the edge. */
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+    padding-right: 2.5rem;
   }
   .account-tab {
     white-space: nowrap;

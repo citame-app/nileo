@@ -85,8 +85,8 @@ booking.with:
   en: "With %{name}"
   es: "Con %{name}"
 booking.duration:
-  en: "%{minutes} min in total"
-  es: "%{minutes} min en total"
+  en: "%{duration} in total"
+  es: "%{duration} en total"
 booking.peakIncluded:
   en: Includes the peak-hour price
   es: Incluye el precio de hora punta

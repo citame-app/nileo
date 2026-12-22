@@ -12,7 +12,15 @@ import { requireApi } from "../../data/api";
 import { displayLocale } from "../../data/preferences";
 import { permissions } from "../../data/workspace";
 import { useNav } from "../../nav";
-import { ActionButton, Avatar, EmptyState, ErrorState, Loading, Pill } from "../../ui/kit";
+import {
+  ActionButton,
+  Avatar,
+  EmptyState,
+  ErrorState,
+  Loading,
+  Pill,
+  HeaderActions,
+} from "../../ui/kit";
 import { Toggle } from "../../ui/Toggle";
 import {
   AddButton,
@@ -63,7 +71,7 @@ export function Team() {
       testID="catalog-team"
       title={t("catalog.team.title")}
       right={
-        <If when={canCreate()}>
+        <HeaderActions when={canCreate()}>
           <AddButton
             testID="member-add"
             label={t("catalog.team.add")}
@@ -72,7 +80,7 @@ export function Team() {
               creating.set(true);
             }}
           />
-        </If>
+        </HeaderActions>
       }
     >
       <If when={canEdit()} else={<EmptyState title={t("catalog.noAccessTitle")} />}>
@@ -156,7 +164,7 @@ function MemberRow(props: { member: AdminStaff; onPress: () => void }) {
       <If when={!props.member.active}>
         <Pill label={t("catalog.team.inactive")} />
       </If>
-      <Text class="text-lg text-muted-foreground">›</Text>
+      <Text class="text-2xl text-muted-foreground">›</Text>
     </Button>
   );
 }

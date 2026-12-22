@@ -1,6 +1,8 @@
 import { idSchema, permissionsFor } from "@sob/contracts";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { RewardsView } from "~/features/admin/commerce/rewards-view";
+import { accountHead } from "~/features/account/route-head";
+
 export const Route = createFileRoute("/account/rewards")({
   validateSearch: (
     search: Record<string, unknown>,
@@ -17,6 +19,7 @@ export const Route = createFileRoute("/account/rewards")({
     )
       throw redirect({ to: "/admin/calendar" });
   },
+  head: accountHead("rewards.title"),
   component: RewardsPage,
 });
 function RewardsPage() {

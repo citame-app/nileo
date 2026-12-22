@@ -547,8 +547,17 @@ export function PointOfSale({
               <ul>
                 {items.map((item) => (
                   <li className="pos-receipt-line" key={item.key}>
-                    <div className="flex items-start justify-between gap-2">
-                      <strong>{item.name}</strong>
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="flex-1">{item.name}</strong>
+                      <span className="font-semibold tabular-nums">
+                        {formatMoney(
+                          Number.isInteger(Number(item.quantity))
+                            ? receiptUnitPrice(item) * Number(item.quantity)
+                            : receiptUnitPrice(item),
+                          "EUR",
+                          locale,
+                        )}
+                      </span>
                       <button
                         type="button"
                         className="calendar-icon-button"
@@ -563,9 +572,9 @@ export function PointOfSale({
                         <CloseIcon width={16} height={16} />
                       </button>
                     </div>
-                    <div className="flex items-end justify-between gap-3">
+                    <div className="flex items-end gap-3">
                       <TextField
-                        className="w-20"
+                        className="w-20 shrink-0"
                         label={t("inventory.quantity")}
                         type="number"
                         min={1}
@@ -581,15 +590,30 @@ export function PointOfSale({
                           changed();
                         }}
                       />
-                      <span className="font-semibold tabular-nums">
-                        {formatMoney(
-                          Number.isInteger(Number(item.quantity))
-                            ? receiptUnitPrice(item) * Number(item.quantity)
-                            : receiptUnitPrice(item),
-                          "EUR",
-                          locale,
-                        )}
-                      </span>
+                      {permissions.allSales && staff.isSuccess && (
+                        <SelectField
+                          className="min-w-0 flex-1"
+                          label={t("commerce.lineStaff")}
+                          value={item.staffId ?? ""}
+                          options={[
+                            { value: "", label: t("commerce.lineStaffDefault") },
+                            ...staff.data
+                              .filter((member) => member.active)
+                              .map((member) => ({ value: member.id, label: member.displayName })),
+                          ]}
+                          onChange={(value) => {
+                            setItems((current) =>
+                              current.map((row) =>
+                                row.key === item.key
+                                  ? { ...row, staffId: value || undefined }
+                                  : row,
+                              ),
+                            );
+                            changed();
+                          }}
+                          disabled={draftLocked}
+                        />
+                      )}
                     </div>
                     {(item.kind === "product" ||
                       (item.kind === "service" &&
@@ -612,27 +636,6 @@ export function PointOfSale({
                           setEditingPrice(undefined);
                           changed();
                         }}
-                      />
-                    )}
-                    {permissions.allSales && staff.isSuccess && (
-                      <SelectField
-                        label={t("commerce.lineStaff")}
-                        value={item.staffId ?? ""}
-                        options={[
-                          { value: "", label: t("commerce.lineStaffDefault") },
-                          ...staff.data
-                            .filter((member) => member.active)
-                            .map((member) => ({ value: member.id, label: member.displayName })),
-                        ]}
-                        onChange={(value) => {
-                          setItems((current) =>
-                            current.map((row) =>
-                              row.key === item.key ? { ...row, staffId: value || undefined } : row,
-                            ),
-                          );
-                          changed();
-                        }}
-                        disabled={draftLocked}
                       />
                     )}
                     {item.service && !extraIsEligible(item.service, items) && (

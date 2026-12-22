@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Button, buttonClasses } from "~/components/ui/button";
 import { ConfirmDialog } from "~/components/ui/dialog";
+import { ClockIcon } from "~/components/ui/icons";
 import { SelectField } from "~/components/ui/select-field";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
@@ -163,13 +164,18 @@ export function WaitlistView({
   }
   const today = localDateOf(now.toISOString(), timeZone);
   const hasImportToReview = query.data.imported?.some((item) => item.requestedDate >= today);
+  // Nothing to filter yet: the list itself says so.
+  const isEmpty = query.data.total === 0 && !state;
   const list = (
     <section aria-label={t("waitlist.title")} className="min-w-0 space-y-6">
-      {mode === "admin" && role === "owner" && !calendarRange && (
-        <WaitlistPolicyForm initial={query.data.policy} />
-      )}
       <p className="text-sm text-muted">
-        {t(calendarRange ? "calendar.waitlist.help" : "waitlist.help")}
+        {t(
+          calendarRange
+            ? "calendar.waitlist.help"
+            : mode === "admin"
+              ? "waitlist.staffHelp"
+              : "waitlist.help",
+        )}
       </p>
       {mode === "admin" && Boolean(query.data.imported?.length) && !joining && (
         <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
@@ -218,12 +224,14 @@ export function WaitlistView({
           {t(
             (imported && imported.requestedDate >= today) || (mode === "admin" && hasImportToReview)
               ? "waitlist.importedPaused"
-              : "waitlist.paused",
+              : mode === "admin"
+                ? "waitlist.staffPaused"
+                : "waitlist.paused",
           )}
         </p>
       )}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        {!calendarRange && (
+        {!calendarRange && !isEmpty && (
           <SelectField
             className="min-w-0 w-full sm:w-80"
             label={t("waitlist.filter")}
@@ -239,17 +247,19 @@ export function WaitlistView({
           />
         )}
         <div className="flex flex-wrap gap-3">
-          <Button
-            variant="secondary"
-            loading={query.isFetching}
-            disabled={!online}
-            onClick={() => void query.refetch()}
-          >
-            {t("waitlist.refresh")}
-          </Button>
+          {!isEmpty && (
+            <Button
+              variant="ghost"
+              loading={query.isFetching}
+              disabled={!online}
+              onClick={() => void query.refetch()}
+            >
+              {t("waitlist.refresh")}
+            </Button>
+          )}
           {canBookOnline && query.data.policy.enabled && !joining && (
             <Button onClick={() => setJoining(true)} className="max-w-full whitespace-normal!">
-              {t("waitlist.join")}
+              {t(mode === "admin" ? "waitlist.staffJoin" : "waitlist.join")}
             </Button>
           )}
         </div>
@@ -277,7 +287,10 @@ export function WaitlistView({
       {cancel.isError && <ErrorState error={cancel.error} />}{" "}
       {decline.isError && <ErrorState error={decline.error} />}
       {query.data.entries.length === 0 ? (
-        <EmptyState title={t("waitlist.empty")} />
+        <EmptyState
+          title={t(state ? "waitlist.noMatch" : "waitlist.empty")}
+          icon={<ClockIcon width={24} height={24} />}
+        />
       ) : (
         <ul className="grid min-w-0 grid-cols-1 gap-4">
           {query.data.entries.map((entry) => {
@@ -435,7 +448,7 @@ export function WaitlistView({
           })}
         </ul>
       )}
-      {(!calendarRange || query.data.total > query.data.pageSize) && (
+      {(page > 1 || query.data.total > query.data.pageSize) && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted">
             {t("waitlist.page", { page, count: query.data.total })}
@@ -453,6 +466,9 @@ export function WaitlistView({
             </Button>
           </div>
         </div>
+      )}
+      {mode === "admin" && role === "owner" && !calendarRange && (
+        <WaitlistPolicyForm initial={query.data.policy} />
       )}
       <ConfirmDialog
         open={Boolean(cancelling)}

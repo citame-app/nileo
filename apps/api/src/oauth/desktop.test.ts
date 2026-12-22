@@ -137,6 +137,41 @@ test("desktop stamp programme and card access preserves role and method restrict
   expect((await mutate(`${path}/cards`, "POST", owner.access, {})).status).toBe(400);
 });
 
+test("the desktop reads messages, the working-time record and the client ranking, by method", async () => {
+  const { access } = await tokens("owner", "messages-owner");
+  const call = (path: string, method = "GET") =>
+    t.app.request(path, { method, headers: { authorization: `Bearer ${access}` } });
+  const id = crypto.randomUUID();
+  const range = "from=2026-11-18&to=2026-11-19";
+  for (const path of [
+    "/admin/messages",
+    "/admin/time-clock",
+    `/admin/time-clock/entries?${range}`,
+    `/admin/time-clock/entries/export?${range}`,
+    `/admin/reports/client-ranking?${range}`,
+    "/admin/marketing/overview",
+    "/admin/marketing/templates",
+  ])
+    expect([path, (await call(path)).status]).toEqual([path, 200]);
+  // Each of these is refused before its handler, whatever the owner may do on the web.
+  for (const [path, method] of [
+    ["/admin/time-clock/entries", "POST"],
+    [`/admin/time-clock/entries/${id}`, "PUT"],
+    ["/admin/time-clock/clock-in", "GET"],
+    ["/admin/messages", "POST"],
+    [`/admin/messages/${id}`, "DELETE"],
+    [`/admin/messages/${id}/read`, "GET"],
+    [`/admin/commerce/visits/${id}/checkouts`, "GET"],
+    [`/admin/commerce/appointments/${id}/imported-unpaid`, "POST"],
+    [`/admin/clients/${id}/booking-invitation`, "PUT"],
+    ["/appointments/calendar", "POST"],
+  ] as const) {
+    const refused = await call(path, method);
+    expect([path, refused.status]).toEqual([path, 403]);
+    expect(await refused.text()).toContain("outside desktop access");
+  }
+});
+
 test("desktop commissions authorize only reviewed writes and fence versions and generations", async () => {
   const owner = await tokens("owner", "commission-owner");
   const staff = await tokens("staff", "commission-staff");

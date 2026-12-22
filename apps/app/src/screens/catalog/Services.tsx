@@ -11,7 +11,7 @@ import { displayLocale } from "../../data/preferences";
 import { permissions } from "../../data/workspace";
 import { formatMoney } from "../../format";
 import { useNav } from "../../nav";
-import { EmptyState, ErrorState, Loading, Pill, Segmented } from "../../ui/kit";
+import { EmptyState, ErrorState, Loading, Pill, Segmented, HeaderActions } from "../../ui/kit";
 import { AddButton, catalogRevision, formatDuration, Page } from "./shared";
 
 type Filter = "active" | "archived";
@@ -93,13 +93,13 @@ export function Services() {
   };
 
   const add = () => (
-    <If when={canEdit()}>
+    <HeaderActions when={canEdit()}>
       <AddButton
         testID="service-add"
         label={t("catalog.services.add")}
         onPress={() => nav.push({ kind: "catalog.service" })}
       />
-    </If>
+    </HeaderActions>
   );
 
   return (
@@ -121,7 +121,7 @@ export function Services() {
               returnKeyType="search"
               autoCapitalize="none"
               autoCorrect={false}
-              class="min-h-12 rounded-(--radius-lg) border border-input bg-card px-3 text-base text-foreground"
+              class="min-h-12 rounded-(--radius-lg) border border-input bg-card px-3 text-base text-foreground placeholder:text-muted-foreground"
             />
             <Segmented<Filter>
               options={[
@@ -175,7 +175,7 @@ export function Services() {
                   <If
                     when={item().kind === "service"}
                     else={
-                      <Text class="pb-1 pt-5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <Text class="pb-1 pt-5 text-sm font-semibold text-muted-foreground">
                         {item().kind === "category" ? (item() as { name: string }).name : ""}
                       </Text>
                     }
@@ -234,7 +234,7 @@ function ServiceRow(props: {
           </If>
         </View>
       </View>
-      <Text class="text-lg text-muted-foreground">›</Text>
+      <Text class="text-2xl text-muted-foreground">›</Text>
     </Button>
   );
 }

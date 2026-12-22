@@ -13,9 +13,7 @@ for (const scheme of ["light", "dark"] as const) {
       let clientId = "";
       try {
         await signInThroughUi(page, fixture.ownerEmail, "/admin/clients");
-        await expect(
-          page.getByRole("button", { name: "Import clients", exact: true }),
-        ).toBeVisible();
+        await expect(page.getByText("Import and export", { exact: true })).toBeVisible();
         const token = crypto.randomUUID().slice(0, 8);
         const csv = `name,email\nPhoto ${token},photo-${token}@example.invalid`;
         const preview = await page.request.post("/api/admin/clients/import/preview", {
@@ -35,6 +33,7 @@ for (const scheme of ["light", "dark"] as const) {
         expect(imported.status(), await imported.text()).toBe(201);
         clientId = (await imported.json()).clientIds[0];
         await page.goto(`/admin/clients/${clientId}`);
+        await page.getByRole("button", { name: "Private photos", exact: true }).click();
         await page.getByRole("button", { name: "Add private photo", exact: true }).click();
         const upload = page.getByRole("dialog", { name: "Add private photo", exact: true });
         await expect(

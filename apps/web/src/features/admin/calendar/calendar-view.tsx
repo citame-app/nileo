@@ -28,6 +28,7 @@ import {
   PlusIcon,
   RefreshIcon,
   SearchIcon,
+  CalendarIcon,
 } from "~/components/ui/icons";
 import { Input } from "~/components/ui/input";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
@@ -1039,7 +1040,10 @@ export function CalendarView({
           ) : calendar && resourceMode ? (
             <ResourceCalendar calendar={calendar} onOpen={onOpenAppointment} />
           ) : calendar && staff.length === 0 ? (
-            <EmptyState title={t("calendar.grid.empty")} />
+            <EmptyState
+              icon={<CalendarIcon width={24} height={24} />}
+              title={t("calendar.grid.empty")}
+            />
           ) : calendar && search.view === "day" ? (
             <CalendarGrid
               columns={columns}
