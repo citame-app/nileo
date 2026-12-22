@@ -62,6 +62,16 @@ fn spanish(reason: &str) -> Option<&'static str> {
         "Checkout not found" => "No se ha encontrado este recibo",
         "Payment not found" => "No se ha encontrado este pago",
         "Payment method not found" | "Unknown payment method" => "Esta forma de pago ya no existe",
+        "Wait for the terminal or cancel its charge first" => {
+            "Espera al terminal o cancela antes el importe enviado"
+        }
+        "The address must be a public https address without user or password" => {
+            "Escribe una dirección https pública, sin usuario ni contraseña"
+        }
+        "This payment method has no terminal" => {
+            "Esta forma de pago ya no tiene terminal conectado"
+        }
+        "The terminal collected a different amount" => "El terminal ha cobrado un importe distinto",
         "This payment method is disabled" => "Esta forma de pago está desactivada",
         "Payment exceeds the balance or another payment is unresolved" => {
             "El importe supera el saldo pendiente o hay otro pago sin resolver"
@@ -81,6 +91,16 @@ fn spanish(reason: &str) -> Option<&'static str> {
         }
         "The payment provider could not open the payment" => {
             "La pasarela no ha podido iniciar el pago. Vuelve a intentarlo"
+        }
+        "This receipt cannot be revised" | "Only appointment receipts can be revised" => {
+            "Este recibo ya no se puede modificar"
+        }
+        "The receipt was already replaced; reload it" => {
+            "Este recibo ya se ha modificado en otro dispositivo. Vuelve a abrirlo"
+        }
+        "This visit has nothing to collect" => "Esta visita no tiene nada pendiente de cobro",
+        "Only booked services can change their price" => {
+            "Solo se puede cambiar el precio de los servicios reservados"
         }
         "Only unpaid checkouts without unresolved payment attempts can be voided" => {
             "Solo se pueden anular recibos sin pagos registrados ni pendientes"

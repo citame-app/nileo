@@ -8,10 +8,13 @@ import {
   type TerminalCharge,
   terminalChargeSchema,
   terminalConnectionSchema,
+  visitCheckoutSchema,
 } from "@sob/contracts";
 import {
   appointment,
   appointmentService,
+  auditLog,
+  checkoutPayment,
   counterPaymentMethod,
   paymentHook,
   paymentHookDelivery,
@@ -30,6 +33,7 @@ let t: Awaited<ReturnType<typeof setupApiTest>>;
 let owner: Actor;
 let ana: Actor;
 let appointmentId: string;
+let beaId: string;
 let sent: { url: string; body: { id: string; type: string; data: never }; signature: string }[];
 let answer: () => Response | Promise<Response>;
 let hosts: Record<string, string[]>;
@@ -126,6 +130,7 @@ beforeEach(async () => {
   hosts = {};
   answer = () => new Response(null, { status: 202 });
   const f = await seedFixtures(t.db);
+  beaId = f.beaId;
   [owner, ana] = await Promise.all([
     actor(t, "owner", "owner@hooks.test"),
     actor(t, "staff", "ana@hooks.test", { staffProfileId: f.anaId }),
@@ -259,6 +264,20 @@ test("a declined card or an unreachable terminal leaves the receipt ready for an
   expect((await until(order.id, "failed")).message).toBe("not_public");
   expect(sent).toHaveLength(0);
   expect((await receipt(order.id)).payments).toHaveLength(0);
+});
+
+test("a terminal slower than the request keeps the receipt waiting for its callback", async () => {
+  const secret = await connect();
+  answer = () => {
+    throw new DOMException("The operation timed out.", "TimeoutError");
+  };
+  const { id } = await sale();
+  const waiting = await started(id);
+  await sentCount(1);
+  await Bun.sleep(50);
+  expect((await current(id))?.status).toBe("waiting");
+  expect((await callback(waiting.id, secret, { status: "approved" })).status).toBe(200);
+  expect((await receipt(id)).status).toBe("paid");
 });
 
 test("the terminal is not asked for an amount the receipt would refuse", async () => {
@@ -488,4 +507,178 @@ test("a revised receipt keeps the final price already agreed for a variable serv
     subtotalCents: 8000,
     totalCents: 7900,
   });
+});
+
+test("a booked service can change its price at the counter and keeps who did it", async () => {
+  const made = await call(owner, "/admin/commerce/checkouts", "POST", {
+    appointmentId,
+    idempotencyKey: key(),
+  });
+  const original = checkoutSchema.parse(await made.json());
+  const line = original.lines[0]?.id ?? "";
+  const moved = await call(owner, `/admin/commerce/checkouts/${original.id}/attribution`, "PUT", {
+    lines: [{ id: line, staffId: beaId }],
+  });
+  expect(moved.status, await moved.clone().text()).toBe(200);
+  const revise = (id: string, booked?: unknown) =>
+    call(owner, `/admin/commerce/checkouts/${id}/revise`, "POST", {
+      ...(booked ? { booked } : {}),
+      lines: [],
+      discountCents: 0,
+      tipCents: 0,
+      idempotencyKey: key(),
+    });
+  const changed = await revise(original.id, [{ id: line, unitAmountCents: 8000 }]);
+  expect(changed.status, await changed.clone().text()).toBe(201);
+  const first = checkoutSchema.parse(await changed.json());
+  expect(first).toMatchObject({ totalCents: 8000 });
+  expect(first.lines[0]).toMatchObject({
+    unitAmountCents: 8000,
+    adjustedFromCents: 10000,
+    staffId: beaId,
+  });
+  expect(await t.db.$count(auditLog, eq(auditLog.action, "commerce.booked_prices_changed"))).toBe(
+    1,
+  );
+  // Another change of the receipt does not bring the old price back; asking for it does.
+  const second = checkoutSchema.parse(await (await revise(first.id)).json());
+  expect(second.lines[0]).toMatchObject({ unitAmountCents: 8000, adjustedFromCents: 10000 });
+  expect((await revise(second.id, [{ id: line, unitAmountCents: 1 }])).status).toBe(400);
+  const third = checkoutSchema.parse(
+    await (await revise(second.id, [{ id: second.lines[0]?.id, unitAmountCents: 10000 }])).json(),
+  );
+  expect(third.lines[0]).toMatchObject({ unitAmountCents: 10000, adjustedFromCents: null });
+  await t.db.update(appointmentService).set({ priceType: "from" });
+  expect((await revise(third.id, [{ id: third.lines[0]?.id, unitAmountCents: 9999 }])).status).toBe(
+    400,
+  );
+});
+
+/** Turns the booking into a visit of two and returns what it owes. */
+async function visit() {
+  const visitGroupId = key();
+  await t.db.update(appointment).set({ visitGroupId }).where(eq(appointment.id, appointmentId));
+  const [booking] = await t.db.select().from(appointment).where(eq(appointment.id, appointmentId));
+  if (!booking) throw new Error("Missing booking");
+  const { id: _id, ...rest } = booking;
+  const [other] = await t.db
+    .insert(appointment)
+    .values({ ...rest, staffId: beaId })
+    .returning();
+  if (!other) throw new Error("Missing second booking");
+  const [service] = await t.db.select().from(appointmentService);
+  if (!service) throw new Error("Missing service");
+  const { id: _service, ...copy } = service;
+  await t.db
+    .insert(appointmentService)
+    .values({ ...copy, appointmentId: other.id, priceCents: 2500 });
+  return { review: await visitReview(), otherId: other.id };
+}
+async function visitReview() {
+  const r = await call(owner, `/admin/commerce/visits/${appointmentId}/checkouts`, "POST");
+  expect(r.status, await r.clone().text()).toBe(200);
+  const review = visitCheckoutSchema.parse(await r.json()).paymentReview;
+  if (!review) throw new Error("Nothing to collect");
+  return review;
+}
+
+test("one terminal charge pays every receipt of a visit", async () => {
+  const secret = await connect();
+  const { review } = await visit();
+  expect(review.totalCents).toBe(12500);
+  const input = { counterMethodId: CARD, reviewToken: review.token, idempotencyKey: key() };
+  const path = `/admin/commerce/visits/${appointmentId}/terminal-charges`;
+  const r = await call(owner, path, "POST", input);
+  expect(r.status, await r.clone().text()).toBe(201);
+  const sentCharge = terminalChargeSchema.parse(await r.json());
+  expect(sentCharge).toMatchObject({ amountCents: 12500, visitAppointmentId: appointmentId });
+  expect(await t.db.$count(checkoutPayment)).toBe(0);
+  await sentCount(1);
+  expect(sent[0]?.body).toMatchObject({
+    type: "payment.requested",
+    data: { amount: "125.00", checkoutIds: review.allocations.map((line) => line.receiptId) },
+  });
+  // The same request finds the same charge, and no receipt of the visit can be paid meanwhile.
+  expect(terminalChargeSchema.parse(await (await call(owner, path, "POST", input)).json()).id).toBe(
+    sentCharge.id,
+  );
+  for (const line of review.allocations) {
+    expect((await current(line.receiptId))?.id).toBe(sentCharge.id);
+    const early = await call(
+      owner,
+      `/admin/commerce/checkouts/${line.receiptId}/payments`,
+      "POST",
+      {
+        method: "external_card",
+        amountCents: line.amountCents,
+        idempotencyKey: key(),
+      },
+    );
+    expect(early.status).toBe(409);
+  }
+  expect((await call(owner, path, "POST", { ...input, idempotencyKey: key() })).status).toBe(409);
+  const approved = { status: "approved", amountCents: 12500, reference: "AUT-9" };
+  expect((await callback(sentCharge.id, secret, approved)).status).toBe(200);
+  expect((await callback(sentCharge.id, secret, approved)).status).toBe(200);
+  for (const line of review.allocations)
+    expect(await receipt(line.receiptId)).toMatchObject({ status: "paid", balanceCents: 0 });
+  expect(await t.db.$count(checkoutPayment)).toBe(2);
+  expect(await current(sentCharge.checkoutId)).toMatchObject({ status: "approved" });
+});
+
+test("a cancelled visit charge that is approved late still pays, unless the balance changed", async () => {
+  const secret = await connect();
+  const { review } = await visit();
+  const start = async (token: string) =>
+    terminalChargeSchema.parse(
+      await (
+        await call(owner, `/admin/commerce/visits/${appointmentId}/terminal-charges`, "POST", {
+          counterMethodId: CARD,
+          reviewToken: token,
+          idempotencyKey: key(),
+        })
+      ).json(),
+    );
+  const first = await start(review.token);
+  await call(owner, `/admin/commerce/terminal-charges/${first.id}/cancel`, "POST", {});
+  await call(
+    owner,
+    `/admin/commerce/checkouts/${review.allocations[0]?.receiptId}/payments`,
+    "POST",
+    {
+      method: "external_card",
+      amountCents: 100,
+      idempotencyKey: key(),
+    },
+  );
+  await callback(first.id, secret, { status: "approved" });
+  expect(await current(first.checkoutId)).toMatchObject({ status: "unrecorded" });
+  expect(await t.db.$count(checkoutPayment)).toBe(1);
+  await call(owner, `/admin/commerce/terminal-charges/${first.id}/resolve`, "POST", {});
+  const next = await visitReview();
+  expect(next.totalCents).toBe(12400);
+  const second = await start(next.token);
+  await call(owner, `/admin/commerce/terminal-charges/${second.id}/cancel`, "POST", {});
+  await callback(second.id, secret, { status: "approved" });
+  expect(await t.db.$count(checkoutPayment)).toBe(3);
+});
+
+test("a visit can be paid with any counter method", async () => {
+  const [bizum] = await t.db
+    .insert(counterPaymentMethod)
+    .values({ name: "Bizum", kind: "other", position: 5 })
+    .returning();
+  const { review } = await visit();
+  const pay = (body: object) =>
+    call(owner, `/admin/commerce/visits/${appointmentId}/payments`, "POST", {
+      method: "external_other",
+      reviewToken: review.token,
+      idempotencyKey: key(),
+      ...body,
+    });
+  expect((await pay({})).status).toBe(400);
+  const r = await pay({ counterMethodId: bizum?.id });
+  expect(r.status, await r.clone().text()).toBe(201);
+  const payments = await t.db.select().from(checkoutPayment);
+  expect(payments.map((payment) => payment.methodLabel)).toEqual(["Bizum", "Bizum"]);
 });

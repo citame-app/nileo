@@ -26,7 +26,7 @@ export const canRevise = (order: Checkout) =>
   !order.externalBalance &&
   order.payments.every((payment) => payment.status === "failed");
 
-/** Adds extras, a discount and a tip to the receipt of an appointment before it is paid. */
+/** Changes booked prices and adds extras, a discount and a tip to the receipt of an appointment before it is paid. */
 export function ReviseCheckout({
   order,
   tipsEnabled,
@@ -39,6 +39,7 @@ export function ReviseCheckout({
   onCancel: () => void;
 }) {
   const { t, locale } = useI18n();
+  const money = (cents: number) => formatMoney(cents, "EUR", locale);
   const online = useOnline();
   const queries = useQueryClient();
   const catalog = useQuery(servicesQuery);
@@ -77,6 +78,20 @@ export function ReviseCheckout({
   const [custom, setCustom] = useState({ name: "", amount: "" });
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
   const booked = order.lines.filter((line) => !line.extra);
+  // Only services: a travel fee or an open price keep their own rules.
+  const canReprice = (line: Checkout["lines"][number]) =>
+    line.kind === "service" && !line.pricePending;
+  const [prices, setPrices] = useState<Record<string, string>>({});
+  const priceOf = (line: Checkout["lines"][number]) =>
+    prices[line.id] === undefined ? line.unitAmountCents : inputCents(prices[line.id] ?? "");
+  const minimumOf = (line: Checkout["lines"][number]) => line.minimumUnitAmountCents ?? 0;
+  const priceError = (line: Checkout["lines"][number]) => {
+    const cents = priceOf(line);
+    if (cents === null) return t("commerce.revise.priceInvalid");
+    return cents < minimumOf(line)
+      ? t("commerce.revise.priceMinimum", { amount: money(minimumOf(line)) })
+      : undefined;
+  };
   const pricePending = booked.some((line) => line.pricePending);
   const services = (catalog.data ?? []).filter((item) => item.currency === "EUR");
   const serviceOf = (id?: string | null) => services.find((item) => item.id === id);
@@ -86,7 +101,7 @@ export function ReviseCheckout({
     kind: "service",
     id: line.serviceId ?? undefined,
     name: line.description,
-    priceCents: line.unitAmountCents,
+    priceCents: priceOf(line) ?? 0,
     quantity: String(line.quantity),
   }));
   const withServices = [...bookedItems, ...items].map((item) => ({
@@ -99,9 +114,17 @@ export function ReviseCheckout({
     discountType,
     tipsEnabled ? tip || "0" : "0",
   );
+  const valid = receipt.valid && booked.every((line) => !priceError(line));
+  const repriced = booked.flatMap((line) => {
+    const cents = priceOf(line);
+    return cents !== null && cents !== line.unitAmountCents
+      ? [{ id: line.id, unitAmountCents: cents }]
+      : [];
+  });
   const save = useMutation({
     mutationFn: () =>
       api().commerce.revise(order.id, {
+        ...(repriced.length ? { booked: repriced } : {}),
         lines: receipt.lines.slice(booked.length),
         discountCents: receipt.discountCents,
         tipCents: receipt.tipCents,
@@ -128,7 +151,6 @@ export function ReviseCheckout({
     setSearch("");
     changed();
   };
-  const money = (cents: number) => formatMoney(cents, "EUR", locale);
   const matches = term
     ? services
         .filter((item) =>
@@ -160,7 +182,7 @@ export function ReviseCheckout({
       className="space-y-6"
       onSubmit={(event) => {
         event.preventDefault();
-        if (receipt.valid && !save.isPending) save.mutate();
+        if (valid && !save.isPending) save.mutate();
       }}
     >
       <h2 className="text-heading">{t("commerce.revise.title")}</h2>
@@ -168,13 +190,29 @@ export function ReviseCheckout({
         <h3 className="text-sm text-muted">{t("commerce.revise.booked")}</h3>
         <ul className="divide-y divide-line">
           {booked.map((line) => (
-            <li key={line.id} className="flex justify-between gap-3 py-2">
+            <li key={line.id} className="flex items-center justify-between gap-3 py-2">
               <span className="min-w-0 wrap-anywhere">{line.description}</span>
-              <span className="tabular-nums">
-                {line.pricePending
-                  ? t("services.price.variable")
-                  : money(line.quantity * line.unitAmountCents)}
-              </span>
+              {canReprice(line) ? (
+                <TextField
+                  className="w-32 shrink-0"
+                  label={t("commerce.revise.price")}
+                  aria-label={t("commerce.revise.priceOf", { name: line.description })}
+                  inputMode="decimal"
+                  value={prices[line.id] ?? centsInput(line.unitAmountCents, locale)}
+                  error={priceError(line)}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    setPrices((current) => ({ ...current, [line.id]: value }));
+                    changed();
+                  }}
+                />
+              ) : (
+                <span className="tabular-nums">
+                  {line.pricePending
+                    ? t("services.price.variable")
+                    : money(line.quantity * line.unitAmountCents)}
+                </span>
+              )}
             </li>
           ))}
           {items.map((item) => (
@@ -212,6 +250,9 @@ export function ReviseCheckout({
             </li>
           ))}
         </ul>
+        {booked.some(canReprice) && (
+          <p className="text-sm text-muted">{t("commerce.revise.priceHelp")}</p>
+        )}
       </section>
       <div className="space-y-2">
         <TextField
@@ -342,11 +383,9 @@ export function ReviseCheckout({
       )}
       <p className="flex justify-between gap-4 border-t border-line pt-4 text-lg">
         <span className="text-muted">{t("commerce.revise.newTotal")}</span>
-        <strong className="font-semibold tabular-nums">
-          {receipt.valid ? money(receipt.total) : "—"}
-        </strong>
+        <strong className="font-semibold tabular-nums">{valid ? money(receipt.total) : "—"}</strong>
       </p>
-      {!receipt.valid && (
+      {!valid && (
         <p role="alert" className="text-sm text-danger-fg">
           {t("commerce.revise.invalid")}
         </p>
@@ -360,7 +399,7 @@ export function ReviseCheckout({
         <Button variant="ghost" onClick={onCancel}>
           {t("commerce.revise.cancel")}
         </Button>
-        <Button type="submit" loading={save.isPending} disabled={!online || !receipt.valid}>
+        <Button type="submit" loading={save.isPending} disabled={!online || !valid}>
           {t("commerce.revise.save")}
         </Button>
       </div>

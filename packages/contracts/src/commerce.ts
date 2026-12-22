@@ -367,11 +367,21 @@ export const checkoutLineSchema = z.object({
   discountCents: z.number().int().nonnegative().max(2_147_483_647).optional(),
   /** Added at the counter to an appointment's booked services. */
   extra: z.boolean().optional(),
+  /** Price a booked service had before it was changed at the counter. */
+  adjustedFromCents: moneyCentsSchema.nullable().optional(),
   /** Professional credited with the line; null or absent means the receipt's seller. */
   staffId: idSchema.nullable().optional(),
 });
 /** Replaces an unpaid appointment receipt: the booked services stay, the rest is what is sent. */
 export const reviseCheckoutSchema = z.strictObject({
+  /** New prices of booked services, by their line on the receipt; the others keep theirs. */
+  booked: z
+    .array(z.strictObject({ id: idSchema, unitAmountCents: moneyCentsSchema }))
+    .max(100)
+    .refine((lines) => new Set(lines.map(({ id }) => id)).size === lines.length, {
+      message: "Change each service once",
+    })
+    .optional(),
   lines: z.array(checkoutLineInputSchema).max(100),
   discountCents: moneyCentsSchema,
   tipCents: moneyCentsSchema,
@@ -476,12 +486,19 @@ export const visitCheckoutSchema = z.object({
   ),
 });
 export type VisitCheckout = z.infer<typeof visitCheckoutSchema>;
-const visitPaymentMethodSchema = z.enum(["cash", "external_card"]);
-export const visitPaymentInputSchema = z.strictObject({
-  method: visitPaymentMethodSchema,
-  reviewToken: z.string().regex(/^[a-f0-9]{64}$/),
-  idempotencyKey: idempotencyKeySchema,
-});
+const visitPaymentMethodSchema = z.enum(["cash", "external_card", "external_other"]);
+export const visitPaymentInputSchema = z
+  .strictObject({
+    method: visitPaymentMethodSchema,
+    /** Counter method picked by the cashier; without it, the built-in cash or card. */
+    counterMethodId: idSchema.optional(),
+    reviewToken: z.string().regex(/^[a-f0-9]{64}$/),
+    idempotencyKey: idempotencyKeySchema,
+  })
+  .refine((input) => input.method !== "external_other" || input.counterMethodId, {
+    message: "Choose the counter method",
+    path: ["counterMethodId"],
+  });
 export type VisitPaymentInput = z.infer<typeof visitPaymentInputSchema>;
 export const visitPaymentSchema = z.object({
   id: idSchema,
@@ -529,6 +546,7 @@ export const paymentCapabilitiesSchema = z.object({
   receiptFooter: z.string().nullable().optional(),
   counterMethods: z.array(counterPaymentMethodSchema).optional(),
 });
+export type PaymentCapabilities = z.infer<typeof paymentCapabilitiesSchema>;
 /** Hosted payment pages the browser may be sent to: nothing else is ever followed. */
 export const HOSTED_PAYMENT_POST_ACTIONS = [
   "https://sis.redsys.es/sis/realizarPago",

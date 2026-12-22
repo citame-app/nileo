@@ -57,6 +57,8 @@ export const terminalChargeSchema = z.object({
   /** What the device said, or why the payment could not be recorded. */
   message: z.string().nullable(),
   paymentId: idSchema.nullable(),
+  /** Set when one charge collects every receipt of a visit; `checkoutId` is then the first. */
+  visitAppointmentId: idSchema.nullable().optional(),
   createdAt: instantSchema,
   expiresAt: instantSchema,
 });
@@ -68,6 +70,13 @@ export const startTerminalChargeSchema = z.strictObject({
   idempotencyKey: idempotencyKeySchema,
 });
 export type StartTerminalCharge = z.infer<typeof startTerminalChargeSchema>;
+/** Sends the reviewed balance of a whole visit to the terminal in one charge. */
+export const startVisitTerminalChargeSchema = z.strictObject({
+  counterMethodId: idSchema,
+  reviewToken: z.string().regex(/^[a-f0-9]{64}$/),
+  idempotencyKey: idempotencyKeySchema,
+});
+export type StartVisitTerminalCharge = z.infer<typeof startVisitTerminalChargeSchema>;
 
 /** The device's answer, in the response itself or later at the callback address. */
 export const terminalOutcomeSchema = z.object({

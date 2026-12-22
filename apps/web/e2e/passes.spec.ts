@@ -83,7 +83,7 @@ for (const scheme of ["light", "dark"] as const) {
         await detail.getByRole("button", { name: "Purchase receipt", exact: true }).click();
         const receipt = detail.getByRole("region", { name: "Receipt", exact: true });
         await receipt
-          .getByRole("radio", { name: "Card — already collected externally", exact: true })
+          .getByRole("radio", { name: "Card (terminal)", exact: true })
           .check({ force: true });
         await receipt.getByRole("button", { name: /^Charge / }).click();
         await expect(

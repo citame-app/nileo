@@ -13,22 +13,27 @@ const KINDS: [(CounterKind, Key); 3] = [
 
 pub(super) struct CounterDesk {
     pub open: bool,
+    /// Opened from Settings, so going back returns there.
+    direct: bool,
     pub busy: bool,
     rows: Vec<MethodRow>,
     new_name: Option<Entity<TextField>>,
     new_kind: CounterKind,
     notice: Option<Key>,
+    pub connections: payment_connections::Connections,
 }
 
 impl Default for CounterDesk {
     fn default() -> Self {
         Self {
             open: false,
+            direct: false,
             busy: false,
             rows: Vec::new(),
             new_name: None,
             new_kind: CounterKind::Other,
             notice: None,
+            connections: Default::default(),
         }
     }
 }
@@ -71,10 +76,29 @@ impl CounterDesk {
         self.new_name
             .as_ref()
             .is_some_and(|field| !field.read(cx).text().trim().is_empty())
+            || self.connections.dirty(cx)
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.busy || self.connections.busy
+    }
+
+    pub fn reset_request(&mut self) {
+        self.busy = false;
+        self.connections.busy = false;
     }
 }
 
 impl Root {
+    /// The payment methods, their terminals and the payment notifications, straight from Settings.
+    pub(in crate::root) fn open_counter_settings(&mut self, cx: &mut Context<Self>) {
+        self.open_salon_configuration(cx);
+        if let Overlay::SalonConfiguration(desk) = &mut self.overlay {
+            desk.counter.direct = true;
+            self.open_counter_methods(cx);
+        }
+    }
+
     pub(super) fn open_counter_methods(&mut self, cx: &mut Context<Self>) {
         let placeholder = self.t(Key::CounterMethodName);
         let Overlay::SalonConfiguration(desk) = &mut self.overlay else {
@@ -88,13 +112,23 @@ impl Root {
         }
         cx.notify();
         self.change_counter_methods(Change::Load, cx);
+        self.open_payment_connections(cx);
+    }
+
+    pub(super) fn reload_counter_methods(&mut self, cx: &mut Context<Self>) {
+        self.change_counter_methods(Change::Load, cx);
     }
 
     fn close_counter_methods(&mut self, cx: &mut Context<Self>) {
         if let Overlay::SalonConfiguration(desk) = &mut self.overlay
-            && !desk.counter.busy
+            && !desk.counter.is_busy()
+            && !desk.counter.connections.has_secret()
         {
+            let direct = desk.counter.direct;
             desk.counter = CounterDesk::default();
+            if direct {
+                self.close_salon_configuration(cx);
+            }
             cx.notify();
         }
     }
@@ -205,6 +239,11 @@ impl Root {
     ) -> gpui::Div {
         let online = self.status.connectivity == Connectivity::Online;
         let idle = online && !panel.busy;
+        let new_name = panel
+            .new_name
+            .as_ref()
+            .and_then(|field| counter_method_name(field.read(cx).text()));
+        let new_kind = panel.new_kind;
         let rows = panel.rows.iter().map(|row| {
             let method = &row.method;
             let id = method.id;
@@ -260,12 +299,8 @@ impl Root {
                             ))
                         }),
                 )
+                .child(self.render_terminal_connection(&panel.connections, id, method.terminal, cx))
         });
-        let new_name = panel
-            .new_name
-            .as_ref()
-            .and_then(|field| counter_method_name(field.read(cx).text()));
-        let new_kind = panel.new_kind;
         div()
             .p_1()
             .flex()
@@ -316,33 +351,31 @@ impl Root {
                         )
                     })),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .when_some(new_name.filter(|_| idle), |view, name| {
-                        view.child(self.button(
-                            "counter-method-create",
-                            self.t(Key::CounterMethodAdd),
-                            Kind::Primary,
-                            cx.listener(move |root, _, _, cx| {
-                                root.change_counter_methods(
-                                    Change::Create(name.clone(), new_kind),
-                                    cx,
-                                )
-                            }),
-                        ))
-                    })
-                    .when(!panel.busy, |view| {
-                        view.child(self.button(
-                            "counter-methods-close",
-                            self.t(Key::Back),
-                            Kind::Ghost,
-                            cx.listener(|root, _, _, cx| root.close_counter_methods(cx)),
-                        ))
-                    }),
-            )
+            .child(div().flex().flex_wrap().gap_2().when_some(
+                new_name.filter(|_| idle),
+                |view, name| {
+                    view.child(self.button(
+                        "counter-method-create",
+                        self.t(Key::CounterMethodAdd),
+                        Kind::Primary,
+                        cx.listener(move |root, _, _, cx| {
+                            root.change_counter_methods(Change::Create(name.clone(), new_kind), cx)
+                        }),
+                    ))
+                },
+            ))
+            .child(self.render_payment_hooks(&panel.connections, cx))
+            .child(div().flex().when(
+                !panel.is_busy() && !panel.connections.has_secret(),
+                |view| {
+                    view.child(self.button(
+                        "counter-methods-close",
+                        self.t(Key::Back),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| root.close_counter_methods(cx)),
+                    ))
+                },
+            ))
     }
 }
 

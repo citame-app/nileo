@@ -33,13 +33,7 @@ export function requireApi(): Api {
 }
 
 export type FailureKind =
-  | "offline"
-  | "conflict"
-  | "forbidden"
-  | "not_found"
-  | "rate_limited"
-  | "busy"
-  | "other";
+  "offline" | "conflict" | "forbidden" | "not_found" | "rate_limited" | "busy" | "other";
 
 /** What went wrong with a request, as the screens explain it. */
 export function failureKind(error: unknown): FailureKind {

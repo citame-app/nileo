@@ -236,6 +236,7 @@ impl Root {
         match &self.overlay {
             Overlay::Directory(_) => Section::Clients,
             Overlay::Waitlist(_) => Section::Waitlist,
+            Overlay::WalkIn(sale) if sale.is_revision() => Section::Agenda,
             Overlay::Cash(_)
             | Overlay::WalkIn(_)
             | Overlay::WalkInReceipt(_)

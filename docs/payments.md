@@ -69,11 +69,37 @@ Printing uses an isolated receipt document. It excludes register balances, other
 - **Tips.** When tips are off, the tip field is hidden in web, Desktop and mobile, and the server rejects a tip.
 - **Receipt footer.** Up to 500 characters, printed at the end of receipts and invoices and added to receipt emails.
 
-### Receipt email, per-line professional and "Assign sale"
+### Changing an appointment receipt
+
+Until a receipt has a payment, staff can change what it charges: the price of a booked service, extra services and products, custom amounts, the discount and the tip. The server voids it and creates another one for the same appointment (`POST /admin/commerce/checkouts/:id/revise`), so a repeated request never applies twice. Booked services keep their professional. Services priced "from" cannot go below their minimum. A changed line keeps the booked price in `adjustedFromCents` and the change is audited as `commerce.booked_prices_changed`. Receipts with a deposit, a reward or an imported Booksy balance cannot be changed this way.
+
+### Connected terminals
+
+A counter method can have a **terminal**: a card terminal, a cash machine or a function that drives one. The owner connects it in **Settings → Counter and receipts** of the web app, the mobile app or Nileo Desktop (**Settings → Payments and terminals**) with an address, tests it and copies the signing secret, which is shown once. From then on the web app, Nileo Desktop and the mobile app offer **Send X € to the terminal** for that method, and **Record without sending** for a payment already collected.
+
+1. The server checks that the payment would be accepted (balance, open drawer for cash) and sends `payment.requested` with the amount to the address.
+2. The receipt waits. Other payments and voiding are refused until the terminal answers, staff cancel, or five minutes pass.
+3. The device answers in the response itself (up to two minutes) or later at the callback address. An approval records the payment with that method; a refusal leaves the balance as it was and shows the reason.
+
+An approval that arrives after cancelling or expiring is still recorded if the receipt can take it. If it cannot, or the device collected another amount, the charge stays **unrecorded** on the receipt until someone records it or marks it as sorted out. No collected money is dropped silently. Refunds are not sent to the terminal: make them on the device and record them in Nileo.
+
+A visit with several appointments can be collected with **one** charge from the web app or Desktop. The server sends the reviewed total and, once approved, records a payment on every receipt in the same transaction. While it waits, all of those receipts are held. If a balance changed in the meantime, nothing is recorded and the charge stays unrecorded for review.
+
+The messages, signatures and an example function are in [integrations.md](integrations.md#cobros-terminales-y-avisos) (Spanish).
+
+### Payment notifications
+
+The same settings page lists up to 20 addresses that receive `payment.succeeded` and `payment.refunded` for every payment, whatever its method: counter, online, gift card or pass. Each one can be limited to payments or refunds. A database trigger queues the notification in the same transaction as the payment, so a crash cannot lose it. Failed deliveries are retried after 30 seconds, 2 and 10 minutes, and 1, 6 and 24 hours. The settings page shows recent failures and can retry them.
+
+### Changing an open receipt
+
+An appointment receipt without payments can still take add-ons, products, a manual discount and a tip from **Add items, discount or tip**. The server voids the receipt and creates the new one in a single transaction. It is refused once there is a payment, a reward, a deposit or an external balance.
+
+### Receipt email and per-line professional
 
 **Email receipt** on any receipt that is not void uses the transactional email outbox. It defaults to the client's email, and the operator can change it. The email lists the lines, totals, payments by name, the issued invoice number with its AEAT verification link, and the footer. Each send is audited, with a flag for whether it went to the client's own address. Sends are limited to 20 per operator every 10 minutes and one per recipient per minute.
 
-Each sale line carries the professional it is credited to. In the point of sale, the line defaults to the appointment's professional for booked services and to the seller for anything else. Staff who can see every sale can change it per line. Commissions and the staff reports use the line's professional. After checkout, **Assign sale** (needs *manage commissions*) reassigns lines without touching amounts, payments or the fiscal invoice. Commissions are recalculated and the change is audited with the previous and new professional per line.
+Each sale line carries the professional it is credited to. In the point of sale, the line defaults to the appointment's professional for booked services and to the seller for anything else. Staff who can see every sale can change it per line. Commissions and the staff reports use the line's professional. After checkout, **Change** on a receipt line (needs *manage commissions*) credits it to someone else without touching amounts, payments or the fiscal invoice. Commissions are recalculated and the change is audited with the previous and new professional per line.
 
 ### Cancellation and no-show fees
 

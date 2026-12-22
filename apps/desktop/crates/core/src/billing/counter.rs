@@ -37,6 +37,9 @@ pub struct CounterMethod {
     pub name: Option<String>,
     pub kind: CounterKind,
     pub enabled: bool,
+    /// A card terminal or cash machine is connected: it gets the amount and answers by itself.
+    #[serde(default)]
+    pub terminal: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -97,6 +100,8 @@ pub struct CounterChoice {
     pub tender: ReceiptTender,
     /// The salon's own name; none shows the translated name of the tender.
     pub name: Option<String>,
+    /// The amount can be sent to a connected device instead of being typed there.
+    pub terminal: bool,
 }
 
 impl CounterSetup {
@@ -109,6 +114,7 @@ impl CounterSetup {
                     id: None,
                     tender,
                     name: None,
+                    terminal: false,
                 })
                 .collect(),
             Some(methods) => methods
@@ -118,9 +124,15 @@ impl CounterSetup {
                     id: Some(method.id),
                     tender: method.kind.tender(),
                     name: method.name.clone().filter(|name| !name.trim().is_empty()),
+                    terminal: method.terminal,
                 })
                 .collect(),
         }
+    }
+
+    /// Some enabled method has a connected device.
+    pub fn has_terminal(&self) -> bool {
+        self.choices().iter().any(|choice| choice.terminal)
     }
 
     pub fn footer(&self) -> Option<&str> {
@@ -129,6 +141,54 @@ impl CounterSetup {
             .map(str::trim)
             .filter(|footer| !footer.is_empty())
     }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalStatus {
+    Waiting,
+    Approved,
+    Declined,
+    Cancelled,
+    Expired,
+    Failed,
+    /// The device collected the money, but the receipt could not take the payment.
+    Unrecorded,
+    Resolved,
+}
+
+/// An amount sent to a card terminal or cash machine.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalCharge {
+    pub id: Uuid,
+    pub checkout_id: Uuid,
+    pub amount_cents: u32,
+    pub status: TerminalStatus,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default)]
+    pub payment_id: Option<Uuid>,
+    /// Set when it collects every receipt of a visit; `checkout_id` is then the first of them.
+    #[serde(default)]
+    pub visit_appointment_id: Option<Uuid>,
+}
+
+impl TerminalCharge {
+    /// It collected another amount: it cannot go on the receipt as it was asked for.
+    pub fn amount_differs(&self) -> bool {
+        self.message.as_deref() == Some("amount_mismatch")
+    }
+}
+
+/// What staff do about a charge the device has not settled by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TerminalAction {
+    Cancel,
+    /// Puts an unrecorded charge on the receipt.
+    Record,
+    /// Dismisses an unrecorded charge sorted out by hand.
+    Resolve,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -245,6 +305,7 @@ mod tests {
         assert_eq!(choices[0].name, None);
         assert_eq!(choices[1].tender, ReceiptTender::ExternalOther);
         assert_eq!(choices[1].name.as_deref(), Some("Bizum"));
+        assert!(!setup.has_terminal());
     }
 
     #[test]

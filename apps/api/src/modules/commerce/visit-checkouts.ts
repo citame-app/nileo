@@ -238,107 +238,157 @@ export async function collectVisitPayment(
   context: VisitReviewContext,
 ): Promise<VisitPayment> {
   requireOperator(p);
-  return db.transaction(async (tx) => {
-    const requestLock = `visit-payment:${p.userId}:${input.idempotencyKey}`;
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${requestLock}, 0))`);
-    const initial = await loadVisitGroup(tx, appointmentId, p);
-    const initialIds = initial.bookings.map(({ id }) => id);
-    // Individual payments and refunds lock their receipt before scheduling. Lock every
-    // active receipt in a stable order before taking scheduling for the group.
-    const locked = await tx
-      .select()
-      .from(checkout)
-      .where(and(inArray(checkout.appointmentId, initialIds), activeAppointmentCheckout))
-      .orderBy(asc(checkout.id))
-      .for("update");
-    await lockScheduling(tx);
-    const before = await currentOperator(tx, p.userId);
-    const group = await loadVisitGroup(tx, appointmentId, before);
-    const bookingIds = new Set(group.bookings.map(({ id }) => id));
-    const requestHash = digest([group.groupId, group.source, input.method, input.reviewToken]);
-    const [previous] = await tx
-      .select()
-      .from(visitPayment)
-      .where(
-        and(
-          eq(visitPayment.actorUserId, before.userId),
-          eq(visitPayment.idempotencyKey, input.idempotencyKey),
-        ),
-      );
-    if (previous) {
-      if (previous.requestHash !== requestHash)
-        throw new DomainError(
-          "invalid_state",
-          "Idempotency key already belongs to a different request",
-        );
-      for (const id of bookingIds) await readAppointmentCheckout(tx, id, before, context.now());
-      return recordedVisitPayment(
-        tx,
-        { id: previous.id, method: input.method },
-        before,
-        bookingIds,
-      );
-    }
+  return db.transaction((tx) =>
+    collectVisitPaymentInTransaction(tx, appointmentId, input, p, context),
+  );
+}
 
-    await lockVisitPaymentPrerequisites(
-      tx,
-      input.method,
-      locked.map(({ id }) => id),
+/** Locks the receipts of a visit in a stable order, before scheduling. */
+const lockVisitReceipts = (tx: Tx, bookingIds: string[]) =>
+  tx
+    .select()
+    .from(checkout)
+    .where(and(inArray(checkout.appointmentId, bookingIds), activeAppointmentCheckout))
+    .orderBy(asc(checkout.id))
+    .for("update");
+
+/**
+ * What a visit owes right now, with its receipts locked. A terminal charge starts from here, once
+ * the amount the operator reviewed is confirmed to be the current one.
+ */
+export async function reviewedVisitBalance(
+  tx: Tx,
+  appointmentId: string,
+  reviewToken: string,
+  p: Principal,
+  context: VisitReviewContext,
+) {
+  const initial = await loadVisitGroup(tx, appointmentId, p);
+  await lockVisitReceipts(
+    tx,
+    initial.bookings.map(({ id }) => id),
+  );
+  await lockScheduling(tx);
+  const principal = await currentOperator(tx, p.userId);
+  const group = await loadVisitGroup(tx, appointmentId, principal);
+  const { visit, allocations } = await visitReview(tx, group, principal, context.generation, (id) =>
+    readAppointmentCheckout(tx, id, principal, context.now()),
+  );
+  if (!visit.paymentReview || visit.paymentReview.token !== reviewToken) throw reviewChanged();
+  return { totalCents: visit.paymentReview.totalCents, allocations };
+}
+
+/** `reviewToken` proves what the operator saw; a terminal proves the amount it collected. */
+export async function collectVisitPaymentInTransaction(
+  tx: Tx,
+  appointmentId: string,
+  input: Omit<VisitPaymentInput, "reviewToken"> & { reviewToken?: string; collectedCents?: number },
+  p: Principal,
+  context: VisitReviewContext,
+): Promise<VisitPayment> {
+  const requestLock = `visit-payment:${p.userId}:${input.idempotencyKey}`;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${requestLock}, 0))`);
+  const initial = await loadVisitGroup(tx, appointmentId, p);
+  const initialIds = initial.bookings.map(({ id }) => id);
+  // Individual payments and refunds lock their receipt before scheduling. Lock every
+  // active receipt in a stable order before taking scheduling for the group.
+  const locked = await lockVisitReceipts(tx, initialIds);
+  await lockScheduling(tx);
+  const before = await currentOperator(tx, p.userId);
+  const group = await loadVisitGroup(tx, appointmentId, before);
+  const bookingIds = new Set(group.bookings.map(({ id }) => id));
+  const requestHash = digest([
+    group.groupId,
+    group.source,
+    input.method,
+    input.reviewToken ?? input.collectedCents,
+    ...(input.counterMethodId ? [input.counterMethodId] : []),
+  ]);
+  const [previous] = await tx
+    .select()
+    .from(visitPayment)
+    .where(
+      and(
+        eq(visitPayment.actorUserId, before.userId),
+        eq(visitPayment.idempotencyKey, input.idempotencyKey),
+      ),
     );
-    const principal = await currentOperator(tx, p.userId);
-    if (
-      !canReviewVisitCheckouts(
-        principal,
-        group.bookings.map(({ staffId }) => staffId),
-      )
-    )
-      throw new DomainError("not_found", "Visit not found");
-    const now = context.now();
-    const { visit, allocations } = await visitReview(
-      tx,
-      group,
-      principal,
-      context.generation,
-      (id) => readAppointmentCheckout(tx, id, principal, now),
-    );
-    if (visit.paymentReview?.token !== input.reviewToken) throw reviewChanged();
-    const lockedById = new Map(locked.map((row) => [row.id, row]));
-    const [operation] = await tx
-      .insert(visitPayment)
-      .values({
-        actorUserId: principal.userId,
-        groupId: group.groupId,
-        groupSource: group.source,
-        method: input.method,
-        idempotencyKey: input.idempotencyKey,
-        requestHash,
-      })
-      .returning({ id: visitPayment.id });
-    if (!operation) throw new Error("Could not create visit payment");
-    for (const { receiptId, amountCents } of allocations) {
-      const sale = lockedById.get(receiptId);
-      if (!sale) throw reviewChanged();
-      await startPaymentInTransaction(
-        tx,
-        sale,
-        { method: input.method, amountCents, idempotencyKey: `visit-${operation.id}` },
-        principal,
-        { now, visitPaymentId: operation.id },
+  if (previous) {
+    if (previous.requestHash !== requestHash)
+      throw new DomainError(
+        "invalid_state",
+        "Idempotency key already belongs to a different request",
       );
-    }
-    const result = await recordedVisitPayment(
-      tx,
-      { id: operation.id, method: input.method },
+    for (const id of bookingIds) await readAppointmentCheckout(tx, id, before, context.now());
+    return recordedVisitPayment(tx, { id: previous.id, method: input.method }, before, bookingIds);
+  }
+
+  await lockVisitPaymentPrerequisites(
+    tx,
+    input.method,
+    locked.map(({ id }) => id),
+  );
+  const principal = await currentOperator(tx, p.userId);
+  if (
+    !canReviewVisitCheckouts(
       principal,
-      bookingIds,
-    );
-    await recordAudit(tx, {
+      group.bookings.map(({ staffId }) => staffId),
+    )
+  )
+    throw new DomainError("not_found", "Visit not found");
+  const now = context.now();
+  const { visit, allocations } = await visitReview(tx, group, principal, context.generation, (id) =>
+    readAppointmentCheckout(tx, id, principal, now),
+  );
+  if (
+    !visit.paymentReview ||
+    (input.collectedCents === undefined
+      ? visit.paymentReview.token !== input.reviewToken
+      : visit.paymentReview.totalCents !== input.collectedCents)
+  )
+    throw reviewChanged();
+  const lockedById = new Map(locked.map((row) => [row.id, row]));
+  const [operation] = await tx
+    .insert(visitPayment)
+    .values({
       actorUserId: principal.userId,
-      action: "commerce.visit_payment_recorded",
-      entity: "visit_payment",
-      entityId: result.id,
-      metadata: { method: result.method, amountCents: result.totalCents },
-    });
-    return result;
+      groupId: group.groupId,
+      groupSource: group.source,
+      method: input.method,
+      counterMethodId: input.counterMethodId,
+      idempotencyKey: input.idempotencyKey,
+      requestHash,
+    })
+    .returning({ id: visitPayment.id });
+  if (!operation) throw new Error("Could not create visit payment");
+  for (const { receiptId, amountCents } of allocations) {
+    const sale = lockedById.get(receiptId);
+    if (!sale) throw reviewChanged();
+    await startPaymentInTransaction(
+      tx,
+      sale,
+      {
+        method: input.method,
+        ...(input.counterMethodId ? { counterMethodId: input.counterMethodId } : {}),
+        amountCents,
+        idempotencyKey: `visit-${operation.id}`,
+      },
+      principal,
+      { now, visitPaymentId: operation.id },
+    );
+  }
+  const result = await recordedVisitPayment(
+    tx,
+    { id: operation.id, method: input.method },
+    principal,
+    bookingIds,
+  );
+  await recordAudit(tx, {
+    actorUserId: principal.userId,
+    action: "commerce.visit_payment_recorded",
+    entity: "visit_payment",
+    entityId: result.id,
+    metadata: { method: result.method, amountCents: result.totalCents },
   });
+  return result;
 }

@@ -54,7 +54,7 @@ money.sale.noClient:
   en: No client
   es: Sin cliente
 money.sale.clientHint:
-  en: Optional. Pick one to apply her discount or points.
+  en: Optional. Pick one to apply their discount or points.
   es: Opcional. Elígelo para aplicar su descuento o sus puntos.
 money.sale.removeClient:
   en: Remove client
@@ -63,7 +63,7 @@ money.sale.clientSearch:
   en: Name, phone or email
   es: Nombre, teléfono o email
 money.sale.items:
-  en: What she takes
+  en: What is sold
   es: Qué se lleva
 money.sale.booked:
   en: Booked
@@ -71,9 +71,6 @@ money.sale.booked:
 money.sale.add:
   en: Add an item
   es: Añadir algo
-money.sale.addExtra:
-  en: Add an extra or a product
-  es: Añadir un extra o un producto
 money.sale.less:
   en: One less
   es: Uno menos
@@ -90,7 +87,7 @@ money.sale.clientDiscount:
   en: Client discount
   es: Descuento de cliente
 money.sale.clientDiscountHint:
-  en: Her membership or client discount, worked out by Nileo.
+  en: Their membership or client discount, worked out by Nileo.
   es: El de su suscripción o de cliente, lo calcula Nileo.
 money.sale.discount:
   en: Discount
@@ -125,9 +122,12 @@ money.sale.empty:
 money.sale.tooMany:
   en: A receipt takes up to 100 lines.
   es: Un ticket admite hasta 100 líneas.
+money.sale.discountPreview:
+  en: "−%{amount}"
+  es: "−%{amount}"
 money.sale.discountInvalid:
-  en: Check the discount amount.
-  es: Revisa el importe del descuento.
+  en: Check the discount.
+  es: Revisa el descuento.
 money.sale.discountTooHigh:
   en: The discount can't be more than the total.
   es: El descuento no puede superar el total.
@@ -224,21 +224,21 @@ money.method.chain:
 money.method.other:
   en: Other method
   es: Otro método
-money.assign.title:
-  en: Assign sale
-  es: Asignar venta
 money.assign.help:
-  en: Credit each line to a professional for commissions and team reports. Amounts and the invoice do not change.
-  es: Atribuye cada línea a una persona del equipo para comisiones e informes del equipo. Los importes y la factura no cambian.
+  en: For commissions and team reports. Amounts and the invoice do not change
+  es: Para comisiones e informes del equipo. Los importes y la factura no cambian
 money.assign.unassigned:
   en: Unassigned
   es: Sin asignar
-money.assign.save:
-  en: Save assignment
-  es: Guardar asignación
-money.assign.saved:
-  en: Sale assigned.
-  es: Venta asignada.
+money.assign.change:
+  en: Change
+  es: Cambiar
+money.assign.close:
+  en: Close
+  es: Cerrar
+money.assign.changeFor:
+  en: "Change the professional of %{name}"
+  es: "Cambiar profesional de %{name}"
 money.email.title:
   en: Email receipt
   es: Enviar por correo
@@ -247,7 +247,7 @@ money.email.address:
   es: Correo electrónico
 money.email.send:
   en: Send receipt
-  es: Enviar recibo
+  es: Enviar ticket
 money.email.sent:
   en: Receipt sent to %{email}.
   es: Recibo enviado a %{email}.
@@ -256,7 +256,7 @@ money.email.invalid:
   es: Escribe un correo electrónico válido.
 money.email.error:
   en: The receipt could not be sent. Check the address and try again in a minute.
-  es: No se pudo enviar el recibo. Revisa la dirección y vuelve a intentarlo en un minuto.
+  es: No se pudo enviar el ticket. Revisa la dirección y vuelve a intentarlo en un minuto.
 money.fees.title:
   en: Cancellation fees
   es: Tasas de cancelación
@@ -288,6 +288,42 @@ money.fees.reasonRequired:
   en: Write why the fee is waived.
   es: Escribe por qué se omite la tasa.
 
+money.revise.open:
+  en: Change receipt
+  es: Modificar ticket
+money.revise.save:
+  en: Update receipt
+  es: Actualizar ticket
+money.revise.cancel:
+  en: Leave as it was
+  es: Dejarlo como estaba
+money.revise.priceOf:
+  en: "Price of %{name}"
+  es: "Precio de %{name}"
+money.revise.priceHelp:
+  en: Changes only this receipt. Enter 0 for a service that was not done.
+  es: Solo cambia este ticket. Pon 0 si un servicio no se ha hecho.
+money.revise.priceInvalid:
+  en: "Check the price of %{name}."
+  es: "Revisa el precio de %{name}."
+money.revise.priceMinimum:
+  en: "%{name} costs at least %{amount}."
+  es: "El precio mínimo de %{name} es %{amount}."
+money.revise.pending:
+  en: Set the final price of the services first; then you can apply a discount.
+  es: Fija antes el precio final de los servicios y después podrás aplicar un descuento.
+money.revise.before:
+  en: "Before: %{amount}"
+  es: "Antes: %{amount}"
+money.tender.split:
+  en: Split
+  es: Dividir
+money.tender.splitAll:
+  en: All
+  es: Todo
+money.tender.splitPart:
+  en: "One of %{count} parts, %{amount}"
+  es: "Una de %{count} partes, %{amount}"
 money.receipt.title:
   en: Receipt
   es: Ticket
@@ -425,6 +461,76 @@ money.tender.code:
 money.tender.cardHint:
   en: Charge it on the card terminal first; this only records it.
   es: Cóbralo antes en el datáfono; aquí solo se registra.
+money.visit.title:
+  en: Visit payment
+  es: Pago de la visita
+money.visit.open:
+  en: Charge the whole visit
+  es: Cobrar toda la visita
+money.visit.appointments:
+  en: Appointments of this visit
+  es: Citas de esta visita
+money.visit.help:
+  en: One payment settles every receipt. Tap an appointment to change its receipt first.
+  es: Un solo pago liquida todos los tickets. Toca una cita para revisar antes su ticket.
+money.visit.settledElsewhere:
+  en: Settled elsewhere
+  es: Cobrada fuera
+money.visit.bankPending:
+  en: Payment pending
+  es: Pago pendiente
+money.visit.notTogether:
+  en: It can't be collected together right now. Check the prices to set and the pending payments on each receipt.
+  es: Ahora no se puede cobrar en conjunto. Comprueba en cada ticket los precios por fijar y los pagos pendientes.
+money.visit.nothingDue:
+  en: Nothing left to collect
+  es: No queda nada por cobrar
+money.visit.collected:
+  en: "Visit collected · %{amount}"
+  es: "Visita cobrada · %{amount}"
+money.visit.retryToKnow:
+  en: The visit has changed. Retry the payment to know whether it was recorded; it won't be charged twice.
+  es: La visita ha cambiado. Reintenta el pago para saber si se registró; no se cobrará dos veces.
+money.terminal.hint:
+  en: "The terminal gets the amount and answers by itself."
+  es: "El terminal recibe el importe y responde solo."
+money.terminal.send:
+  en: "Send %{amount} to the terminal"
+  es: "Enviar %{amount} al terminal"
+money.terminal.manual:
+  en: "Record without sending"
+  es: "Registrar sin enviar"
+money.terminal.waiting:
+  en: "Charging %{amount} on the terminal"
+  es: "Cobrando %{amount} en el terminal"
+money.terminal.waitingHelp:
+  en: "The payment is recorded here when the terminal confirms it."
+  es: "El pago se registra aquí cuando el terminal lo confirma."
+money.terminal.declined:
+  en: "The terminal declined the payment"
+  es: "El terminal ha rechazado el pago"
+money.terminal.expired:
+  en: "The terminal did not answer in five minutes. Check on it whether the payment went through before trying again."
+  es: "El terminal no ha respondido en cinco minutos. Comprueba en él si se ha cobrado antes de repetir."
+money.terminal.failed:
+  en: "The terminal could not be reached. Check on it whether the payment went through before trying again."
+  es: "No se ha podido contactar con el terminal. Comprueba en él si se ha cobrado antes de repetir."
+money.terminal.cancelled:
+  en: "Sending to the terminal was cancelled"
+  es: "Envío al terminal cancelado"
+money.terminal.unrecorded:
+  en: "The terminal charged %{amount}, but it is not on the receipt"
+  es: "El terminal ha cobrado %{amount}, pero no consta en el ticket"
+money.terminal.mismatch:
+  en: "The terminal charged an amount other than %{amount}. Check it and record it by hand"
+  es: "El terminal ha cobrado un importe distinto de %{amount}. Revísalo y regístralo a mano"
+money.terminal.record:
+  en: "Record on the receipt"
+  es: "Registrar en el ticket"
+money.terminal.resolve:
+  en: "Already sorted out"
+  es: "Ya está resuelto"
+
 money.tender.amountInvalid:
   en: Write an amount above zero.
   es: Escribe un importe mayor que cero.
@@ -572,9 +678,69 @@ money.refund.confirm:
 money.refund.requestedNotice:
   en: The refund is ready to send to the bank.
   es: La devolución está lista para enviarla al banco.
-money.refund.passOnWeb:
-  en: Pass refunds are done on the web, which works out the visits used.
-  es: Las devoluciones de bonos se hacen en la web, que calcula las sesiones usadas.
+money.refund.units:
+  en: Unused visits to return
+  es: Visitas sin usar que devolver
+money.refund.unitsHint:
+  en: Purchases are refunded by whole unused visits, at their original value
+  es: Las compras se devuelven por visitas completas sin usar, a su valor original
+money.refund.feeHint:
+  en: Returning a membership fee ends that period's future discounts.
+  es: Devolver una cuota de acceso termina los descuentos futuros del periodo.
+money.refund.quoteWait:
+  en: Enter the visits to return and wait for the amount.
+  es: Escribe las visitas que se devuelven y espera a que aparezca el importe.
+money.invoice.help:
+  en: With the tax details of whoever receives it. It replaces the simplified invoice, if there is one.
+  es: Con los datos fiscales de quien la recibe. Si ya hay una factura simplificada, la sustituye.
+money.invoice.name:
+  en: Name or company
+  es: Nombre o razón social
+money.invoice.taxId:
+  en: Tax ID (NIF, NIE or CIF)
+  es: NIF, NIE o CIF
+money.invoice.address:
+  en: Address
+  es: Domicilio
+money.invoice.issue:
+  en: Issue full invoice
+  es: Emitir factura completa
+money.invoice.incomplete:
+  en: Enter the name and the address.
+  es: Escribe el nombre y el domicilio.
+money.invoice.taxIdInvalid:
+  en: Check the tax ID, its control character does not match.
+  es: Revisa el NIF, el carácter de control no coincide.
+money.stockReturn.action:
+  en: Return product to stock
+  es: Devolver producto al inventario
+money.stockReturn.help:
+  en: Only for products physically brought back. The money is refunded apart.
+  es: Solo para productos devueltos físicamente. El dinero se devuelve aparte.
+money.stockReturn.quantity:
+  en: Units
+  es: Unidades
+money.stockReturn.quantityInvalid:
+  en: Enter between one and the units sold.
+  es: Escribe entre una y las unidades vendidas.
+money.stockReturn.save:
+  en: Return to stock
+  es: Devolver al inventario
+money.stockReturn.done:
+  en: Product returned to stock
+  es: Producto devuelto al inventario
+money.web.pay:
+  en: Charge online
+  es: Cobrar online
+money.web.payHint:
+  en: Opens the receipt in the browser to pay by card or Bizum on the bank's page. You can print it there too
+  es: Abre el ticket en el navegador para pagar con tarjeta o Bizum en la página del banco. Allí también se imprime
+money.web.print:
+  en: Print from the browser
+  es: Imprimir desde el navegador
+money.web.printHint:
+  en: Opens the receipt on the web, with your account
+  es: Abre el ticket en la web, con tu cuenta
 money.refund.done:
   en: Refunded
   es: Devuelto
@@ -795,6 +961,9 @@ money.errors.registerAlreadyOpen:
 money.errors.notEnoughCash:
   en: There isn't that much cash in the register.
   es: No hay tanto efectivo en la caja.
+money.errors.terminalBusy:
+  en: Wait for the terminal or cancel the amount sent.
+  es: Espera al terminal o cancela el importe enviado.
 money.errors.balanceChanged:
   en: What's due changed meanwhile. Check the receipt again.
   es: Lo pendiente ha cambiado mientras tanto. Revisa el ticket.

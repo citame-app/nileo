@@ -239,6 +239,13 @@ export const ArrowUpDownIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const TicketIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6Z" />
+    <path d="M14 5v3M14 11v2M14 16v3" />
+  </Icon>
+);
+
 export const CreditCardIcon = (p: IconProps) => (
   <Icon {...p}>
     <rect x="3" y="5" width="18" height="14" rx="3" />

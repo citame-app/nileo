@@ -62,6 +62,8 @@ export interface SetupOptions {
       | "calendarFetch"
       | "calendarLookup"
       | "chainFetch"
+      | "hookFetch"
+      | "hookLookup"
       | "chainLookup"
       | "emailFetch"
       | "smsFetch"

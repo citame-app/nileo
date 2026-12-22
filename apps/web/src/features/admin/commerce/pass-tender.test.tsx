@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { useQuery } from "@tanstack/react-query";
 import { renderApp } from "../../../../test/render";
-import { PassPurchaseRefund, PassTender } from "./pass-tender";
+import { eligiblePassesQuery, PassPurchaseRefund, PassTender } from "./pass-tender";
 
 const realFetch = globalThis.fetch;
 const id = "0198f5a0-7b1c-7000-8000-000000000100";
@@ -87,8 +88,14 @@ beforeEach(() => {
 afterEach(() => {
   globalThis.fetch = realFetch;
 });
+function Tender() {
+  const passes = useQuery(eligiblePassesQuery(id, "client"));
+  return passes.data ? (
+    <PassTender checkoutId={id} mode="client" passes={passes.data.eligible} />
+  ) : null;
+}
 test("a prepaid tender submits the selected service and immutable server amount", async () => {
-  renderApp(<PassTender checkoutId={id} mode="client" />);
+  renderApp(<Tender />);
   await screen.findByRole("button", { name: "Use prepaid visit" });
   fireEvent.click(screen.getByRole("button", { name: "Use prepaid visit" }));
   await waitFor(() =>

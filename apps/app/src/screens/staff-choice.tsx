@@ -8,16 +8,14 @@ import { Chip } from "./booking/parts";
 
 export type StaffOption = { id: string; displayName: string };
 
-/** The active members of the team while `enabled`, or null when the account cannot list them. */
-export function activeStaff(enabled: () => boolean = () => true) {
+/** The whole team while `enabled`, people who left included, or null without access to it. */
+export function team(enabled: () => boolean = () => true) {
   return resource(
     () => (enabled() ? true : null),
-    async (): Promise<StaffOption[] | null> => {
+    async (): Promise<(StaffOption & { active: boolean })[] | null> => {
       try {
         const { staff } = await requireApi().admin.staff.list();
-        return staff
-          .filter((member) => member.active)
-          .map((member) => ({ id: member.id, displayName: member.displayName }));
+        return staff.map(({ id, displayName, active }) => ({ id, displayName, active }));
       } catch {
         return null;
       }
@@ -25,12 +23,18 @@ export function activeStaff(enabled: () => boolean = () => true) {
   );
 }
 
+/** The active members of the team while `enabled`, or null when the account cannot list them. */
+export function activeStaff(enabled: () => boolean = () => true) {
+  const members = team(enabled);
+  return (): StaffOption[] | null | undefined => members()?.filter((member) => member.active);
+}
+
 export function StaffChoice(props: {
   label: string;
   staff: readonly StaffOption[];
   value: string | null;
-  /** The first chip, chosen when `value` is null ("Nadie", "La de la venta"). */
-  noneLabel: string;
+  /** The first chip, chosen when `value` is null ("Nadie", "La de la venta"); left out, no chip. */
+  noneLabel?: string;
   onChange: (id: string | null) => void;
   disabled?: boolean;
   testID?: string;
@@ -47,14 +51,16 @@ export function StaffChoice(props: {
         contentClass="flex-row gap-2"
         keyboardShouldPersistTaps="handled"
       >
-        <Chip
-          testID={`${prefix()}-none`}
-          selected={props.value === null}
-          disabled={props.disabled}
-          onPress={() => props.onChange(null)}
-        >
-          <Text class={text(props.value === null)}>{props.noneLabel}</Text>
-        </Chip>
+        <If when={props.noneLabel}>
+          <Chip
+            testID={`${prefix()}-none`}
+            selected={props.value === null}
+            disabled={props.disabled}
+            onPress={() => props.onChange(null)}
+          >
+            <Text class={text(props.value === null)}>{props.noneLabel}</Text>
+          </Chip>
+        </If>
         <Each of={props.staff}>
           {(member) => (
             <Chip

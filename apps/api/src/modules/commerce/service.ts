@@ -9,6 +9,7 @@ import {
   permissionsFor,
   type RefundRequest,
   type ReviseCheckout,
+  type VisitPaymentInput,
   type StartPaymentInput,
 } from "@sob/contracts";
 import {
@@ -268,6 +269,7 @@ async function snapshot(
       unitAmountCents: line.unitAmountCents,
       pricePending: line.pricePending,
       minimumUnitAmountCents: line.minimumUnitAmountCents,
+      adjustedFromCents: line.adjustedFromCents,
       taxBasisPoints: line.taxBasisPoints,
       passPeriodId: line.passPeriodId,
       discountCents: line.discountCents,
@@ -466,9 +468,9 @@ async function voidCheckoutInTransaction(tx: Tx, id: string, principal: Principa
   return snapshot(tx, updated);
 }
 /**
- * Changes what an unpaid appointment receipt charges: extra lines, discount and tip. The receipt
- * is replaced in one transaction, so stock reservations and taxes come from the same code as a
- * new one. Prices already agreed for the booked services are kept.
+ * Changes what an unpaid appointment receipt charges: prices of the booked services, extra lines,
+ * discount and tip. The receipt is replaced in one transaction, so stock reservations and taxes
+ * come from the same code as a new one. Prices already agreed and who did each service are kept.
  */
 export async function reviseCheckout(
   db: Database,
@@ -485,9 +487,11 @@ export async function reviseCheckout(
     if (row.status !== "void" && (view.externalBalance || view.reward))
       throw new DomainError("invalid_state", "This receipt cannot be revised");
     if (row.status !== "void") await voidCheckoutInTransaction(tx, id, principal);
-    const agreed = view.lines.filter(
-      (line) => line.kind === "service" && !line.extra && !line.pricePending,
-    );
+    const booked = view.lines.filter((line) => line.kind === "service" && !line.extra);
+    const changes = new Map(input.booked?.map((line) => [line.id, line.unitAmountCents]));
+    for (const id of changes.keys())
+      if (!booked.some((line) => line.id === id))
+        throw new DomainError("validation_error", "Only booked services can change their price");
     const revised = await createCheckoutInTransaction(
       tx,
       { ...input, appointmentId: row.appointmentId, currency: "EUR" },
@@ -495,12 +499,36 @@ export async function reviseCheckout(
       {
         // A repeated request finds its receipt by key; a stale one must not replace a newer one.
         replayOnly: row.status === "void",
-        agreedPrices: agreed.map((line) => ({
-          serviceId: line.serviceId ?? "",
-          unitAmountCents: line.unitAmountCents,
+        agreedLines: booked.map((line) => ({
+          serviceId: line.serviceId ?? null,
+          staffId: line.staffId ?? null,
+          changedCents: changes.get(line.id),
+          agreedCents: line.pricePending ? undefined : line.unitAmountCents,
+          adjusted: typeof line.adjustedFromCents === "number",
         })),
       },
     );
+    if (row.status !== "void" && changes.size)
+      await recordAudit(tx, {
+        actorUserId: principal.userId,
+        action: "commerce.booked_prices_changed",
+        entity: "checkout",
+        entityId: revised.id,
+        metadata: {
+          replaces: id,
+          lines: booked.flatMap((line) =>
+            changes.has(line.id)
+              ? [
+                  {
+                    description: line.description,
+                    fromCents: line.unitAmountCents,
+                    toCents: changes.get(line.id),
+                  },
+                ]
+              : [],
+          ),
+        },
+      });
     if (input.discountCents > 0 && revised.lines.some((line) => line.pricePending))
       throw new DomainError(
         "validation_error",
@@ -587,8 +615,14 @@ export async function createCheckoutInTransaction(
     giftPurchase?: { priceCents: number };
     now?: Date;
     replayOnly?: boolean;
-    /** Final prices of booked services with an open price, from the receipt being replaced. */
-    agreedPrices?: { serviceId: string; unitAmountCents: number }[];
+    /** What the receipt being replaced already says about each booked service. */
+    agreedLines?: {
+      serviceId: string | null;
+      staffId: string | null;
+      changedCents?: number;
+      agreedCents?: number;
+      adjusted: boolean;
+    }[];
   } = {},
 ) {
   const giftPurchase =
@@ -683,6 +717,7 @@ export async function createCheckoutInTransaction(
     minimumUnitAmountCents?: number;
     taxBasisPoints: number;
     extra?: boolean;
+    adjustedFromCents?: number | null;
     discountCents?: number;
     taxCents?: number;
   }[] = [];
@@ -755,22 +790,31 @@ export async function createCheckoutInTransaction(
         tx,
         booked.map((s) => s.serviceId),
       );
-      const agreed = [...(options.agreedPrices ?? [])];
-      const agreedPrice = (serviceId: string | null) => {
-        const index = agreed.findIndex((price) => price.serviceId === serviceId);
-        return index < 0 ? undefined : agreed.splice(index, 1)[0]?.unitAmountCents;
+      const agreed = [...(options.agreedLines ?? [])];
+      const agreedLine = (serviceId: string | null) => {
+        const index = agreed.findIndex((line) => line.serviceId === serviceId);
+        return index < 0 ? undefined : agreed.splice(index, 1)[0];
       };
       lines.push(
         ...booked.map((s) => {
           const open = s.reviewedPriceCents === null && needsFinalPrice(s.priceType);
-          const final = open ? agreedPrice(s.serviceId) : undefined;
+          const line = agreedLine(s.serviceId);
+          const price = s.reviewedPriceCents ?? s.priceCents;
+          const final =
+            line?.changedCents ?? (open || line?.adjusted ? line?.agreedCents : undefined);
+          if (final !== undefined && s.priceType === "from" && final < s.priceCents)
+            throw new DomainError(
+              "validation_error",
+              "The final price cannot be below the advertised minimum",
+            );
           return {
             kind: "service",
-            staffId: booking.staffId,
+            staffId: line?.staffId ?? booking.staffId,
             serviceId: s.serviceId,
             description: s.name,
             quantity: 1,
-            unitAmountCents: final ?? s.reviewedPriceCents ?? s.priceCents,
+            unitAmountCents: final ?? price,
+            adjustedFromCents: !open && final !== undefined && final !== price ? price : null,
             pricePending: open && final === undefined,
             minimumUnitAmountCents: s.priceType === "from" ? s.priceCents : 0,
             taxBasisPoints: rates.of(s.serviceId),
@@ -959,14 +1003,20 @@ export async function createCheckoutInTransaction(
   });
   return snapshot(tx, row, options.now);
 }
+/** Terminal charges of a receipt, alone or as part of a visit. */
+export const chargesReceipt = (checkoutId: string) =>
+  or(
+    eq(terminalCharge.checkoutId, checkoutId),
+    sql`${checkoutId}::uuid = any(${terminalCharge.visitCheckoutIds})`,
+  );
 /** The amount is already on a terminal: nothing else may touch the receipt until it answers. */
-async function assertNoTerminalCharge(tx: Tx, checkoutId: string) {
+export async function assertNoTerminalCharge(tx: Tx, checkoutId: string) {
   const [waiting] = await tx
     .select({ id: terminalCharge.id })
     .from(terminalCharge)
     .where(
       and(
-        eq(terminalCharge.checkoutId, checkoutId),
+        chargesReceipt(checkoutId),
         eq(terminalCharge.status, "waiting"),
         sql`${terminalCharge.expiresAt} > now()`,
       ),
@@ -1053,7 +1103,7 @@ export async function startPayment(
 
 export async function lockVisitPaymentPrerequisites(
   tx: Tx,
-  method: "cash" | "external_card",
+  method: VisitPaymentInput["method"],
   receiptIds: string[],
 ) {
   // Match a single cash payment: register before fulfillment. Lock the grouped stock

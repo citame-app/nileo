@@ -95,9 +95,12 @@ would ripple through availability, reports, commissions, sync and the desktop's
 
 ## Phase 2: money
 
-- [ ] Checkout and point of sale, payments, refunds, unpaid receipts.
-- [ ] Cash register sessions.
-- [ ] Gift cards, passes and memberships, rewards and stamp cards, benefit plans.
+- [x] Checkout and point of sale, payments, refunds, unpaid receipts, one payment for a whole
+      visit, card terminals and payment notifications. Paying online by card or Bizum and printing
+      continue in the browser; bank reconciliation and gift cards of another centre of the chain
+      stay on the web.
+- [x] Cash register sessions.
+- [x] Gift cards, passes and memberships, rewards and stamp cards.
 
 ## Phase 3: running the centre (owner and managers)
 

@@ -1,9 +1,11 @@
 //! Counter setup, cancellation fees, receipt email and sale attribution. Online only: the server
 //! owns the drawer, the fee and the delivery, so none of these are queued.
 use super::*;
+use crate::billing::CheckoutRevision;
 use crate::billing::counter::{
     CancellationFee, CancellationFeeList, CounterKind, CounterMethod, CounterSetup,
-    LineAttribution, counter_method_name, receipt_email, waiver_reason,
+    LineAttribution, TerminalAction, TerminalCharge, counter_method_name, receipt_email,
+    waiver_reason,
 };
 
 const COUNTER_METHODS: &str = "/admin/commerce/counter-methods";
@@ -78,6 +80,127 @@ impl HttpTransport {
             self.get(&self.agent, "/admin/commerce/capabilities", None)?,
             false,
         )
+    }
+
+    /// Sends an amount to the device of a counter method. `key` makes a retry safe.
+    pub fn charge_terminal(
+        &self,
+        checkout: &AppointmentCheckout,
+        method: uuid::Uuid,
+        amount_cents: u32,
+        key: uuid::Uuid,
+    ) -> Result<TerminalCharge, TransportError> {
+        if amount_cents == 0 || amount_cents > checkout.collectible_cents() {
+            return Err(TransportError::BadRequest(
+                "Payment exceeds the balance or another payment is unresolved".into(),
+            ));
+        }
+        let id = parse_id(&checkout.id)?;
+        let charge: TerminalCharge = self.post_json(
+            &format!("/admin/commerce/checkouts/{id}/terminal-charges"),
+            &serde_json::json!({
+                "counterMethodId": method,
+                "amountCents": amount_cents,
+                "idempotencyKey": key,
+            }),
+        )?;
+        if charge.checkout_id != id || charge.amount_cents != amount_cents {
+            return Err(TransportError::Server(
+                "Unexpected terminal acknowledgement".into(),
+            ));
+        }
+        Ok(charge)
+    }
+
+    /// Sends the reviewed balance of a whole visit to one device. `key` makes a retry safe.
+    pub fn charge_visit_terminal(
+        &self,
+        appointment_id: &str,
+        method: uuid::Uuid,
+        review_token: &str,
+        key: uuid::Uuid,
+    ) -> Result<TerminalCharge, TransportError> {
+        let anchor = parse_id(appointment_id)?;
+        let charge: TerminalCharge = self.post_json(
+            &format!("/admin/commerce/visits/{anchor}/terminal-charges"),
+            &serde_json::json!({
+                "counterMethodId": method,
+                "reviewToken": review_token,
+                "idempotencyKey": key,
+            }),
+        )?;
+        if charge.visit_appointment_id.is_none() {
+            return Err(TransportError::Server(
+                "Unexpected terminal acknowledgement".into(),
+            ));
+        }
+        Ok(charge)
+    }
+
+    /// Changes booked prices, extras, discount and tip of an unpaid appointment receipt. The
+    /// server replaces it, so the answer is another receipt for the same appointment.
+    pub fn revise_checkout(
+        &self,
+        checkout: &AppointmentCheckout,
+        revision: &CheckoutRevision,
+    ) -> Result<AppointmentCheckout, TransportError> {
+        if !checkout.can_revise() {
+            return Err(TransportError::BadRequest(
+                "This receipt cannot be revised".into(),
+            ));
+        }
+        let id = parse_id(&checkout.id)?;
+        let appointment = checkout
+            .appointment_id
+            .as_deref()
+            .map(parse_id)
+            .transpose()?;
+        let revised =
+            self.post_json(&format!("/admin/commerce/checkouts/{id}/revise"), revision)?;
+        validate_checkout(revised, appointment, None)
+    }
+
+    /// The last amount sent to a device for this receipt.
+    pub fn terminal_charge(
+        &self,
+        id: uuid::Uuid,
+    ) -> Result<Option<TerminalCharge>, TransportError> {
+        #[derive(serde::Deserialize)]
+        struct Current {
+            charge: Option<TerminalCharge>,
+        }
+        let path = format!("/admin/commerce/checkouts/{id}/terminal-charges/current");
+        let current: Current = read_response(self.get(&self.agent, &path, None)?, false)?;
+        if current
+            .charge
+            .as_ref()
+            .is_some_and(|charge| charge.checkout_id != id && charge.visit_appointment_id.is_none())
+        {
+            return Err(TransportError::Server("Unexpected terminal charge".into()));
+        }
+        Ok(current.charge)
+    }
+
+    pub fn settle_terminal_charge(
+        &self,
+        charge: &TerminalCharge,
+        action: TerminalAction,
+    ) -> Result<TerminalCharge, TransportError> {
+        let action = match action {
+            TerminalAction::Cancel => "cancel",
+            TerminalAction::Record => "record",
+            TerminalAction::Resolve => "resolve",
+        };
+        let settled: TerminalCharge = self.post_json(
+            &format!("/admin/commerce/terminal-charges/{}/{action}", charge.id),
+            &serde_json::json!({}),
+        )?;
+        if settled.id != charge.id {
+            return Err(TransportError::Server(
+                "Unexpected terminal acknowledgement".into(),
+            ));
+        }
+        Ok(settled)
     }
 
     /// Pending fees, or every fee of one appointment so its details can show the outcome.

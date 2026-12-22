@@ -1,32 +1,25 @@
-import type { Checkout, ClientImportPreview, CounterPaymentMethod } from "@sob/contracts";
+import type { ClientImportPreview, CounterPaymentMethod } from "@sob/contracts";
 import { describe, expect, test } from "nsh/test";
 import { bookingFilterCount, cleanBookingFilter } from "./screens/clients/BookingFilter";
 import { inviteConsentChannels } from "./screens/clients/ClientForm";
 import { inviteOutcome, messageDraft } from "./screens/clients/Clients";
 import { initialSelection } from "./screens/clients/ContactsImport";
-import { assignableLines, reassignedLines } from "./screens/money/Receipt";
+import { isCredited } from "./screens/money/Receipt";
+import { typedDiscount } from "./screens/money/SaleDraft";
 import { renamedTo } from "./screens/settings/Counter";
 
-const receipt = {
-  staffId: "s1",
-  lines: [
-    { id: "a", kind: "service", staffId: null },
-    { id: "b", kind: "product", staffId: "s2" },
-    { id: "c", kind: "gift_card", staffId: null },
-    { id: "d", kind: "custom", staffId: null },
-  ],
-} as unknown as Checkout;
+test("services, products and free lines are credited to a professional, gift cards are not", () => {
+  const kinds = ["service", "product", "gift_card", "custom"] as const;
+  expect(kinds.filter((kind) => isCredited({ kind }))).toEqual(["service", "product", "custom"]);
+});
 
-describe("Asignar venta", () => {
-  test("only services, products and free lines can be credited", () => {
-    expect(assignableLines(receipt).map((line) => line.id)).toEqual(["a", "b", "d"]);
-  });
-
-  test("sends only the lines whose professional changes", () => {
-    expect(reassignedLines(receipt, { a: "s1", b: "s3", c: "s3", d: "" })).toEqual([
-      { id: "b", staffId: "s3" },
-    ]);
-  });
+test("a discount is an amount or a percentage of what is charged", () => {
+  expect(typedDiscount("", "percent", 3333)).toBe(0);
+  expect(typedDiscount("5", "fixed", 3333)).toBe(500);
+  expect(typedDiscount("12,5 %", "percent", 3333)).toBe(417);
+  expect(typedDiscount("100", "percent", 3333)).toBe(3333);
+  expect(typedDiscount("101", "percent", 3333)).toBeNull();
+  expect(typedDiscount("diez", "percent", 3333)).toBeNull();
 });
 
 describe("counter methods", () => {

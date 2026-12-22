@@ -167,6 +167,8 @@ export const checkoutLine = pgTable(
     taxBasisPoints: integer().notNull().default(0),
     /** Added at the counter to an appointment's booked services. */
     extra: boolean().notNull().default(false),
+    /** Price of a booked service before it was changed at the counter. */
+    adjustedFromCents: integer(),
     createdAt: createdAt(),
   },
   (t) => [
@@ -225,6 +227,7 @@ export const visitPayment = pgTable(
     groupId: uuid().notNull(),
     groupSource: text().notNull(),
     method: paymentMethod().notNull(),
+    counterMethodId: uuid().references(() => counterPaymentMethod.id),
     idempotencyKey: text().notNull(),
     requestHash: text().notNull(),
     createdAt: createdAt(),
@@ -232,7 +235,10 @@ export const visitPayment = pgTable(
   (t) => [
     unique("visit_payment_actor_idempotency_unique").on(t.actorUserId, t.idempotencyKey),
     check("visit_payment_group_source_valid", sql`${t.groupSource} in ('itinerary', 'import')`),
-    check("visit_payment_manual_tender", sql`${t.method} in ('cash', 'external_card')`),
+    check(
+      "visit_payment_manual_tender",
+      sql`${t.method} in ('cash', 'external_card', 'external_other')`,
+    ),
   ],
 );
 export const checkoutPayment = pgTable(

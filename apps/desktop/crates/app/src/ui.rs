@@ -74,6 +74,12 @@ icons! {
     User => "user",
     Settings => "settings",
     Check => "check",
+    Banknote => "banknote",
+    CardTerminal => "card-terminal",
+    CreditCard => "credit-card",
+    Gift => "gift",
+    Bank => "landmark",
+    Mobile => "smartphone",
 }
 
 /// Serves the bundled icons to GPUI's `svg()` element.

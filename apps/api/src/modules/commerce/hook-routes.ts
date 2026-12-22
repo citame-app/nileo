@@ -2,6 +2,7 @@ import {
   createPaymentHookSchema,
   idSchema,
   startTerminalChargeSchema,
+  startVisitTerminalChargeSchema,
   updatePaymentHookSchema,
   updateTerminalConnectionSchema,
 } from "@sob/contracts";
@@ -25,6 +26,7 @@ import {
   getTerminal,
   settleUnrecorded,
   startTerminalCharge,
+  startVisitTerminalCharge,
   testTerminal,
 } from "./terminal";
 
@@ -61,6 +63,18 @@ export function paymentHookRoutes(deps: AppDeps) {
           deps,
           id(c.req.param("id")),
           parseOrThrow(startTerminalChargeSchema, await readJson(c)),
+          c.get("principal"),
+        ),
+        201,
+        PRIVATE,
+      ),
+    )
+    .post("/visits/:id/terminal-charges", async (c) =>
+      c.json(
+        await startVisitTerminalCharge(
+          deps,
+          id(c.req.param("id")),
+          parseOrThrow(startVisitTerminalChargeSchema, await readJson(c)),
           c.get("principal"),
         ),
         201,

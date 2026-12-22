@@ -9,6 +9,7 @@ mod business_profile;
 mod counter_methods;
 mod fiscal;
 mod numbering;
+mod payment_connections;
 mod profile_media;
 use business_profile::BusinessEditor;
 
@@ -245,7 +246,7 @@ impl Root {
             desk.media.reset_request();
             desk.numbering.reset_request();
             desk.fiscal.reset_request();
-            desk.counter.busy = false;
+            desk.counter.reset_request();
             desk.review_after_restore = true;
             desk.message = Some(Key::SalonRestoreReview);
         }
@@ -451,7 +452,7 @@ impl Root {
             || desk.media.busy()
             || desk.numbering.busy
             || desk.fiscal.busy
-            || desk.counter.busy
+            || desk.counter.is_busy()
         {
             return;
         }

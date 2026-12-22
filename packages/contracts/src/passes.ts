@@ -223,6 +223,7 @@ export const passEligibilitySchema = z.object({
     }),
   ),
 });
+export type PassEligibility = z.infer<typeof passEligibilitySchema>;
 export type CreateBenefitPlanInput = z.infer<typeof createBenefitPlanSchema>;
 export type UpdateBenefitPlanInput = z.infer<typeof updateBenefitPlanSchema>;
 export type BenefitPlanTerms = z.infer<typeof benefitPlanTermsSchema>;

@@ -22,7 +22,7 @@ booking.noClients:
   en: Nobody matches
   es: No hay nadie con ese nombre
 booking.noClientsHint:
-  en: Check the spelling, or add her as a new client.
+  en: Check the spelling, or add a new client.
   es: Revisa cómo se escribe o añade una ficha nueva.
 booking.clientName:
   en: Name and surname

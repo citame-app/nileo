@@ -23,7 +23,7 @@ for (const scheme of ["light", "dark"] as const) {
       );
       const purchase = detail.getByRole("region", { name: "Receipt", exact: true });
       await purchase
-        .getByRole("radio", { name: "Card — already collected externally", exact: true })
+        .getByRole("radio", { name: "Card (terminal)", exact: true })
         .check({ force: true });
       await purchase.getByRole("button", { name: /^Charge / }).click();
       await expect(detail.getByText("Active", { exact: true })).toBeVisible();

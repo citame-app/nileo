@@ -144,7 +144,7 @@ clients.form.email:
   en: Email
   es: Email
 clients.form.emailLocked:
-  en: The client manages this email from her account.
+  en: The client manages this email from their account.
   es: Este email se gestiona desde la cuenta de cliente.
 clients.form.notes:
   en: Notes

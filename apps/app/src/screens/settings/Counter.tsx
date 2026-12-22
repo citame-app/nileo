@@ -3,7 +3,8 @@
  * (salon settings, saved against the reviewed revision), and the payment methods the till offers:
  * the built-in cash and card renamed or turned off, and the salon's own (a transfer, Bizum at the
  * counter…) of kind cash, card or other. Cash drawers: how many may be open at once and whether
- * each professional opens and counts their own.
+ * each professional opens and counts their own. A method can be connected to the device that
+ * charges it, and other systems can be told about every payment.
  */
 import {
   type CounterMethodKind,
@@ -16,6 +17,7 @@ import { Haptics } from "nsh/mobile";
 import { failureKind, requireApi } from "../../data/api";
 import { ActionButton, Card, Divider, failureText, SectionTitle, Segmented } from "../../ui/kit";
 import { Toggle } from "../../ui/Toggle";
+import { PaymentHooks, TerminalConnection } from "./PaymentConnections";
 import { Banner, Body, Field, Loaded, type Message, SaveBar, SettingsPage } from "./parts";
 import { loadSalonSettings, saveSalonSettings } from "./salon";
 
@@ -209,7 +211,7 @@ export function Counter() {
               {(list) => (
                 <View class="gap-4">
                   <Card>
-                    <Each of={list()}>
+                    <Each of={list()} key={(method) => method.id}>
                       {(method, index) => (
                         <View>
                           <If when={index() > 0}>
@@ -224,6 +226,7 @@ export function Counter() {
                 </View>
               )}
             </Loaded>
+            <PaymentHooks />
           </Body>
         )}
       </Loaded>
@@ -248,7 +251,8 @@ function MethodRow(props: { method: CounterPaymentMethod; onChanged: () => void 
     busy.set(true);
     message.set(null);
     try {
-      await requireApi().commerce.updateCounterMethod(props.method.id, changes);
+      const saved = await requireApi().commerce.updateCounterMethod(props.method.id, changes);
+      if (changes.name !== undefined) typed.set(counterMethodName(saved));
       Haptics.notification("success");
       props.onChanged();
     } catch (error) {
@@ -290,6 +294,9 @@ function MethodRow(props: { method: CounterPaymentMethod; onChanged: () => void 
           />
         </If>
         <If when={message()}>{(m) => <Banner message={m()} />}</If>
+        <If when={props.method.enabled}>
+          <TerminalConnection method={props.method} onChanged={props.onChanged} />
+        </If>
       </View>
     </View>
   );
@@ -334,10 +341,11 @@ function NewMethod(props: { onCreated: () => void }) {
       />
       <Text class="text-sm font-medium text-foreground">{t("settings.counter.kind")}</Text>
       <Segmented<CounterMethodKind>
-        options={KINDS.map((value) => ({ value, label: t(`settings.counter.kind.${value}`) }))}
+        options={KINDS.map((value) => ({ value, label: t(`settings.counter.short.${value}`) }))}
         value={kind()}
         onChange={(value) => kind.set(value)}
       />
+      <Text class="text-sm text-muted-foreground">{t(`settings.counter.kind.${kind()}`)}</Text>
       <If when={message()}>{(m) => <Banner message={m()} />}</If>
       <ActionButton
         testID="counter-new-add"

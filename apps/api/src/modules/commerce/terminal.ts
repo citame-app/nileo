@@ -1,14 +1,16 @@
 import {
   COUNTER_KIND_METHOD,
   type StartTerminalCharge,
+  type StartVisitTerminalCharge,
   type TerminalCharge,
   type TerminalConnection,
   type TerminalOutcome,
   terminalOutcomeSchema,
   type UpdateTerminalConnection,
+  type VisitPaymentInput,
 } from "@sob/contracts";
-import { counterPaymentMethod, terminalCharge } from "@sob/db";
-import { and, desc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
+import { checkout, checkoutPayment, counterPaymentMethod, terminalCharge } from "@sob/db";
+import { and, asc, desc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { requirePermission } from "../../auth/policy";
 import { loadPrincipal, type Principal } from "../../auth/principal";
@@ -26,12 +28,15 @@ import {
   verifyHook,
 } from "./hook-request";
 import {
+  assertNoTerminalCharge,
+  chargesReceipt,
   idemHash,
   lockReceipt,
   requireOperator,
   saleRow,
   startPaymentInTransaction,
 } from "./service";
+import { collectVisitPaymentInTransaction, reviewedVisitBalance } from "./visit-checkouts";
 
 type Row = typeof terminalCharge.$inferSelect;
 /** How long the client has to pay; the same as the longest a device may keep the request open. */
@@ -51,6 +56,7 @@ const view = (row: Row): TerminalCharge => ({
   reference: row.reference,
   message: row.message,
   paymentId: row.paymentId,
+  visitAppointmentId: row.visitAppointmentId,
   createdAt: row.createdAt.toISOString(),
   expiresAt: row.expiresAt.toISOString(),
 });
@@ -148,18 +154,88 @@ const expireStale = (tx: HookDeps["db"] | Tx, checkoutId: string) =>
     .set({ status: "expired" })
     .where(
       and(
-        eq(terminalCharge.checkoutId, checkoutId),
+        chargesReceipt(checkoutId),
         eq(terminalCharge.status, "waiting"),
         lte(terminalCharge.expiresAt, sql`now()`),
       ),
     );
 
 class DryRun extends Error {}
+/** Tries a payment and undoes it, so nobody pays for something the receipt would then refuse. */
+async function dryRun(tx: Tx, attempt: (trial: Tx) => Promise<unknown>) {
+  await tx
+    .transaction(async (trial) => {
+      await attempt(trial);
+      throw new DryRun();
+    })
+    .catch((error: unknown) => {
+      if (!(error instanceof DryRun)) throw error;
+    });
+}
+async function connectedMethod(tx: Tx, id: string) {
+  const method = await methodRow(tx, id);
+  if (!method.terminalUrl || !method.terminalSecret)
+    throw new DomainError("invalid_state", "This payment method has no terminal");
+  return method;
+}
+/** The attempt a repeated request already started. */
+async function sameRequest(tx: Tx, checkoutId: string, idempotencyKey: string, hash: string) {
+  const [previous] = await tx
+    .select()
+    .from(terminalCharge)
+    .where(
+      and(
+        eq(terminalCharge.checkoutId, checkoutId),
+        eq(terminalCharge.idempotencyKey, idempotencyKey),
+      ),
+    );
+  if (previous && previous.requestHash !== hash)
+    throw new DomainError(
+      "invalid_state",
+      "Idempotency key already belongs to a different request",
+    );
+  return previous;
+}
+async function insertCharge(
+  tx: Tx,
+  values: Omit<typeof terminalCharge.$inferInsert, "expiresAt" | "createdBy">,
+  principal: Principal,
+) {
+  const [charge] = await tx
+    .insert(terminalCharge)
+    .values({
+      ...values,
+      createdBy: principal.userId,
+      // Wall clock: the wait is real even when a test freezes the business clock.
+      expiresAt: new Date(Date.now() + WAIT_MS),
+    })
+    .returning();
+  if (!charge) throw new Error("Terminal charge insert failed");
+  await recordAudit(tx, {
+    actorUserId: principal.userId,
+    action: "commerce.terminal_charge_started",
+    entity: "terminal_charge",
+    entityId: charge.id,
+    metadata: {
+      checkoutId: charge.checkoutId,
+      amountCents: charge.amountCents,
+      methodId: charge.counterMethodId,
+      ...(charge.visitCheckoutIds && { checkoutIds: charge.visitCheckoutIds }),
+    },
+  });
+  return charge;
+}
+type Started = { charge: Row; method: typeof counterPaymentMethod.$inferSelect | null };
+function sendCharge(deps: HookDeps, { charge, method }: Started) {
+  // The device may keep the request open while the client pays, so nobody waits for it here.
+  if (method)
+    void deliver(deps, charge, method).catch((error) =>
+      rootLogger.error("terminal request failed", { err: error }),
+    );
+  return view(charge);
+}
 
-/**
- * Sends an amount to the terminal of a counter method. The payment is first tried and undone, so
- * the client is never charged for something the receipt would then refuse.
- */
+/** Sends an amount to the terminal of a counter method. */
 export async function startTerminalCharge(
   deps: HookDeps,
   checkoutId: string,
@@ -169,77 +245,101 @@ export async function startTerminalCharge(
   requireOperator(principal);
   const now = nowOf(deps);
   const requestHash = idemHash(input);
-  const started = await deps.db.transaction(async (tx) => {
+  const started = await deps.db.transaction(async (tx): Promise<Started> => {
     const sale = await saleRow(tx, checkoutId, principal, true);
-    const [previous] = await tx
-      .select()
-      .from(terminalCharge)
-      .where(
-        and(
-          eq(terminalCharge.checkoutId, checkoutId),
-          eq(terminalCharge.idempotencyKey, input.idempotencyKey),
-        ),
-      );
-    if (previous) {
-      if (previous.requestHash !== requestHash)
-        throw new DomainError(
-          "invalid_state",
-          "Idempotency key already belongs to a different request",
-        );
-      return { charge: previous, method: null };
-    }
+    const previous = await sameRequest(tx, checkoutId, input.idempotencyKey, requestHash);
+    if (previous) return { charge: previous, method: null };
     await expireStale(tx, checkoutId);
-    const method = await methodRow(tx, input.counterMethodId);
-    if (!method.terminalUrl || !method.terminalSecret)
-      throw new DomainError("invalid_state", "This payment method has no terminal");
-    await tx
-      .transaction(async (trial) => {
-        await startPaymentInTransaction(
-          trial,
-          sale,
-          {
-            method: COUNTER_KIND_METHOD[method.kind],
-            counterMethodId: method.id,
-            amountCents: input.amountCents,
-            idempotencyKey: `terminal-trial-${crypto.randomUUID()}`,
-          },
-          principal,
-          { now },
-        );
-        throw new DryRun();
-      })
-      .catch((error: unknown) => {
-        if (!(error instanceof DryRun)) throw error;
-      });
-    const [charge] = await tx
-      .insert(terminalCharge)
-      .values({
+    const method = await connectedMethod(tx, input.counterMethodId);
+    await dryRun(tx, (trial) =>
+      startPaymentInTransaction(
+        trial,
+        sale,
+        {
+          method: COUNTER_KIND_METHOD[method.kind],
+          counterMethodId: method.id,
+          amountCents: input.amountCents,
+          idempotencyKey: `terminal-trial-${crypto.randomUUID()}`,
+        },
+        principal,
+        { now },
+      ),
+    );
+    const charge = await insertCharge(
+      tx,
+      {
         checkoutId,
         counterMethodId: method.id,
         amountCents: input.amountCents,
         idempotencyKey: input.idempotencyKey,
         requestHash,
-        createdBy: principal.userId,
-        // Wall clock: the wait is real even when a test freezes the business clock.
-        expiresAt: new Date(Date.now() + WAIT_MS),
-      })
-      .returning();
-    if (!charge) throw new Error("Terminal charge insert failed");
-    await recordAudit(tx, {
-      actorUserId: principal.userId,
-      action: "commerce.terminal_charge_started",
-      entity: "terminal_charge",
-      entityId: charge.id,
-      metadata: { checkoutId, amountCents: charge.amountCents, methodId: method.id },
-    });
+      },
+      principal,
+    );
     return { charge, method };
   });
-  // The device may keep the request open while the client pays, so nobody waits for it here.
-  if (started.method)
-    void deliver(deps, started.charge, started.method).catch((error) =>
-      rootLogger.error("terminal request failed", { err: error }),
+  return sendCharge(deps, started);
+}
+
+/** Sends the whole balance of a visit to the terminal; its approval pays every receipt. */
+export async function startVisitTerminalCharge(
+  deps: HookDeps,
+  appointmentId: string,
+  input: StartVisitTerminalCharge,
+  principal: Principal,
+): Promise<TerminalCharge> {
+  requireOperator(principal);
+  const now = nowOf(deps);
+  const context = { now: () => now, generation: deps.config.syncReplicaGeneration };
+  const requestHash = idemHash({ ...input, appointmentId });
+  const started = await deps.db.transaction(async (tx): Promise<Started> => {
+    const { totalCents, allocations } = await reviewedVisitBalance(
+      tx,
+      appointmentId,
+      input.reviewToken,
+      principal,
+      context,
     );
-  return view(started.charge);
+    const checkoutIds = allocations.map(({ receiptId }) => receiptId);
+    const [checkoutId] = checkoutIds;
+    if (!checkoutId) throw new DomainError("invalid_state", "This visit has nothing to collect");
+    const previous = await sameRequest(tx, checkoutId, input.idempotencyKey, requestHash);
+    if (previous) return { charge: previous, method: null };
+    for (const id of checkoutIds) {
+      await expireStale(tx, id);
+      await assertNoTerminalCharge(tx, id);
+    }
+    const method = await connectedMethod(tx, input.counterMethodId);
+    await dryRun(tx, (trial) =>
+      collectVisitPaymentInTransaction(
+        trial,
+        appointmentId,
+        {
+          method: COUNTER_KIND_METHOD[method.kind] as VisitPaymentInput["method"],
+          counterMethodId: method.id,
+          collectedCents: totalCents,
+          idempotencyKey: `terminal-trial-${crypto.randomUUID()}`,
+        },
+        principal,
+        context,
+      ),
+    );
+    const charge = await insertCharge(
+      tx,
+      {
+        checkoutId,
+        counterMethodId: method.id,
+        amountCents: totalCents,
+        visitAppointmentId: appointmentId,
+        visitCheckoutIds: checkoutIds,
+        idempotencyKey: input.idempotencyKey,
+        requestHash,
+      },
+      principal,
+    );
+    return { charge, method };
+  });
+  return sendCharge(deps, started);
 }
 
 const target = (method: typeof counterPaymentMethod.$inferSelect) =>
@@ -268,6 +368,7 @@ async function deliver(
         currency: "EUR",
         checkoutId: charge.checkoutId,
         receiptNumber: receiptNumber(charge.checkoutId),
+        ...(charge.visitCheckoutIds && { checkoutIds: charge.visitCheckoutIds }),
         method: { id: method.id, name: method.name, kind: method.kind },
         expiresAt: charge.expiresAt.toISOString(),
         callbackUrl: `${deps.config.auth.baseURL.replace(/\/$/, "")}/api/payments/terminal/${charge.id}`,
@@ -275,6 +376,8 @@ async function deliver(
     },
     REPLY_TIMEOUT_MS,
   );
+  // It may still be charging: wait for its callback until the charge expires.
+  if (reply.error === "timeout") return;
   if (!reply.ok) {
     await deps.db
       .update(terminalCharge)
@@ -295,12 +398,24 @@ async function deliver(
   await settle(deps, charge.id, outcome);
 }
 
+/** Locks what a charge pays: receipts first, in the order every visit payment uses. */
+async function lockCharged(tx: Tx, charge: Row) {
+  if (charge.visitCheckoutIds)
+    await tx
+      .select({ id: checkout.id })
+      .from(checkout)
+      .where(inArray(checkout.id, charge.visitCheckoutIds))
+      .orderBy(asc(checkout.id))
+      .for("update");
+  return lockReceipt(tx, charge.checkoutId);
+}
+
 /** Applies the device's answer once. A late approval is honoured: the money was collected. */
 async function settle(deps: HookDeps, id: string, outcome: TerminalOutcome) {
   return deps.db.transaction(async (tx) => {
     const [found] = await tx.select().from(terminalCharge).where(eq(terminalCharge.id, id));
     if (!found) throw new DomainError("not_found", "Terminal charge not found");
-    const sale = await lockReceipt(tx, found.checkoutId);
+    const sale = await lockCharged(tx, found);
     const [charge] = await tx
       .select()
       .from(terminalCharge)
@@ -349,6 +464,30 @@ async function record(
       const principal = charge.createdBy ? await loadPrincipal(attempt, charge.createdBy) : null;
       if (!principal) throw new DomainError("forbidden", "Account unavailable");
       const method = await methodRow(attempt, charge.counterMethodId);
+      if (charge.visitAppointmentId) {
+        const { id: visitPaymentId } = await collectVisitPaymentInTransaction(
+          attempt,
+          charge.visitAppointmentId,
+          {
+            method: COUNTER_KIND_METHOD[method.kind] as VisitPaymentInput["method"],
+            counterMethodId: method.id,
+            collectedCents: charge.amountCents,
+            idempotencyKey: `terminal-${charge.id}`,
+          },
+          principal,
+          { now: () => now, generation: "" },
+        );
+        const [paid] = await attempt
+          .select({ id: checkoutPayment.id })
+          .from(checkoutPayment)
+          .where(
+            and(
+              eq(checkoutPayment.visitPaymentId, visitPaymentId),
+              eq(checkoutPayment.checkoutId, charge.checkoutId),
+            ),
+          );
+        return paid?.id ?? null;
+      }
       const { payment } = await startPaymentInTransaction(
         attempt,
         sale,
@@ -391,7 +530,9 @@ export async function receiveTerminalOutcome(
   let json: unknown = null;
   try {
     json = JSON.parse(body);
-  } catch {}
+  } catch {
+    // Rejected below like any other invalid result.
+  }
   const outcome = terminalOutcomeSchema.safeParse(json);
   if (!outcome.success) throw new DomainError("validation_error", "Invalid terminal result");
   if (outcome.data.status !== "pending") await settle(deps, id, outcome.data);
@@ -412,7 +553,7 @@ export async function currentTerminalCharge(
       .from(terminalCharge)
       .where(
         and(
-          eq(terminalCharge.checkoutId, checkoutId),
+          chargesReceipt(checkoutId),
           or(
             inArray(terminalCharge.status, ["waiting", "unrecorded"]),
             gt(terminalCharge.createdAt, new Date(Date.now() - RECENT_MS)),
@@ -432,13 +573,14 @@ export async function currentTerminalCharge(
 async function lockedCharge(tx: Tx, id: string, principal: Principal) {
   const [found] = await tx.select().from(terminalCharge).where(eq(terminalCharge.id, id));
   if (!found) throw new DomainError("not_found", "Terminal charge not found");
-  const sale = await saleRow(tx, found.checkoutId, principal, true);
+  await saleRow(tx, found.checkoutId, principal);
+  const sale = await lockCharged(tx, found);
   const [charge] = await tx
     .select()
     .from(terminalCharge)
     .where(eq(terminalCharge.id, id))
     .for("update");
-  if (!charge) throw new DomainError("not_found", "Terminal charge not found");
+  if (!charge || !sale) throw new DomainError("not_found", "Terminal charge not found");
   return { charge, sale };
 }
 async function reload(tx: Tx, id: string) {

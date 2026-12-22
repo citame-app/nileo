@@ -4,6 +4,7 @@
  *
  * Other areas may push:
  * - `{ kind: "money.checkout", appointmentId }`: charge an appointment (or show its receipt).
+ * - `{ kind: "money.visit", appointmentId }`: every appointment of its visit, collected together.
  * - `{ kind: "money.sale" }`: a counter sale without an appointment.
  * - `{ kind: "money.receipt", id }`: one receipt, e.g. after another area created it (a gift
  *   card or pass sold), to charge it.
@@ -19,9 +20,11 @@ import { Payouts } from "./Payouts";
 import { ReceiptPage } from "./Receipt";
 import { Receipts, Unpaid } from "./Receipts";
 import { DrawerPage, Register } from "./Register";
+import { VisitPage } from "./Visit";
 
 export type MoneyRoute =
   | { kind: "money.checkout"; appointmentId: string }
+  | { kind: "money.visit"; appointmentId: string }
   | { kind: "money.sale" }
   | { kind: "money.receipt"; id: string }
   | { kind: "money.receipts" }
@@ -36,6 +39,8 @@ export function renderMoney(route: Route): ReturnType<Component> | undefined {
   switch (route.kind) {
     case "money.checkout":
       return <AppointmentCheckout appointmentId={route.appointmentId} />;
+    case "money.visit":
+      return <VisitPage appointmentId={route.appointmentId} />;
     case "money.sale":
       return <NewSale />;
     case "money.receipt":

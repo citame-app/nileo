@@ -228,6 +228,12 @@ impl Root {
                 cx,
             ));
             salon.push(self.settings_entry(
+                "counter-settings",
+                Key::CounterSettings,
+                Root::open_counter_settings,
+                cx,
+            ));
+            salon.push(self.settings_entry(
                 "booking-policy",
                 Key::BookingPolicy,
                 Root::open_booking_policy,

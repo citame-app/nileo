@@ -117,7 +117,7 @@ for (const priceType of ["variable", "from"] as const)
           expect(priced.totalCents).toBe(7550);
           expect(priced.lines[0].pricePending).toBe(false);
           await receipt
-            .getByRole("radio", { name: "Card — already collected externally", exact: true })
+            .getByRole("radio", { name: "Card (terminal)", exact: true })
             .check({ force: true });
           const paidResponse = page.waitForResponse(
             (r) =>

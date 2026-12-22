@@ -95,6 +95,137 @@ xAI no envía el número que llama por sí solo. Si tu integración lo conoce, a
 `"headers": { "X-Customer-Number": "+34…" }` para obtener la misma restricción.
 [Documentación de xAI](https://docs.x.ai/docs/guides/tools/remote-mcp-tools).
 
+## Cobros: terminales y avisos
+
+Se configuran en **Ajustes → Mostrador y recibos** de la web y del móvil, o en **Ajustes → Cobros y terminales** del escritorio, con permiso para gestionar ajustes.
+Hay dos piezas independientes:
+
+- **Terminal de una forma de pago.** Al cobrar, Nileo envía el importe a tu dirección y espera la
+  respuesta. Sirve para un datáfono, una caja de autocobro o una función que los maneje.
+- **Avisos de cobro.** Nileo avisa a tu dirección después de cada pago o devolución. Sirve para
+  abrir un cajón, avisar a otro programa o enviar datos a contabilidad.
+
+Las direcciones deben ser públicas y usar `https`. Si Nileo está instalado en tu propia red, activa
+`PAYMENT_HOOKS_ALLOW_PRIVATE=true` para llamar a un equipo local. Desde Nileo Cloud, un datáfono
+que solo responde en la red del salón necesita un puente: una función, un túnel o un equipo que
+reciba el aviso y se lo pase.
+
+### Firma
+
+Todos los mensajes son `POST` con JSON y llevan `x-nileo-event`, `x-nileo-delivery` (igual en los
+reintentos: úsalo para no repetir la acción) y `x-nileo-signature`:
+
+```
+t=<segundos Unix>,v1=<HMAC-SHA256 en hexadecimal de "<t>.<cuerpo>" con el secreto>
+```
+
+Compara la firma con el cuerpo tal como llega, sin volver a serializarlo, y rechaza las que tengan
+más de cinco minutos. El secreto se muestra una sola vez al conectar la dirección.
+
+### Terminal
+
+Nileo envía `payment.requested`:
+
+```json
+{
+  "id": "…",
+  "type": "payment.requested",
+  "createdAt": "2026-12-22T17:05:00.000Z",
+  "data": {
+    "chargeId": "…",
+    "amountCents": 4500,
+    "amount": "45.00",
+    "currency": "EUR",
+    "checkoutId": "…",
+    "receiptNumber": "…",
+    "method": { "id": "…", "name": "Datáfono", "kind": "card" },
+    "expiresAt": "2026-12-22T17:10:00.000Z",
+    "callbackUrl": "https://tu-nileo.example/api/payments/terminal/…"
+  }
+}
+```
+
+Si el importe cubre una visita de varias citas, `data` incluye además `checkoutIds` con todos sus
+recibos; `checkoutId` es el primero. La respuesta es la misma y Nileo reparte el pago.
+
+Responde con el resultado. Nileo mantiene la petición abierta dos minutos; si tardas más, confirma
+en `callbackUrl`:
+
+```json
+{ "status": "approved", "amountCents": 4500, "reference": "OP-1234" }
+```
+
+- `approved` registra el pago. Incluye `amountCents` si el terminal lo da: cuando no coincide con lo
+  pedido, el cobro queda pendiente de revisar en el ticket y no se registra solo.
+- `declined` deja el ticket sin pagar y muestra `message`.
+- `pending`, o una respuesta vacía, significa que contestarás después. Envía el mismo JSON por `POST`
+  a `callbackUrl`, con tu firma en `x-nileo-signature` hecha con el mismo secreto.
+
+Si alguien cancela la espera, recibes `payment.cancelled` con el mismo `chargeId`. Los importes que
+no se responden en cinco minutos caducan.
+
+`ping` es el mensaje del botón de prueba. Basta con responder `200`.
+
+Ejemplo para AWS Lambda con URL de función (Node.js 22):
+
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+const secret = process.env.NILEO_SECRET;
+const digest = (t, body) => createHmac("sha256", secret).update(`${t}.${body}`).digest("hex");
+
+function signed(header, body) {
+  const [, t, v1] = /^t=(\d+),v1=([\da-f]{64})$/.exec(header ?? "") ?? [];
+  if (!t || Math.abs(Date.now() / 1000 - Number(t)) > 300) return false;
+  return timingSafeEqual(Buffer.from(digest(t, body)), Buffer.from(v1));
+}
+
+export const handler = async (event) => {
+  const body = event.isBase64Encoded
+    ? Buffer.from(event.body, "base64").toString()
+    : (event.body ?? "");
+  if (!signed(event.headers["x-nileo-signature"], body)) return { statusCode: 401 };
+
+  const { type, data } = JSON.parse(body);
+  if (type !== "payment.requested") return { statusCode: 200 };
+
+  // Sustituye cobrar() por la llamada a la API de tu datáfono o caja.
+  const result = await cobrar({ reference: data.chargeId, amountCents: data.amountCents });
+  return {
+    statusCode: 200,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      status: result.ok ? "approved" : "declined",
+      amountCents: result.amountCents,
+      reference: result.operation,
+      message: result.reason,
+    }),
+  };
+};
+```
+
+Da a la función un tiempo máximo de dos minutos. Detrás de API Gateway el límite habitual es de unos
+30 segundos: responde `{ "status": "pending" }` y confirma después en `callbackUrl`:
+
+```js
+const body = JSON.stringify({ status: "approved", amountCents: 4500, reference: "OP-1234" });
+const t = Math.floor(Date.now() / 1000);
+await fetch(callbackUrl, {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-nileo-signature": `t=${t},v1=${digest(t, body)}` },
+  body,
+});
+```
+
+### Avisos
+
+`payment.succeeded` y `payment.refunded` llevan en `data` el pago (`payment`), la devolución
+(`refund`, solo en el segundo) y el ticket (`receipt`: número, estado, totales, líneas e
+identificadores de la cita, la ficha y el perfil profesional). No incluyen nombres ni datos de
+contacto. Responde con un código 2xx. En otro caso, Nileo lo reintenta a los 30 segundos, a los 2 y
+10 minutos, y a la hora, 6 y 24 horas. Los fallos recientes aparecen en Ajustes, desde donde se
+pueden reintentar.
+
 ## Reglas que se respetan
 
 Una reserva por integración cumple las mismas reglas que una reserva online: reservas pausadas,

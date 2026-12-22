@@ -52,11 +52,17 @@ const appointments = [
 const storageKey = `citame:visit-payment:owner:itinerary:${groupId}`;
 const realFetch = globalThis.fetch;
 let commands: { path: string; body: unknown }[];
+let counterMethods: unknown[] | undefined;
+let charge: Record<string, unknown> | null;
+let settled: boolean;
 let responseMode: "lost" | "success" | "conflict";
 
 beforeEach(() => {
   sessionStorage.removeItem(storageKey);
   commands = [];
+  counterMethods = undefined;
+  charge = null;
+  settled = false;
   responseMode = "lost";
   globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
@@ -65,15 +71,44 @@ beforeEach(() => {
         groupId,
         source: "itinerary",
         appointments,
-        paymentReview: {
-          token,
-          totalCents: 3100,
-          allocations: [
-            { receiptId: id("103"), amountCents: 1200 },
-            { receiptId: id("104"), amountCents: 1900 },
-          ],
-        },
+        paymentReview: settled
+          ? null
+          : {
+              token,
+              totalCents: 3100,
+              allocations: [
+                { receiptId: id("103"), amountCents: 1200 },
+                { receiptId: id("104"), amountCents: 1900 },
+              ],
+            },
       });
+    if (path.endsWith("/capabilities"))
+      return Response.json({
+        provider: "none",
+        environment: null,
+        card: false,
+        bizum: false,
+        currency: "EUR",
+        ...(counterMethods && { counterMethods }),
+      });
+    if (path.endsWith("/terminal-charges/current")) return Response.json({ charge });
+    if (path.endsWith("/terminal-charges")) {
+      commands.push({ path, body: JSON.parse(String(init?.body)) });
+      charge = {
+        id: id("110"),
+        checkoutId: id("103"),
+        counterMethodId: id("120"),
+        amountCents: 3100,
+        status: "waiting",
+        reference: null,
+        message: null,
+        paymentId: null,
+        visitAppointmentId: first,
+        createdAt,
+        expiresAt: createdAt,
+      };
+      return Response.json(charge, { status: 201 });
+    }
     if (!path.endsWith("/payments")) return Response.json({}, { status: 404 });
     commands.push({ path, body: JSON.parse(String(init?.body)) });
     if (responseMode === "lost") throw new TypeError("Response lost");
@@ -120,7 +155,7 @@ test("an uncertain payment can be recovered from another appointment in the same
   const initial = open();
   await screen.findByText(/Ana ·/u);
   expect(screen.getByText(/Bea ·/u)).toBeTruthy();
-  fireEvent.click(screen.getByRole("radio", { name: "Card — already collected externally" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Card (terminal)" }));
   fireEvent.click(screen.getByRole("button", { name: "Record payment · €31" }));
   await screen.findByText(/result is still unconfirmed/u);
   expect(commands).toHaveLength(1);
@@ -187,4 +222,43 @@ test("no payment is sent if the browser cannot retain the original command", asy
   } finally {
     Object.defineProperty(globalThis, "sessionStorage", descriptor);
   }
+});
+
+const method = (suffix: string, name: string, kind: string, terminal = false) => ({
+  id: id(suffix),
+  builtin: null,
+  name,
+  kind,
+  enabled: true,
+  position: 0,
+  terminal,
+});
+
+test("a visit can be paid with a method of the salon", async () => {
+  responseMode = "success";
+  counterMethods = [method("121", "Bizum", "other")];
+  open();
+  fireEvent.click(await screen.findByRole("radio", { name: "Bizum" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Record payment · €31" }));
+  await screen.findByText("Visit payment recorded · €31");
+  expect(commands[0]?.body).toMatchObject({
+    method: "external_other",
+    counterMethodId: id("121"),
+    reviewToken: token,
+  });
+});
+
+test("the whole visit goes to the terminal in one charge", async () => {
+  counterMethods = [method("120", "TPV", "card", true)];
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "Send €31 to the terminal" }));
+  await screen.findByText("Waiting for €31 on the terminal");
+  expect(commands[0]).toMatchObject({
+    path: expect.stringContaining(`/visits/${first}/terminal-charges`),
+    body: { counterMethodId: id("120"), reviewToken: token },
+  });
+  expect(screen.queryByRole("button", { name: /Send €31/ })).toBeNull();
+  settled = true;
+  charge = { ...charge, status: "approved" };
+  await screen.findByText("Visit payment recorded · €31", undefined, { timeout: 4000 });
 });

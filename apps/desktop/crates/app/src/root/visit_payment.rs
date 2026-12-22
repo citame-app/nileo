@@ -1,10 +1,13 @@
 use super::*;
 use gpui::Pixels;
+use sob_core::billing::counter::CounterChoice;
 use sob_core::billing::visit_payment::{
     RecordedVisitPayment, SavedVisitPayment, VisitCheckout, VisitPaymentError, VisitPaymentGroup,
     VisitTender,
 };
 use uuid::Uuid;
+
+mod terminal;
 
 enum State {
     Loading(Arc<()>),
@@ -20,8 +23,10 @@ enum State {
 pub(super) struct Panel {
     group: VisitPaymentGroup,
     scope: String,
-    method: VisitTender,
+    /// The counter method chosen; none takes the salon's first one.
+    method: Option<CounterChoice>,
     state: State,
+    terminal: terminal::VisitTerminal,
 }
 
 impl Panel {
@@ -29,9 +34,18 @@ impl Panel {
         Self {
             group,
             scope,
-            method: VisitTender::Cash,
+            method: None,
             state,
+            terminal: Default::default(),
         }
+    }
+
+    /// The method to collect with, while the salon still offers it.
+    fn choice<'a>(&self, choices: &'a [CounterChoice]) -> Option<&'a CounterChoice> {
+        choices
+            .iter()
+            .find(|choice| self.method.as_ref() == Some(*choice))
+            .or(choices.first())
     }
 
     pub(super) fn receipt_closed(&mut self) {
@@ -41,7 +55,7 @@ impl Panel {
     }
 
     pub(super) fn sending(&self) -> bool {
-        matches!(self.state, State::Saved { sending: true, .. })
+        self.terminal.busy || matches!(self.state, State::Saved { sending: true, .. })
     }
 
     pub(super) fn visible(&self, root: &Root, details: &Details) -> bool {
@@ -63,6 +77,7 @@ fn tender_label(method: VisitTender) -> Key {
     match method {
         VisitTender::Cash => Key::CheckoutCash,
         VisitTender::ExternalCard => Key::VisitPaymentExternalCard,
+        VisitTender::ExternalOther => Key::CheckoutOtherMethod,
     }
 }
 
@@ -150,6 +165,7 @@ impl Root {
             }
             Err(_) => State::Failed(Key::VisitPaymentStorage),
         };
+        self.refresh_counter_setup(cx);
         let token = match &state {
             State::Loading(token) => Some(token.clone()),
             _ => None,
@@ -181,6 +197,7 @@ impl Root {
                         Ok(visit) => State::Ready(Box::new(visit)),
                         Err(_) => State::Failed(Key::VisitPaymentUnavailable),
                     };
+                    this.look_up_visit_terminal(cx);
                     cx.notify();
                 }
             });
@@ -188,12 +205,12 @@ impl Root {
         .detach();
     }
 
-    fn select_visit_tender(&mut self, method: VisitTender, cx: &mut Context<Self>) {
+    fn select_visit_tender(&mut self, method: CounterChoice, cx: &mut Context<Self>) {
         if let Overlay::Details(details) = &mut self.overlay
             && let Some(panel) = &mut details.visit_payment
             && matches!(panel.state, State::Ready(_))
         {
-            panel.method = method;
+            panel.method = Some(method);
             cx.notify();
         }
     }
@@ -209,6 +226,7 @@ impl Root {
         let Some(account) = self.svc.current_session() else {
             return;
         };
+        let choices = self.counter_setup.choices();
         let Overlay::Details(details) = &mut self.overlay else {
             return;
         };
@@ -218,7 +236,7 @@ impl Root {
         let Some(panel) = &mut details.visit_payment else {
             return;
         };
-        if panel.scope != self.time_off_scope {
+        if panel.scope != self.time_off_scope || panel.terminal.busy || panel.terminal.waiting() {
             return;
         }
         let payment = match &panel.state {
@@ -227,7 +245,10 @@ impl Root {
                 sending: false,
             } if payment.actor_user_id == account.user_id => payment.clone(),
             State::Ready(review) => {
-                let Some(payment) = review.payment(account.user_id.clone(), panel.method) else {
+                let Some(payment) = panel
+                    .choice(&choices)
+                    .and_then(|choice| review.payment(account.user_id.clone(), choice))
+                else {
                     return;
                 };
                 let ids = review
@@ -346,6 +367,7 @@ impl Root {
                 },
             ));
         } else {
+            body = body.children(self.render_visit_collected(panel));
             body = match &panel.state {
                 State::Loading(_) => body.child(self.t(Key::CheckoutLoading)),
                 State::Failed(message) => body
@@ -434,34 +456,17 @@ impl Root {
                         }
                         body = body.child(row);
                     }
-                    if let Some(quote) = &review.payment_review {
-                        body = body
-                            .child(
-                                div().flex().flex_wrap().gap_2().children(
-                                    [
-                                        ("visit-cash", VisitTender::Cash),
-                                        ("visit-card", VisitTender::ExternalCard),
-                                    ]
-                                    .into_iter()
-                                    .map(|(id, method)| {
-                                        self.chip(
-                                            id,
-                                            self.t(tender_label(method)),
-                                            panel.method == method,
-                                            cx.listener(move |this, _, _, cx| {
-                                                this.select_visit_tender(method, cx)
-                                            }),
-                                        )
-                                        .tab_index(0)
-                                    }),
-                                ),
-                            )
-                            .child(self.visit_confirm_button(
-                                "confirm-visit-payment",
-                                Key::ConfirmCheckoutPayment,
-                                money(quote.total_cents),
-                                cx,
-                            ));
+                    body = body.child(self.render_visit_terminal(panel, cx));
+                    if panel.terminal.waiting() {
+                        // The device has the amount: nothing else can be collected meanwhile.
+                    } else if panel.terminal.busy {
+                        body = body.child(self.t(Key::CheckoutTerminalSending));
+                    } else if let Some(quote) = &review.payment_review {
+                        body = body.child(self.render_visit_methods(
+                            panel,
+                            money(quote.total_cents),
+                            cx,
+                        ));
                     } else {
                         body = body.child(self.t(Key::VisitPaymentNoBalance));
                     }
@@ -469,10 +474,7 @@ impl Root {
                 }
                 State::Saved { payment, sending } => {
                     let amount = money(payment.total_cents());
-                    body = body.child(format!(
-                        "{} · {amount}",
-                        self.t(tender_label(payment.command.method))
-                    ));
+                    body = body.child(format!("{} · {amount}", self.saved_tender(payment)));
                     if *sending {
                         body.child(self.t(Key::VisitPaymentRecording))
                     } else {
@@ -548,6 +550,62 @@ impl Root {
             (viewport_height - px(24.)).clamp(px(0.), px(720.)),
             Some(cx),
         )
+    }
+
+    /// The name of the method a saved payment used, even if the salon has renamed it since.
+    fn saved_tender(&self, payment: &SavedVisitPayment) -> String {
+        payment
+            .command
+            .counter_method_id
+            .and_then(|id| {
+                let choices = self.counter_setup.choices();
+                let choice = choices.iter().find(|choice| choice.id == Some(id))?;
+                Some(checkout::choice_label(self, choice))
+            })
+            .unwrap_or_else(|| self.t(tender_label(payment.command.method)).to_owned())
+    }
+
+    fn render_visit_methods(
+        &self,
+        panel: &Panel,
+        amount: String,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let choices = self.counter_setup.choices();
+        let chosen = panel.choice(&choices);
+        let chips = choices.iter().enumerate().map(|(index, choice)| {
+            let method = choice.clone();
+            self.method_tile(
+                ("visit-method", index),
+                (choice.tender, choice.terminal),
+                checkout::method_name(self, choice),
+                chosen == Some(choice),
+                cx.listener(move |this, _, _, cx| this.select_visit_tender(method.clone(), cx)),
+            )
+            .debug_selector(move || format!("visit-method-{index}"))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(self.label(Key::CheckoutMethod))
+            .child(div().flex().flex_wrap().gap_2().children(chips))
+            .map(|view| match chosen {
+                Some(choice) if choice.terminal => view.child(self.terminal_send_view(
+                    Key::VisitTerminalHelp,
+                    &amount,
+                    Self::send_visit_to_terminal,
+                    Self::record_visit_payment,
+                    cx,
+                )),
+                Some(_) => view.child(self.visit_confirm_button(
+                    "confirm-visit-payment",
+                    Key::ConfirmCheckoutPayment,
+                    amount,
+                    cx,
+                )),
+                None => view,
+            })
     }
 
     fn visit_payment_row(&self, title: String, services: String, status: String) -> gpui::Div {
@@ -642,6 +700,7 @@ mod tests {
                 actor_user_id: "u".into(),
                 command: VisitPaymentCommand {
                     method: VisitTender::ExternalCard,
+                    counter_method_id: None,
                     review_token: "a".repeat(64),
                     idempotency_key: Uuid::now_v7(),
                 },
@@ -690,5 +749,116 @@ mod tests {
             );
             cx.notify();
         });
+    }
+
+    #[gpui::test]
+    async fn a_visit_is_collected_with_any_method_of_the_salon_or_on_its_terminal(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (_dir, config) = super::super::tests::desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1280.), px(860.)));
+        let bizum = Uuid::now_v7();
+        let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        root.update(cx, |root, cx| {
+            root.svc.stop_sync();
+            root.status.connectivity = Connectivity::Online;
+            root.apply_counter_setup(
+                serde_json::from_value(json!({
+                    "counterMethods": [
+                        {"id": bizum, "builtin": null, "name": "Bizum", "kind": "other",
+                         "enabled": true},
+                        {"id": Uuid::now_v7(), "builtin": "external_card", "name": null,
+                         "kind": "card", "enabled": true, "terminal": true}
+                    ]
+                }))
+                .unwrap(),
+                cx,
+            );
+            let anchor = root
+                .svc
+                .store
+                .appointments_between(0, i64::MAX)
+                .unwrap()
+                .remove(0);
+            root.open_details(&anchor.id, cx);
+            let part = |receipt: Uuid, appointment: Uuid| {
+                json!({
+                    "appointmentId": appointment, "staffName": "Alex", "serviceNames": ["Corte"],
+                    "startsAt": "2026-03-02T10:00:00Z", "status": "completed",
+                    "settledExternally": false,
+                    "receipt": {"id": receipt, "appointmentId": appointment, "currency": "EUR",
+                        "status": "open", "totalCents": 2000, "discountCents": 0, "paidCents": 0,
+                        "balanceCents": 2000, "payments": []}
+                })
+            };
+            let group = VisitPaymentGroup {
+                group_id: Uuid::now_v7(),
+                source: VisitSource::Itinerary,
+            };
+            let visit: VisitCheckout = serde_json::from_value(json!({
+                "groupId": group.group_id, "source": "itinerary",
+                "appointments": [
+                    part(first, Uuid::parse_str(&anchor.id).unwrap()),
+                    part(second, Uuid::now_v7())
+                ],
+                "paymentReview": {"token": "a".repeat(64), "totalCents": 4000, "allocations": [
+                    {"receiptId": first, "amountCents": 2000},
+                    {"receiptId": second, "amountCents": 2000}
+                ]}
+            }))
+            .unwrap();
+            let choices = root.counter_setup.choices();
+            let saved = visit.payment("u".into(), &choices[0]).unwrap();
+            assert_eq!(saved.command.method, VisitTender::ExternalOther);
+            assert_eq!(saved.command.counter_method_id, Some(bizum));
+            assert_eq!(root.saved_tender(&saved), "Bizum");
+            let Overlay::Details(details) = &mut root.overlay else {
+                panic!("Expected details");
+            };
+            details.install_annotation_context(
+                serde_json::from_value(json!({"rows": [], "hasVisitCheckout": true})).unwrap(),
+            );
+            details.visit_payment = Some(Panel::new(
+                group,
+                root.time_off_scope.clone(),
+                State::Ready(Box::new(visit)),
+            ));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("confirm-visit-payment").is_some());
+        assert!(cx.debug_bounds("checkout-terminal-send").is_none());
+        let card = cx.debug_bounds("visit-method-1").unwrap();
+        cx.simulate_click(card.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("confirm-visit-payment").is_none());
+        assert!(cx.debug_bounds("checkout-terminal-send").is_some());
+        assert!(cx.debug_bounds("checkout-terminal-manual").is_some());
+
+        let charge = |status: &str| {
+            serde_json::from_value(json!({
+                "id": Uuid::now_v7(), "checkoutId": first, "amountCents": 4000,
+                "status": status, "visitAppointmentId": Uuid::now_v7()
+            }))
+            .unwrap()
+        };
+        root.update(cx, |root, cx| {
+            root.apply_visit_terminal(charge("waiting"), cx)
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("checkout-terminal-waiting").is_some());
+        assert!(cx.debug_bounds("visit-method-0").is_none());
+        root.update(cx, |root, cx| {
+            root.apply_visit_terminal(charge("declined"), cx)
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("checkout-terminal-outcome").is_some());
+        assert!(cx.debug_bounds("visit-method-0").is_some());
+        root.update(cx, |root, cx| {
+            root.apply_visit_terminal(charge("approved"), cx)
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("visit-terminal-collected").is_some());
     }
 }

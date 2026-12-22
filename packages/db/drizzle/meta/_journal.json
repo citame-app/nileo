@@ -1226,6 +1226,13 @@
       "when": 1798800003000,
       "tag": "0175_payment_hooks",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1798800004000,
+      "tag": "0176_visit_terminal",
+      "breakpoints": true
     }
   ]
 }

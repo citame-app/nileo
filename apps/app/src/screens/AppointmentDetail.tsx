@@ -319,7 +319,7 @@ export function AppointmentDetail(props: { appointmentId: string; onChanged?: ()
                   appointment().services.length > 0
                 }
               >
-                <View class="pt-6">
+                <View class="gap-3 pt-6">
                   <ActionButton
                     testID="appointment-checkout"
                     tone={appointment().status === "booked" ? "secondary" : "primary"}
@@ -328,6 +328,16 @@ export function AppointmentDetail(props: { appointmentId: string; onChanged?: ()
                       nav.push({ kind: "money.checkout", appointmentId: appointment().id })
                     }
                   />
+                  <If when={appointment().hasVisitCheckout}>
+                    <ActionButton
+                      testID="appointment-visit"
+                      tone="secondary"
+                      label={t("money.visit.open")}
+                      onPress={() =>
+                        nav.push({ kind: "money.visit", appointmentId: appointment().id })
+                      }
+                    />
+                  </If>
                 </View>
               </If>
 

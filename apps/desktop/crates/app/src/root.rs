@@ -3416,6 +3416,10 @@ impl Root {
                 return;
             }
             Overlay::WalkIn(sale) if !sale.can_dismiss() => return,
+            Overlay::WalkIn(sale) if sale.is_revision() => {
+                self.leave_revision(cx);
+                return;
+            }
             Overlay::WalkInReceipt(review) if !review.can_go_back() => return,
             Overlay::WalkIn(_)
             | Overlay::WalkInReceipt(_)

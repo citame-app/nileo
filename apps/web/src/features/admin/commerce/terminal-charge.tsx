@@ -44,7 +44,13 @@ export function TerminalChargeStatus({
           <Spinner className="mt-1 shrink-0 animate-spin text-accent motion-reduce:animate-[spin_2s_linear_infinite]" />
           <div className="space-y-1">
             <p className="font-semibold">{t("commerce.terminal.waiting", { amount })}</p>
-            <p className="text-sm text-muted">{t("commerce.terminal.waitingHelp")}</p>
+            <p className="text-sm text-muted">
+              {t(
+                charge.visitAppointmentId
+                  ? "commerce.terminal.visitHelp"
+                  : "commerce.terminal.waitingHelp",
+              )}
+            </p>
           </div>
         </div>
         <Button

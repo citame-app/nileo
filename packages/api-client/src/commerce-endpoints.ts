@@ -36,6 +36,7 @@ import {
   type ReviseCheckout,
   type StartPaymentInput,
   type StartTerminalCharge,
+  type StartVisitTerminalCharge,
   settlementReconciliationSchema,
   startedPaymentSchema,
   terminalChargeSchema,
@@ -205,7 +206,10 @@ export function commerceEndpoints(client: ApiClient) {
         terminalConnectionSchema,
       ),
     disconnectTerminal: (methodId: string) =>
-      client.delete(`/admin/commerce/counter-methods/${methodId}/terminal`, terminalConnectionSchema),
+      client.delete(
+        `/admin/commerce/counter-methods/${methodId}/terminal`,
+        terminalConnectionSchema,
+      ),
     testTerminal: (methodId: string) =>
       client.post(
         `/admin/commerce/counter-methods/${methodId}/terminal/test`,
@@ -216,6 +220,13 @@ export function commerceEndpoints(client: ApiClient) {
     chargeTerminal: (checkoutId: string, input: StartTerminalCharge) =>
       client.post(
         `/admin/commerce/checkouts/${checkoutId}/terminal-charges`,
+        input,
+        terminalChargeSchema,
+      ),
+    /** One charge for every receipt of a visit; follow it with `terminalCharge`. */
+    chargeVisitTerminal: (appointmentId: string, input: StartVisitTerminalCharge) =>
+      client.post(
+        `/admin/commerce/visits/${appointmentId}/terminal-charges`,
         input,
         terminalChargeSchema,
       ),

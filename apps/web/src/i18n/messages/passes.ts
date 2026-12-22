@@ -108,6 +108,7 @@ export const passesEn = {
   "passes.error":
     "Could not save. Check the current terms, buyer, visits and payment state, then retry.",
   "passes.receipt": "Purchase receipt",
+  "passes.method": "Pass or membership",
   "passes.redeem": "Use prepaid visit",
   "passes.tenderHelp":
     "A visit covers one eligible service line. Apply visits before other payments; tips and products are separate.",
@@ -244,6 +245,7 @@ export const passesEsES: Record<keyof typeof passesEn, string> = {
   "passes.error":
     "No hemos podido guardar. Revisa las condiciones actuales, el comprador, las visitas y el estado del pago e inténtalo de nuevo.",
   "passes.receipt": "Comprobante de compra",
+  "passes.method": "Bono o suscripción",
   "passes.redeem": "Usar visita prepagada",
   "passes.tenderHelp":
     "Cada visita cubre una línea de servicio incluida. Aplica las visitas antes de otros pagos; las propinas y los productos se pagan aparte.",

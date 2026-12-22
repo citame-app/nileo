@@ -310,6 +310,7 @@ impl Root {
             || form.request.is_some()
             || form.stock_return.is_some()
             || form.refund.is_some()
+            || form.terminal.waiting()
             || !form.receipt.can_void()
         {
             return view;

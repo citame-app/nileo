@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { appointment } from "./appointment";
 import { user } from "./auth";
 import { checkout, checkoutPayment, checkoutRefund, counterPaymentMethod } from "./commerce";
 import { createdAt, primaryId, timestamptz, updatedAt } from "./helpers";
@@ -46,6 +47,9 @@ export const terminalCharge = pgTable(
     reference: text(),
     message: text(),
     paymentId: uuid().references(() => checkoutPayment.id),
+    /** One charge for a whole visit: the appointment it started from and every receipt it pays. */
+    visitAppointmentId: uuid().references(() => appointment.id),
+    visitCheckoutIds: uuid().array(),
     idempotencyKey: text().notNull(),
     requestHash: text().notNull(),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
@@ -58,6 +62,10 @@ export const terminalCharge = pgTable(
     uniqueIndex("terminal_charge_waiting_unique")
       .on(t.checkoutId)
       .where(sql`${t.status} = 'waiting'`),
+    check(
+      "terminal_charge_visit_valid",
+      sql`(${t.visitAppointmentId} is null) = (${t.visitCheckoutIds} is null) and (${t.visitCheckoutIds} is null or ${t.checkoutId} = any(${t.visitCheckoutIds}))`,
+    ),
     check(
       "terminal_charge_valid",
       sql`${t.amountCents} between 1 and 999999999 and ${t.status} in ('waiting', 'approved', 'declined', 'cancelled', 'expired', 'failed', 'unrecorded', 'resolved')`,

@@ -4,9 +4,12 @@ use sob_core::billing::{
     parse_reviewed_amount,
 };
 use sob_core::inventory::{ProductPage, ProductQuery};
-use sob_core::model::CatalogPrice;
+use sob_core::model::{CatalogPrice, ServiceOption};
 use sob_core::sync::TransportError;
+use std::collections::BTreeMap;
 use uuid::Uuid;
+
+mod revise;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CatalogTab {
@@ -39,6 +42,10 @@ pub(super) struct SaleDesk {
     tab: CatalogTab,
     search: Entity<TextField>,
     discount: Entity<TextField>,
+    /// The discount is a percentage of what is charged instead of an amount.
+    discount_percent: bool,
+    /// What each catalogue variant and extra goes with, to refuse an extra on its own.
+    options: BTreeMap<Uuid, ServiceOption>,
     tip: Entity<TextField>,
     description: Entity<TextField>,
     amount: Entity<TextField>,
@@ -63,17 +70,32 @@ pub(super) struct SaleDesk {
     loading_products: Option<Arc<()>>,
     product_error: bool,
     pending: Option<WalkInSale>,
+    /// Set when this changes the receipt of an appointment instead of creating one.
+    revision: Option<revise::Revision>,
     submitting: bool,
     error: Option<String>,
 }
 
 impl SaleDesk {
     pub(super) fn can_dismiss(&self) -> bool {
-        self.pending.is_none()
+        !self.frozen()
+    }
+
+    /// A request was sent and its content cannot change until it is answered.
+    fn frozen(&self) -> bool {
+        self.pending.is_some()
+            || self
+                .revision
+                .as_ref()
+                .is_some_and(revise::Revision::pending)
     }
 
     fn adjustments(&self, cx: &App) -> Option<(u32, u32)> {
-        if self.lines.is_empty() || self.price_line.is_some() {
+        let nothing_to_charge = match &self.revision {
+            Some(revision) => !revision.is_valid(cx),
+            None => self.lines.is_empty(),
+        };
+        if nothing_to_charge || self.price_line.is_some() || !self.extras_fit() {
             return None;
         }
         let amount = |value: &Entity<TextField>| {
@@ -84,10 +106,10 @@ impl SaleDesk {
                 parse_reviewed_amount(text)
             }
         };
-        let discount = if self.use_client_discount {
+        let discount = if self.use_client_discount || !self.allows_discount() {
             0
         } else {
-            amount(&self.discount)?
+            self.discount_cents(cx)?
         };
         let tip = if self.tips_enabled {
             amount(&self.tip)?
@@ -97,34 +119,103 @@ impl SaleDesk {
         Some((discount, tip))
     }
 
+    /// What the lines come to before discount and tip, once every price is known here.
+    fn subtotal(&self, cx: &App) -> Option<i64> {
+        let lines: Option<i64> = self
+            .lines
+            .iter()
+            .map(|line| {
+                let unit = line
+                    .price_review
+                    .as_ref()
+                    .map(|review| review.unit_amount_cents)
+                    .or(line.unit_price())?;
+                Some(i64::from(unit) * i64::from(line.quantity))
+            })
+            .sum();
+        let booked = match &self.revision {
+            Some(revision) => revision.booked_total(cx)?,
+            None => 0,
+        };
+        Some(booked + lines?)
+    }
+
+    /// The discount as typed, in cents; none when it is not valid or is more than the sale.
+    fn discount_cents(&self, cx: &App) -> Option<u32> {
+        let text = self.discount.read(cx).text().trim();
+        if text.is_empty() {
+            return Some(0);
+        }
+        let subtotal = self.subtotal(cx);
+        let cents = if self.discount_percent {
+            let typed = parse_reviewed_amount(text.trim_end_matches(['%', ' ', '\u{a0}']))?;
+            // `15` reads as 1500 hundredths of a percent.
+            if typed > 10_000 {
+                return None;
+            }
+            u32::try_from((subtotal? * i64::from(typed) + 5_000) / 10_000).ok()?
+        } else {
+            parse_reviewed_amount(text)?
+        };
+        subtotal
+            .is_none_or(|subtotal| i64::from(cents) <= subtotal)
+            .then_some(cents)
+    }
+
+    /// The services of the ticket, booked or added now.
+    fn ticket_services(&self) -> Vec<Uuid> {
+        let added = self.lines.iter().filter_map(|line| match line.item {
+            CatalogItem::Service(id) => Some(id),
+            _ => None,
+        });
+        match &self.revision {
+            Some(revision) => added.chain(revision.services()).collect(),
+            None => added.collect(),
+        }
+    }
+
+    /// An extra goes with one of the services it was set up for; anything else always fits.
+    fn service_fits(&self, id: Uuid) -> bool {
+        let Some(ServiceOption::Addon {
+            allowed_service_ids,
+        }) = self.options.get(&id)
+        else {
+            return true;
+        };
+        self.ticket_services()
+            .iter()
+            .any(|base| match self.options.get(base) {
+                Some(ServiceOption::Addon { .. }) => false,
+                Some(ServiceOption::Variant {
+                    parent_service_id, ..
+                }) => {
+                    allowed_service_ids.contains(&base.to_string())
+                        || allowed_service_ids.contains(parent_service_id)
+                }
+                None => allowed_service_ids.contains(&base.to_string()),
+            })
+    }
+
+    fn line_fits(&self, line: &Line) -> bool {
+        !matches!(line.item, CatalogItem::Service(id) if !self.service_fits(id))
+    }
+
+    fn extras_fit(&self) -> bool {
+        self.lines.iter().all(|line| self.line_fits(line))
+    }
+
+    /// A discount needs every price: the server refuses it while one is still open.
+    fn allows_discount(&self) -> bool {
+        self.revision
+            .as_ref()
+            .is_none_or(|revision| !revision.price_pending())
+    }
+
     fn build_sale(&self, cx: &App) -> Option<WalkInSale> {
         let (discount_cents, tip_cents) = self.adjustments(cx)?;
         Some(WalkInSale {
             idempotency_key: Uuid::now_v7(),
-            lines: self
-                .lines
-                .iter()
-                .map(|line| match line.item {
-                    CatalogItem::Service(service_id) => SaleItem::Service {
-                        service_id,
-                        quantity: line.quantity,
-                        catalog_price_review: line.price_review.clone(),
-                        staff_id: line.staff_id(),
-                    },
-                    CatalogItem::Product(product_id) => SaleItem::Product {
-                        product_id,
-                        quantity: line.quantity,
-                        catalog_price_review: line.price_review.clone(),
-                        staff_id: line.staff_id(),
-                    },
-                    CatalogItem::Custom(unit_amount_cents) => SaleItem::Custom {
-                        description: line.name.clone(),
-                        unit_amount_cents,
-                        quantity: line.quantity,
-                        staff_id: line.staff_id(),
-                    },
-                })
-                .collect(),
+            lines: self.items(),
             client_id: self.client.as_ref().map(|(id, _)| *id),
             staff_id: self.staff.as_ref().map(|(id, _)| *id),
             use_client_discount: self.use_client_discount.then_some(true),
@@ -133,8 +224,37 @@ impl SaleDesk {
         })
     }
 
+    fn items(&self) -> Vec<SaleItem> {
+        self.lines
+            .iter()
+            .map(|line| match line.item {
+                CatalogItem::Service(service_id) => SaleItem::Service {
+                    service_id,
+                    quantity: line.quantity,
+                    catalog_price_review: line.price_review.clone(),
+                    staff_id: line.staff_id(),
+                },
+                CatalogItem::Product(product_id) => SaleItem::Product {
+                    product_id,
+                    quantity: line.quantity,
+                    catalog_price_review: line.price_review.clone(),
+                    staff_id: line.staff_id(),
+                },
+                CatalogItem::Custom(unit_amount_cents) => SaleItem::Custom {
+                    description: line.name.clone(),
+                    unit_amount_cents,
+                    quantity: line.quantity,
+                    staff_id: line.staff_id(),
+                },
+            })
+            .collect()
+    }
+
     fn add(&mut self, item: CatalogItem, name: String, limit: u32, catalog_price: Option<u32>) {
-        if self.pending.is_some() || limit == 0 {
+        if self.frozen()
+            || limit == 0
+            || matches!(item, CatalogItem::Service(id) if !self.service_fits(id))
+        {
             return;
         }
         let previous = self
@@ -217,23 +337,11 @@ impl SaleDesk {
         if self.use_client_discount {
             return None;
         }
-        let lines: Option<i64> = self
-            .lines
-            .iter()
-            .map(|line| {
-                let unit = line
-                    .price_review
-                    .as_ref()
-                    .map(|review| review.unit_amount_cents)
-                    .or(line.unit_price())?;
-                Some(i64::from(unit) * i64::from(line.quantity))
-            })
-            .sum();
-        Some(lines? - i64::from(discount) + i64::from(tip)).filter(|cents| *cents >= 0)
+        Some(self.subtotal(cx)? - i64::from(discount) + i64::from(tip)).filter(|cents| *cents >= 0)
     }
 
     fn step_quantity(&mut self, index: usize, step: i32) {
-        if self.pending.is_some() || self.price_line.is_some() {
+        if self.frozen() || self.price_line.is_some() {
             return;
         }
         let Some(line) = self.lines.get_mut(index) else {
@@ -248,7 +356,7 @@ impl SaleDesk {
 
     /// Credits one cart line to a professional, or back to the seller with none.
     fn set_line_staff(&mut self, index: usize, staff: Option<(Uuid, String)>) {
-        if self.pending.is_some() || !self.can_assign_staff {
+        if self.frozen() || !self.can_assign_staff {
             return;
         }
         if let Some(line) = self.lines.get_mut(index) {
@@ -311,6 +419,12 @@ impl Root {
             tab: CatalogTab::Services,
             search,
             discount,
+            discount_percent: false,
+            options: self
+                .services
+                .iter()
+                .filter_map(|service| Some((service.id.parse().ok()?, service.catalog.clone()?)))
+                .collect(),
             tip,
             description,
             amount,
@@ -333,6 +447,7 @@ impl Root {
             product_query: ProductQuery::default(),
             product_error: false,
             pending: None,
+            revision: None,
             submitting: false,
             error: None,
         }));
@@ -557,8 +672,8 @@ impl Root {
             .into_iter()
             .enumerate()
             .filter(|(_, (tab, _))| match tab {
-                CatalogTab::Clients => self.directory_enabled(),
-                CatalogTab::Staff => sale.can_assign_staff,
+                CatalogTab::Clients => self.directory_enabled() && !sale.is_revision(),
+                CatalogTab::Staff => sale.can_assign_staff && !sale.is_revision(),
                 _ => true,
             })
             .map(|(index, (tab, label))| {
@@ -570,7 +685,7 @@ impl Root {
                         let Overlay::WalkIn(sale) = &mut root.overlay else {
                             return;
                         };
-                        if sale.pending.is_some() {
+                        if sale.frozen() {
                             return;
                         }
                         sale.tab = tab;
@@ -587,7 +702,7 @@ impl Root {
             }),
         );
         let mut editor = div().flex().flex_col().gap_2();
-        if sale.pending.is_none() {
+        if !sale.frozen() {
             editor = editor.child(controls);
             if sale.tab != CatalogTab::Custom {
                 editor = editor.child(sale.search.clone());
@@ -598,12 +713,14 @@ impl Root {
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.t(Key::SaleCart)),
-            )
+            .when(!sale.lines.is_empty() || !sale.is_revision(), |view| {
+                view.child(
+                    div()
+                        .text_base()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(self.t(Key::SaleCart)),
+                )
+            })
             .when_some(sale.client.as_ref(), |view, (_, label)| {
                 view.child(
                     div()
@@ -666,36 +783,33 @@ impl Root {
                             .min_w_0()
                             .child(format!("{} × {}", line.quantity, line.name)),
                     )
-                    .when(
-                        sale.pending.is_none() && sale.price_line.is_none(),
-                        |view| {
-                            view.children(
-                                [(-1, "−"), (1, "+")]
-                                    .into_iter()
-                                    .filter(|(step, _)| *step < 0 || line.quantity < line.limit)
-                                    .map(|(step, label)| {
-                                        self.button(
-                                            (
-                                                if step > 0 {
-                                                    "sale-increase"
-                                                } else {
-                                                    "sale-decrease"
-                                                },
-                                                index,
-                                            ),
-                                            label,
-                                            Kind::Ghost,
-                                            cx.listener(move |root, _, _, cx| {
-                                                if let Overlay::WalkIn(sale) = &mut root.overlay {
-                                                    sale.step_quantity(index, step);
-                                                    cx.notify();
-                                                }
-                                            }),
-                                        )
-                                    }),
-                            )
-                        },
-                    )
+                    .when(!sale.frozen() && sale.price_line.is_none(), |view| {
+                        view.children(
+                            [(-1, "−"), (1, "+")]
+                                .into_iter()
+                                .filter(|(step, _)| *step < 0 || line.quantity < line.limit)
+                                .map(|(step, label)| {
+                                    self.button(
+                                        (
+                                            if step > 0 {
+                                                "sale-increase"
+                                            } else {
+                                                "sale-decrease"
+                                            },
+                                            index,
+                                        ),
+                                        label,
+                                        Kind::Ghost,
+                                        cx.listener(move |root, _, _, cx| {
+                                            if let Overlay::WalkIn(sale) = &mut root.overlay {
+                                                sale.step_quantity(index, step);
+                                                cx.notify();
+                                            }
+                                        }),
+                                    )
+                                }),
+                        )
+                    })
                     .when_some(display_price, |view, cents| {
                         view.child(
                             div()
@@ -724,7 +838,7 @@ impl Root {
                             Kind::Ghost,
                             cx.listener(move |root, _, _, cx| {
                                 if let Overlay::WalkIn(sale) = &mut root.overlay
-                                    && sale.pending.is_none()
+                                    && !sale.frozen()
                                 {
                                     sale.staff_line = if sale.staff_line == Some(index) {
                                         None
@@ -736,21 +850,25 @@ impl Root {
                             }),
                         ))
                     })
-                    .when(line.catalog_price.is_some(), |view| {
-                        view.child(self.button(
-                            ("sale-edit-catalog-price", index),
-                            self.t(Key::SaleChangePrice),
-                            Kind::Ghost,
-                            cx.listener(move |root, _, _, cx| {
-                                if let Overlay::WalkIn(sale) = &mut root.overlay
-                                    && sale.pending.is_none()
-                                {
-                                    sale.edit_price(index, root.locale, cx);
-                                    cx.notify();
-                                }
-                            }),
-                        ))
-                    });
+                    // An appointment receipt takes catalogue items at their price.
+                    .when(
+                        line.catalog_price.is_some() && !sale.is_revision(),
+                        |view| {
+                            view.child(self.button(
+                                ("sale-edit-catalog-price", index),
+                                self.t(Key::SaleChangePrice),
+                                Kind::Ghost,
+                                cx.listener(move |root, _, _, cx| {
+                                    if let Overlay::WalkIn(sale) = &mut root.overlay
+                                        && sale.pending.is_none()
+                                    {
+                                        sale.edit_price(index, root.locale, cx);
+                                        cx.notify();
+                                    }
+                                }),
+                            ))
+                        },
+                    );
                 div()
                     .flex()
                     .flex_col()
@@ -759,100 +877,127 @@ impl Root {
                     .border_t_1()
                     .border_color(theme::line_soft())
                     .child(row)
-                    .when(
-                        sale.pending.is_none() && sale.price_line.is_none(),
-                        |view| view.child(options),
-                    )
+                    .when(!sale.line_fits(line), |view| {
+                        view.child(
+                            div()
+                                .text_sm()
+                                .text_color(theme::conflict_fg())
+                                .child(self.t(Key::SaleExtraNeedsService)),
+                        )
+                    })
+                    .when(!sale.frozen() && sale.price_line.is_none(), |view| {
+                        view.child(options)
+                    })
                     .when(sale.price_line == Some(index), |view| {
                         view.child(self.render_price_editor(sale, cx))
                     })
                     .when(
-                        sale.staff_line == Some(index)
-                            && sale.can_assign_staff
-                            && sale.pending.is_none(),
+                        sale.staff_line == Some(index) && sale.can_assign_staff && !sale.frozen(),
                         |view| view.child(self.render_line_staff_picker(index, line, cx)),
                     )
             }))
-            .when(sale.pending.is_none() && !sale.lines.is_empty(), |view| {
-                view.when(sale.client.is_some(), |view| {
-                    view.child(self.chip(
-                        "sale-client-discount",
-                        self.t(Key::SaleClientDiscount),
-                        sale.use_client_discount,
-                        cx.listener(|root, _, _, cx| {
-                            if let Overlay::WalkIn(sale) = &mut root.overlay
-                                && sale.client.is_some()
-                                && sale.pending.is_none()
-                            {
-                                sale.use_client_discount = !sale.use_client_discount;
-                                cx.notify();
-                            }
-                        }),
-                    ))
-                })
-                .child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .when(!sale.use_client_discount, |row| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(self.label(Key::CheckoutDiscount))
-                                    .child(sale.discount.clone())
-                                    .flex_1()
-                                    .min_w_0(),
-                            )
-                        })
-                        .when(sale.tips_enabled, |row| {
-                            row.child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .child(self.label(Key::SaleTip))
-                                    .child(sale.tip.clone())
-                                    .flex_1()
-                                    .min_w_0(),
-                            )
-                        }),
-                )
-                .when_some(sale.total(cx), |view, cents| {
-                    view.child(
+            .when(
+                !sale.frozen() && (!sale.lines.is_empty() || sale.is_revision()),
+                |view| {
+                    view.when(sale.client.is_some(), |view| {
+                        view.child(self.chip(
+                            "sale-client-discount",
+                            self.t(Key::SaleClientDiscount),
+                            sale.use_client_discount,
+                            cx.listener(|root, _, _, cx| {
+                                if let Overlay::WalkIn(sale) = &mut root.overlay
+                                    && sale.client.is_some()
+                                    && sale.pending.is_none()
+                                {
+                                    sale.use_client_discount = !sale.use_client_discount;
+                                    cx.notify();
+                                }
+                            }),
+                        ))
+                    })
+                    .child(
                         div()
                             .flex()
-                            .justify_between()
-                            .pt_2()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .debug_selector(|| "sale-total".to_owned())
-                            .child(self.t(Key::SaleTotal))
-                            .child(self.amount_label(cents, "EUR")),
+                            .gap_3()
+                            .when(!sale.use_client_discount && sale.allows_discount(), |row| {
+                                row.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(self.label(Key::CheckoutDiscount))
+                                        .child(self.render_discount(sale, cx))
+                                        .flex_1()
+                                        .min_w_0(),
+                                )
+                            })
+                            .when(sale.tips_enabled, |row| {
+                                row.child(
+                                    div()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_1()
+                                        .child(self.label(Key::SaleTip))
+                                        .child(sale.tip.clone())
+                                        .flex_1()
+                                        .min_w_0(),
+                                )
+                            }),
                     )
-                })
-            });
+                },
+            );
         let content = div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.t(Key::WalkInSale)),
-            )
+            .child(div().text_lg().font_weight(FontWeight::BOLD).child(self.t(
+                if sale.is_revision() {
+                    Key::ReviseReceipt
+                } else {
+                    Key::WalkInSale
+                },
+            )))
             .child(
                 div()
                     .id("walk-in-scroll")
                     .overflow_y_scroll()
                     .max_h((viewport.height - px(170.)).max(px(105.)))
-                    .child(div().flex().flex_col().gap_4().child(editor).when(
-                        !sale.lines.is_empty() || sale.client.is_some() || sale.staff.is_some(),
-                        |view| view.child(receipt),
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_4()
+                            .when_some(sale.revision.as_ref(), |view, revision| {
+                                view.child(self.render_booked(revision, cx))
+                            })
+                            .child(editor)
+                            .when(
+                                !sale.lines.is_empty()
+                                    || sale.client.is_some()
+                                    || sale.staff.is_some()
+                                    || sale.is_revision(),
+                                |view| view.child(receipt),
+                            ),
+                    ),
             )
+            // Always in view: it is what is about to be charged.
+            .when_some(sale.total(cx).filter(|_| !sale.frozen()), |view, cents| {
+                view.child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .pt_2()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .debug_selector(|| "sale-total".to_owned())
+                        .child(self.t(if sale.is_revision() {
+                            Key::ReviseNewTotal
+                        } else {
+                            Key::SaleTotal
+                        }))
+                        .child(self.amount_label(cents, "EUR")),
+                )
+            })
             .when(!online, |view| view.child(self.t(Key::CheckoutOffline)))
             .when(sale.submitting, |view| {
                 view.child(self.t(Key::CheckoutLoading))
@@ -860,6 +1005,17 @@ impl Root {
             .when_some(sale.error.as_ref(), |view, error| {
                 view.child(div().text_color(theme::conflict_fg()).child(error.clone()))
             })
+            .when(
+                sale.is_revision() && !sale.frozen() && sale.adjustments(cx).is_none(),
+                |view| {
+                    view.child(
+                        div()
+                            .text_sm()
+                            .text_color(theme::conflict_fg())
+                            .child(self.t(Key::ReviseInvalid)),
+                    )
+                },
+            )
             .child(
                 div()
                     .flex()
@@ -877,8 +1033,23 @@ impl Root {
                     .when(
                         online
                             && !sale.submitting
-                            && (sale.pending.is_some() || sale.adjustments(cx).is_some()),
+                            && (sale.frozen() || sale.adjustments(cx).is_some()),
                         |view| {
+                            if sale.is_revision() {
+                                return view.child(
+                                    self.button(
+                                        "save-revision",
+                                        self.t(if sale.frozen() {
+                                            Key::ReviseRetry
+                                        } else {
+                                            Key::ReviseSave
+                                        }),
+                                        Kind::Primary,
+                                        cx.listener(|root, _, _, cx| root.submit_revision(cx)),
+                                    )
+                                    .debug_selector(|| "save-revision".to_owned()),
+                                );
+                            }
                             view.child(self.button(
                                 "create-walk-in-receipt",
                                 self.t(if sale.pending.is_some() {
@@ -950,6 +1121,66 @@ impl Root {
             });
         })
         .detach();
+    }
+
+    /// The discount in euros or as a percentage, with what it comes to.
+    fn render_discount(&self, sale: &SaleDesk, cx: &mut Context<Self>) -> gpui::Div {
+        let units = [("€", false), ("%", true)].map(|(label, percent)| {
+            self.chip(
+                ("sale-discount-unit", usize::from(percent)),
+                label,
+                sale.discount_percent == percent,
+                cx.listener(move |root, _, _, cx| {
+                    if let Overlay::WalkIn(sale) = &mut root.overlay
+                        && !sale.frozen()
+                    {
+                        sale.discount_percent = percent;
+                        cx.notify();
+                    }
+                }),
+            )
+            .debug_selector(move || format!("sale-discount-unit-{label}"))
+        });
+        let typed = !sale.discount.read(cx).text().trim().is_empty();
+        let hint = match sale.discount_cents(cx) {
+            _ if !typed => None,
+            Some(cents) if sale.discount_percent => Some((
+                i18n::fill(
+                    self.t(Key::SaleDiscountPercent),
+                    &[("amount", &self.amount_label(i64::from(cents), "EUR"))],
+                ),
+                false,
+            )),
+            Some(_) => None,
+            None if sale.discount_percent && sale.subtotal(cx).is_none() => {
+                Some((self.t(Key::SaleDiscountNeedsPrices).to_owned(), true))
+            }
+            None => Some((self.t(Key::SaleDiscountTooHigh).to_owned(), true)),
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(sale.discount.clone()))
+                    .children(units),
+            )
+            .when_some(hint, |view, (text, wrong)| {
+                view.child(
+                    div()
+                        .text_sm()
+                        .text_color(if wrong {
+                            theme::conflict_fg()
+                        } else {
+                            theme::muted()
+                        })
+                        .child(text),
+                )
+            })
     }
 
     /// Chips to credit one line to a professional, as the web POS does per line.
@@ -1083,7 +1314,22 @@ impl Root {
                     let price = (service.price_type.unwrap_or_default() == CatalogPrice::Fixed)
                         .then(|| u32::try_from(service.price_cents).ok())
                         .flatten();
-                    view = view.child(self.sale_choice(id, label, 1000, false, price, cx));
+                    let fits = sale.service_fits(id);
+                    view = view
+                        .child(
+                            self.sale_choice(id, label, 1000, false, price, cx)
+                                .when(!fits, |row| row.opacity(0.5).cursor_default()),
+                        )
+                        .when(!fits, |view| {
+                            view.child(
+                                div()
+                                    .px_3()
+                                    .pb_2()
+                                    .text_sm()
+                                    .text_color(theme::muted())
+                                    .child(self.t(Key::SaleExtraNeedsService)),
+                            )
+                        });
                 }
             }
             CatalogTab::Clients => {

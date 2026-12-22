@@ -8,14 +8,13 @@ import { ApiError } from "@sob/api-client";
 import {
   type Checkout,
   type CheckoutPrices,
-  COUNTER_KIND_METHOD,
   type CounterPaymentMethod,
   giftCardCodeSchema,
-  type PaymentMethod,
   type StartPaymentInput,
+  type TerminalCharge,
 } from "@sob/contracts";
 import { cleanup, effect, resource, Scroll, signal, Text, View } from "nsh";
-import { AlertDialog, Input, Sheet } from "nsh/base";
+import { AlertDialog, Button, Input, Sheet } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Haptics } from "nsh/mobile";
 import { requireApi } from "../../data/api";
@@ -36,10 +35,9 @@ import {
   Row,
   Screen,
   SectionTitle,
-  Segmented,
 } from "../../ui/kit";
 import { CareAlert } from "../clients/CareAlert";
-import { activeStaff, StaffChoice } from "../staff-choice";
+import { StaffChoice, type StaffOption, team } from "../staff-choice";
 import { isAmbiguous, moneyFailure } from "./errors";
 import {
   centsText,
@@ -55,6 +53,11 @@ import {
 } from "./money";
 import { AmountInput, Banner, FIELD, Field, MoneyPage, TotalRow } from "./parts";
 import { PassRedeem, RewardRedeem } from "./Redeem";
+import { FullInvoice, OpenOnWeb, StockReturn } from "./ReceiptExtras";
+import { canRevise, SaleDraft } from "./SaleDraft";
+import { type MethodOption, counterOptions, MethodChoice } from "./MethodChoice";
+import { methodLabel } from "./method";
+import { TerminalStatus } from "./Terminal";
 
 type Payment = Checkout["payments"][number];
 type Refund = Checkout["refunds"][number];
@@ -69,8 +72,18 @@ type PayDraft = {
   change: number | null;
   payments: number;
 };
+/** Equal parts a balance can be charged in, each with its own method. */
+const SPLIT_PARTS = [1, 2, 3, 4];
+
 /** A refund in doubt, as the form held it, and the payment's refunds then. */
-type RefundDraft = { amount: string; reason: string; refunds: number };
+type RefundDraft = {
+  amount: string;
+  reason: string;
+  refunds: number;
+  /** For a pass or membership sold here: the unused visits it gives back, as quoted. */
+  passQuote?: PassQuote;
+};
+type PassQuote = { periodId: string; generation: string; unitCount: number };
 
 export function ReceiptPage(props: { id: string }) {
   return (
@@ -111,45 +124,33 @@ export function receiptStatusTone(status: Checkout["status"]): PillTone {
   }
 }
 
-/** A counter method keeps the name it had when it was taken, so renames never rewrite receipts. */
-export function methodLabel(method: Payment["method"], label?: string | null): string {
-  if (label) return label;
-  switch (method) {
-    case "cash":
-      return t("money.method.cash");
-    case "external_card":
-      return t("money.method.card");
-    case "external_other":
-      return t("money.method.other");
-    case "online_card":
-      return t("money.method.onlineCard");
-    case "online_bizum":
-      return t("money.method.bizum");
-    case "gift_card":
-      return t("money.method.giftCard");
-    case "package":
-      return t("money.method.package");
-    case "membership":
-      return t("money.method.membership");
-    case "chain":
-      return t("money.method.chain");
-  }
-}
-
 /** The receipt itself, for a page of its own or under the appointment it charges. */
 export function ReceiptBody(props: { id: string }) {
+  /** Changing a receipt replaces it: the new one takes its place on this page. */
+  const replaced = signal<{ from: string; id: string } | null>(null);
+  const revising = signal(false);
+  const receiptId = () => {
+    const next = replaced();
+    return next?.from === props.id ? next.id : props.id;
+  };
   const receipt = resource(
-    () => props.id,
+    () => receiptId(),
     (id, { signal: abort }) => requireApi().commerce.get(id, "admin", abort),
   );
   const capabilities = resource(() => requireApi().commerce.capabilities("admin"));
   const invoices = resource(
-    () => (receipt()?.fulfilledAt ? `${props.id}:${receipt()?.refunds.length ?? 0}` : null),
+    () => (receipt()?.fulfilledAt ? `${receiptId()}:${receipt()?.refunds.length ?? 0}` : null),
     async (_key, { signal: abort }) =>
       requireApi()
-        .fiscal.checkout("admin", props.id, abort)
+        .fiscal.checkout("admin", receiptId(), abort)
         .catch(() => null),
   );
+  /** The amount sent to a card terminal or cash machine, while it matters. */
+  const terminal = resource(
+    () => (capabilities()?.counterMethods?.some((method) => method.terminal) ? receiptId() : null),
+    async (id, { signal: abort }) => (await requireApi().commerce.terminalCharge(id, abort)).charge,
+  );
+  const waitingTerminal = () => terminal()?.status === "waiting" && receipt()?.status === "open";
   onMoneyChanged(() => receipt.refetch());
   /** The change to hand back after the last cash payment, shown until another action. */
   const change = signal<number | null>(null);
@@ -165,6 +166,32 @@ export function ReceiptBody(props: { id: string }) {
     cleanup(() => clearInterval(timer));
   });
 
+  // The terminal's answer reaches the server: look until it does, then show the paid receipt.
+  effect(() => {
+    if (!waitingTerminal()) return;
+    const timer = setInterval(() => void terminal.refetch(), 2000);
+    cleanup(() => clearInterval(timer));
+  });
+  let recorded: string | null = null;
+  effect(() => {
+    const payment = terminal()?.status === "approved" ? (terminal()?.paymentId ?? null) : null;
+    if (!payment || payment === recorded) return;
+    recorded = payment;
+    if (receipt()?.payments.some((row) => row.id === payment)) return;
+    Haptics.notification("success");
+    // Outside the effect: it writes the signals other screens listen to.
+    const timer = setTimeout(() => changed(), 0);
+    cleanup(() => clearTimeout(timer));
+  });
+
+  /** The bank's page collects online: that one opens in the browser, from the web receipt. */
+  const paysOnline = (current: Checkout) =>
+    current.status === "open" &&
+    payableCents(current) > 0 &&
+    (capabilities()?.card === true || capabilities()?.bizum === true);
+  const members = team();
+  const canAssign = () =>
+    (capabilities()?.permissions?.manageCommissions ?? permissions()?.manageCommissions) === true;
   const canRefund = () => receipt()?.canRefund ?? permissions()?.refunds === true;
 
   async function voidReceipt(current: Checkout) {
@@ -212,426 +239,493 @@ export function ReceiptBody(props: { id: string }) {
       }
     >
       {(current) => (
-        <Scroll class="flex-1" contentClass="p-4 pb-12" keyboardShouldPersistTaps="handled">
-          <View class="gap-2 pb-2">
-            <Pill
-              label={receiptStatusLabel(current().status)}
-              tone={receiptStatusTone(current().status)}
-            />
-            <Text testID="money-receipt-total" class="text-3xl font-semibold text-foreground">
-              {euros(current().totalCents)}
-            </Text>
-            <Text class="text-sm text-muted-foreground">
-              {sentenceCase(formatDateTime(current().createdAt, displayLocale(), timeZone()))} · #
-              {current().id.slice(-8)}
-            </Text>
-          </View>
-
-          <If when={current().status === "open"}>
-            <CareAlert clientId={current().clientId} class="mt-3" />
-          </If>
-
-          <If when={change() !== null && change() !== 0}>
-            <View class="pt-3">
-              <View class="items-center gap-1 rounded-(--radius-xl) bg-success-soft p-4">
-                <Text class="text-sm text-success-fg">{t("money.tender.changeDue")}</Text>
-                <Text testID="money-change-due" class="text-3xl font-semibold text-success-fg">
-                  {euros(change() ?? 0)}
+        <If
+          when={revising() && canRevise(current())}
+          else={
+            <Scroll class="flex-1" contentClass="p-4 pb-12" keyboardShouldPersistTaps="handled">
+              <View class="gap-2 pb-2">
+                <Pill
+                  label={receiptStatusLabel(current().status)}
+                  tone={receiptStatusTone(current().status)}
+                />
+                <Text testID="money-receipt-total" class="text-3xl font-semibold text-foreground">
+                  {euros(current().totalCents)}
+                </Text>
+                <Text class="text-sm text-muted-foreground">
+                  {sentenceCase(formatDateTime(current().createdAt, displayLocale(), timeZone()))} ·
+                  #{current().id.slice(-8)}
                 </Text>
               </View>
-            </View>
-          </If>
 
-          <SectionTitle>{t("money.receipt.lines")}</SectionTitle>
-          <Card>
-            <Each of={current().lines}>
-              {(line, index) => (
-                <View>
-                  <If when={index() > 0}>
-                    <Divider />
-                  </If>
-                  <Row
-                    title={line().description}
-                    subtitle={
-                      line().quantity > 1
-                        ? t("money.receipt.quantity", {
-                            count: line().quantity,
-                            price: euros(line().unitAmountCents),
-                          })
-                        : undefined
-                    }
-                    trailing={
-                      <Text class="text-base text-foreground">
-                        {line().pricePending
-                          ? t("money.receipt.pricePending")
-                          : euros(line().quantity * line().unitAmountCents)}
-                      </Text>
-                    }
-                  />
+              <If when={current().status === "open"}>
+                <CareAlert clientId={current().clientId} class="mt-3" />
+              </If>
+
+              <If when={change() !== null && change() !== 0}>
+                <View class="pt-3">
+                  <View class="items-center gap-1 rounded-(--radius-xl) bg-success-soft p-4">
+                    <Text class="text-sm text-success-fg">{t("money.tender.changeDue")}</Text>
+                    <Text testID="money-change-due" class="text-3xl font-semibold text-success-fg">
+                      {euros(change() ?? 0)}
+                    </Text>
+                  </View>
                 </View>
-              )}
-            </Each>
-          </Card>
+              </If>
 
-          <Card class="mt-3 py-2">
-            <If when={current().externalBalance}>
-              {(balance) => (
-                <TotalRow
-                  label={t("money.receipt.paidInBooksy")}
-                  value={euros(balance().paidInBooksyCents)}
-                />
-              )}
-            </If>
-            <If when={current().discountCents > 0}>
-              <TotalRow
-                label={t("money.receipt.discount")}
-                value={`−${euros(current().discountCents)}`}
-              />
-            </If>
-            <If when={current().reward && current().reward?.state !== "released"}>
-              <TotalRow
-                label={t("money.receipt.reward", { name: current().reward?.name ?? "" })}
-                value={`−${euros(current().reward?.discountCents ?? 0)}`}
-              />
-            </If>
-            <If when={current().tipCents > 0}>
-              <TotalRow label={t("money.receipt.tip")} value={euros(current().tipCents)} />
-            </If>
-            <If when={current().taxCents > 0}>
-              <TotalRow
-                label={
-                  invoices()?.invoices[0]
-                    ? t("money.receipt.taxNamed", {
-                        tax: taxName(invoices()?.invoices[0]?.taxRegime),
-                      })
-                    : t("money.receipt.tax")
-                }
-                value={euros(current().taxCents)}
-              />
-            </If>
-            <TotalRow strong label={t("money.receipt.total")} value={euros(current().totalCents)} />
-            <If when={current().paidCents > 0}>
-              <TotalRow label={t("money.receipt.paid")} value={euros(current().paidCents)} />
-            </If>
-            <If when={current().refundedCents > 0}>
-              <TotalRow
-                label={t("money.receipt.refunded")}
-                value={`−${euros(current().refundedCents)}`}
-              />
-            </If>
-            <If when={current().status === "open"}>
-              <TotalRow
-                strong
-                testID="money-receipt-balance"
-                label={t("money.receipt.balance")}
-                value={euros(current().balanceCents)}
-              />
-            </If>
-          </Card>
-
-          <View class="gap-3 pt-4">
-            <If when={capabilities()?.environment === "test"}>
-              <Banner tone="warning" text={t("money.receipt.testMode")} />
-            </If>
-            <If when={current().overpaidCents > 0}>
-              <Banner
-                tone="danger"
-                text={t("money.receipt.overpaid", { amount: euros(current().overpaidCents) })}
-              />
-            </If>
-            <If when={current().payments.some((p) => p.status === "pending")}>
-              <Banner tone="info" text={t("money.receipt.bankPending")} />
-            </If>
-            <If when={current().payments.some((p) => p.status === "reconciliation")}>
-              <Banner tone="danger" text={t("money.receipt.review")} />
-            </If>
-            <If
-              when={
-                current().status === "open" &&
-                current().balanceCents > 0 &&
-                payableCents(current()) === 0 &&
-                !current().lines.some((line) => line.pricePending)
-              }
-            >
-              <Banner tone="info" text={t("money.receipt.notDue")} />
-            </If>
-            <If when={failure()}>
-              <Banner tone="danger" text={failure() ?? ""} />
-            </If>
-          </View>
-
-          <If
-            when={
-              current().status === "open" &&
-              current().lines.some((line) => line.pricePending) &&
-              !unresolvedPayment(current())
-            }
-          >
-            <PricesForm receipt={current()} onSaved={changed} onStale={() => changed()} />
-          </If>
-
-          <If
-            when={
-              current().status === "open" &&
-              current().clientId &&
-              !current().reward &&
-              !unresolvedPayment(current()) &&
-              current().payments.length === 0 &&
-              current().lines.some((line) => ["service", "product", "custom"].includes(line.kind))
-            }
-          >
-            <RewardRedeem
-              receipt={current()}
-              onApplied={(updated) => {
-                failure.set(null);
-                changed(updated);
-              }}
-            />
-          </If>
-
-          <If
-            when={
-              current().status === "open" &&
-              payableCents(current()) > 0 &&
-              !unresolvedPayment(current()) &&
-              !current().reward &&
-              current().appointmentId &&
-              current().clientId &&
-              !current().externalBalance
-            }
-          >
-            <PassRedeem
-              receipt={current()}
-              onPaid={() => {
-                change.set(null);
-                failure.set(null);
-                changed();
-              }}
-            />
-          </If>
-
-          <If
-            when={
-              current().status === "open" &&
-              payableCents(current()) > 0 &&
-              !unresolvedPayment(current())
-            }
-          >
-            <TenderForm
-              receipt={current()}
-              giftCards={
-                capabilities()?.giftCards === true &&
-                !current().externalBalance &&
-                !current().lines.some((line) => line.kind === "gift_card")
-              }
-              counterMethods={capabilities()?.counterMethods}
-              onPaid={(given) => {
-                change.set(given);
-                failure.set(null);
-                changed();
-              }}
-            />
-          </If>
-
-          <If when={current().payments.length > 0}>
-            <SectionTitle>{t("money.receipt.payments")}</SectionTitle>
-            <Card>
-              <Each of={current().payments}>
-                {(payment, index) => (
-                  <View>
-                    <If when={index() > 0}>
-                      <Divider />
-                    </If>
-                    <Row
-                      testID={`money-payment-${payment().id}`}
-                      title={`${methodLabel(payment().method, payment().methodLabel)} · ${euros(payment().amountCents)}`}
-                      subtitle={paymentState(current(), payment())}
-                      trailing={
-                        <If
-                          when={
-                            canRefund() &&
-                            ["succeeded", "reconciliation"].includes(payment().status) &&
-                            refundableCents(current(), payment().id) > 0 &&
-                            !current().lines[0]?.passPeriodId
-                          }
-                        >
-                          <ActionButton
-                            testID={`money-refund-${payment().id}`}
-                            tone="ghost"
-                            label={t("money.refund.action")}
-                            onPress={() => refunding.set(payment())}
-                          />
-                        </If>
-                      }
-                    />
-                  </View>
-                )}
-              </Each>
-            </Card>
-            <If
-              when={
-                canRefund() &&
-                current().lines[0]?.passPeriodId &&
-                current().payments.some((p) => refundableCents(current(), p.id) > 0)
-              }
-            >
-              <Text class="px-1 pt-2 text-sm text-muted-foreground">
-                {t("money.refund.passOnWeb")}
-              </Text>
-            </If>
-          </If>
-
-          <If when={current().refunds.length > 0}>
-            <SectionTitle>{t("money.receipt.refunds")}</SectionTitle>
-            <Card>
-              <Each of={current().refunds}>
-                {(refund, index) => (
-                  <View>
-                    <If when={index() > 0}>
-                      <Divider />
-                    </If>
-                    <RefundRow
-                      refund={refund()}
-                      canManage={canRefund()}
-                      onChanged={() => changed()}
-                    />
-                  </View>
-                )}
-              </Each>
-            </Card>
-          </If>
-
-          <If when={invoices()}>
-            {(fiscal) => (
-              <If when={fiscal().enabled}>
-                <SectionTitle>{t("money.receipt.invoices")}</SectionTitle>
-                <Card>
-                  <If
-                    when={fiscal().invoices.length > 0}
-                    else={
+              <SectionTitle>{t("money.receipt.lines")}</SectionTitle>
+              <Card>
+                <Each of={current().lines} key={(line) => line.id}>
+                  {(line, index) => (
+                    <View>
+                      <If when={index() > 0}>
+                        <Divider />
+                      </If>
                       <Row
-                        title={
-                          fiscal().pending
-                            ? t("money.receipt.invoicePending")
-                            : t("money.receipt.noInvoice")
+                        title={line().description}
+                        subtitle={
+                          typeof line().adjustedFromCents === "number"
+                            ? t("money.revise.before", {
+                                amount: euros(line().adjustedFromCents ?? 0),
+                              })
+                            : line().quantity > 1
+                              ? t("money.receipt.quantity", {
+                                  count: line().quantity,
+                                  price: euros(line().unitAmountCents),
+                                })
+                              : undefined
+                        }
+                        trailing={
+                          <Text class="text-base text-foreground">
+                            {line().pricePending
+                              ? t("money.receipt.pricePending")
+                              : euros(line().quantity * line().unitAmountCents)}
+                          </Text>
                         }
                       />
-                    }
-                  >
-                    <Each of={fiscal().invoices}>
-                      {(invoice, index) => (
-                        <View>
-                          <If when={index() > 0}>
-                            <Divider />
-                          </If>
-                          <Row
-                            title={invoice().number}
-                            subtitle={
-                              invoice().refundId
-                                ? t("money.receipt.correctiveInvoice")
-                                : invoice().recipient
-                                  ? t("money.receipt.fullInvoice")
-                                  : t("money.receipt.simplifiedInvoice")
-                            }
-                            trailing={
-                              <Text class="text-base text-foreground">
-                                {euros(Math.abs(invoice().totalCents))}
-                              </Text>
-                            }
+                      <If when={isCredited(line()) ? members() : null}>
+                        {(people) => (
+                          <LineStaff
+                            receipt={current()}
+                            line={line()}
+                            team={people()}
+                            canAssign={canAssign() && current().status !== "void"}
+                            onSaved={(updated) => changed(updated)}
                           />
-                          <View class="gap-0.5 px-4 pb-3">
-                            <Each of={breakdownLines(invoice(), displayLocale())}>
-                              {(line) => (
-                                <Text
-                                  testID={`money-invoice-tax-${invoice().id}-${line().key}`}
-                                  class="text-sm text-muted-foreground"
-                                >
-                                  {line().text}
-                                </Text>
-                              )}
-                            </Each>
-                          </View>
-                        </View>
-                      )}
-                    </Each>
-                  </If>
-                </Card>
+                        )}
+                      </If>
+                    </View>
+                  )}
+                </Each>
+              </Card>
+
+              <Card class="mt-3 py-2">
+                <If when={current().externalBalance}>
+                  {(balance) => (
+                    <TotalRow
+                      label={t("money.receipt.paidInBooksy")}
+                      value={euros(balance().paidInBooksyCents)}
+                    />
+                  )}
+                </If>
+                <If when={current().discountCents > 0}>
+                  <TotalRow
+                    label={t("money.receipt.discount")}
+                    value={`−${euros(current().discountCents)}`}
+                  />
+                </If>
+                <If when={current().reward && current().reward?.state !== "released"}>
+                  <TotalRow
+                    label={t("money.receipt.reward", { name: current().reward?.name ?? "" })}
+                    value={`−${euros(current().reward?.discountCents ?? 0)}`}
+                  />
+                </If>
+                <If when={current().tipCents > 0}>
+                  <TotalRow label={t("money.receipt.tip")} value={euros(current().tipCents)} />
+                </If>
+                <If when={current().taxCents > 0}>
+                  <TotalRow
+                    label={
+                      invoices()?.invoices[0]
+                        ? t("money.receipt.taxNamed", {
+                            tax: taxName(invoices()?.invoices[0]?.taxRegime),
+                          })
+                        : t("money.receipt.tax")
+                    }
+                    value={euros(current().taxCents)}
+                  />
+                </If>
+                <TotalRow
+                  strong
+                  label={t("money.receipt.total")}
+                  value={euros(current().totalCents)}
+                />
+                <If when={current().paidCents > 0}>
+                  <TotalRow label={t("money.receipt.paid")} value={euros(current().paidCents)} />
+                </If>
+                <If when={current().refundedCents > 0}>
+                  <TotalRow
+                    label={t("money.receipt.refunded")}
+                    value={`−${euros(current().refundedCents)}`}
+                  />
+                </If>
+                <If when={current().status === "open"}>
+                  <TotalRow
+                    strong
+                    testID="money-receipt-balance"
+                    label={t("money.receipt.balance")}
+                    value={euros(current().balanceCents)}
+                  />
+                </If>
+              </Card>
+
+              <If when={canRevise(current()) && !waitingTerminal()}>
+                <ActionButton
+                  testID="money-revise"
+                  class="mt-3"
+                  tone="secondary"
+                  label={t("money.revise.open")}
+                  onPress={() => revising.set(true)}
+                />
               </If>
-            )}
-          </If>
 
-          <If when={capabilities()?.receiptFooter}>
-            {(footer) => (
-              <Text
-                testID="money-receipt-footer"
-                class="px-1 pt-4 text-center text-sm text-muted-foreground"
+              <View class="gap-3 pt-4">
+                <If when={capabilities()?.environment === "test"}>
+                  <Banner tone="warning" text={t("money.receipt.testMode")} />
+                </If>
+                <If when={current().overpaidCents > 0}>
+                  <Banner
+                    tone="danger"
+                    text={t("money.receipt.overpaid", { amount: euros(current().overpaidCents) })}
+                  />
+                </If>
+                <If when={current().payments.some((p) => p.status === "pending")}>
+                  <Banner tone="info" text={t("money.receipt.bankPending")} />
+                </If>
+                <If when={current().payments.some((p) => p.status === "reconciliation")}>
+                  <Banner tone="danger" text={t("money.receipt.review")} />
+                </If>
+                <If
+                  when={
+                    current().status === "open" &&
+                    current().balanceCents > 0 &&
+                    payableCents(current()) === 0 &&
+                    !current().lines.some((line) => line.pricePending)
+                  }
+                >
+                  <Banner tone="info" text={t("money.receipt.notDue")} />
+                </If>
+                <If when={failure()}>
+                  <Banner tone="danger" text={failure() ?? ""} />
+                </If>
+              </View>
+
+              <If
+                when={
+                  current().status === "open" &&
+                  current().lines.some((line) => line.pricePending) &&
+                  !unresolvedPayment(current())
+                }
               >
-                {footer()}
-              </Text>
-            )}
-          </If>
+                <PricesForm receipt={current()} onSaved={changed} onStale={() => changed()} />
+              </If>
 
-          <If
-            when={
-              current().status !== "void" &&
-              (capabilities()?.permissions?.manageCommissions ??
-                permissions()?.manageCommissions) === true
-            }
-          >
-            <AssignSale receipt={current()} onSaved={(updated) => changed(updated)} />
-          </If>
-
-          <If when={current().status !== "void"}>
-            <ReceiptEmail id={current().id} />
-          </If>
-
-          <If
-            when={
-              current().status === "open" &&
-              !current().protection &&
-              !current().payments.some((p) => p.status !== "failed")
-            }
-          >
-            <ActionButton
-              testID="money-void"
-              class="mt-6"
-              tone="danger"
-              label={t("money.receipt.void")}
-              busy={voiding()}
-              onPress={() => void voidReceipt(current())}
-            />
-          </If>
-
-          <Sheet
-            open={refunding() !== null}
-            onOpenChange={(event) => {
-              if (!event.open) refunding.set(null);
-            }}
-            closeOnSwipe
-            accessibilityLabel={t("money.refund.title")}
-            popupClass="max-h-[90%] rounded-t-(--radius-xl) bg-card"
-            backdropClass="bg-black/40"
-          >
-            <If when={refunding()}>
-              {(payment) => (
-                <RefundForm
+              <If
+                when={
+                  current().status === "open" &&
+                  current().clientId &&
+                  !current().reward &&
+                  !unresolvedPayment(current()) &&
+                  current().payments.length === 0 &&
+                  current().lines.some(isCredited)
+                }
+              >
+                <RewardRedeem
                   receipt={current()}
-                  payment={payment()}
-                  onClose={() => refunding.set(null)}
-                  onDone={(refund) => {
-                    refunding.set(null);
+                  onApplied={(updated) => {
+                    failure.set(null);
+                    changed(updated);
+                  }}
+                />
+              </If>
+
+              <If
+                when={
+                  current().status === "open" &&
+                  payableCents(current()) > 0 &&
+                  !waitingTerminal() &&
+                  !unresolvedPayment(current()) &&
+                  !current().reward &&
+                  current().appointmentId &&
+                  current().clientId &&
+                  !current().externalBalance
+                }
+              >
+                <PassRedeem
+                  receipt={current()}
+                  onPaid={() => {
                     change.set(null);
-                    Haptics.notification("success");
-                    failure.set(
-                      refund.status === "requested" ? t("money.refund.requestedNotice") : null,
-                    );
+                    failure.set(null);
                     changed();
                   }}
                 />
-              )}
-            </If>
-          </Sheet>
-        </Scroll>
+              </If>
+
+              <If when={terminal()}>
+                {(charge) => (
+                  <If when={current().status === "open" || charge().status === "unrecorded"}>
+                    <TerminalStatus
+                      charge={charge()}
+                      onChanged={(updated) => {
+                        terminal.mutate(updated);
+                        changed();
+                      }}
+                    />
+                  </If>
+                )}
+              </If>
+
+              <If
+                when={
+                  current().status === "open" &&
+                  payableCents(current()) > 0 &&
+                  !waitingTerminal() &&
+                  !unresolvedPayment(current())
+                }
+              >
+                <TenderForm
+                  receipt={current()}
+                  giftCards={
+                    capabilities()?.giftCards === true &&
+                    !current().externalBalance &&
+                    !current().lines.some((line) => line.kind === "gift_card")
+                  }
+                  counterMethods={capabilities()?.counterMethods}
+                  onSent={(charge) => {
+                    failure.set(null);
+                    if (charge) terminal.mutate(charge);
+                    else void terminal.refetch();
+                  }}
+                  onPaid={(given) => {
+                    change.set(given);
+                    failure.set(null);
+                    changed();
+                  }}
+                />
+              </If>
+
+              <If when={current().payments.length > 0}>
+                <SectionTitle>{t("money.receipt.payments")}</SectionTitle>
+                <Card>
+                  <Each of={current().payments}>
+                    {(payment, index) => (
+                      <View>
+                        <If when={index() > 0}>
+                          <Divider />
+                        </If>
+                        <Row
+                          testID={`money-payment-${payment().id}`}
+                          title={`${methodLabel(payment().method, payment().methodLabel)} · ${euros(payment().amountCents)}`}
+                          subtitle={paymentState(current(), payment())}
+                          trailing={
+                            <If
+                              when={
+                                canRefund() &&
+                                ["succeeded", "reconciliation"].includes(payment().status) &&
+                                refundableCents(current(), payment().id) > 0 &&
+                                (!current().lines[0]?.passPeriodId ||
+                                  current().refundReviewGeneration)
+                              }
+                            >
+                              <ActionButton
+                                testID={`money-refund-${payment().id}`}
+                                tone="ghost"
+                                label={t("money.refund.action")}
+                                onPress={() => refunding.set(payment())}
+                              />
+                            </If>
+                          }
+                        />
+                      </View>
+                    )}
+                  </Each>
+                </Card>
+              </If>
+
+              <If when={current().refunds.length > 0}>
+                <SectionTitle>{t("money.receipt.refunds")}</SectionTitle>
+                <Card>
+                  <Each of={current().refunds}>
+                    {(refund, index) => (
+                      <View>
+                        <If when={index() > 0}>
+                          <Divider />
+                        </If>
+                        <RefundRow
+                          refund={refund()}
+                          canManage={canRefund()}
+                          onChanged={() => changed()}
+                        />
+                      </View>
+                    )}
+                  </Each>
+                </Card>
+              </If>
+
+              <If when={invoices()}>
+                {(fiscal) => (
+                  <If when={fiscal().enabled}>
+                    <SectionTitle>{t("money.receipt.invoices")}</SectionTitle>
+                    <Card>
+                      <If
+                        when={fiscal().invoices.length > 0}
+                        else={
+                          <Row
+                            title={
+                              fiscal().pending
+                                ? t("money.receipt.invoicePending")
+                                : t("money.receipt.noInvoice")
+                            }
+                          />
+                        }
+                      >
+                        <Each of={fiscal().invoices}>
+                          {(invoice, index) => (
+                            <View>
+                              <If when={index() > 0}>
+                                <Divider />
+                              </If>
+                              <Row
+                                title={invoice().number}
+                                subtitle={
+                                  invoice().refundId
+                                    ? t("money.receipt.correctiveInvoice")
+                                    : invoice().recipient
+                                      ? t("money.receipt.fullInvoice")
+                                      : t("money.receipt.simplifiedInvoice")
+                                }
+                                trailing={
+                                  <Text class="text-base text-foreground">
+                                    {euros(Math.abs(invoice().totalCents))}
+                                  </Text>
+                                }
+                              />
+                              <View class="gap-0.5 px-4 pb-3">
+                                <Each of={breakdownLines(invoice(), displayLocale())}>
+                                  {(line) => (
+                                    <Text
+                                      testID={`money-invoice-tax-${invoice().id}-${line().key}`}
+                                      class="text-sm text-muted-foreground"
+                                    >
+                                      {line().text}
+                                    </Text>
+                                  )}
+                                </Each>
+                              </View>
+                            </View>
+                          )}
+                        </Each>
+                      </If>
+                    </Card>
+                    <If when={fiscal().canIssueFull}>
+                      <FullInvoice
+                        receiptId={current().id}
+                        onIssued={() => void invoices.refetch()}
+                      />
+                    </If>
+                  </If>
+                )}
+              </If>
+
+              <If
+                when={
+                  permissions()?.writeInventory &&
+                  current().fulfilledAt &&
+                  current().lines.some((line) => line.kind === "product")
+                }
+              >
+                <StockReturn receipt={current()} />
+              </If>
+
+              <If when={capabilities()?.receiptFooter}>
+                {(footer) => (
+                  <Text
+                    testID="money-receipt-footer"
+                    class="px-1 pt-4 text-center text-sm text-muted-foreground"
+                  >
+                    {footer()}
+                  </Text>
+                )}
+              </If>
+
+              <If when={current().status !== "void"}>
+                <ReceiptEmail id={current().id} />
+                <OpenOnWeb
+                  receiptId={current().id}
+                  label={t(paysOnline(current()) ? "money.web.pay" : "money.web.print")}
+                  hint={t(paysOnline(current()) ? "money.web.payHint" : "money.web.printHint")}
+                />
+              </If>
+
+              <If
+                when={
+                  current().status === "open" &&
+                  !current().protection &&
+                  !current().payments.some((p) => p.status !== "failed")
+                }
+              >
+                <ActionButton
+                  testID="money-void"
+                  class="mt-6"
+                  tone="danger"
+                  label={t("money.receipt.void")}
+                  busy={voiding()}
+                  onPress={() => void voidReceipt(current())}
+                />
+              </If>
+
+              <Sheet
+                open={refunding() !== null}
+                onOpenChange={(event) => {
+                  if (!event.open) refunding.set(null);
+                }}
+                closeOnSwipe
+                accessibilityLabel={t("money.refund.title")}
+                popupClass="max-h-[90%] rounded-t-(--radius-xl) bg-card"
+                backdropClass="bg-black/40"
+              >
+                <If when={refunding()}>
+                  {(payment) => (
+                    <RefundForm
+                      receipt={current()}
+                      payment={payment()}
+                      onClose={() => refunding.set(null)}
+                      onDone={(refund) => {
+                        refunding.set(null);
+                        change.set(null);
+                        Haptics.notification("success");
+                        failure.set(
+                          refund.status === "requested" ? t("money.refund.requestedNotice") : null,
+                        );
+                        changed();
+                      }}
+                    />
+                  )}
+                </If>
+              </Sheet>
+            </Scroll>
+          }
+        >
+          <SaleDraft
+            receipt={current()}
+            onCancel={() => revising.set(false)}
+            onCreated={(id) => {
+              replaced.set({ from: props.id, id });
+              revising.set(false);
+              failure.set(null);
+              change.set(null);
+            }}
+          />
+        </If>
       )}
     </If>
   );
@@ -639,92 +733,86 @@ export function ReceiptBody(props: { id: string }) {
 
 type Line = Checkout["lines"][number];
 
-/** The lines "Asignar venta" may credit to a professional: services, products and free lines. */
-export function assignableLines(receipt: Checkout): Line[] {
-  return receipt.lines.filter((line) => ["service", "product", "custom"].includes(line.kind));
-}
+/** A professional is credited with services, products and free lines, not with a gift card. */
+export const isCredited = (line: Pick<Line, "kind">) =>
+  ["service", "product", "custom"].includes(line.kind);
 
-/** The lines whose professional the draft changes, as the API takes them. */
-export function reassignedLines(
-  receipt: Checkout,
-  draft: Record<string, string>,
-): { id: string; staffId: string }[] {
-  const current = (line: Line) => line.staffId ?? receipt.staffId ?? "";
-  return assignableLines(receipt)
-    .filter((line) => draft[line.id] && draft[line.id] !== current(line))
-    .map((line) => ({ id: line.id, staffId: draft[line.id] ?? "" }));
-}
-
-/**
- * "Asignar venta": credits each line to a professional after the sale, for commissions and the
- * team's reports. Amounts and the invoice stay as they are.
- */
-function AssignSale(props: { receipt: Checkout; onSaved: (updated: Checkout) => void }) {
-  const staff = activeStaff();
-  const draft = signal<Record<string, string>>({});
+/** Who did a line, and a way to correct it: for commissions and reports, never amounts. */
+function LineStaff(props: {
+  receipt: Checkout;
+  line: Line;
+  team: (StaffOption & { active: boolean })[];
+  canAssign: boolean;
+  onSaved: (updated: Checkout) => void;
+}) {
+  const editing = signal(false);
   const busy = signal(false);
-  const result = signal<{ tone: "success" | "danger"; text: string } | null>(null);
-  const lines = () => assignableLines(props.receipt);
-  const current = (line: Line) => draft()[line.id] ?? line.staffId ?? props.receipt.staffId ?? null;
-  const changes = () => reassignedLines(props.receipt, draft());
+  const failure = signal<string | null>(null);
+  const current = () => props.line.staffId ?? props.receipt.staffId ?? null;
+  const name = () =>
+    props.team.find((member) => member.id === current())?.displayName ??
+    t("money.assign.unassigned");
 
-  async function save() {
-    if (busy() || changes().length === 0) return;
+  async function assign(staffId: string | null) {
+    if (!staffId || busy()) return;
+    if (staffId === current()) {
+      editing.set(false);
+      return;
+    }
     busy.set(true);
-    result.set(null);
+    failure.set(null);
     try {
       const updated = await requireApi().commerce.reassignLines(props.receipt.id, {
-        lines: changes(),
+        lines: [{ id: props.line.id, staffId }],
       });
-      draft.set({});
       Haptics.notification("success");
-      result.set({ tone: "success", text: t("money.assign.saved") });
+      editing.set(false);
       props.onSaved(updated);
     } catch (error) {
       Haptics.notification("error");
-      result.set({ tone: "danger", text: moneyFailure(error) });
+      failure.set(moneyFailure(error));
     } finally {
       busy.set(false);
     }
   }
 
   return (
-    <If when={lines().length > 0 && staff()}>
-      {(members) => (
-        <View testID="money-assign" class="gap-3 pt-4">
-          <SectionTitle>{t("money.assign.title")}</SectionTitle>
-          <Text class="px-1 text-sm text-muted-foreground">{t("money.assign.help")}</Text>
-          <Each of={lines()}>
-            {(line) => (
-              <StaffChoice
-                testID={`money-assign-${line().id}`}
-                label={`${line().description} × ${line().quantity}`}
-                noneLabel={t("money.assign.unassigned")}
-                staff={members() || []}
-                value={current(line())}
-                disabled={busy()}
-                onChange={(id) => {
-                  if (!id) return;
-                  draft.set({ ...draft(), [line().id]: id });
-                  result.set(null);
-                }}
-              />
-            )}
-          </Each>
-          <If when={result()}>
-            {(message) => <Banner tone={message().tone} text={message().text} />}
-          </If>
-          <ActionButton
-            testID="money-assign-save"
-            tone="secondary"
-            label={t("money.assign.save")}
-            busy={busy()}
-            disabled={changes().length === 0}
-            onPress={() => void save()}
-          />
-        </View>
-      )}
-    </If>
+    <View class="gap-2 px-4 pb-2">
+      <If
+        when={props.canAssign}
+        else={<Text class="pb-1 text-sm text-muted-foreground">{name()}</Text>}
+      >
+        <Button
+          testID={`money-line-staff-${props.line.id}`}
+          accessibilityLabel={t("money.assign.changeFor", { name: props.line.description })}
+          accessibilityState={{ expanded: editing() }}
+          onPress={() => {
+            failure.set(null);
+            editing.set(!editing());
+          }}
+          class="-mx-2 min-h-11 flex-row items-center justify-between gap-3 rounded-(--radius-md) px-2 active:bg-muted"
+        >
+          <Text class="flex-1 text-sm text-muted-foreground">{name()}</Text>
+          <Text class="text-sm font-medium text-accent-text">
+            {t(editing() ? "money.assign.close" : "money.assign.change")}
+          </Text>
+        </Button>
+      </If>
+      <If when={editing()}>
+        <StaffChoice
+          testID={`money-assign-${props.line.id}`}
+          label={t("money.sale.lineStaff")}
+          staff={props.team.filter((member) => member.active)}
+          value={current()}
+          disabled={busy()}
+          onChange={(id) => void assign(id)}
+        />
+        <Text class="text-sm text-muted-foreground">{t("money.assign.help")}</Text>
+      </If>
+      <If when={failure()}>
+        <Banner tone="danger" text={failure() ?? ""} />
+      </If>
+    </View>
   );
 }
 
@@ -824,6 +912,8 @@ function TenderForm(props: {
   /** The salon's enabled counter methods; older servers send none and get cash and card. */
   counterMethods?: CounterPaymentMethod[];
   onPaid: (change: number | null) => void;
+  /** The amount went to a terminal; null when its answer was lost and must be looked up. */
+  onSent: (charge: TerminalCharge | null) => void;
 }) {
   const nav = useNav();
   // A charge whose answer was lost resumes as it was sent, even after leaving the receipt.
@@ -858,35 +948,21 @@ function TenderForm(props: {
     return pay !== null && cash !== null && cash >= pay ? cash - pay : null;
   };
 
-  const counter = (key: Tender) =>
-    key.startsWith("counter:")
-      ? props.counterMethods?.find((entry) => `counter:${entry.id}` === key)
-      : undefined;
-  /** The stored method of the chosen tender: the kind decides it for counter methods. */
-  const tender = (): PaymentMethod => {
-    const chosen = counter(method());
-    return chosen ? COUNTER_KIND_METHOD[chosen.kind] : (method() as PaymentMethod);
-  };
-  const tenderLabel = () => {
-    const chosen = counter(method());
-    return chosen
-      ? methodLabel(COUNTER_KIND_METHOD[chosen.kind], chosen.name)
-      : methodLabel(tender());
-  };
-  const options = () => [
-    ...(props.counterMethods
-      ? props.counterMethods
-          .filter((entry) => entry.enabled)
-          .map((entry) => ({
-            value: `counter:${entry.id}`,
-            label: methodLabel(COUNTER_KIND_METHOD[entry.kind], entry.name),
-          }))
-      : [
-          { value: "cash", label: t("money.method.cash") },
-          { value: "external_card", label: t("money.method.card") },
-        ]),
-    ...(props.giftCards ? [{ value: "gift_card", label: t("money.method.giftCard") }] : []),
+  const options = (): MethodOption[] => [
+    ...counterOptions(props.counterMethods),
+    ...(props.giftCards
+      ? [
+          {
+            value: "gift_card",
+            label: t("money.method.giftCard"),
+            method: "gift_card" as const,
+          },
+        ]
+      : []),
   ];
+  const chosen = () => options().find((option) => option.value === method());
+  /** The stored method of the chosen tender: the kind decides it for counter methods. */
+  const tender = () => chosen()?.method ?? "cash";
   // The first offered method is the default when the server lists the salon's methods.
   effect(() => {
     const first = options()[0]?.value;
@@ -908,7 +984,10 @@ function TenderForm(props: {
     return null;
   }
 
-  async function pay() {
+  const sends = () => chosen()?.counter?.terminal === true && !uncertain();
+
+  /** `toTerminal`: the device charges the amount; otherwise it was collected already. */
+  async function pay(toTerminal: boolean) {
     if (busy()) return;
     const problem = invalid();
     if (problem) {
@@ -917,15 +996,38 @@ function TenderForm(props: {
       return;
     }
     const cents = charge() ?? 0;
-    const change = tender() === "cash" ? changeCents() : null;
+    const change = tender() === "cash" && !toTerminal ? changeCents() : null;
     // Busy from the confirmation on: a second tap cannot ask (and charge) twice.
     busy.set("pay");
+    const connected = toTerminal ? chosen()?.counter : undefined;
+    if (connected) {
+      failure.set(null);
+      try {
+        const charge = await requireApi().commerce.chargeTerminal(props.receipt.id, {
+          counterMethodId: connected.id,
+          amountCents: cents,
+          idempotencyKey: key,
+        });
+        Haptics.impact("light");
+        settled();
+        props.onSent(charge);
+      } catch (error) {
+        Haptics.notification("error");
+        failure.set(moneyFailure(error));
+        // With a lost answer the terminal may already have it: the receipt says so.
+        if (isAmbiguous(error)) props.onSent(null);
+        else key = newKey();
+      } finally {
+        busy.set(null);
+      }
+      return;
+    }
     const { action } = await AlertDialog.show({
       title: t("money.tender.confirmTitle", { amount: euros(cents) }),
       description:
         change !== null && change > 0
           ? t("money.tender.confirmCashChange", { change: euros(change) })
-          : t("money.tender.confirmMessage", { method: tenderLabel() }),
+          : t("money.tender.confirmMessage", { method: chosen()?.label ?? "" }),
       actions: [
         { id: "cancel", label: t("common.cancel"), role: "cancel" },
         { id: "pay", label: t("money.tender.confirm") },
@@ -937,12 +1039,12 @@ function TenderForm(props: {
     }
     failure.set(null);
     try {
-      const chosen = counter(method());
+      const counterMethod = chosen()?.counter;
       const input: StartPaymentInput = {
         method: tender(),
         amountCents: cents,
         idempotencyKey: key,
-        ...(chosen ? { counterMethodId: chosen.id } : {}),
+        ...(counterMethod ? { counterMethodId: counterMethod.id } : {}),
         ...(method() === "gift_card" ? { giftCardCode: giftCardCodeSchema.parse(code()) } : {}),
       };
       await requireApi().commerce.pay(props.receipt.id, input, "admin");
@@ -1015,7 +1117,7 @@ function TenderForm(props: {
   return (
     <View class="gap-4 pt-2">
       <SectionTitle>{t("money.tender.title")}</SectionTitle>
-      <Segmented<Tender>
+      <MethodChoice
         options={options()}
         value={method()}
         onChange={(value) => {
@@ -1043,7 +1145,40 @@ function TenderForm(props: {
           }}
         />
       </Field>
-      <If when={tender() === "cash"}>
+      <If when={!uncertain() && due() > 1}>
+        <View class="flex-row flex-wrap items-center gap-2">
+          <Text class="text-sm text-muted-foreground">{t("money.tender.split")}</Text>
+          <Each of={SPLIT_PARTS}>
+            {(count) => {
+              const cents = () => Math.ceil(due() / count());
+              const picked = () => charge() === cents();
+              return (
+                <Button
+                  testID={`money-tender-split-${count()}`}
+                  accessibilityLabel={
+                    count() === 1
+                      ? t("money.tender.splitAll")
+                      : t("money.tender.splitPart", { count: count(), amount: euros(cents()) })
+                  }
+                  accessibilityState={{ selected: picked() }}
+                  onPress={() => {
+                    amount.set(count() === 1 ? null : centsText(cents()));
+                    edited();
+                  }}
+                  class={`h-11 min-w-11 items-center justify-center rounded-(--radius-lg) border px-3 ${
+                    picked() ? "border-primary bg-muted" : "border-input bg-card active:bg-muted"
+                  }`}
+                >
+                  <Text class="text-sm font-medium text-foreground">
+                    {count() === 1 ? t("money.tender.splitAll") : `1/${count()}`}
+                  </Text>
+                </Button>
+              );
+            }}
+          </Each>
+        </View>
+      </If>
+      <If when={tender() === "cash" && !sends()}>
         <Field label={t("money.tender.given")} hint={t("money.tender.givenHint")}>
           <AmountInput
             testID="money-tender-given"
@@ -1085,7 +1220,10 @@ function TenderForm(props: {
           />
         </Field>
       </If>
-      <If when={tender() === "external_card"}>
+      <If when={sends()}>
+        <Text class="text-sm text-muted-foreground">{t("money.terminal.hint")}</Text>
+      </If>
+      <If when={tender() === "external_card" && !sends()}>
         <Text class="text-sm text-muted-foreground">{t("money.tender.cardHint")}</Text>
       </If>
       <If when={failure()}>
@@ -1103,12 +1241,23 @@ function TenderForm(props: {
         label={
           uncertain()
             ? t("money.uncertain.retry")
-            : t("money.tender.pay", { amount: euros(charge() ?? 0) })
+            : t(sends() ? "money.terminal.send" : "money.tender.pay", {
+                amount: euros(charge() ?? 0),
+              })
         }
         busy={busy() === "pay"}
         disabled={busy() !== null}
-        onPress={() => void pay()}
+        onPress={() => void pay(sends())}
       />
+      <If when={sends()}>
+        <ActionButton
+          testID="money-tender-manual"
+          tone="ghost"
+          label={t("money.terminal.manual")}
+          disabled={busy() !== null}
+          onPress={() => void pay(false)}
+        />
+      </If>
       <If when={uncertain()}>
         <ActionButton
           testID="money-tender-check"
@@ -1326,6 +1475,15 @@ function RefundForm(props: {
   const failure = signal<string | null>(pending ? t("money.uncertain.message") : null);
   /** The last refund may have gone through: only the same one can be retried, or checked. */
   const uncertain = signal(pending !== undefined);
+  // Selling a pass is refunded by its unused visits, at the amount the API quotes.
+  const periodId = props.receipt.lines[0]?.passPeriodId;
+  const generation = props.receipt.refundReviewGeneration;
+  const units = signal("0");
+  const unitCount = () => (/^\d{1,4}$/.test(units().trim()) ? Number(units()) : null);
+  const quote = resource(
+    () => (periodId && !uncertain() ? unitCount() : null),
+    (count) => requireApi().passes.refundQuote(periodId ?? "", props.payment.id, count),
+  );
   let key = pending?.key ?? newKey();
   const edited = () => {
     if (uncertain()) return;
@@ -1338,7 +1496,20 @@ function RefundForm(props: {
   async function submit() {
     if (busy()) return;
     // A retry sends what was sent, even if the refundable amount moved meanwhile.
-    const cents = whole && !uncertain() ? maximum : parseCents(amount());
+    const attempt = unresolvedAttempts.get<RefundDraft>(scope);
+    const quoted = periodId && !uncertain() ? quote() : undefined;
+    if (periodId && !uncertain() && (!quoted || quoted.unitCount !== unitCount()))
+      return fail(quote.error() ? moneyFailure(quote.error()) : t("money.refund.quoteWait"));
+    const passQuote =
+      attempt?.draft.passQuote ??
+      (periodId && generation && quoted
+        ? { periodId, generation, unitCount: quoted.unitCount }
+        : undefined);
+    const cents = quoted
+      ? quoted.amountCents
+      : whole && !uncertain()
+        ? maximum
+        : parseCents(amount());
     if (cents === null || cents <= 0) return fail(t("money.refund.amountInvalid"));
     if (cents > maximum) return fail(t("money.refund.amountTooHigh", { amount: euros(maximum) }));
     if (reason().trim().length < 3) return fail(t("money.refund.reasonRequired"));
@@ -1367,6 +1538,7 @@ function RefundForm(props: {
         amountCents: cents,
         reason: reason().trim(),
         idempotencyKey: key,
+        ...(passQuote ? { passQuote } : {}),
       });
       unresolvedAttempts.settle(scope);
       props.onDone(refund);
@@ -1381,8 +1553,10 @@ function RefundForm(props: {
               amount: centsText(cents),
               reason: reason(),
               refunds: refundsOf(props.receipt).length,
+              ...(passQuote ? { passQuote } : {}),
             },
           });
+        amount.set(centsText(cents));
         uncertain.set(true);
         failure.set(t("money.uncertain.message"));
         return;
@@ -1392,6 +1566,7 @@ function RefundForm(props: {
         uncertain.set(false);
       }
       key = newKey();
+      if (periodId) void quote.refetch();
       failure.set(moneyFailure(error));
     } finally {
       busy.set(null);
@@ -1434,12 +1609,39 @@ function RefundForm(props: {
           maximum: euros(maximum),
         })}
       </Text>
+      <If when={periodId && !uncertain()}>
+        <Field label={t("money.refund.units")} hint={t("money.refund.unitsHint")}>
+          <Input
+            testID="money-refund-units"
+            accessibilityLabel={t("money.refund.units")}
+            value={units()}
+            onChange={(event) => {
+              units.set(event.value);
+              edited();
+            }}
+            keyboardType="number-pad"
+            maxLength={4}
+            class={FIELD}
+          />
+        </Field>
+        <If when={quote()?.accessFee}>
+          <Text class="text-sm text-muted-foreground">{t("money.refund.feeHint")}</Text>
+        </If>
+      </If>
       <Field label={t("money.refund.amount")}>
         <AmountInput
           testID="money-refund-amount"
           label={t("money.refund.amount")}
-          value={whole && !uncertain() ? centsText(maximum) : amount()}
-          readonly={whole || uncertain()}
+          value={
+            uncertain()
+              ? amount()
+              : periodId
+                ? centsText(quote()?.amountCents ?? 0)
+                : whole
+                  ? centsText(maximum)
+                  : amount()
+          }
+          readonly={whole || Boolean(periodId) || uncertain()}
           onChange={(value) => {
             amount.set(value);
             edited();

@@ -40,7 +40,7 @@ for (const scheme of ["light", "dark"] as const) {
       await receipt.getByRole("button", { name: /^Charge / }).click();
       await expect(receipt.getByLabel("Amount", { exact: true })).toHaveValue("14.00");
       await receipt
-        .getByRole("radio", { name: "Card — already collected externally", exact: true })
+        .getByRole("radio", { name: "Card (terminal)", exact: true })
         .check({ force: true });
       await receipt.getByRole("button", { name: /^Charge / }).click();
       await expect(receipt.getByRole("status").filter({ hasText: /^Paid$/ })).toBeVisible();

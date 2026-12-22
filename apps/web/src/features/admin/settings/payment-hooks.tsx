@@ -103,7 +103,7 @@ export function TerminalConnection({
         {saved
           ? t("settings.terminal.connected", { host: hostOf(saved) })
           : method.terminal
-            ? t("settings.terminal.connected", { host: "…" })
+            ? t("settings.terminal.active")
             : t("settings.terminal.open")}
       </summary>
       {connection.isPending ? (

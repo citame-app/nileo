@@ -488,4 +488,85 @@ describe("settings", () => {
     await app.press(`id:chain-centre-${centreId}`);
     expect(app.openedUrls()).toEqual(["https://norte.example.com"]);
   });
+
+  test("connects a terminal, shows its secret once and tests it", async () => {
+    const calls: Call[] = [];
+    const methodId = "4c5d6e7f-8a9b-4c0d-8e1f-2a3b4c5d6e7f";
+    const path = `${api}/admin/commerce/counter-methods/${methodId}/terminal`;
+    let url: string | null = null;
+    const app = await openSettings(calls, {
+      [`GET ${api}/admin/commerce/counter-methods`]: () => ({
+        body: {
+          methods: [
+            {
+              id: methodId,
+              builtin: "external_card",
+              name: null,
+              kind: "card",
+              enabled: true,
+              position: 1,
+              terminal: url !== null,
+            },
+          ],
+        },
+      }),
+      [`GET ${api}/admin/commerce/payment-hooks`]: { body: { hooks: [] } },
+      [`GET ${path}`]: () => ({ body: { url } }),
+      [`PUT ${path}`]: (request: Request) => {
+        calls.push({ method: "PUT", url: request.url, body: JSON.parse(request.body || "{}") });
+        url = "https://tpv.example.com/cobrar";
+        return { body: { url, secret: "whsec_prueba" } };
+      },
+      [`POST ${path}/test`]: { body: { ok: false, status: 500, error: "http" } },
+    });
+    await app.press("id:open-settings-counter");
+    await app.waitFor(`id:terminal-${methodId}-open`);
+    await app.press(`id:terminal-${methodId}-open`);
+    await app.waitFor(`id:terminal-${methodId}-url`);
+    await app.type(`id:terminal-${methodId}-url`, "https://tpv.example.com/cobrar");
+    await app.press(`id:terminal-${methodId}-save`);
+    await app.waitFor("text:whsec_prueba");
+    expect(sent(calls, "PUT", "/terminal")[0]?.body).toEqual({
+      url: "https://tpv.example.com/cobrar",
+    });
+    await app.press("id:hook-secret-saved");
+    expect(app.count("text:whsec_prueba")).toBe(0);
+    await app.press(`id:terminal-${methodId}-test`);
+    await app.waitFor("text:Ha respondido con un error (500)");
+  });
+
+  test("adds a payment notification with the events chosen", async () => {
+    const calls: Call[] = [];
+    const created = {
+      id: "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
+      name: "Contabilidad",
+      url: "https://example.com/avisos",
+      events: ["payment.succeeded"],
+      enabled: true,
+      deliveries: [],
+    };
+    let hooks: unknown[] = [];
+    const app = await openSettings(calls, {
+      [`GET ${api}/admin/commerce/counter-methods`]: { body: { methods: [] } },
+      [`GET ${api}/admin/commerce/payment-hooks`]: () => ({ body: { hooks } }),
+      [`POST ${api}/admin/commerce/payment-hooks`]: (request: Request) => {
+        calls.push({ method: "POST", url: request.url, body: JSON.parse(request.body || "{}") });
+        hooks = [created];
+        return { status: 201, body: { ...created, secret: "whsec_aviso" } };
+      },
+    });
+    await app.press("id:open-settings-counter");
+    await app.waitFor("id:hook-new-name");
+    await app.type("id:hook-new-name", "Contabilidad");
+    await app.type("id:hook-new-url", "https://example.com/avisos");
+    await app.press("id:hook-new-payment.refunded");
+    await app.press("id:hook-new-add");
+    await app.waitFor("text:whsec_aviso");
+    expect(sent(calls, "POST", "/payment-hooks")[0]?.body).toEqual({
+      name: "Contabilidad",
+      url: "https://example.com/avisos",
+      events: ["payment.succeeded"],
+    });
+    await app.waitFor(`id:hook-${created.id}-enabled`);
+  });
 });

@@ -8,7 +8,8 @@ use uuid::Uuid;
 use crate::model::{Appointment, AppointmentStatus};
 use crate::sync::TransportError;
 
-use super::AppointmentCheckout;
+use super::counter::CounterChoice;
+use super::{AppointmentCheckout, ReceiptTender};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -52,12 +53,28 @@ impl VisitPaymentGroup {
 pub enum VisitTender {
     Cash,
     ExternalCard,
+    ExternalOther,
+}
+
+impl VisitTender {
+    /// Only what is collected at the desk can be shared out over a visit.
+    fn from_receipt(tender: ReceiptTender) -> Option<Self> {
+        match tender {
+            ReceiptTender::Cash => Some(Self::Cash),
+            ReceiptTender::ExternalCard => Some(Self::ExternalCard),
+            ReceiptTender::ExternalOther => Some(Self::ExternalOther),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VisitPaymentCommand {
     pub method: VisitTender,
+    /// Payments saved before the salon had its own methods do not name one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter_method_id: Option<Uuid>,
     pub review_token: String,
     pub idempotency_key: Uuid,
 }
@@ -109,7 +126,7 @@ impl VisitPart {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VisitReviewToken {
-    token: String,
+    pub(crate) token: String,
     pub total_cents: u64,
     allocations: Vec<ReviewedAllocation>,
 }
@@ -166,6 +183,19 @@ impl VisitCheckout {
             .map(|line| line.amount_cents)
     }
 
+    /// The first receipt with something to collect: a terminal charge for the visit hangs from it.
+    pub fn first_payable(&self) -> Option<Uuid> {
+        let review = self.payment_review.as_ref()?;
+        review.allocations.first().map(|line| line.receipt_id)
+    }
+
+    /// Identifies the balances staff reviewed; another one means they changed.
+    pub fn review_token(&self) -> Option<&str> {
+        self.payment_review
+            .as_ref()
+            .map(|review| review.token.as_str())
+    }
+
     pub(crate) fn matches(&self, group: VisitPaymentGroup, anchor: Uuid) -> bool {
         let appointments: BTreeSet<_> =
             self.appointments.iter().map(|p| p.appointment_id).collect();
@@ -211,14 +241,19 @@ impl VisitCheckout {
         })
     }
 
-    pub fn payment(&self, actor_user_id: String, method: VisitTender) -> Option<SavedVisitPayment> {
+    pub fn payment(
+        &self,
+        actor_user_id: String,
+        choice: &CounterChoice,
+    ) -> Option<SavedVisitPayment> {
         let review = self.payment_review.as_ref()?;
         let amounts = self.reviewed_amounts(review)?;
         Some(SavedVisitPayment {
             group: self.group,
             actor_user_id,
             command: VisitPaymentCommand {
-                method,
+                method: VisitTender::from_receipt(choice.tender)?,
+                counter_method_id: choice.id,
                 review_token: review.token.clone(),
                 idempotency_key: Uuid::now_v7(),
             },
@@ -275,5 +310,23 @@ impl RecordedVisitPayment {
                 .collect::<BTreeSet<_>>()
                 .len()
                 == self.allocations.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_payment_saved_before_the_salon_had_its_own_methods_can_still_be_retried() {
+        let old = json!({
+            "method": "external_card", "reviewToken": "a".repeat(64),
+            "idempotencyKey": Uuid::now_v7()
+        });
+        let command: VisitPaymentCommand = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(command.counter_method_id, None);
+        // The server compares a retry with the first request, so it must be sent unchanged.
+        assert_eq!(serde_json::to_value(&command).unwrap(), old);
     }
 }

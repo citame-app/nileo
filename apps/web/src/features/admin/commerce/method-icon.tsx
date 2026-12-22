@@ -6,6 +6,7 @@ import {
   GiftIcon,
   GlobeIcon,
   SmartphoneIcon,
+  TicketIcon,
   WalletIcon,
 } from "~/components/ui/icons";
 
@@ -19,20 +20,23 @@ export function MethodIcon({
   label: string;
   terminal?: boolean;
 }) {
-  const Icon = /bizum|m[oó]vil|mobile/i.test(label)
-    ? SmartphoneIcon
-    : terminal && method === "external_card"
-      ? CardTerminalIcon
-      : method === "cash"
-        ? BanknoteIcon
-        : method === "external_card"
-          ? CreditCardIcon
-          : method === "gift_card"
-            ? GiftIcon
-            : method === "online_card"
-              ? GlobeIcon
-              : /transfer|banc|bank/i.test(label)
-                ? BankIcon
-                : WalletIcon;
+  const Icon =
+    method === "prepaid"
+      ? TicketIcon
+      : /bizum|m[oó]vil|mobile/i.test(label)
+        ? SmartphoneIcon
+        : terminal && method === "external_card"
+          ? CardTerminalIcon
+          : method === "cash"
+            ? BanknoteIcon
+            : method === "external_card"
+              ? CreditCardIcon
+              : method === "gift_card"
+                ? GiftIcon
+                : method === "online_card"
+                  ? GlobeIcon
+                  : /transfer|banc|bank/i.test(label)
+                    ? BankIcon
+                    : WalletIcon;
   return <Icon className="shrink-0 text-muted group-has-[:checked]:text-accent-soft-fg" />;
 }

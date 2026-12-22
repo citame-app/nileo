@@ -73,7 +73,7 @@ for (const scheme of ["light", "dark"] as const) {
       });
       const receipt = page.getByRole("region", { name: "Receipt", exact: true });
       await receipt
-        .getByRole("radio", { name: "Card — already collected externally", exact: true })
+        .getByRole("radio", { name: "Card (terminal)", exact: true })
         .check({ force: true });
       await receipt.getByRole("button", { name: /^Charge / }).click();
       await expect(receipt.getByRole("status").filter({ hasText: /^Paid$/ })).toBeVisible();

@@ -88,9 +88,7 @@ export function authorizeUrl(input: {
 }
 
 export type CallbackResult =
-  | { kind: "code"; code: string }
-  | { kind: "denied" }
-  | { kind: "invalid" };
+  { kind: "code"; code: string } | { kind: "denied" } | { kind: "invalid" };
 
 /**
  * The authorization server's answer in the callback `url`, sent to `redirectUri`. Anyone can

@@ -4,6 +4,23 @@ La referencia se inspecciona en modo lectura mediante la extensión de ChatGPT. 
 
 El alcance acordado es la gestión del centro. Se excluyen Boost, la suscripción del centro a Booksy y su cartera bancaria. La identidad visual de Nileo se conserva: agenda, superficies claras, barra lateral oscura y acento burdeos.
 
+## Revisión del 22/12/2026: cobro de una cita
+
+Comparación con una grabación del cobro en la aplicación de Booksy.
+
+| Paso | Nileo |
+| --- | --- |
+| Ver qué se cobra y a quién se atribuye | Cada línea del recibo muestra su profesional. Quien gestiona comisiones lo cambia ahí mismo, en web, móvil y escritorio. |
+| Cambiar el precio de un servicio reservado | En web, móvil y escritorio, mientras el recibo no tenga pagos. El recibo conserva el precio anterior («Antes: …»), se respeta el mínimo de los servicios «desde» y el cambio queda en la auditoría. |
+| Añadir servicios, complementos, productos o un importe libre | Igual, en el recibo abierto de la cita. |
+| Descuento y propina | Igual. El descuento puede ser un importe o un porcentaje en las tres aplicaciones. El descuento propio de la ficha se aplica también al cobrar desde la cita. |
+| Elegir la forma de pago | Botones con icono en las tres aplicaciones, con las formas de pago del centro y «Bono o suscripción» cuando la cita lo admite. |
+| Dividir el pago | «Todo», 1/2, 1/3 o 1/4 del pendiente en las tres aplicaciones; cada parte con su forma de pago. |
+| Cobrar varias citas de una visita a la vez | En web, móvil y escritorio, con cualquier forma de pago del centro o con un solo envío al terminal. |
+| Enviar el importe al terminal | Con un [terminal conectado](payments.md#connected-terminals) a cualquier forma de pago. El terminal se conecta desde los ajustes de web, móvil o escritorio. Probado con un terminal simulado, no con un datáfono real. |
+| Acciones externas al cobrar | [Avisos de cobro](integrations.md#cobros-terminales-y-avisos) firmados, que se configuran en las tres aplicaciones. |
+| Después de cobrar | Factura completa, envío por correo, devolución de dinero, de producto a existencias y de bonos en las tres aplicaciones. En el móvil, el pago online con tarjeta o Bizum y la impresión continúan en el navegador. |
+
 ## Revisión operativa del 11/12/2026
 
 Se contrastaron los flujos de un centro con la revisión anterior y las referencias públicas de Booksy para [agenda](https://biz.booksy.com/es-es/funcionalidades/calendario-y-programacion), [reservas](https://biz.booksy.com/es-es/funcionalidades/reservas-online), [inventario](https://support.booksy.com/hc/es-es/articles/31201607666066-Inventario-informaci%C3%B3n-clave-y-configuraci%C3%B3n) e [informes](https://biz.booksy.com/es-es/funcionalidades/estadisticas-e-informes). La comprobación de Nileo se hizo con datos de prueba. La sesión de producción de Booksy y los terminales bancarios quedan fuera de esta comprobación.

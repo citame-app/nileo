@@ -973,6 +973,15 @@ settings.counter.methodsHelp:
 settings.counter.kind:
   en: "Type"
   es: "Tipo"
+settings.counter.short.cash:
+  en: "Cash"
+  es: "Efectivo"
+settings.counter.short.card:
+  en: "Card"
+  es: "Tarjeta"
+settings.counter.short.other:
+  en: "Other"
+  es: "Otro"
 settings.counter.kind.cash:
   en: "Cash (goes into the register)"
   es: "Efectivo (entra en la caja)"
@@ -1095,3 +1104,123 @@ settings.fiscal.local:
 settings.fiscal.localHint:
   en: "Sign a random challenge on this device. This neither imports the key nor enables automated invoicing."
   es: "Se firmará una prueba aleatoria en este dispositivo. La clave seguirá en Android y la facturación automática no se activará."
+settings.terminal.open:
+  en: "Connect a card terminal or cash machine"
+  es: "Conectar un TPV o una caja de cobro"
+settings.terminal.connected:
+  en: "Terminal connected"
+  es: "Terminal conectado"
+settings.terminal.hide:
+  en: "Hide connection"
+  es: "Ocultar conexión"
+settings.terminal.help:
+  en: "When someone picks this method, Nileo sends the amount to this address. The receipt closes by itself when the device confirms the payment."
+  es: "Al elegir este método, Nileo envía el importe a esta dirección. El ticket se cierra solo cuando el dispositivo confirma el pago."
+settings.terminal.save:
+  en: "Connect"
+  es: "Conectar"
+settings.terminal.saveUrl:
+  en: "Save address"
+  es: "Guardar dirección"
+settings.terminal.disconnect:
+  en: "Disconnect"
+  es: "Desconectar"
+settings.terminal.disconnectTitle:
+  en: "Disconnect the terminal?"
+  es: "¿Desconectar el terminal?"
+settings.terminal.disconnectHelp:
+  en: "The amount will have to be typed on the device by hand."
+  es: "Habrá que escribir el importe a mano en el dispositivo."
+settings.hooks.title:
+  en: "Payment notifications"
+  es: "Avisos de cobro"
+settings.hooks.help:
+  en: "Nileo tells these addresses about every confirmed payment or refund, whatever the method. Use them for your accounting, a cash machine or any automation."
+  es: "Nileo avisa a estas direcciones de cada cobro o devolución confirmados, sea cual sea el método. Sirven para tu contabilidad, una caja de cobro o cualquier automatización."
+settings.hooks.url:
+  en: "Endpoint address"
+  es: "Dirección del endpoint"
+settings.hooks.urlHelp:
+  en: "A public https address: your terminal provider’s, a Lambda function or your own server"
+  es: "Una dirección https pública: la del proveedor del TPV, una función Lambda o tu propio servidor"
+settings.hooks.payments:
+  en: "Payments"
+  es: "Cobros"
+settings.hooks.refunds:
+  en: "Refunds"
+  es: "Devoluciones"
+settings.hooks.add:
+  en: "Add address"
+  es: "Añadir dirección"
+settings.hooks.test:
+  en: "Send a test"
+  es: "Enviar una prueba"
+settings.hooks.testOk:
+  en: "It answered correctly (%{status})"
+  es: "Ha respondido bien (%{status})"
+settings.hooks.testHttp:
+  en: "It answered with an error (%{status})"
+  es: "Ha respondido con un error (%{status})"
+settings.hooks.testTimeout:
+  en: "It did not answer in time"
+  es: "No ha respondido a tiempo"
+settings.hooks.testUnreachable:
+  en: "The address could not be reached"
+  es: "No se ha podido contactar con la dirección"
+settings.hooks.testNotPublic:
+  en: "The address is not public"
+  es: "La dirección no es pública"
+settings.hooks.secret:
+  en: "Signing secret"
+  es: "Secreto de firma"
+settings.hooks.secretHelp:
+  en: "Copy it now: it is not shown again. Your endpoint uses it to check that each request comes from Nileo."
+  es: "Cópialo ahora: no se vuelve a mostrar. Tu endpoint lo usa para comprobar que cada petición viene de Nileo."
+settings.hooks.secretSaved:
+  en: "I have saved it"
+  es: "Ya lo he guardado"
+settings.hooks.copy:
+  en: "Copy"
+  es: "Copiar"
+settings.hooks.copied:
+  en: "Copied"
+  es: "Copiado"
+settings.hooks.rotate:
+  en: "New secret"
+  es: "Nuevo secreto"
+settings.hooks.more:
+  en: "Deliveries and options"
+  es: "Envíos y opciones"
+settings.hooks.less:
+  en: "Hide deliveries and options"
+  es: "Ocultar envíos y opciones"
+settings.hooks.deliveries:
+  en: "Latest deliveries"
+  es: "Últimos envíos"
+settings.hooks.noDeliveries:
+  en: "Nothing sent yet"
+  es: "Todavía no se ha enviado nada"
+settings.hooks.delivered:
+  en: "Delivered"
+  es: "Entregado"
+settings.hooks.pending:
+  en: "Pending"
+  es: "Pendiente"
+settings.hooks.retrying:
+  en: "Retrying"
+  es: "Reintentando"
+settings.hooks.failed:
+  en: "Not delivered"
+  es: "No entregado"
+settings.hooks.retry:
+  en: "Retry"
+  es: "Reintentar"
+settings.hooks.delete:
+  en: "Delete"
+  es: "Eliminar"
+settings.hooks.deleteTitle:
+  en: "Delete %{name}?"
+  es: "¿Eliminar %{name}?"
+settings.hooks.deleteHelp:
+  en: "This address stops receiving payments, including pending retries."
+  es: "Esta dirección dejará de recibir cobros, incluidos los reintentos pendientes."

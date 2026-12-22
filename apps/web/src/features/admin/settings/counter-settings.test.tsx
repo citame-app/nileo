@@ -29,6 +29,19 @@ beforeEach(() => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (method !== "GET") requests.push({ method, url, body });
+    if (url.includes("/terminal")) {
+      if (url.endsWith("/test")) return Response.json({ ok: false, status: 502, error: "http" });
+      return Response.json(
+        method === "PUT" ? { url: body.url, secret: "whsec_terminal" } : { url: null },
+      );
+    }
+    if (url.includes("/payment-hooks"))
+      return method === "POST"
+        ? Response.json(
+            { id: cashId, enabled: true, deliveries: [], secret: "whsec_hook", ...body },
+            { status: 201 },
+          )
+        : Response.json({ hooks: [] });
     if (url.includes("/counter-methods")) {
       if (method === "POST")
         return Response.json(
@@ -104,4 +117,45 @@ test("the owner adds Bizum and turns the card off", async () => {
       body: { name: "Bizum", kind: "other" },
     }),
   );
+});
+
+test("the owner connects the card terminal, copies its secret and tests it", async () => {
+  renderApp(<CounterSettings />, { locale: "es-ES" });
+  const [, card] = await screen.findAllByText("Conectar un TPV o una caja de cobro");
+  const details = card?.closest("details");
+  if (!details) throw new Error("Missing terminal section");
+  details.open = true;
+  fireEvent(details, new Event("toggle"));
+  await screen.findByText(/^Al elegir este método/);
+  const [address] = screen.getAllByLabelText("Dirección del endpoint");
+  if (!address) throw new Error("Missing address");
+  fireEvent.change(address, { target: { value: "https://tpv.example/cobro" } });
+  fireEvent.click(screen.getByRole("button", { name: "Conectar" }));
+  await screen.findByDisplayValue("whsec_terminal");
+  expect(requests.at(-1)).toMatchObject({
+    method: "PUT",
+    url: expect.stringContaining(`/counter-methods/${cardId}/terminal`),
+    body: { url: "https://tpv.example/cobro" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Enviar una prueba" }));
+  await screen.findByText("Ha respondido con un error (502)");
+});
+
+test("the owner adds an address that is told about payments only", async () => {
+  renderApp(<CounterSettings />, { locale: "es-ES" });
+  await screen.findByText("Todavía no se avisa a ninguna dirección");
+  fireEvent.change(screen.getByLabelText("Nombre del aviso"), {
+    target: { value: "Contabilidad" },
+  });
+  fireEvent.change(screen.getByLabelText("Dirección del endpoint"), {
+    target: { value: "https://conta.example/nileo" },
+  });
+  fireEvent.click(screen.getByLabelText("Devoluciones"));
+  fireEvent.click(screen.getByRole("button", { name: "Añadir dirección" }));
+  await screen.findByDisplayValue("whsec_hook");
+  expect(requests.at(-1)?.body).toEqual({
+    name: "Contabilidad",
+    url: "https://conta.example/nileo",
+    events: ["payment.succeeded"],
+  });
 });

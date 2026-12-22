@@ -10,6 +10,7 @@ export function moneyFailure(error: unknown): string {
     if (/already open/i.test(message)) return t("money.errors.registerAlreadyOpen");
     if (/enough cash/i.test(message)) return t("money.errors.notEnoughCash");
     if (/exceeds the available register/i.test(message)) return t("money.errors.notEnoughCash");
+    if (/Wait for the terminal/i.test(message)) return t("money.errors.terminalBusy");
     if (/exceeds the balance|another payment is unresolved/i.test(message))
       return t("money.errors.balanceChanged");
     if (/Refund exceeds/i.test(message)) return t("money.errors.refundTooLarge");

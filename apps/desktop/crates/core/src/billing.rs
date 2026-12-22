@@ -3,6 +3,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod connections;
 pub mod counter;
 pub mod visit_payment;
 
@@ -153,10 +154,15 @@ pub struct AppointmentCheckout {
     pub id: String,
     pub appointment_id: Option<String>,
     client_id: Option<Uuid>,
+    /// The professional credited with the lines that name nobody else.
+    pub staff_id: Option<Uuid>,
     pub currency: String,
     pub status: String,
     pub total_cents: u32,
     pub discount_cents: u32,
+    /// The part of the discount typed by hand; the rest comes from the client's own.
+    #[serde(default)]
+    pub manual_discount_cents: u32,
     pub paid_cents: u64,
     pub created_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -423,6 +429,14 @@ impl AppointmentCheckout {
                 .all(|payment| payment.status == "failed")
     }
 
+    /// Only an appointment receipt nobody has started to pay can change what it charges.
+    pub fn can_revise(&self) -> bool {
+        self.can_void()
+            && self.appointment_id.is_some()
+            && self.reward.is_none()
+            && self.external_balance.is_none()
+    }
+
     pub fn can_review_prices(&self) -> bool {
         self.status == "open"
             && self.external_balance.is_none()
@@ -447,6 +461,10 @@ impl AppointmentCheckout {
             .iter()
             .any(|payment| payment.status == "pending")
             .then_some(PaymentAttention::Pending)
+    }
+
+    pub fn contains_payment(&self, id: Uuid) -> bool {
+        self.payments.iter().any(|payment| payment.id == Some(id))
     }
 
     pub(crate) fn contains_bank_payment(&self, id: Uuid, attempt: &PaymentAttempt) -> bool {
@@ -545,8 +563,13 @@ impl AppointmentCheckout {
 pub struct CheckoutPriceLine {
     pub id: Uuid,
     #[serde(default)]
-    kind: String,
-    product_id: Option<Uuid>,
+    pub kind: String,
+    pub product_id: Option<Uuid>,
+    /// Added at the desk rather than booked in the appointment.
+    #[serde(default)]
+    pub extra: bool,
+    /// The booked price, when the desk changed it on this receipt.
+    pub adjusted_from_cents: Option<u32>,
     pass_period_id: Option<Uuid>,
     /// The service a service line charges, so a pass can name its own visits for it.
     #[serde(default)]
@@ -563,11 +586,18 @@ pub struct CheckoutPriceLine {
     pub minimum_unit_amount_cents: u32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckoutFinalPrice {
     pub id: Uuid,
     pub unit_amount_cents: u32,
+}
+
+impl CheckoutPriceLine {
+    /// A booked service with a set price: the only kind the desk can charge at another price.
+    pub fn can_reprice(&self) -> bool {
+        self.kind == "service" && !self.extra && !self.price_pending
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -638,6 +668,19 @@ pub struct WalkInSale {
     pub use_client_discount: Option<bool>,
     pub discount_cents: u32,
     pub tip_cents: u32,
+}
+
+/// What an unpaid appointment receipt charges from now on: the booked services stay, with the
+/// prices listed here, and the rest is replaced by `lines`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckoutRevision {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub booked: Vec<CheckoutFinalPrice>,
+    pub lines: Vec<SaleItem>,
+    pub discount_cents: u32,
+    pub tip_cents: u32,
+    pub idempotency_key: Uuid,
 }
 
 #[derive(Debug, Deserialize)]

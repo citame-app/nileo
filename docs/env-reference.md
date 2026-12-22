@@ -164,6 +164,7 @@ Online payments are disabled by default. See [payments.md](payments.md) for work
 | Variable                      | Default | Purpose                                                                                  |
 | ----------------------------- | ------- | ---------------------------------------------------------------------------------------- |
 | `PAYMENT_PROVIDER`            | `none`  | `none`, `redsys`, `stripe` or `addon`: provider for new online payments. The active one requires its complete configuration; other providers with complete credentials keep refunding and settling the payments they hold. |
+| `PAYMENT_HOOKS_ALLOW_PRIVATE` | `false` | Lets terminals and payment notifications use `http` and private addresses, for a device on the same network as a self-hosted server. Keep it off on a shared server. |
 | `REDSYS_ENVIRONMENT`          | `test`  | `test` or `live`; live requires an HTTPS public origin.                                  |
 | `REDSYS_MERCHANT_CODE`        | unset   | Bank-provided 9-digit FUC.                                                               |
 | `REDSYS_TERMINAL`             | unset   | Bank-provided terminal, 1–3 digits.                                                      |

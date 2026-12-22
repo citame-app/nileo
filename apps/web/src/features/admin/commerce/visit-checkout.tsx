@@ -1,21 +1,24 @@
 import { ApiError } from "@sob/api-client";
 import {
+  type StartVisitTerminalCharge,
   type UserRole,
   type VisitCheckout as VisitCheckoutData,
   type VisitPaymentInput,
   visitPaymentInputSchema,
 } from "@sob/contracts";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
 import { z } from "zod";
 import { Button } from "~/components/ui/button";
-import { Radio } from "~/components/ui/checkbox";
 import { useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
 import { formatMoney, formatTime } from "~/lib/format";
 import { CheckoutPanel } from "./checkout-panel";
 import { invalidateCommerce } from "./invalidate";
+import { counterTenders, MethodTiles, OpenDrawerPrompt, useCashDrawers } from "./method-tiles";
+import { paymentMethodName } from "./payment-method";
+import { TerminalChargeStatus, terminalChargeKey } from "./terminal-charge";
 
 const savedPaymentSchema = z.object({
   request: visitPaymentInputSchema,
@@ -31,6 +34,9 @@ function recoverPayment(key: string): SavedPayment | null {
     return null;
   }
 }
+
+/** The section opens at the end of a long drawer, below what is on screen. */
+const reveal = (section: HTMLElement | null) => section?.scrollIntoView?.({ block: "start" });
 
 export function VisitCheckout({
   appointmentId,
@@ -53,12 +59,25 @@ export function VisitCheckout({
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(() => recoverPayment(key));
   const [receiptId, setReceiptId] = useState<string>();
-  const [method, setMethod] = useState<VisitPaymentInput["method"]>("cash");
+  const [selectedMethod, setMethod] = useState("");
   const [storageError, setStorageError] = useState(false);
   const inFlight = useRef(false);
   const prepare = useMutation({
     mutationFn: () => api().commerce.prepareVisit(appointmentId),
   });
+  const capabilities = useQuery({
+    queryKey: ["commerce", "admin", "capabilities"],
+    queryFn: () => api().commerce.capabilities("admin"),
+    enabled: open,
+  });
+  const tenders = counterTenders(t, capabilities.data);
+  const drawers = useCashDrawers(open);
+  const isDisabled = (option: (typeof tenders)[number]) =>
+    drawers.closed && option.method === "cash";
+  const tender =
+    tenders.find((option) => option.value === selectedMethod && !isDisabled(option)) ??
+    tenders.find((option) => !isDisabled(option)) ??
+    tenders[0];
   const clear = (request: VisitPaymentInput) => {
     setPending(null);
     try {
@@ -94,20 +113,75 @@ export function VisitCheckout({
     (part) =>
       part.status !== "cancelled" && !part.settledExternally && part.receipt?.status === "open",
   );
+  // One charge for the whole visit answers for any of its receipts.
+  const [chargedReceipt, setChargedReceipt] = useState<string>();
+  const terminalReceipt = chargedReceipt ?? review?.allocations[0]?.receiptId;
+  const terminal = useQuery({
+    queryKey: terminalChargeKey(terminalReceipt ?? ""),
+    queryFn: ({ signal }) => api().commerce.terminalCharge(terminalReceipt ?? "", signal),
+    enabled: open && terminalReceipt !== undefined && tenders.some((option) => option.terminal),
+    refetchInterval: (query) => (query.state.data?.charge?.status === "waiting" ? 1500 : false),
+  });
+  const charge = terminal.data?.charge ?? null;
+  const waiting = charge?.status === "waiting";
+  const { mutate: reload } = prepare;
+  const collected =
+    chargedReceipt !== undefined && charge?.status === "approved" && charge.visitAppointmentId
+      ? charge
+      : null;
+  const collectedId = collected?.id;
+  useEffect(() => {
+    if (!collectedId) return;
+    reload();
+    void invalidateCommerce(queries);
+  }, [collectedId, reload, queries]);
+  const sendToTerminal = useMutation({
+    mutationFn: (request: StartVisitTerminalCharge) =>
+      api().commerce.chargeVisitTerminal(appointmentId, request),
+    onSuccess: (sent) => {
+      setChargedReceipt(sent.checkoutId);
+      queries.setQueryData(terminalChargeKey(sent.checkoutId), { charge: sent });
+    },
+  });
+  const terminalKey = useRef(crypto.randomUUID());
+  const send = () => {
+    if (!online || !review || !tender?.counterMethodId || sendToTerminal.isPending) return;
+    sendToTerminal.mutate(
+      {
+        counterMethodId: tender.counterMethodId,
+        reviewToken: review.token,
+        idempotencyKey: terminalKey.current,
+      },
+      {
+        onSuccess: () => {
+          terminalKey.current = crypto.randomUUID();
+        },
+      },
+    );
+  };
   const money = (cents: number) => formatMoney(cents, "EUR", locale);
   const refresh = () => {
     setReceiptId(undefined);
     pay.reset();
+    sendToTerminal.reset();
+    setChargedReceipt(undefined);
     prepare.mutate();
   };
   const submit = () => {
     if (!online || inFlight.current || (!pending && (!review || pay.isError))) return;
     const draft =
       pending ??
-      (review && {
-        request: { method, reviewToken: review.token, idempotencyKey: crypto.randomUUID() },
-        totalCents: review.totalCents,
-      });
+      (review &&
+        tender && {
+          request: {
+            method: tender.method as VisitPaymentInput["method"],
+            // Without an identifier the server uses its built-in cash or card.
+            ...(tender.counterMethodId ? { counterMethodId: tender.counterMethodId } : {}),
+            reviewToken: review.token,
+            idempotencyKey: crypto.randomUUID(),
+          },
+          totalCents: review.totalCents,
+        });
     if (!draft) return;
     if (!pending) {
       try {
@@ -160,7 +234,7 @@ export function VisitCheckout({
                   </p>
                 )}
                 {prepare.data && (
-                  <ul className="divide-y divide-line">
+                  <ul ref={reveal} className="divide-y divide-line">
                     {prepare.data.appointments.map((part) => {
                       const receipt = part.receipt;
                       const due =
@@ -237,6 +311,12 @@ export function VisitCheckout({
                     {t("commerce.visit.recorded", { amount: money(pay.data.totalCents) })}
                   </p>
                 )}
+                {collected && !pay.data && (
+                  <p role="status" className="font-medium text-success-fg">
+                    {t("commerce.visit.recorded", { amount: money(collected.amountCents) })}
+                  </p>
+                )}
+                {charge && !pay.data && <TerminalChargeStatus charge={charge} money={money} />}
                 {pay.data && !prepare.data && (
                   <ul className="divide-y divide-line">
                     {pay.data.allocations.map((allocation) => (
@@ -260,7 +340,7 @@ export function VisitCheckout({
                     ))}
                   </ul>
                 )}
-                {prepare.data && !review && !pending && !pay.data && (
+                {prepare.data && !review && !pending && !pay.data && !collected && (
                   <p className="text-sm text-muted">
                     {t(
                       reviewHasOpenReceipts
@@ -291,14 +371,15 @@ export function VisitCheckout({
                     {t("commerce.visit.reload")}
                   </Button>
                 )}
-                {amount !== undefined && !pay.data && (!pay.isError || pending) && (
+                {amount !== undefined && !pay.data && !waiting && (!pay.isError || pending) && (
                   <form
                     aria-labelledby={`${sectionId}-title`}
                     className="space-y-3 border-t border-line pt-4"
                     method="post"
                     onSubmit={(event) => {
                       event.preventDefault();
-                      submit();
+                      if (!pending && tender?.terminal) send();
+                      else submit();
                     }}
                   >
                     {storageError && (
@@ -308,7 +389,16 @@ export function VisitCheckout({
                     )}
                     {pending ? (
                       <div className="space-y-1 text-sm">
-                        <p className="font-medium">{t(`commerce.${pending.request.method}`)}</p>
+                        <p className="font-medium">
+                          {paymentMethodName(
+                            t,
+                            pending.request.method,
+                            tenders.find(
+                              (option) =>
+                                option.counterMethodId === pending.request.counterMethodId,
+                            )?.label,
+                          )}
+                        </p>
                         <p role="status" className="text-muted">
                           {t(
                             pay.isPending ? "commerce.visit.recording" : "commerce.visit.uncertain",
@@ -316,26 +406,60 @@ export function VisitCheckout({
                         </p>
                       </div>
                     ) : (
-                      <fieldset className="space-y-1">
-                        <legend className="font-medium">{t("commerce.method")}</legend>
-                        {(["cash", "external_card"] as const).map((value) => (
-                          <label key={value} className="flex min-h-12 items-center gap-2 text-sm">
-                            <Radio
-                              name="method"
-                              value={value}
-                              checked={method === value}
-                              onChange={() => setMethod(value)}
-                            />
-                            {t(`commerce.${value}`)}
-                          </label>
-                        ))}
-                      </fieldset>
+                      <MethodTiles
+                        name={`${sectionId}-method`}
+                        options={tenders}
+                        selected={tender?.value ?? ""}
+                        isDisabled={isDisabled}
+                        onSelect={(value) => {
+                          setMethod(value);
+                          sendToTerminal.reset();
+                          terminalKey.current = crypto.randomUUID();
+                        }}
+                      />
                     )}
-                    <Button type="submit" disabled={!online || pay.isPending}>
-                      {t(pending ? "commerce.visit.retry" : "commerce.visit.record", {
-                        amount: money(amount),
-                      })}
-                    </Button>
+                    {!pending && tender?.method === "external_card" && !tender.terminal && (
+                      <p className="text-sm text-muted">{t("commerce.cardHint")}</p>
+                    )}
+                    {sendToTerminal.isError && (
+                      <p role="alert" className="text-danger-fg">
+                        {t("commerce.terminal.sendError")}
+                      </p>
+                    )}
+                    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                      {!pending && tender?.terminal && (
+                        <Button
+                          variant="ghost"
+                          size="lg"
+                          disabled={!online || pay.isPending || sendToTerminal.isPending}
+                          onClick={submit}
+                        >
+                          {t("commerce.terminal.manual")}
+                        </Button>
+                      )}
+                      <Button
+                        type="submit"
+                        size="lg"
+                        loading={sendToTerminal.isPending}
+                        disabled={
+                          !online || pay.isPending || (!pending && (!tender || isDisabled(tender)))
+                        }
+                      >
+                        {t(
+                          pending
+                            ? "commerce.visit.retry"
+                            : tender?.terminal
+                              ? "commerce.terminal.send"
+                              : "commerce.visit.record",
+                          { amount: money(amount) },
+                        )}
+                      </Button>
+                    </div>
+                    {!pending &&
+                      drawers.closed &&
+                      tenders.some((option) => option.method === "cash") && (
+                        <OpenDrawerPrompt canOpen={drawers.canManage} onOpened={drawers.refetch} />
+                      )}
                   </form>
                 )}
               </>

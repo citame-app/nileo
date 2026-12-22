@@ -1996,7 +1996,7 @@ fn stamp_programme_transport_reviews_all_terms_and_checks_the_save_acknowledgeme
 #[test]
 fn visit_checkout_replays_a_durable_command_from_another_appointment() {
     use crate::billing::visit_payment::{
-        SavedVisitPayment, VisitPaymentError, VisitPaymentGroup, VisitSource, VisitTender,
+        SavedVisitPayment, VisitPaymentError, VisitPaymentGroup, VisitSource,
     };
     use crate::store::Store;
     use serde_json::{Value, json};
@@ -2056,7 +2056,10 @@ fn visit_checkout_replays_a_durable_command_from_another_appointment() {
         .prepare_visit_checkout(&first.to_string(), group)
         .unwrap();
     let payment = preview
-        .payment("u".into(), VisitTender::ExternalCard)
+        .payment(
+            "u".into(),
+            &crate::billing::counter::CounterSetup::default().choices()[1],
+        )
         .unwrap();
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("visit.sqlite");
@@ -2222,6 +2225,7 @@ fn a_counter_method_payment_names_the_method_and_keeps_its_label_on_the_receipt(
         id: Some(bizum),
         tender: ReceiptTender::ExternalOther,
         name: Some("Bizum".into()),
+        terminal: false,
     };
     let attempt = PaymentAttempt::for_counter(&choice, 2000);
     let refreshed = signed_in(&base)
@@ -2235,6 +2239,219 @@ fn a_counter_method_payment_names_the_method_and_keeps_its_label_on_the_receipt(
     let body: Value = serde_json::from_str(requests[0].split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(body["method"], "external_other");
     assert_eq!(body["counterMethodId"], json!(bizum));
+}
+
+#[test]
+fn an_amount_goes_to_the_terminal_and_its_answer_is_looked_up() {
+    use crate::billing::counter::{TerminalAction, TerminalStatus};
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    let (id, method, charge, key) = (
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+    );
+    let receipt: AppointmentCheckout = serde_json::from_value(json!({
+        "id": id, "currency": "EUR", "status": "open", "totalCents": 2000, "discountCents": 0,
+        "paidCents": 0, "balanceCents": 2000, "payableCents": 2000, "payments": []
+    }))
+    .unwrap();
+    let answer = |checkout: Uuid, status: &str| {
+        json!({
+            "id": charge, "checkoutId": checkout, "counterMethodId": method, "amountCents": 2000,
+            "status": status, "reference": null, "message": null, "paymentId": null,
+            "createdAt": "2026-03-02T10:00:00Z", "expiresAt": "2026-03-02T10:05:00Z"
+        })
+    };
+    let (base, requests) = serve(vec![
+        http("201 Created", &[], &answer(id, "waiting").to_string()),
+        http(
+            "200 OK",
+            &[],
+            &json!({ "charge": answer(id, "approved") }).to_string(),
+        ),
+        http("200 OK", &[], &json!({ "charge": null }).to_string()),
+        http("200 OK", &[], &answer(id, "cancelled").to_string()),
+        http(
+            "200 OK",
+            &[],
+            &json!({ "charge": answer(Uuid::now_v7(), "waiting") }).to_string(),
+        ),
+    ]);
+    let transport = signed_in(&base);
+    let sent = transport
+        .charge_terminal(&receipt, method, 2000, key)
+        .unwrap();
+    assert_eq!(sent.status, TerminalStatus::Waiting);
+    let current = transport.terminal_charge(id).unwrap().unwrap();
+    assert_eq!(current.status, TerminalStatus::Approved);
+    assert!(transport.terminal_charge(id).unwrap().is_none());
+    let cancelled = transport
+        .settle_terminal_charge(&sent, TerminalAction::Cancel)
+        .unwrap();
+    assert_eq!(cancelled.status, TerminalStatus::Cancelled);
+    // An answer about another receipt is never shown on this one.
+    assert!(transport.terminal_charge(id).is_err());
+    // More than the balance never leaves the desk.
+    assert!(
+        transport
+            .charge_terminal(&receipt, method, 2001, key)
+            .is_err()
+    );
+
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 5);
+    assert!(requests[0].contains(&format!("/admin/commerce/checkouts/{id}/terminal-charges ")));
+    let body: Value = serde_json::from_str(requests[0].split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(
+        body,
+        json!({ "counterMethodId": method, "amountCents": 2000, "idempotencyKey": key })
+    );
+    assert!(requests[3].contains(&format!(
+        "/admin/commerce/terminal-charges/{charge}/cancel "
+    )));
+}
+
+#[test]
+fn an_unpaid_appointment_receipt_is_replaced_by_the_revised_one() {
+    use crate::billing::{CheckoutFinalPrice, CheckoutRevision, SaleItem};
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    let (id, appointment, line, product) = (
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+    );
+    let view = |id: Uuid, appointment: Uuid, total: u32, payments: Value| {
+        json!({
+            "id": id, "appointmentId": appointment, "currency": "EUR", "status": "open",
+            "totalCents": total, "discountCents": 0, "paidCents": 0, "balanceCents": total,
+            "payments": payments
+        })
+    };
+    let receipt = |payments: Value| -> AppointmentCheckout {
+        serde_json::from_value(view(id, appointment, 3000, payments)).unwrap()
+    };
+    let (base, requests) = serve(vec![
+        http(
+            "200 OK",
+            &[],
+            &view(Uuid::now_v7(), appointment, 4300, json!([])).to_string(),
+        ),
+        http(
+            "200 OK",
+            &[],
+            &view(Uuid::now_v7(), Uuid::now_v7(), 4300, json!([])).to_string(),
+        ),
+    ]);
+    let transport = signed_in(&base);
+    let revision = CheckoutRevision {
+        booked: vec![CheckoutFinalPrice {
+            id: line,
+            unit_amount_cents: 2500,
+        }],
+        lines: vec![SaleItem::Product {
+            product_id: product,
+            quantity: 1,
+            catalog_price_review: None,
+            staff_id: None,
+        }],
+        discount_cents: 0,
+        tip_cents: 200,
+        idempotency_key: Uuid::now_v7(),
+    };
+    let revised = transport
+        .revise_checkout(&receipt(json!([])), &revision)
+        .unwrap();
+    assert_eq!(revised.total_cents, 4300);
+    // The answer must be about the same appointment.
+    assert!(
+        transport
+            .revise_checkout(&receipt(json!([])), &revision)
+            .is_err()
+    );
+    // A receipt with a payment never leaves the desk.
+    assert!(
+        transport
+            .revise_checkout(
+                &receipt(json!([{"status": "succeeded", "amountCents": 500}])),
+                &revision
+            )
+            .is_err()
+    );
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].contains(&format!("/admin/commerce/checkouts/{id}/revise ")));
+    let body: Value = serde_json::from_str(requests[0].split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "booked": [{"id": line, "unitAmountCents": 2500}],
+            "lines": [{"kind": "product", "productId": product, "quantity": 1}],
+            "discountCents": 0, "tipCents": 200, "idempotencyKey": revision.idempotency_key
+        })
+    );
+}
+
+#[test]
+fn one_terminal_charge_covers_a_visit_and_shows_on_each_of_its_receipts() {
+    use crate::billing::counter::TerminalStatus;
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    let (anchor, method, key) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let charge = |visit: Value, status: &str| {
+        json!({
+            "id": Uuid::now_v7(), "checkoutId": Uuid::now_v7(), "counterMethodId": method,
+            "amountCents": 5100, "status": status, "reference": null, "message": null,
+            "paymentId": null, "visitAppointmentId": visit,
+            "createdAt": "2026-03-02T10:00:00Z", "expiresAt": "2026-03-02T10:05:00Z"
+        })
+    };
+    let (base, requests) = serve(vec![
+        http(
+            "201 Created",
+            &[],
+            &charge(json!(anchor), "waiting").to_string(),
+        ),
+        http(
+            "200 OK",
+            &[],
+            &json!({ "charge": charge(json!(anchor), "approved") }).to_string(),
+        ),
+        http(
+            "201 Created",
+            &[],
+            &charge(Value::Null, "waiting").to_string(),
+        ),
+    ]);
+    let transport = signed_in(&base);
+    let token = "a".repeat(64);
+    let sent = transport
+        .charge_visit_terminal(&anchor.to_string(), method, &token, key)
+        .unwrap();
+    assert_eq!(sent.amount_cents, 5100);
+    // Another receipt of the same visit answers with the shared charge.
+    let shared = transport.terminal_charge(Uuid::now_v7()).unwrap().unwrap();
+    assert_eq!(shared.status, TerminalStatus::Approved);
+    assert!(
+        transport
+            .charge_visit_terminal(&anchor.to_string(), method, &token, key)
+            .is_err()
+    );
+    let requests = requests.lock().unwrap();
+    assert!(requests[0].contains(&format!(
+        "/admin/commerce/visits/{anchor}/terminal-charges "
+    )));
+    let body: Value = serde_json::from_str(requests[0].split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(
+        body,
+        json!({ "counterMethodId": method, "reviewToken": token, "idempotencyKey": key })
+    );
 }
 
 #[test]
@@ -2346,4 +2563,74 @@ fn receipts_are_emailed_and_reassigned_without_changing_amounts() {
     assert!(requests[2].starts_with(&format!("PUT /admin/commerce/checkouts/{id}/attribution ")));
     let body: Value = serde_json::from_str(requests[2].split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(body, json!({"lines": [{"id": line, "staffId": staff}]}));
+}
+
+#[test]
+fn a_terminal_and_a_payment_notification_are_set_up_from_the_desk() {
+    use crate::billing::connections::{HookChange, HookEvent, NewPaymentHook};
+    use serde_json::json;
+    use uuid::Uuid;
+
+    let (method, hook, delivery) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let stored = |secret: Option<&str>| {
+        let mut value = json!({"id": hook, "name": "Caja", "url": "https://caja.example",
+            "events": ["payment.succeeded"], "enabled": true, "deliveries": []});
+        if let Some(secret) = secret {
+            value["secret"] = json!(secret);
+        }
+        value.to_string()
+    };
+    let (base, requests) = serve(vec![
+        http(
+            "200 OK",
+            &[],
+            &json!({"url": "https://tpv.example", "secret": "s1"}).to_string(),
+        ),
+        http(
+            "200 OK",
+            &[],
+            &json!({"ok": false, "status": null, "error": "timeout"}).to_string(),
+        ),
+        http("201 Created", &[], &stored(Some("s2"))),
+        http("200 OK", &[], &stored(Some("s3"))),
+        http("200 OK", &[], &stored(None)),
+        http("200 OK", &[], &json!({"ok": true}).to_string()),
+    ]);
+    let transport = signed_in(&base);
+    assert!(
+        transport
+            .connect_terminal(method, "tpv.example", false)
+            .is_err()
+    );
+    let connection = transport
+        .connect_terminal(method, "https://tpv.example", true)
+        .unwrap();
+    assert_eq!(connection.secret.as_deref(), Some("s1"));
+    let test = transport.test_terminal(method).unwrap();
+    assert_eq!((test.ok, test.error.as_deref()), (false, Some("timeout")));
+    let new = NewPaymentHook::new("Caja", "https://caja.example", &[HookEvent::Payment]).unwrap();
+    let created = transport.create_payment_hook(&new).unwrap();
+    assert_eq!(created.secret.as_deref(), Some("s2"));
+    let rotated = transport
+        .update_payment_hook(hook, HookChange::RotateSecret)
+        .unwrap();
+    assert_eq!(rotated.secret.as_deref(), Some("s3"));
+    transport.retry_payment_hook(hook, delivery).unwrap();
+    transport.delete_payment_hook(hook).unwrap();
+
+    let requests = requests.lock().unwrap();
+    let starts = |index: usize, line: String| {
+        assert!(requests[index].starts_with(&line), "{}", requests[index]);
+    };
+    let terminal = format!("/admin/commerce/counter-methods/{method}/terminal");
+    starts(0, format!("PUT {terminal} "));
+    assert!(requests[0].contains(r#""rotateSecret":true"#));
+    starts(1, format!("POST {terminal}/test "));
+    starts(2, "POST /admin/commerce/payment-hooks ".into());
+    starts(3, format!("PATCH /admin/commerce/payment-hooks/{hook} "));
+    starts(
+        4,
+        format!("POST /admin/commerce/payment-hooks/{hook}/deliveries/{delivery}/retry "),
+    );
+    starts(5, format!("DELETE /admin/commerce/payment-hooks/{hook} "));
 }

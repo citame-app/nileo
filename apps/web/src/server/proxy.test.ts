@@ -49,6 +49,7 @@ describe("route mapping", () => {
       `/admin/reports/${id}`,
       `/admin/reviews/${id}/${id}`,
       `/admin/commerce/refunds/${id}/${id}`,
+      `/admin/commerce/terminal-charges/${id}/${id}`,
       `/admin/commerce/payouts/${id}/transactions`,
       `/admin/commerce/checkouts/${id}/reward${id}`,
     ];
