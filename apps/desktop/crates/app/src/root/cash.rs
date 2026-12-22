@@ -206,6 +206,7 @@ impl Root {
                 }
                 let fallback = root.t(Key::CashUnconfirmed);
                 let restricted = root.t(Key::CashRestricted);
+                let locale = root.locale;
                 let Overlay::Cash(RegisterDesk::Ready(view)) = &mut root.overlay else {
                     return;
                 };
@@ -224,7 +225,9 @@ impl Root {
                             TransportError::Forbidden(_) | TransportError::Unauthorized => {
                                 restricted.to_owned()
                             }
-                            TransportError::BadRequest(message) => message,
+                            TransportError::BadRequest(message) => {
+                                sob_core::server_text::reason(locale, &message)
+                            }
                             _ => fallback.to_owned(),
                         });
                     }
@@ -242,12 +245,29 @@ impl Root {
     ) -> gpui::Div {
         let online = self.status.connectivity == Connectivity::Online;
         let saving = matches!(desk, RegisterDesk::Ready(view) if view.form.as_ref().is_some_and(|form| form.saving));
-        let body = div().child(
-            div()
-                .text_lg()
-                .font_weight(FontWeight::BOLD)
-                .child(self.t(Key::CashRegister)),
-        );
+        let actions = div().when(!saving, |view| {
+            view.when(
+                online && !matches!(desk, RegisterDesk::Loading(_)),
+                |view| {
+                    view.child(self.button(
+                        "cash-reload",
+                        self.t(Key::CashRefresh),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| root.load_register(cx)),
+                    ))
+                },
+            )
+            .child(self.button(
+                "close-cash-desk",
+                self.t(Key::Back),
+                Kind::Ghost,
+                cx.listener(|root, _, _, cx| {
+                    root.overlay = Overlay::None;
+                    cx.notify();
+                }),
+            ))
+        });
+        let body = div().child(self.page_header(self.t(Key::CashRegister), actions));
         let editing = matches!(desk, RegisterDesk::Ready(view) if view.form.is_some());
         // The register's shortcuts sit in one row, the new sale first.
         let body = body.when(!editing, |body| {
@@ -335,7 +355,11 @@ impl Root {
                     .is_some_and(|session| session.closed_at.is_none());
                 let body = match &view.session {
                     Some(session) => body.child(self.render_cash_summary(session)),
-                    None => body.child(self.t(Key::CashNoSession)),
+                    None if view.form.is_some() => body,
+                    None => body.child(
+                        self.empty_state(crate::ui::Icon::Cash, self.t(Key::CashNoSession))
+                            .pb_0(),
+                    ),
                 };
                 if let Some(form) = &view.form {
                     body.child(self.render_cash_form(form, view.session.as_ref(), online, cx))
@@ -355,12 +379,13 @@ impl Root {
                         div()
                             .flex()
                             .flex_wrap()
+                            .when(view.session.is_none(), |row| row.justify_center())
                             .gap_2()
                             .children(actions.iter().map(|&(action, id)| {
                                 self.button(
                                     id,
                                     self.t(action.title()),
-                                    Kind::Ghost,
+                                    if open { Kind::Ghost } else { Kind::Primary },
                                     cx.listener(move |root, _, window, cx| {
                                         root.choose_cash_action(action, window, cx)
                                     }),
@@ -370,104 +395,145 @@ impl Root {
                 }
             }
         };
-        self.modal(body.when(!saving, |view| {
-            view.child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .when(
-                        online && !matches!(desk, RegisterDesk::Loading(_)),
-                        |view| {
-                            view.child(self.button(
-                                "cash-reload",
-                                self.t(Key::CashRefresh),
-                                Kind::Ghost,
-                                cx.listener(|root, _, _, cx| root.load_register(cx)),
-                            ))
-                        },
-                    )
-                    .child(self.button(
-                        "close-cash-desk",
-                        self.t(Key::Close),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| {
-                            root.overlay = Overlay::None;
-                            cx.notify();
-                        }),
-                    )),
-            )
-        }))
+        self.modal(body)
     }
 
     fn render_cash_summary(&self, session: &CashSession) -> gpui::Div {
-        let amount = |key, cents| format!("{}: {}", self.t(key), self.amount_label(cents, "EUR"));
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(format!(
-                "{}: {}",
-                self.t(Key::CashOpened),
-                self.date_time_label(session.opened_at)
-            ))
-            .when_some(session.name.as_deref(), |view, name| {
-                view.child(format!("{}: {name}", self.t(Key::CashDrawerName)))
-            })
-            .when_some(session.staff_name.as_deref(), |view, name| {
-                view.child(format!("{}: {name}", self.t(Key::CashDrawerStaff)))
-            })
-            .when(session.reopen_count > 0, |view| {
-                view.child(format!(
-                    "{}: {}",
-                    self.t(Key::CashReopened),
-                    session.reopen_count
-                ))
-            })
-            .child(amount(Key::CashOpening, i64::from(session.opening_cents)))
-            .child(amount(Key::CashExpected, session.expected_cents))
-            .when_some(session.closed_at, |view, at| {
-                view.child(format!(
-                    "{}: {}",
-                    self.t(Key::CashClosed),
-                    self.date_time_label(at)
-                ))
-            })
-            .when_some(session.counted_cents, |view, cents| {
-                view.child(amount(Key::CashCounted, i64::from(cents)))
-            })
-            .when_some(session.difference_cents, |view, cents| {
-                view.child(amount(Key::CashDifference, cents))
-            })
-            .when(!session.movements.is_empty(), |view| {
-                view.child(
+        let money = |cents: i64| self.amount_label(cents, "EUR");
+        let figure = |key, value: String| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .min_w(px(132.))
+                .child(
                     div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(self.t(Key::CashMovements)),
+                        .text_sm()
+                        .text_color(theme::muted())
+                        .child(self.t(key)),
                 )
                 .child(
                     div()
-                        .id("cash-movements")
-                        .max_h(px(155.))
-                        .overflow_y_scroll()
-                        .children(session.movements.iter().rev().map(|row| {
-                            let label = match row.kind.as_str() {
-                                "deposit" => self.t(Key::CashDeposit),
-                                "withdrawal" => self.t(Key::CashWithdrawal),
-                                "sale" => self.t(Key::CashSale),
-                                "refund" => self.t(Key::CashRefund),
-                                _ => row.kind.as_str(),
-                            };
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(value),
+                )
+        };
+        let mut about = vec![format!(
+            "{}: {}",
+            self.t(Key::CashOpened),
+            self.date_time_label(session.opened_at)
+        )];
+        if let Some(at) = session.closed_at {
+            about.push(format!(
+                "{}: {}",
+                self.t(Key::CashClosed),
+                self.date_time_label(at)
+            ));
+        }
+        if let Some(name) = session.name.as_deref() {
+            about.push(format!("{}: {name}", self.t(Key::CashDrawerName)));
+        }
+        if let Some(name) = session.staff_name.as_deref() {
+            about.push(format!("{}: {name}", self.t(Key::CashDrawerStaff)));
+        }
+        if session.reopen_count > 0 {
+            about.push(format!(
+                "{}: {}",
+                self.t(Key::CashReopened),
+                session.reopen_count
+            ));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .pt_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_x_8()
+                    .gap_y_3()
+                    .child(figure(Key::CashExpected, money(session.expected_cents)))
+                    .child(figure(
+                        Key::CashOpening,
+                        money(i64::from(session.opening_cents)),
+                    ))
+                    .when_some(session.counted_cents, |view, cents| {
+                        view.child(figure(Key::CashCounted, money(i64::from(cents))))
+                    })
+                    .when_some(session.difference_cents, |view, cents| {
+                        view.child(figure(Key::CashDifference, money(cents)))
+                    }),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(about.join(" · ")),
+            )
+            .when(!session.movements.is_empty(), |view| {
+                view.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
                             div()
-                                .py_1()
-                                .text_sm()
-                                .child(format!(
-                                    "{} · {label} · {}",
-                                    self.date_time_label(row.created_at),
-                                    self.amount_label(row.amount_cents, "EUR")
-                                ))
-                                .child(div().text_color(theme::muted()).child(row.reason.clone()))
-                        })),
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.t(Key::CashMovements)),
+                        )
+                        .child(
+                            div()
+                                .id("cash-movements")
+                                .max_h(self.list_height(495.) - px(340.))
+                                .overflow_y_scroll()
+                                .children(session.movements.iter().rev().map(|row| {
+                                    let label = match row.kind.as_str() {
+                                        "deposit" => self.t(Key::CashDeposit),
+                                        "withdrawal" => self.t(Key::CashWithdrawal),
+                                        "sale" => self.t(Key::CashSale),
+                                        "refund" => self.t(Key::CashRefund),
+                                        _ => row.kind.as_str(),
+                                    };
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_4()
+                                        .min_h(px(36.))
+                                        .py_1()
+                                        .border_t_1()
+                                        .border_color(theme::line_soft())
+                                        .text_sm()
+                                        .child(
+                                            div()
+                                                .flex_none()
+                                                .w(px(148.))
+                                                .text_color(theme::muted())
+                                                .child(self.date_time_label(row.created_at)),
+                                        )
+                                        .child(
+                                            div().flex_1().min_w_0().child(label.to_owned()).when(
+                                                // A charge says no more than its label.
+                                                row.kind != "sale" && !row.reason.trim().is_empty(),
+                                                |cell| {
+                                                    cell.child(
+                                                        div()
+                                                            .text_color(theme::muted())
+                                                            .child(row.reason.clone()),
+                                                    )
+                                                },
+                                            ),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_none()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .child(money(row.amount_cents)),
+                                        )
+                                })),
+                        ),
                 )
             })
     }
@@ -506,6 +572,7 @@ impl Root {
             .flex()
             .flex_col()
             .gap_2()
+            .max_w(px(440.))
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
@@ -528,12 +595,15 @@ impl Root {
                     )
                 ))
             })
-            .when_some(difference_label, |view, (label, color)| {
+            // Its line is there before the count is typed, so the buttons never move.
+            .when(matches!(form.action, Action::Close), |view| {
                 view.child(
                     div()
+                        .min_h(px(24.))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(color)
-                        .child(label),
+                        .when_some(difference_label, |line, (label, color)| {
+                            line.text_color(color).child(label)
+                        }),
                 )
             })
             .when_some(form.error.clone(), |view, error| {
@@ -543,26 +613,34 @@ impl Root {
             .when(!online && !form.saving, |view| {
                 view.child(self.t(Key::CashOffline))
             })
-            .when(online && !form.saving, |view| {
-                view.child(self.button(
-                    "confirm-cash-action",
-                    self.t(form.action.title()),
-                    Kind::Primary,
-                    cx.listener(|root, _, _, cx| root.confirm_cash_action(cx)),
-                ))
-            })
-            .when(form.command.is_none(), |view| {
-                view.child(self.button(
-                    "cancel-cash-action",
-                    self.t(Key::Back),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| {
-                        if let Overlay::Cash(RegisterDesk::Ready(view)) = &mut root.overlay {
-                            view.form = None;
-                            cx.notify();
-                        }
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .pt_2()
+                    .when(form.command.is_none(), |row| {
+                        row.child(self.button(
+                            "cancel-cash-action",
+                            self.t(Key::Back),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| {
+                                if let Overlay::Cash(RegisterDesk::Ready(view)) = &mut root.overlay
+                                {
+                                    view.form = None;
+                                    cx.notify();
+                                }
+                            }),
+                        ))
+                    })
+                    .when(online && !form.saving, |row| {
+                        row.child(self.button(
+                            "confirm-cash-action",
+                            self.t(form.action.title()),
+                            Kind::Primary,
+                            cx.listener(|root, _, _, cx| root.confirm_cash_action(cx)),
+                        ))
                     }),
-                ))
-            })
+            )
     }
 }

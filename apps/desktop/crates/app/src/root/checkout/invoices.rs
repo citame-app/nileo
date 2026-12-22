@@ -46,6 +46,10 @@ impl RecipientForm {
 }
 
 impl InvoiceDesk {
+    pub(super) fn is_open(&self) -> bool {
+        self.open
+    }
+
     fn busy(&self) -> bool {
         self.request.is_some()
     }
@@ -377,10 +381,10 @@ impl Root {
         let online = self.status.connectivity == Connectivity::Online;
         let desk = &form.invoices;
         let toggle = div().child(
-            self.chip(
+            self.button(
                 "receipt-invoices",
                 self.t(Key::FiscalShow),
-                desk.open,
+                Kind::Ghost,
                 cx.listener(|root, _, _, cx| root.toggle_receipt_invoices(cx)),
             )
             .debug_selector(|| "receipt-invoices".to_owned()),

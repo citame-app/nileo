@@ -249,23 +249,26 @@ impl Root {
             .flex_col()
             .gap_3()
             .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::BOLD)
-                            .child(self.t(Key::Commissions)),
-                    )
-                    .child(self.button(
-                        "commissions-close",
-                        self.t(Key::Close),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-                    )),
+                self.page_header(
+                    self.t(Key::Commissions),
+                    div()
+                        .when(desk.request.is_none(), |row| {
+                            row.child(self.button(
+                                "commissions-refresh",
+                                self.t(Key::CashRefresh),
+                                Kind::Ghost,
+                                cx.listener(|root, _, _, cx| {
+                                    root.load_commissions(root.status.cursor, cx)
+                                }),
+                            ))
+                        })
+                        .child(self.button(
+                            "commissions-close",
+                            self.t(Key::Close),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                        )),
+                ),
             )
             .child(
                 div()
@@ -282,16 +285,6 @@ impl Root {
                             desk.selected.as_deref().unwrap_or_default(),
                             cx,
                             Self::select_commission_professional,
-                        ))
-                    })
-                    .when(desk.request.is_none(), |view| {
-                        view.child(self.button(
-                            "commissions-refresh",
-                            self.t(Key::CashRefresh),
-                            Kind::Ghost,
-                            cx.listener(|root, _, _, cx| {
-                                root.load_commissions(root.status.cursor, cx)
-                            }),
                         ))
                     })
                     .when(desk.request.is_some(), |view| {
@@ -407,11 +400,7 @@ impl Root {
                 view.child(self.t(Key::CommissionEmpty))
             })
             .children(statement.accruals.iter().map(|row| {
-                let rate = format!(
-                    "{}.{:02}%",
-                    row.rate_basis_points / 100,
-                    row.rate_basis_points % 100
-                );
+                let rate = self.tax_rate(row.rate_basis_points.into());
                 div()
                     .rounded(crate::theme::radius_md())
                     .border_1()

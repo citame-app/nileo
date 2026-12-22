@@ -48,7 +48,7 @@ impl Root {
         let anchor = week_start(self.date).unwrap_or(self.date);
         let date = cx.new(|cx| {
             let mut field = TextField::new(self.t(Key::ShiftDate), false, cx);
-            field.set_text(&anchor.to_string(), cx);
+            field.set_text(&sob_core::dates::day(self.locale, anchor), cx);
             field
         });
         let subscription = cx.subscribe(&date, |this: &mut Root, _, event, cx| match event {
@@ -95,8 +95,8 @@ impl Root {
         {
             desk.anchor = week;
             desk.invalid_date = false;
-            desk.date
-                .update(cx, |field, cx| field.set_text(&week.to_string(), cx));
+            let text = sob_core::dates::day(self.locale, week);
+            desk.date.update(cx, |field, cx| field.set_text(&text, cx));
             self.reload_team_shifts();
             cx.notify();
         }
@@ -183,22 +183,15 @@ impl Root {
         let week = desk.data.as_ref().map_or(desk.anchor, |data| data.week);
         let previous = week.checked_sub_signed(Span::days(7)).and_then(week_start);
         let next = week.checked_add_signed(Span::days(7)).and_then(week_start);
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.t(Key::TeamShifts)),
-            )
-            .child(self.button(
+        let header = self.page_header(
+            self.t(Key::TeamShifts),
+            div().child(self.button(
                 "team-shifts-close",
                 self.t(Key::Close),
                 Kind::Ghost,
                 cx.listener(|this, _, _, cx| this.dismiss_overlay(cx)),
-            ));
+            )),
+        );
         let navigation = div()
             .flex()
             .flex_wrap()
@@ -254,22 +247,11 @@ impl Root {
                     .items_end()
                     .gap_2()
                     .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .w(px(156.))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(theme::muted())
-                                    .child(self.t(Key::ShiftDate)),
-                            )
-                            .child(
-                                div()
-                                    .debug_selector(|| "team-shifts-date-input".to_owned())
-                                    .child(desk.date.clone()),
-                            ),
+                        div().flex().flex_col().gap_1().w(px(130.)).child(
+                            div()
+                                .debug_selector(|| "team-shifts-date-input".to_owned())
+                                .child(desk.date.clone()),
+                        ),
                     )
                     .child(
                         self.button(
@@ -412,6 +394,21 @@ impl Root {
             }))
     }
 
+    /// A small action inside the table: many repeat, so they stay quieter than the shifts.
+    fn shift_action(
+        &self,
+        id: impl Into<ElementId>,
+        label: &'static str,
+        on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
+    ) -> gpui::Stateful<gpui::Div> {
+        self.button(id, label, Kind::Quiet, on_click)
+            .h(px(24.))
+            .px_0()
+            .justify_start()
+            .text_xs()
+            .text_color(theme::muted())
+    }
+
     fn shift_table(
         &self,
         data: &TeamWeek,
@@ -496,13 +493,16 @@ impl Root {
                         .button(
                             SharedString::from(format!("team-shifts-member-{id}")),
                             member.name.clone(),
-                            Kind::Ghost,
+                            Kind::Quiet,
                             cx.listener(move |this, _, _, cx| {
                                 this.open_professional_week(week, &id, cx)
                             }),
                         )
                         .debug_selector(move || format!("team-shifts-row-{index}"))
                         .w_full()
+                        .px_0()
+                        .justify_start()
+                        .font_weight(FontWeight::SEMIBOLD)
                         .truncate();
                     let days =
                         div().children(member.days.iter().enumerate().map(|(column, day)| {
@@ -522,10 +522,9 @@ impl Root {
                                 |cell| {
                                     let staff_id = member.id.clone();
                                     let staff_name = member.name.clone();
-                                    cell.child(self.button(
+                                    cell.child(self.shift_action(
                                         ("edit-dated-shift", index * 7 + column),
                                         self.t(Key::ShiftEditDay),
-                                        Kind::Ghost,
                                         cx.listener(move |this, _, _, cx| {
                                             this.open_dated_shift(
                                                 staff_id.clone(),
@@ -544,40 +543,43 @@ impl Root {
                             let staff_name = member.name.clone();
                             let weekly_id = staff_id.clone();
                             let weekly_name = staff_name.clone();
-                            column
-                                .child(
-                                    self.button(
-                                        ("edit-weekly-hours", index),
-                                        self.t(Key::ShiftWeekAction),
-                                        Kind::Ghost,
-                                        cx.listener(move |root, _, _, cx| {
-                                            root.open_weekly_hours(
-                                                weekly_id.clone(),
-                                                weekly_name.clone(),
-                                                cx,
-                                            );
-                                        }),
+                            column.child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap_3()
+                                    .child(
+                                        self.shift_action(
+                                            ("edit-weekly-hours", index),
+                                            self.t(Key::ShiftWeekAction),
+                                            cx.listener(move |root, _, _, cx| {
+                                                root.open_weekly_hours(
+                                                    weekly_id.clone(),
+                                                    weekly_name.clone(),
+                                                    cx,
+                                                );
+                                            }),
+                                        )
+                                        .debug_selector(
+                                            move || format!("team-weekly-hours-{index}"),
+                                        ),
                                     )
-                                    .w_full()
-                                    .debug_selector(move || format!("team-weekly-hours-{index}")),
-                                )
-                                .child(
-                                    self.button(
-                                        ("copy-dated-shifts", index),
-                                        self.t(Key::ShiftCopyAction),
-                                        Kind::Ghost,
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.open_shift_copy(
-                                                staff_id.clone(),
-                                                staff_name.clone(),
-                                                week,
-                                                cx,
-                                            );
-                                        }),
-                                    )
-                                    .w_full()
-                                    .debug_selector(move || format!("team-copy-shift-{index}")),
-                                )
+                                    .child(
+                                        self.shift_action(
+                                            ("copy-dated-shifts", index),
+                                            self.t(Key::ShiftCopyAction),
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.open_shift_copy(
+                                                    staff_id.clone(),
+                                                    staff_name.clone(),
+                                                    week,
+                                                    cx,
+                                                );
+                                            }),
+                                        )
+                                        .debug_selector(move || format!("team-copy-shift-{index}")),
+                                    ),
+                            )
                         }))
                         .child(scroll_days(("team-shifts-row-days", index).into(), days))
                 }),

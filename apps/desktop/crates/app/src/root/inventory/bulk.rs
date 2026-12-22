@@ -302,13 +302,9 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
         let listed = product.clone();
-        self.chip(
+        self.checkbox(
             SharedString::from(format!("inventory-bulk-pick-{}", product.id)),
-            if desk.bulk.picked(product.id) {
-                "☑"
-            } else {
-                "☐"
-            },
+            "",
             desk.bulk.picked(product.id),
             cx.listener(move |root, _, _, cx| root.pick_bulk_product(Some(listed.clone()), cx)),
         )

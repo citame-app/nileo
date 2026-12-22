@@ -319,7 +319,7 @@ impl Root {
                 self.edited(cx);
             }
             Err(error) => {
-                desk.error = Some(error.to_string());
+                desk.error = Some(sob_core::server_text::local(self.locale, &error));
                 cx.notify();
             }
         }
@@ -379,6 +379,7 @@ impl Root {
                 div().child(
                     div()
                         .id("directory-form")
+                        .max_w(px(560.))
                         .flex()
                         .flex_col()
                         .gap_3()
@@ -635,7 +636,55 @@ impl Root {
         let page = desk.page.min(pages - 1);
         self.modal(
             div()
-                .child(title(Key::ClientDirectory))
+                .child(
+                    self.page_header(
+                        self.t(Key::ClientDirectory),
+                        div()
+                            .when(
+                                self.status.connectivity == Connectivity::Online
+                                    && !desk.files_busy,
+                                |d| {
+                                    d.child(
+                                        self.directory_button(
+                                            "directory-export",
+                                            self.t(Key::ClientExport),
+                                            Kind::Ghost,
+                                            cx.listener(|this, _, _, cx| {
+                                                this.export_directory_csv(cx)
+                                            }),
+                                        )
+                                        .debug_selector(|| "directory-export".to_owned()),
+                                    )
+                                    .child(
+                                        self.directory_button(
+                                            "directory-import",
+                                            self.t(Key::ClientImport),
+                                            Kind::Ghost,
+                                            cx.listener(|this, _, _, cx| {
+                                                this.import_directory_csv(cx)
+                                            }),
+                                        )
+                                        .debug_selector(|| "directory-import".to_owned()),
+                                    )
+                                },
+                            )
+                            .child(self.directory_button(
+                                "directory-create",
+                                self.t(Key::DirectoryCreate),
+                                Kind::Primary,
+                                cx.listener(|this, _, _, cx| this.directory_form(None, cx)),
+                            ))
+                            .child(self.directory_button(
+                                "directory-close",
+                                self.t(Key::Close),
+                                Kind::Ghost,
+                                cx.listener(|this, _, _, cx| {
+                                    this.overlay = Overlay::None;
+                                    cx.notify();
+                                }),
+                            )),
+                    ),
+                )
                 .when_some(desk.invite.outcome, |d, key| {
                     d.child(
                         div()
@@ -786,21 +835,15 @@ impl Root {
                     d.child(div().text_sm().child(self.t(key)))
                 })
                 .when(filtered.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .text_sm()
-                            .text_color(theme::muted())
-                            .child(self.t(Key::DirectoryEmpty)),
-                    )
+                    d.child(self.empty_state(crate::ui::Icon::Clients, self.t(Key::DirectoryEmpty)))
                 })
                 .child(
                     div()
                         .id("directory-results")
-                        .max_h(px(390.))
+                        .max_h(self.list_height(390.))
                         .overflow_y_scroll()
                         .flex()
                         .flex_col()
-                        .gap_1()
                         .children(
                             filtered
                                 .into_iter()
@@ -816,11 +859,46 @@ impl Root {
                                         .chain(client.email.iter())
                                         .map(String::as_str)
                                         .collect::<Vec<_>>();
+                                    let initial: String = client
+                                        .name
+                                        .trim()
+                                        .chars()
+                                        .take(1)
+                                        .flat_map(char::to_uppercase)
+                                        .collect();
                                     div()
+                                        .id(SharedString::from(format!("directory-edit-{id}")))
+                                        .role(gpui::Role::Button)
+                                        .aria_label(SharedString::from(client.name.clone()))
+                                        .tab_index(0)
+                                        .focus(|row| row.bg(theme::line_soft()))
                                         .flex()
+                                        .flex_none()
                                         .items_center()
-                                        .justify_between()
-                                        .gap_2()
+                                        .gap_3()
+                                        .h(px(56.))
+                                        .px_2()
+                                        .border_b_1()
+                                        .border_color(theme::line())
+                                        .cursor_pointer()
+                                        .hover(|row| row.bg(theme::line_soft()))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.directory_form(Some(&id), cx)
+                                        }))
+                                        .child(
+                                            div()
+                                                .flex_none()
+                                                .size(px(34.))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .rounded_full()
+                                                .bg(theme::accent_soft())
+                                                .text_color(theme::accent_soft_fg())
+                                                .text_sm()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(initial),
+                                        )
                                         .when(selecting, |row| {
                                             row.child(self.chip(
                                                 SharedString::from(format!(
@@ -829,6 +907,7 @@ impl Root {
                                                 if checked { "✓" } else { " " },
                                                 checked,
                                                 cx.listener(move |root, _, _, cx| {
+                                                    cx.stop_propagation();
                                                     root.toggle_directory_selection(
                                                         Some(toggle.clone()),
                                                         cx,
@@ -840,8 +919,12 @@ impl Root {
                                             div()
                                                 .min_w_0()
                                                 .flex_1()
-                                                .truncate()
-                                                .child(client.name.clone())
+                                                .child(
+                                                    div()
+                                                        .truncate()
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .child(client.name.clone()),
+                                                )
                                                 .when(!contact.is_empty(), |d| {
                                                     d.child(
                                                         div()
@@ -852,97 +935,40 @@ impl Root {
                                                     )
                                                 }),
                                         )
-                                        .child(self.directory_button(
-                                            SharedString::from(format!("directory-edit-{id}")),
-                                            self.t(Key::DirectoryEdit),
-                                            Kind::Ghost,
-                                            cx.listener(move |this, _, _, cx| {
-                                                this.directory_form(Some(&id), cx)
-                                            }),
+                                        .child(crate::ui::icon(
+                                            crate::ui::Icon::ChevronRight,
+                                            px(16.),
+                                            theme::muted(),
                                         ))
                                 }),
                         ),
                 )
                 .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div()
-                                .flex()
-                                .gap_2()
-                                .when(page > 0, |d| {
-                                    d.child(self.directory_button(
-                                        "directory-prev",
-                                        self.t(Key::InboxPrevious),
-                                        Kind::Ghost,
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.directory_page(page - 1, cx)
-                                        }),
-                                    ))
-                                })
-                                .when(page + 1 < pages, |d| {
-                                    d.child(self.directory_button(
-                                        "directory-next",
-                                        self.t(Key::InboxNext),
-                                        Kind::Ghost,
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.directory_page(page + 1, cx)
-                                        }),
-                                    ))
-                                }),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap_2()
-                                .when(
-                                    self.status.connectivity == Connectivity::Online
-                                        && !desk.files_busy,
-                                    |d| {
-                                        d.child(
-                                            self.directory_button(
-                                                "directory-export",
-                                                self.t(Key::ClientExport),
-                                                Kind::Ghost,
-                                                cx.listener(|this, _, _, cx| {
-                                                    this.export_directory_csv(cx)
-                                                }),
-                                            )
-                                            .debug_selector(|| "directory-export".to_owned()),
-                                        )
-                                        .child(
-                                            self.directory_button(
-                                                "directory-import",
-                                                self.t(Key::ClientImport),
-                                                Kind::Ghost,
-                                                cx.listener(|this, _, _, cx| {
-                                                    this.import_directory_csv(cx)
-                                                }),
-                                            )
-                                            .debug_selector(|| "directory-import".to_owned()),
-                                        )
-                                    },
-                                )
-                                .child(self.directory_button(
-                                    "directory-close",
-                                    self.t(Key::Close),
+                    div().flex().justify_between().items_center().gap_2().child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .when(page > 0, |d| {
+                                d.child(self.directory_button(
+                                    "directory-prev",
+                                    self.t(Key::InboxPrevious),
                                     Kind::Ghost,
-                                    cx.listener(|this, _, _, cx| {
-                                        this.overlay = Overlay::None;
-                                        cx.notify();
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.directory_page(page - 1, cx)
                                     }),
                                 ))
-                                .child(self.directory_button(
-                                    "directory-create",
-                                    self.t(Key::DirectoryCreate),
-                                    Kind::Primary,
-                                    cx.listener(|this, _, _, cx| this.directory_form(None, cx)),
-                                )),
-                        ),
+                            })
+                            .when(page + 1 < pages, |d| {
+                                d.child(self.directory_button(
+                                    "directory-next",
+                                    self.t(Key::InboxNext),
+                                    Kind::Ghost,
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.directory_page(page + 1, cx)
+                                    }),
+                                ))
+                            }),
+                    ),
                 ),
         )
     }

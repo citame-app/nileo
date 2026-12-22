@@ -460,6 +460,9 @@ impl Root {
         filter: &calendar::OverviewFilter,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
+        // The whole month fits the window when its days are not full.
+        let weeks = self.period_views.len().div_ceil(7).max(1) as f32;
+        let week_height = ((self.modal_viewport.height - px(280.)) / weeks).max(px(80.));
         div()
             .min_w(px(875.))
             .flex()
@@ -508,7 +511,7 @@ impl Root {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .min_h(px(187.))
+                            .min_h(week_height)
                             .flex()
                             .flex_col()
                             .border_r_1()

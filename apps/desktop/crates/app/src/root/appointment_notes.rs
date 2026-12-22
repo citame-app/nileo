@@ -321,12 +321,19 @@ impl Root {
         let form = div().flex().flex_col().gap_2();
         let editable = allow_changes && self.can_edit_appointment_note(appointment, details);
         let Some(draft) = details.note_draft.as_ref() else {
+            // A move in progress keeps the button in place, dimmed, so the
+            // rest of the panel does not jump under the pointer.
+            let moving = allow_changes
+                && !details.confirm_cancel
+                && self.can_edit_staff_calendar(&appointment.staff_id)
+                && (details.start != details.reviewed.starts_at
+                    || details.staff_id != details.reviewed.staff_id);
             return form
                 .when(!saved.trim().is_empty(), |panel| {
                     panel.child(div().text_sm().child(saved.to_owned()))
                 })
                 .when(
-                    editable && details.conflict_to_resolve().is_none(),
+                    (editable || moving) && details.conflict_to_resolve().is_none(),
                     |panel| {
                         panel.child(
                             self.button(
@@ -337,6 +344,8 @@ impl Root {
                                     root.edit_appointment_note(window, cx)
                                 }),
                             )
+                            .self_start()
+                            .when(!editable, |button| button.opacity(0.5).cursor_default())
                             .debug_selector(|| "edit-appointment-note".to_owned()),
                         )
                     },

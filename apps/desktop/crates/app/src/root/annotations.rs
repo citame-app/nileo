@@ -700,7 +700,12 @@ impl Root {
                         ));
                 }
                 if !found {
-                    content = content.child(self.t(Key::AppointmentAnnotationsEmpty));
+                    content = content.child(
+                        div()
+                            .text_sm()
+                            .text_color(theme::muted())
+                            .child(self.t(Key::AppointmentAnnotationsEmpty)),
+                    );
                 }
                 if matches!(state, Some(Annotations::Ready(_)))
                     && can_edit_service_annotations(notes, &self.time_off_scope)
@@ -745,15 +750,23 @@ impl Root {
                             .text_sm()
                             .child(self.t(Key::AppointmentAnnotationsUnavailable)),
                     )
-                    .child(self.button(
-                        "retry-appointment-notes",
-                        self.t(Key::AppointmentAnnotationsRetry),
-                        Kind::Ghost,
-                        cx.listener(|this, _, _, cx| this.open_annotations(cx)),
-                    ));
+                    .child(
+                        self.button(
+                            "retry-appointment-notes",
+                            self.t(Key::AppointmentAnnotationsRetry),
+                            Kind::Ghost,
+                            cx.listener(|this, _, _, cx| this.open_annotations(cx)),
+                        )
+                        .self_start(),
+                    );
             }
             None if booking_note.is_none() => {
-                content = content.child(self.t(Key::AppointmentAnnotationsEmpty));
+                content = content.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme::muted())
+                        .child(self.t(Key::AppointmentAnnotationsEmpty)),
+                );
             }
             None => {}
         }

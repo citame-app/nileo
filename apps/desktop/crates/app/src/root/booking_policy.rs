@@ -50,7 +50,8 @@ impl Editor {
         let controls = std::array::from_fn(|index| {
             let field = cx.new(|cx| {
                 let mut field = TextField::new(i18n::t(locale, INPUTS[index]), false, cx);
-                field.set_text(&values[index], cx);
+                let value = i18n::amount_field(locale, &values[index]);
+                field.set_text(&value, cx);
                 field
             });
             cx.observe(&field, |_, _, cx| cx.notify()).detach();
@@ -324,21 +325,27 @@ impl Root {
             })
             .when(desk.confirm_close, |body| {
                 body.child(self.t(Key::SalonConfirmDiscard))
-                    .child(self.button(
-                        "policy-discard",
-                        self.t(Key::SalonDiscard),
-                        Kind::Primary,
-                        cx.listener(|root, _, _, cx| {
-                            root.overlay = Overlay::None;
-                            cx.notify();
-                        }),
-                    ))
-                    .child(self.button(
-                        "policy-keep",
-                        self.t(Key::Cancel),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.dismiss_booking_policy(cx)),
-                    ))
+                    .child(
+                        self.button(
+                            "policy-discard",
+                            self.t(Key::SalonDiscard),
+                            Kind::Primary,
+                            cx.listener(|root, _, _, cx| {
+                                root.overlay = Overlay::None;
+                                cx.notify();
+                            }),
+                        )
+                        .self_start(),
+                    )
+                    .child(
+                        self.button(
+                            "policy-keep",
+                            self.t(Key::Cancel),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| root.dismiss_booking_policy(cx)),
+                        )
+                        .self_start(),
+                    )
             })
             .when(editing, |body| {
                 body.when_some(desk.editor.as_ref(), |body, editor| {
@@ -372,12 +379,15 @@ impl Root {
                                 }),
                             ))
                         })
-                        .child(self.button(
-                            "policy-close",
-                            self.t(Key::Close),
-                            Kind::Ghost,
-                            cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-                        )),
+                        .child(
+                            self.button(
+                                "policy-close",
+                                self.t(Key::Close),
+                                Kind::Ghost,
+                                cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                            )
+                            .ml_auto(),
+                        ),
                 )
             });
         self.modal_with_height(
@@ -407,13 +417,9 @@ impl Root {
                     .text_color(theme::muted())
                     .child(self.t(Key::PolicyHelp)),
             )
-            .child(self.chip(
+            .child(self.checkbox(
                 "policy-enabled",
-                self.t(if editor.enabled {
-                    Key::PolicyEnabled
-                } else {
-                    Key::PolicyDisabled
-                }),
+                self.t(Key::PolicyEnabled),
                 editor.enabled,
                 cx.listener(|root, _, _, cx| {
                     if let Overlay::BookingPolicy(desk) = &mut root.overlay
@@ -457,13 +463,9 @@ impl Root {
                     .child(div().text_sm().child(self.t(*label)))
                     .child(control.clone())
             }))
-            .child(self.chip(
+            .child(self.checkbox(
                 "policy-exempt",
-                self.t(if editor.exempt {
-                    Key::PolicyTrustedExempt
-                } else {
-                    Key::PolicyTrustedRequired
-                }),
+                self.t(Key::PolicyTrustedExempt),
                 editor.exempt,
                 cx.listener(|root, _, _, cx| {
                     if let Overlay::BookingPolicy(desk) = &mut root.overlay

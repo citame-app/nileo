@@ -129,7 +129,7 @@ impl Root {
                 money(summary.revenue_cents),
                 money(summary.net_collected_cents),
                 summary.visiting_clients.to_string(),
-                occupancy_label(summary.no_show_rate),
+                occupancy_label(self.locale, summary.no_show_rate),
             ]
         };
         let header = chain_row(

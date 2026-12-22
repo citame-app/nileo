@@ -40,11 +40,21 @@ pub(super) enum Place {
     Marketing,
     Loyalty,
     Settings,
+    AllSettings,
+    BookingPolicy,
+    StaffAccess,
+    Assignments,
+    Combinations,
+    ResourcePools,
+    ResourceRequirements,
+    Forms,
+    Whatsapp,
+    Email,
     Themes,
 }
 
 impl Place {
-    const ALL: [Self; 26] = [
+    const ALL: [Self; 36] = [
         Self::Agenda,
         Self::NewAppointment,
         Self::Clients,
@@ -70,6 +80,16 @@ impl Place {
         Self::Marketing,
         Self::Loyalty,
         Self::Settings,
+        Self::AllSettings,
+        Self::BookingPolicy,
+        Self::StaffAccess,
+        Self::Assignments,
+        Self::Combinations,
+        Self::ResourcePools,
+        Self::ResourceRequirements,
+        Self::Forms,
+        Self::Whatsapp,
+        Self::Email,
         Self::Themes,
     ];
 
@@ -100,7 +120,35 @@ impl Place {
             Self::Marketing => Key::CloudMarketing,
             Self::Loyalty => Key::LoyaltyTitle,
             Self::Settings => Key::SalonConfiguration,
+            Self::AllSettings => Key::CloudManagement,
+            Self::BookingPolicy => Key::BookingPolicy,
+            Self::StaffAccess => Key::StaffAccess,
+            Self::Assignments => Key::ServiceAssignments,
+            Self::Combinations => Key::CombinationManagement,
+            Self::ResourcePools => Key::PoolManagement,
+            Self::ResourceRequirements => Key::ResourceRequirements,
+            Self::Forms => Key::FormAdmin,
+            Self::Whatsapp => Key::CloudWhatsapp,
+            Self::Email => Key::EmailDelivery,
             Self::Themes => Key::Themes,
+        }
+    }
+
+    /// Other words people look for a section by, already folded for the search.
+    fn aliases(self) -> &'static str {
+        match self {
+            Self::AllSettings | Self::Settings => {
+                "configuracion preferencias horario apertura settings opening hours"
+            }
+            Self::NewSale => "ticket tpv cobrar venta sale charge",
+            Self::Cash => "arqueo efectivo till cash",
+            Self::ResourcePools => "recursos salas maquinas rooms equipment",
+            Self::BookingPolicy => "senal deposito cancelacion deposit no-show",
+            Self::StaffAccess => "permisos usuarios roles permissions users",
+            Self::Forms => "consentimientos cuestionarios consent",
+            Self::Email => "mail email smtp",
+            Self::Themes => "colores oscuro apariencia dark colours",
+            _ => "",
         }
     }
 }
@@ -257,8 +305,18 @@ impl Root {
             Place::NewAppointment => self.calendar_edits_allowed,
             Place::Clients => self.directory_enabled(),
             Place::Waitlist => self.can_view_waitlist(),
-            Place::Settings => self.can_configure_salon(),
-            Place::Plans => self.can_create_catalogue_item(),
+            Place::AllSettings => self.cloud_calendar_url().is_some(),
+            Place::Settings
+            | Place::BookingPolicy
+            | Place::StaffAccess
+            | Place::Assignments
+            | Place::Forms
+            | Place::Whatsapp
+            | Place::Email => self.can_configure_salon(),
+            Place::Plans
+            | Place::Combinations
+            | Place::ResourcePools
+            | Place::ResourceRequirements => self.can_create_catalogue_item(),
             _ => true,
         }
     }
@@ -272,7 +330,11 @@ impl Root {
         let mut hits: Vec<Hit> = Place::ALL
             .into_iter()
             .filter(|place| self.place_allowed(*place))
-            .filter(|place| query.is_empty() || matches(self.t(place.label()), &query))
+            .filter(|place| {
+                query.is_empty()
+                    || matches(self.t(place.label()), &query)
+                    || matches(place.aliases(), &query)
+            })
             .map(|place| Hit {
                 group: Key::PaletteSections,
                 title: self.t(place.label()).to_owned(),
@@ -622,6 +684,16 @@ impl Root {
             Place::Marketing => self.open_marketing(cx),
             Place::Loyalty => self.open_loyalty(cx),
             Place::Settings => self.open_salon_configuration(cx),
+            Place::AllSettings => self.open_web_management(cx),
+            Place::BookingPolicy => self.open_booking_policy(cx),
+            Place::StaffAccess => self.open_staff_access(cx),
+            Place::Assignments => self.open_service_assignments(None, cx),
+            Place::Combinations => self.open_combinations(None, cx),
+            Place::ResourcePools => self.open_resource_pools(None, cx),
+            Place::ResourceRequirements => self.open_resource_requirements(cx),
+            Place::Forms => self.open_intake_forms(cx),
+            Place::Whatsapp => self.open_whatsapp_desk(cx),
+            Place::Email => self.open_email_delivery(cx),
         }
     }
 
@@ -641,10 +713,11 @@ impl Root {
                 group = Some(hit.group);
                 rows.push(
                     div()
-                        .pt_2()
+                        .px_2()
+                        .pt_3()
                         .pb_1()
                         .text_xs()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::muted())
                         .child(self.t(hit.group))
                         .into_any_element(),
@@ -660,11 +733,14 @@ impl Root {
                     .justify_between()
                     .gap_3()
                     .px_2()
-                    .py_1()
+                    .h(px(34.))
                     .rounded(theme::radius_md())
                     .cursor_pointer()
-                    .when(selected, |row| row.bg(theme::rail_active()))
-                    .hover(|row| row.bg(theme::rail_active()))
+                    .when(selected, |row| {
+                        row.bg(theme::accent_soft())
+                            .text_color(theme::accent_soft_fg())
+                    })
+                    .when(!selected, |row| row.hover(|row| row.bg(theme::line_soft())))
                     .on_click(cx.listener(move |root, _, window, cx| {
                         root.activate_palette_hit(index, window, cx)
                     }))

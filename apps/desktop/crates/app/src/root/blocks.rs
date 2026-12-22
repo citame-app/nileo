@@ -34,15 +34,8 @@ impl BlockForm {
     }
 }
 
-fn local_input(tz: Tz, instant: DateTime<Utc>) -> String {
-    instant
-        .with_timezone(&tz)
-        .format("%Y-%m-%d %H:%M")
-        .to_string()
-}
-
 fn parse_wall_time(input: &str) -> Option<chrono::NaiveDateTime> {
-    chrono::NaiveDateTime::parse_from_str(input.trim(), "%Y-%m-%d %H:%M").ok()
+    sob_core::dates::parse_moment(input)
 }
 
 fn parse_local_input(tz: Tz, input: &str) -> Option<DateTime<Utc>> {
@@ -54,7 +47,9 @@ fn parse_local_input(tz: Tz, input: &str) -> Option<DateTime<Utc>> {
 
 fn changed_time(tz: Tz, input: &str, original: Option<DateTime<Utc>>) -> Option<DateTime<Utc>> {
     if let Some(value) = original
-        && local_input(tz, value) == input.trim()
+        && parse_wall_time(input)
+            == parse_wall_time(&sob_core::dates::moment(i18n::Locale::En, tz, value))
+        && parse_wall_time(input).is_some()
     {
         return Some(value);
     }
@@ -83,6 +78,28 @@ impl Root {
             && (self.time_off_scope == "all" || self.time_off_scope == staff.id)
     }
 
+    /// When a block runs, in words; one date is enough when it starts and ends the same day.
+    fn time_off_range(&self, row: &TimeOff) -> String {
+        let (start, end) = (
+            row.starts_at.with_timezone(&self.tz),
+            row.ends_at.with_timezone(&self.tz),
+        );
+        if start.date_naive() == end.date_naive() {
+            format!(
+                "{} · {} – {}",
+                i18n::date_label(self.locale, start.date_naive()),
+                self.hhmm(row.starts_at),
+                self.hhmm(row.ends_at)
+            )
+        } else {
+            format!(
+                "{} – {}",
+                self.date_time_label(row.starts_at),
+                self.date_time_label(row.ends_at)
+            )
+        }
+    }
+
     pub(super) fn render_time_off_list(&self, cx: &mut Context<Self>) -> gpui::Div {
         let mut seen = HashSet::new();
         let mut rows = Vec::new();
@@ -97,21 +114,48 @@ impl Root {
         self.modal(
             div()
                 .child(
-                    div()
-                        .text_lg()
-                        .font_weight(FontWeight::BOLD)
-                        .child(self.t(Key::TimeOffList)),
+                    self.page_header(
+                        self.t(Key::TimeOffList),
+                        div()
+                            .when(
+                                self.staff
+                                    .iter()
+                                    .any(|staff| staff.active && self.can_manage_block(staff)),
+                                |row| {
+                                    row.child(self.icon_text_button(
+                                        "time-off-list-new",
+                                        crate::ui::Icon::Lock,
+                                        self.t(Key::BlockTime),
+                                        Kind::Primary,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.open_block(None, this.date, cx)
+                                        }),
+                                    ))
+                                },
+                            )
+                            .child(self.button(
+                                "close-time-off-list",
+                                self.t(Key::Close),
+                                Kind::Ghost,
+                                cx.listener(|this, _, _, cx| {
+                                    this.overlay = Overlay::None;
+                                    cx.notify();
+                                }),
+                            )),
+                    ),
                 )
-                .when(rows.is_empty(), |d| d.child(self.t(Key::TimeOffListEmpty)))
+                .when(rows.is_empty(), |d| {
+                    d.child(
+                        self.empty_state(crate::ui::Icon::TimeOff, self.t(Key::TimeOffListEmpty)),
+                    )
+                })
                 .child(
                     div()
                         .id("time-off-list")
-                        .max_h(px(380.))
+                        .max_h(self.list_height(380.))
                         .overflow_y_scroll()
                         .children(rows.into_iter().map(|(date, staff, block)| {
                             let row = &block.time_off;
-                            let starts = local_input(self.tz, row.starts_at);
-                            let ends = local_input(self.tz, row.ends_at);
                             div()
                                 .id(SharedString::from(format!("block-list-{}", row.id)))
                                 .flex()
@@ -132,7 +176,7 @@ impl Root {
                                             div()
                                                 .text_sm()
                                                 .text_color(theme::muted())
-                                                .child(format!("{starts} – {ends}")),
+                                                .child(self.time_off_range(row)),
                                         )
                                         .when(block.pending, |d| {
                                             d.child(
@@ -163,16 +207,7 @@ impl Root {
                                     ))
                                 })
                         })),
-                )
-                .child(div().flex().justify_end().child(self.button(
-                    "close-time-off-list",
-                    self.t(Key::Close),
-                    Kind::Ghost,
-                    cx.listener(|this, _, _, cx| {
-                        this.overlay = Overlay::None;
-                        cx.notify();
-                    }),
-                ))),
+                ),
         )
     }
 
@@ -212,11 +247,16 @@ impl Root {
             .as_ref()
             .map(|v| {
                 (
-                    local_input(self.tz, v.starts_at),
-                    local_input(self.tz, v.ends_at),
+                    sob_core::dates::moment(self.locale, self.tz, v.starts_at),
+                    sob_core::dates::moment(self.locale, self.tz, v.ends_at),
                 )
             })
-            .unwrap_or_else(|| (format!("{day} 10:00"), format!("{day} 10:30")));
+            .unwrap_or_else(|| {
+                let first = default_booking_minutes(self.calendar_now.with_timezone(&self.tz), day);
+                let date = sob_core::dates::day(self.locale, day);
+                let time = |minutes: i64| format!("{date} {:02}:{:02}", minutes / 60, minutes % 60);
+                (time(first), time((first + 30).min(23 * 60 + 59)))
+            });
         let reason_value = original
             .as_ref()
             .and_then(|row| row.reason.as_deref())
@@ -263,10 +303,16 @@ impl Root {
                         return saved_times;
                     }
                     form.start.update(cx, |field, cx| {
-                        field.set_text(&local_input(self.tz, proposal.starts_at), cx);
+                        field.set_text(
+                            &sob_core::dates::moment(self.locale, self.tz, proposal.starts_at),
+                            cx,
+                        );
                     });
                     form.end.update(cx, |field, cx| {
-                        field.set_text(&local_input(self.tz, proposal.ends_at), cx);
+                        field.set_text(
+                            &sob_core::dates::moment(self.locale, self.tz, proposal.ends_at),
+                            cx,
+                        );
                     });
                     form.reason.update(cx, |field, cx| {
                         field.set_text(proposal.reason.as_deref().unwrap_or(""), cx);
@@ -311,11 +357,17 @@ impl Root {
         let (field, text) = match selected {
             BlockField::Start => {
                 times.0 = proposal.starts_at;
-                (&form.start, local_input(self.tz, proposal.starts_at))
+                (
+                    &form.start,
+                    sob_core::dates::moment(self.locale, self.tz, proposal.starts_at),
+                )
             }
             BlockField::End => {
                 times.1 = proposal.ends_at;
-                (&form.end, local_input(self.tz, proposal.ends_at))
+                (
+                    &form.end,
+                    sob_core::dates::moment(self.locale, self.tz, proposal.ends_at),
+                )
             }
             BlockField::Reason => (&form.reason, proposal.reason.clone().unwrap_or_default()),
         };
@@ -364,10 +416,10 @@ impl Root {
         if let Overlay::Block(form) = &mut self.overlay {
             form.staff_id = slot.staff_id.clone();
             form.start.update(cx, |field, cx| {
-                field.set_text(&local_input(self.tz, start_at), cx)
+                field.set_text(&sob_core::dates::moment(self.locale, self.tz, start_at), cx)
             });
             form.end.update(cx, |field, cx| {
-                field.set_text(&local_input(self.tz, end_at), cx)
+                field.set_text(&sob_core::dates::moment(self.locale, self.tz, end_at), cx)
             });
         }
     }
@@ -557,7 +609,8 @@ impl Root {
                         line.child(div().min_w_0().truncate().child(label.to_owned()))
                     }),
             )
-            .when(block.pending, |d| {
+            // A short block has room for its name only; the header counts what is pending.
+            .when(block.pending && end - start >= 45, |d| {
                 d.child(
                     div()
                         .text_color(theme::warn())
@@ -616,7 +669,7 @@ impl Root {
                     .text_color(theme::muted())
                     .child(self.t(Key::TimeOffHint)),
             )
-            .child(self.label(Key::Staff))
+            .child(self.label(Key::ShiftProfessional))
             .when(form.original.is_none(), |d| d.child(staff))
             .when(form.original.is_some(), |d| {
                 d.child(self.staff_name(&form.staff_id))
@@ -635,8 +688,8 @@ impl Root {
                             .child(self.label(Key::TimeOffSaved))
                             .child(div().text_sm().child(format!(
                                 "{} – {}",
-                                local_input(self.tz, saved.starts_at),
-                                local_input(self.tz, saved.ends_at)
+                                sob_core::dates::moment(self.locale, self.tz, saved.starts_at),
+                                sob_core::dates::moment(self.locale, self.tz, saved.ends_at)
                             )))
                             .when_some(saved.reason.clone(), |panel, reason| {
                                 panel.child(div().text_sm().child(reason))
@@ -654,13 +707,13 @@ impl Root {
                             "block-use-start",
                             BlockField::Start,
                             Key::TimeOffStarts,
-                            local_input(self.tz, proposal.starts_at),
+                            sob_core::dates::moment(self.locale, self.tz, proposal.starts_at),
                         ),
                         (
                             "block-use-end",
                             BlockField::End,
                             Key::TimeOffEnds,
-                            local_input(self.tz, proposal.ends_at),
+                            sob_core::dates::moment(self.locale, self.tz, proposal.ends_at),
                         ),
                         (
                             "block-use-reason",
@@ -693,24 +746,34 @@ impl Root {
                     .child(form.start.clone())
                     .child(self.label(Key::TimeOffEnds))
                     .child(form.end.clone())
-                    .child(self.button(
-                        "block-full-day",
-                        self.t(Key::TimeOffWholeDay),
-                        Kind::Ghost,
-                        cx.listener(|this, _, _, cx| {
-                            if let Overlay::Block(form) = &this.overlay {
-                                let day = parse_wall_time(form.start.read(cx).text())
-                                    .map(|value| value.date())
-                                    .unwrap_or(form.day);
-                                let (start, end) = calendar::local_day_range(this.tz, day);
-                                form.start.update(cx, |f, cx| {
-                                    f.set_text(&local_input(this.tz, start), cx)
-                                });
-                                form.end
-                                    .update(cx, |f, cx| f.set_text(&local_input(this.tz, end), cx));
-                            }
-                        }),
-                    ))
+                    .child(
+                        self.button(
+                            "block-full-day",
+                            self.t(Key::TimeOffWholeDay),
+                            Kind::Ghost,
+                            cx.listener(|this, _, _, cx| {
+                                if let Overlay::Block(form) = &this.overlay {
+                                    let day = parse_wall_time(form.start.read(cx).text())
+                                        .map(|value| value.date())
+                                        .unwrap_or(form.day);
+                                    let (start, end) = calendar::local_day_range(this.tz, day);
+                                    form.start.update(cx, |f, cx| {
+                                        f.set_text(
+                                            &sob_core::dates::moment(this.locale, this.tz, start),
+                                            cx,
+                                        )
+                                    });
+                                    form.end.update(cx, |f, cx| {
+                                        f.set_text(
+                                            &sob_core::dates::moment(this.locale, this.tz, end),
+                                            cx,
+                                        )
+                                    });
+                                }
+                            }),
+                        )
+                        .self_start(),
+                    )
                     .child(self.label(Key::TimeOffReason))
                     .child(form.reason.clone())
             })

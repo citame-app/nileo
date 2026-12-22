@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -169,14 +169,13 @@ impl Terms {
     }
 }
 
-pub fn local_input(zone: chrono_tz::Tz, instant: Option<DateTime<Utc>>) -> String {
+pub fn local_input(
+    locale: crate::i18n::Locale,
+    zone: chrono_tz::Tz,
+    instant: Option<DateTime<Utc>>,
+) -> String {
     instant
-        .map(|value| {
-            value
-                .with_timezone(&zone)
-                .format("%Y-%m-%d %H:%M")
-                .to_string()
-        })
+        .map(|value| crate::dates::moment(locale, zone, value))
         .unwrap_or_default()
 }
 
@@ -189,10 +188,14 @@ pub fn parse_instant(
     if text.is_empty() {
         return Some(None);
     }
-    if original.is_some() && text == local_input(zone, original) {
+    let naive = crate::dates::parse_moment(text)?;
+    // The unchanged minute keeps its exact instant, also when the clock shows it twice.
+    if let Some(value) = original
+        && crate::dates::parse_moment(&crate::dates::moment(crate::i18n::Locale::En, zone, value))
+            == Some(naive)
+    {
         return Some(original);
     }
-    let naive = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").ok()?;
     zone.from_local_datetime(&naive)
         .single()
         .map(|date| Some(date.with_timezone(&Utc)))

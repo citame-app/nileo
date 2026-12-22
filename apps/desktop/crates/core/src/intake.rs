@@ -241,6 +241,7 @@ impl Question {
             QuestionKind::Number { .. } => {
                 Answer::Number(text.replace(',', ".").parse().map_err(|_| InvalidAnswer)?)
             }
+            QuestionKind::Date => Answer::Text(crate::dates::iso(text)),
             _ => Answer::Text(text.to_owned()),
         };
         self.accepts(Some(&answer))

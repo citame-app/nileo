@@ -1,5 +1,5 @@
 use super::*;
-use chrono::{NaiveDateTime, TimeZone};
+use chrono::TimeZone;
 use sob_core::http::marketing::{
     Attribution, Campaign, CampaignAction, CampaignComparison, CampaignPage, Capabilities, Channel,
     Counts, DeliveryPage, DeliveryStatus, LIVE_TOPIC, MutationError, Overview, Preview, SendWindow,
@@ -235,7 +235,7 @@ fn status_key(status: Status) -> Key {
         Status::Draft => Key::MarketingDraft,
         Status::Scheduled => Key::MarketingScheduled,
         Status::Active => Key::MarketingActive,
-        Status::Completed => Key::Completed,
+        Status::Completed => Key::MarketingCompleted,
         Status::Cancelled => Key::CalendarCancelled,
     }
 }
@@ -296,7 +296,7 @@ fn parse_schedule(tz: chrono_tz::Tz, text: &str) -> Option<Option<DateTime<Utc>>
     if text.is_empty() {
         return Some(None);
     }
-    let local = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").ok()?;
+    let local = sob_core::dates::parse_moment(text)?;
     tz.from_local_datetime(&local)
         .single()
         .map(|value| Some(value.with_timezone(&Utc)))
@@ -986,68 +986,73 @@ impl Root {
         } else {
             self.render_campaign_list(desk, ready, cx)
         };
-        let footer = div().flex().flex_wrap().gap_2().when(!desk.busy, |row| {
-            if let Some(peak) = &desk.peak_prices {
-                return row.when(!peak.busy, |row| {
-                    row.child(self.marketing_button(
-                        "back-from-peak-prices",
-                        if peak.confirm_exit {
-                            Key::MarketingDiscardDraft
-                        } else {
-                            Key::Back
-                        },
-                        Kind::Ghost,
-                        Root::back_from_peak_prices,
-                        cx,
-                    ))
-                });
-            }
-            if let Some(promotions) = &desk.promotions {
-                return row.when_some(self.promotion_back_key(promotions), |row, label| {
-                    row.child(
-                        self.marketing_button(
-                            "back-from-promotions",
-                            label,
+        let footer = div()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .gap_2()
+            .when(!desk.busy, |row| {
+                if let Some(peak) = &desk.peak_prices {
+                    return row.when(!peak.busy, |row| {
+                        row.child(self.marketing_button(
+                            "back-from-peak-prices",
+                            if peak.confirm_exit {
+                                Key::MarketingDiscardDraft
+                            } else {
+                                Key::Back
+                            },
                             Kind::Ghost,
-                            |root, cx| root.back_from_promotions(true, cx),
+                            Root::back_from_peak_prices,
                             cx,
-                        )
-                        .debug_selector(|| "back-from-promotions".to_owned()),
-                    )
-                });
-            }
-            let close = if desk.choose_template || desk.links.is_some() || desk.comparing {
-                Key::Back
-            } else if desk.editor.is_some() {
-                if desk.confirm_exit {
-                    Key::MarketingDiscardDraft
-                } else {
-                    Key::Back
+                        ))
+                    });
                 }
-            } else if desk.confirm_exit {
-                Key::MarketingExitConfirm
-            } else {
-                Key::Close
-            };
-            row.child(
-                self.marketing_button(
-                    "close-marketing",
-                    close,
-                    Kind::Ghost,
-                    if !desk.choose_template
-                        && desk
-                            .editor
-                            .as_ref()
-                            .is_some_and(|editor| !editor.in_preview())
-                    {
-                        Root::leave_campaign_editor
+                if let Some(promotions) = &desk.promotions {
+                    return row.when_some(self.promotion_back_key(promotions), |row, label| {
+                        row.child(
+                            self.marketing_button(
+                                "back-from-promotions",
+                                label,
+                                Kind::Ghost,
+                                |root, cx| root.back_from_promotions(true, cx),
+                                cx,
+                            )
+                            .debug_selector(|| "back-from-promotions".to_owned()),
+                        )
+                    });
+                }
+                let close = if desk.choose_template || desk.links.is_some() || desk.comparing {
+                    Key::Back
+                } else if desk.editor.is_some() {
+                    if desk.confirm_exit {
+                        Key::MarketingDiscardDraft
                     } else {
-                        Root::dismiss_marketing
-                    },
-                    cx,
-                ),
-            )
-        });
+                        Key::Back
+                    }
+                } else if desk.confirm_exit {
+                    Key::MarketingExitConfirm
+                } else {
+                    Key::Close
+                };
+                row.child(
+                    self.marketing_button(
+                        "close-marketing",
+                        close,
+                        Kind::Ghost,
+                        if !desk.choose_template
+                            && desk
+                                .editor
+                                .as_ref()
+                                .is_some_and(|editor| !editor.in_preview())
+                        {
+                            Root::leave_campaign_editor
+                        } else {
+                            Root::dismiss_marketing
+                        },
+                        cx,
+                    ),
+                )
+            });
         self.modal_with_height(
             div()
                 .tab_group()
@@ -1209,7 +1214,12 @@ impl Root {
                     }),
                 ));
         }
-        let can_compare = self.svc.store.cached_catalogue_access();
+        let can_compare = self.svc.store.cached_catalogue_access()
+            && (!desk.selected.is_empty()
+                || desk
+                    .list
+                    .as_ref()
+                    .is_some_and(|list| list.campaigns.len() > 1));
         body = body.when(can_compare, |body| {
             body.child(
                 div()
@@ -1259,7 +1269,9 @@ impl Root {
         });
         if let Some(list) = &desk.list {
             if list.campaigns.is_empty() {
-                body = body.child(self.t(Key::MarketingEmpty));
+                body = body.child(
+                    self.empty_state(crate::ui::Icon::Messages, self.t(Key::MarketingEmpty)),
+                );
             }
             body = body.children(list.campaigns.iter().map(|campaign| {
                 let id = campaign.id.clone();
@@ -1344,16 +1356,22 @@ impl Root {
             }
         }
         body.when(ready, |body| {
-            body.child(self.marketing_button(
-                "marketing-web",
-                Key::MarketingWeb,
-                Kind::Ghost,
-                |root, cx| {
-                    root.open_web_management(cx);
-                    root.open_web_workspace(Some(sob_core::auth::BrowserWorkspace::Marketing), cx);
-                },
-                cx,
-            ))
+            body.child(
+                self.marketing_button(
+                    "marketing-web",
+                    Key::MarketingWeb,
+                    Kind::Ghost,
+                    |root, cx| {
+                        root.open_web_management(cx);
+                        root.open_web_workspace(
+                            Some(sob_core::auth::BrowserWorkspace::Marketing),
+                            cx,
+                        );
+                    },
+                    cx,
+                )
+                .self_start(),
+            )
         })
     }
 

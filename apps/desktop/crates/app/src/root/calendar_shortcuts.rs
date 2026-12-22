@@ -74,6 +74,34 @@ const SHORTCUTS: &[Shortcut] = &[
     ),
 ];
 
+/// Draws a shortcut such as `Alt + ↑ ↓` as keys, its joiners as plain text.
+fn keycaps(keys: &str) -> gpui::Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .text_sm()
+        .text_color(theme::muted())
+        .children(keys.split_whitespace().map(|key| {
+            if matches!(key, "+" | "/") {
+                return div().child(key.to_owned());
+            }
+            div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(22.))
+                .min_w(px(22.))
+                .px_1()
+                .rounded(theme::radius_sm())
+                .border_1()
+                .border_color(theme::line())
+                .bg(theme::bg())
+                .child(key.to_owned())
+        }))
+}
+
 impl Root {
     fn available_calendar_shortcuts(&self) -> impl Iterator<Item = &'static Shortcut> {
         let can_edit = self.calendar_edits_allowed;
@@ -282,12 +310,12 @@ impl Root {
                                     .gap_2()
                                     .py_1()
                                     .child(self.t(shortcut.label))
-                                    .child(
-                                        div()
-                                            .flex_none()
-                                            .text_color(theme::muted())
-                                            .child(shortcut.display),
-                                    )
+                                    .child(keycaps(match (self.locale, shortcut.display) {
+                                        // The names printed on Spanish keyboards.
+                                        (i18n::Locale::Es, "PgUp") => "RePág",
+                                        (i18n::Locale::Es, "PgDn") => "AvPág",
+                                        (_, keys) => keys,
+                                    }))
                             }),
                         )),
                 )
@@ -313,12 +341,7 @@ impl Root {
                                         .justify_between()
                                         .gap_3()
                                         .child(self.t(label))
-                                        .child(
-                                            div()
-                                                .flex_none()
-                                                .text_color(theme::muted())
-                                                .child(keys),
-                                        )
+                                        .child(keycaps(keys))
                                 }),
                             ),
                     )

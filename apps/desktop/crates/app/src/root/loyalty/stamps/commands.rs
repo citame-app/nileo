@@ -83,6 +83,7 @@ impl Root {
             return;
         }
         let tz = self.tz;
+        let locale = self.locale;
         let Some(desk) = self
             .loyalty_desk()
             .filter(|desk| !desk.saving && desk.request.is_none() && desk.stamps.form.is_none())
@@ -116,7 +117,7 @@ impl Root {
         let original_day = card
             .as_ref()
             .and_then(|card| card.stamp_expires_at)
-            .map(|expiry| expiry_date(expiry, tz))
+            .map(|expiry| sob_core::dates::from_iso(locale, &expiry_date(expiry, tz)))
             .unwrap_or_default();
         let stamps = cx.new(|cx| {
             let mut field = TextField::new("", false, cx);

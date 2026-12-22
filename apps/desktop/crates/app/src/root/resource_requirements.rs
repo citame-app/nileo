@@ -509,10 +509,9 @@ impl Root {
                                                 self.t(Key::StaffPortraitInactive)
                                             )
                                         };
-                                        self.button(
+                                        super::shell::list_row(
                                             SharedString::from(format!("resource-service-{id}")),
                                             label,
-                                            Kind::Ghost,
                                             cx.listener(move |root, _, _, cx| {
                                                 root.select_resource_service(id.clone(), cx)
                                             }),

@@ -246,12 +246,10 @@ impl Root {
             )
         });
         if occupancy.pools.is_empty() {
-            return base.child(
-                div()
-                    .p_4()
-                    .text_color(theme::muted())
-                    .child(self.t(Key::ResourceCalendarEmpty)),
-            );
+            return base.child(self.empty_state(
+                crate::ui::Icon::Inventory,
+                self.t(Key::ResourceCalendarEmpty),
+            ));
         }
 
         let time_width = px(158.);

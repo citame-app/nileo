@@ -310,28 +310,22 @@ impl Root {
         let height = (viewport.height - px(32.)).clamp(px(180.), px(740.));
         let (width, height) = self.page_size_or((width, height));
         let mut body = div().child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .text_lg()
-                        .font_weight(FontWeight::BOLD)
-                        .child(self.t(Key::ReviewRequests)),
-                )
-                .child(self.button(
-                    "reviews-open-moderation",
-                    self.t(Key::ReviewModeration),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.open_review_moderation(cx)),
-                ))
-                .child(self.button(
-                    "reviews-close",
-                    self.t(Key::Close),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-                )),
+            self.page_header(
+                self.t(Key::ReviewRequests),
+                div()
+                    .child(self.button(
+                        "reviews-open-moderation",
+                        self.t(Key::ReviewModeration),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| root.open_review_moderation(cx)),
+                    ))
+                    .child(self.button(
+                        "reviews-close",
+                        self.t(Key::Close),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                    )),
+            ),
         );
         body = body.child(
             div()
@@ -400,7 +394,10 @@ impl Root {
                             )
                         })
                         .when(requests.visits.is_empty(), |panel| {
-                            panel.child(div().text_sm().child(self.t(Key::ReviewRequestEmpty)))
+                            panel.child(self.empty_state(
+                                crate::ui::Icon::Star,
+                                self.t(Key::ReviewRequestEmpty),
+                            ))
                         })
                         .children(
                             requests
@@ -635,7 +632,7 @@ mod tests {
     ) {
         let (_dir, config) = super::super::tests::desk();
         let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
-        cx.simulate_resize(gpui::size(px(590.), px(420.)));
+        cx.simulate_resize(gpui::size(px(590.), px(500.)));
         let visit = "0198f5a0-7b1c-7000-8000-000000000001";
         let action = "review-email-0198f5a0-7b1c-7000-8000-000000000001";
         root.update(cx, |root, cx| {

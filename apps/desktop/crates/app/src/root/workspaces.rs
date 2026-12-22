@@ -173,22 +173,210 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let online = self.status.connectivity == Connectivity::Online;
+        let has = |wanted: fn(&BrowserWorkspace) -> bool| {
+            desk.areas
+                .as_ref()
+                .is_some_and(|areas| areas.iter().any(wanted))
+        };
+        let catalogue = self.can_create_catalogue_item();
+        let configure = self.can_configure_salon();
+        let reachable = online && desk.opening.is_none();
+        let mut services = Vec::new();
+        if catalogue || has(|area| matches!(area, BrowserWorkspace::Services)) {
+            services.push(self.settings_entry(
+                "native-service-catalog",
+                Key::CatalogTitle,
+                Root::open_service_catalog,
+                cx,
+            ));
+        }
+        if configure {
+            services.push(self.settings_entry(
+                "service-assignments",
+                Key::ServiceAssignments,
+                |root, cx| root.open_service_assignments(None, cx),
+                cx,
+            ));
+        }
+        if catalogue {
+            services.push(self.settings_entry(
+                "native-combinations",
+                Key::CombinationManagement,
+                |root, cx| root.open_combinations(None, cx),
+                cx,
+            ));
+            services.push(self.settings_entry(
+                "native-resource-pools",
+                Key::PoolManagement,
+                |root, cx| root.open_resource_pools(None, cx),
+                cx,
+            ));
+            services.push(self.settings_entry(
+                "native-service-resources",
+                Key::ResourceRequirements,
+                Root::open_resource_requirements,
+                cx,
+            ));
+        }
+        let mut salon = Vec::new();
+        let mut messaging = Vec::new();
+        if configure {
+            salon.push(self.settings_entry(
+                "salon-configuration",
+                Key::SalonConfiguration,
+                Root::open_salon_configuration,
+                cx,
+            ));
+            salon.push(self.settings_entry(
+                "booking-policy",
+                Key::BookingPolicy,
+                Root::open_booking_policy,
+                cx,
+            ));
+            salon.push(self.settings_entry(
+                "staff-access",
+                Key::StaffAccess,
+                Root::open_staff_access,
+                cx,
+            ));
+            salon.push(self.settings_entry(
+                "find-account-roles",
+                Key::AccountsFind,
+                Root::open_account_roles,
+                cx,
+            ));
+            messaging.push(self.settings_entry(
+                "whatsapp-desk",
+                Key::CloudWhatsapp,
+                Root::open_whatsapp_desk,
+                cx,
+            ));
+            messaging.push(self.settings_entry(
+                "email-delivery",
+                Key::EmailDelivery,
+                Root::open_email_delivery,
+                cx,
+            ));
+        }
+        let mut clientele = Vec::new();
+        if reachable && has(|area| matches!(area, BrowserWorkspace::Marketing)) {
+            clientele.push(self.settings_entry(
+                "manage-marketing",
+                Key::CloudMarketing,
+                Root::open_marketing,
+                cx,
+            ));
+        }
+        if reachable && has(|area| matches!(area, BrowserWorkspace::Sales)) {
+            clientele.push(
+                self.settings_entry("manage-loyalty", Key::LoyaltyTitle, Root::open_loyalty, cx)
+                    .debug_selector(|| "manage-loyalty".to_owned()),
+            );
+        }
+        if reachable && has(|area| matches!(area, BrowserWorkspace::IntakeForms)) {
+            clientele.push(self.settings_entry(
+                "manage-intake-forms",
+                Key::FormAdmin,
+                Root::open_intake_forms,
+                cx,
+            ));
+        }
+        let groups = [
+            (Key::SettingsSalon, salon),
+            (Key::SettingsCatalogue, services),
+            (Key::SettingsClientele, clientele),
+            (Key::SettingsMessaging, messaging),
+        ]
+        .into_iter()
+        .filter(|(_, entries)| !entries.is_empty())
+        .map(|(title, entries)| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(self.settings_heading(title))
+                .child(div().flex().flex_wrap().gap_2().children(entries))
+        });
+        let browser = reachable.then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(self.settings_heading(Key::SettingsBrowser))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(self.icon_text_button(
+                            "cloud-calendar",
+                            crate::ui::Icon::External,
+                            self.t(Key::OpenCloudCalendar),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| root.open_web_workspace(None, cx)),
+                        ))
+                        .children(desk.areas.iter().flatten().enumerate().filter_map(
+                            |(index, area)| {
+                                let area = *area;
+                                // These two open here, in the groups above.
+                                if matches!(
+                                    area,
+                                    BrowserWorkspace::IntakeForms | BrowserWorkspace::Marketing
+                                ) {
+                                    return None;
+                                }
+                                let key = workspace_label(area)?;
+                                Some(self.button(
+                                    ("cloud-workspace", index),
+                                    self.t(key),
+                                    Kind::Ghost,
+                                    cx.listener(move |root, _, _, cx| {
+                                        root.open_web_workspace(Some(area), cx)
+                                    }),
+                                ))
+                            },
+                        ))
+                        .when(desk.areas.is_none() && desk.loading.is_none(), |list| {
+                            list.child(self.button(
+                                "cloud-reload",
+                                self.t(Key::CloudReloadWorkspaces),
+                                Kind::Ghost,
+                                cx.listener(|root, _, _, cx| root.load_web_workspaces(cx)),
+                            ))
+                        }),
+                )
+        });
         let body = div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.t(Key::CloudManagement)),
-            )
+            .child(self.page_header(
+                self.t(Key::CloudManagement),
+                div().child(self.button(
+                    "close-cloud-workspaces",
+                    self.t(Key::Close),
+                    Kind::Ghost,
+                    cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                )),
+            ))
             .when(!online, |view| {
-                view.child(self.t(Key::CloudWorkspacesOffline))
+                view.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme::muted())
+                        .child(self.t(Key::CloudWorkspacesOffline)),
+                )
             })
             .when(
                 online && (desk.loading.is_some() || desk.opening.is_some()),
-                |view| view.child(self.t(Key::CloudWorkspacesLoading)),
+                |view| {
+                    view.child(
+                        div()
+                            .text_sm()
+                            .text_color(theme::muted())
+                            .child(self.t(Key::CloudWorkspacesLoading)),
+                    )
+                },
             )
             .when_some(desk.error, |view, key| {
                 view.child(
@@ -198,162 +386,99 @@ impl Root {
                         .child(self.t(key)),
                 )
             })
-            .when(
-                self.can_create_catalogue_item()
-                    || desk.areas.as_ref().is_some_and(|areas| {
-                        areas
-                            .iter()
-                            .any(|area| matches!(area, BrowserWorkspace::Services))
-                    }),
-                |view| {
-                    view.child(self.button(
-                        "native-service-catalog",
-                        self.t(Key::CatalogTitle),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.open_service_catalog(cx)),
-                    ))
-                    .when(self.can_create_catalogue_item(), |view| {
-                        view.child(self.button(
-                            "native-service-resources",
-                            self.t(Key::ResourceRequirements),
-                            Kind::Ghost,
-                            cx.listener(|root, _, _, cx| root.open_resource_requirements(cx)),
-                        ))
-                        .child(self.button(
-                            "native-resource-pools",
-                            self.t(Key::PoolManagement),
-                            Kind::Ghost,
-                            cx.listener(|root, _, _, cx| root.open_resource_pools(None, cx)),
-                        ))
-                        .child(self.button(
-                            "native-combinations",
-                            self.t(Key::CombinationManagement),
-                            Kind::Ghost,
-                            cx.listener(|root, _, _, cx| root.open_combinations(None, cx)),
-                        ))
-                    })
-                },
-            )
-            .when(self.can_configure_salon(), |view| {
-                view.child(self.button(
-                    "salon-configuration",
-                    self.t(Key::SalonConfiguration),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.open_salon_configuration(cx)),
-                ))
-                .child(self.button(
-                    "whatsapp-desk",
-                    self.t(Key::CloudWhatsapp),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.open_whatsapp_desk(cx)),
-                ))
-                .child(self.button(
-                    "email-delivery",
-                    self.t(Key::EmailDelivery),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.open_email_delivery(cx)),
-                ))
-                .child(self.button(
-                    "booking-policy",
-                    self.t(Key::BookingPolicy),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.open_booking_policy(cx)),
-                ))
-                .child(self.button(
-                    "service-assignments",
-                    self.t(Key::ServiceAssignments),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.open_service_assignments(None, cx)),
-                ))
-                .child(self.button(
-                    "staff-access",
-                    self.t(Key::StaffAccess),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.open_staff_access(cx)),
-                ))
-                .child(self.button(
-                    "find-account-roles",
-                    self.t(Key::AccountsFind),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.open_account_roles(cx)),
-                ))
-            })
-            .when(online && desk.opening.is_none(), |view| {
-                let links = div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(self.button(
-                        "cloud-calendar",
-                        self.t(Key::OpenCloudCalendar),
-                        Kind::Primary,
-                        cx.listener(|root, _, _, cx| root.open_web_workspace(None, cx)),
-                    ))
-                    .children(desk.areas.iter().flatten().enumerate().filter_map(
-                        |(index, area)| {
-                            let area = *area;
-                            let key = workspace_label(area)?;
-                            Some(self.button(
-                                ("cloud-workspace", index),
-                                self.t(key),
-                                Kind::Ghost,
-                                cx.listener(move |root, _, _, cx| {
-                                    if matches!(area, BrowserWorkspace::IntakeForms) {
-                                        root.open_intake_forms(cx);
-                                    } else if matches!(area, BrowserWorkspace::Marketing) {
-                                        root.open_marketing(cx);
-                                    } else {
-                                        root.open_web_workspace(Some(area), cx);
-                                    }
-                                }),
-                            ))
-                        },
-                    ))
-                    .when(
-                        desk.areas.as_ref().is_some_and(|areas| {
-                            areas
-                                .iter()
-                                .any(|area| matches!(area, BrowserWorkspace::Sales))
-                        }),
-                        |list| {
-                            list.child(
-                                self.button(
-                                    "manage-loyalty",
-                                    self.t(Key::LoyaltyTitle),
-                                    Kind::Ghost,
-                                    cx.listener(|root, _, _, cx| root.open_loyalty(cx)),
-                                )
-                                .debug_selector(|| "manage-loyalty".to_owned()),
-                            )
-                        },
-                    )
-                    .when(desk.areas.is_none() && desk.loading.is_none(), |list| {
-                        list.child(self.button(
-                            "cloud-reload",
-                            self.t(Key::CloudReloadWorkspaces),
-                            Kind::Ghost,
-                            cx.listener(|root, _, _, cx| root.load_web_workspaces(cx)),
-                        ))
-                    });
-                view.child(
-                    div()
-                        .id("cloud-workspace-list")
-                        .max_h((viewport.height - px(235.)).max(px(95.)))
-                        .overflow_y_scroll()
-                        .child(links),
-                )
-            })
-            .child(self.button(
-                "close-cloud-workspaces",
-                self.t(Key::Close),
-                Kind::Ghost,
-                cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-            ));
+            .child(
+                div()
+                    .id("cloud-workspace-list")
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_6()
+                            .pt_2()
+                            .children(groups)
+                            .children(browser),
+                    ),
+            );
         self.modal_with_height(
             body,
             (viewport.width - px(32.)).max(px(220.)).min(px(620.)),
             (viewport.height - px(24.)).max(px(180.)),
             None,
         )
+    }
+
+    fn settings_heading(&self, title: Key) -> gpui::Div {
+        div()
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme::muted())
+            .child(self.t(title))
+    }
+
+    /// One settings area: its name, with a chevron that says it opens a screen.
+    fn settings_entry(
+        &self,
+        id: &'static str,
+        label: Key,
+        open: fn(&mut Root, &mut Context<Root>),
+        cx: &mut Context<Self>,
+    ) -> Stateful<gpui::Div> {
+        div()
+            .id(id)
+            .role(gpui::Role::Button)
+            .aria_label(SharedString::from(self.t(label)))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .w(px(272.))
+            .h(px(44.))
+            .px_3()
+            .rounded(theme::radius_md())
+            .border_1()
+            .border_color(theme::line())
+            .cursor_pointer()
+            .hover(|row| row.bg(theme::line_soft()))
+            .child(div().min_w_0().truncate().child(self.t(label)))
+            .child(crate::ui::icon(
+                crate::ui::Icon::ChevronRight,
+                px(16.),
+                theme::muted(),
+            ))
+            .on_click(cx.listener(move |root, _, _, cx| {
+                open(root, cx);
+                root.return_to_settings =
+                    !matches!(root.overlay, Overlay::None | Overlay::Cloud(_));
+            }))
+    }
+
+    /// Back to Ajustes when a screen opened from it closes, however it closes.
+    pub(super) fn follow_settings_return(&mut self, cx: &mut Context<Self>) {
+        if !self.return_to_settings {
+            return;
+        }
+        match self.overlay {
+            Overlay::SalonConfiguration(_)
+            | Overlay::EmailDelivery(_)
+            | Overlay::Marketing(_)
+            | Overlay::Loyalty(_)
+            | Overlay::Whatsapp(_)
+            | Overlay::BookingPolicy(_)
+            | Overlay::IntakeForms(_)
+            | Overlay::StaffAccess(_)
+            | Overlay::AccountRoles(_)
+            | Overlay::ServiceAssignments(_)
+            | Overlay::ServiceCatalog(_)
+            | Overlay::ResourceRequirements(_)
+            | Overlay::ResourcePools(_)
+            | Overlay::Combinations(_) => {}
+            Overlay::None if matches!(self.screen, Screen::Main) => {
+                self.return_to_settings = false;
+                self.open_web_management(cx);
+            }
+            _ => self.return_to_settings = false,
+        }
     }
 }

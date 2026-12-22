@@ -400,37 +400,24 @@ impl Root {
         let width = (viewport.width - px(32.)).clamp(px(280.), px(760.));
         let height = (viewport.height - px(32.)).clamp(px(180.), px(760.));
         let connected = self.status.connectivity != Connectivity::Offline;
-        let heading = div()
-            .flex()
-            .flex_wrap()
-            .gap_2()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.t(Key::ReviewModeration)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .when(desk.editor.is_none(), |row| {
-                        row.child(self.button(
-                            "moderation-requests",
-                            self.t(Key::ReviewRequests),
-                            Kind::Ghost,
-                            cx.listener(|root, _, _, cx| root.open_review_requests(cx)),
-                        ))
-                    })
-                    .child(self.button(
-                        "moderation-close",
-                        self.t(Key::Close),
+        let heading = self.page_header(
+            self.t(Key::ReviewModeration),
+            div()
+                .when(desk.editor.is_none(), |row| {
+                    row.child(self.button(
+                        "moderation-requests",
+                        self.t(Key::ReviewRequests),
                         Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-                    )),
-            );
+                        cx.listener(|root, _, _, cx| root.open_review_requests(cx)),
+                    ))
+                })
+                .child(self.button(
+                    "moderation-close",
+                    self.t(Key::Close),
+                    Kind::Ghost,
+                    cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                )),
+        );
         let mut body = div().child(heading).when_some(desk.error, |body, error| {
             body.child(div().text_sm().child(self.t(error)))
         });

@@ -796,6 +796,21 @@ impl Root {
         let height = (viewport.height - px(32.)).clamp(px(200.), px(760.));
         let (width, height) = self.page_size_or((width, height));
         let online = self.status.connectivity == Connectivity::Online;
+        let actions = div()
+            .when(online && !desk.busy, |row| {
+                row.child(self.button(
+                    "operations-reload",
+                    self.t(Key::OpsRefresh),
+                    Kind::Ghost,
+                    cx.listener(|root, _, _, cx| root.load_operations(cx)),
+                ))
+            })
+            .child(self.button(
+                "operations-close",
+                self.t(Key::Back),
+                Kind::Ghost,
+                cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+            ));
         let tabs = div()
             .flex()
             .flex_wrap()
@@ -812,12 +827,7 @@ impl Root {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.t(desk.tab.label())),
-            )
+            .child(self.page_header(self.t(desk.tab.label()), actions))
             .child(tabs)
             .when_some(desk.notice, |view, key| {
                 view.child(div().text_color(theme::online()).child(self.t(key)))
@@ -839,41 +849,17 @@ impl Root {
             Tab::InternalUse => body.child(self.render_internal_use(desk, online, cx)),
             Tab::Team => body.child(self.render_team_profiles(desk, online, cx)),
         };
-        let footer = div()
-            .flex()
-            .justify_end()
-            .gap_2()
-            .when(online && !desk.busy, |row| {
-                row.child(self.button(
-                    "operations-reload",
-                    self.t(Key::CashRefresh),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.load_operations(cx)),
-                ))
-            })
-            .child(self.button(
-                "operations-close",
-                self.t(Key::Close),
-                Kind::Ghost,
-                cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-            ));
         self.modal_with_height(
-            div()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .min_h_0()
-                .child(
-                    div()
-                        .id("operations-content")
-                        .overflow_y_scroll()
-                        .min_h_0()
-                        .flex()
-                        .flex_col()
-                        .gap_3()
-                        .child(body),
-                )
-                .child(footer),
+            div().flex().flex_col().gap_3().min_h_0().child(
+                div()
+                    .id("operations-content")
+                    .overflow_y_scroll()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(body),
+            ),
             width,
             height,
             Some(cx),
@@ -1092,12 +1078,15 @@ impl Root {
             "manual" => {
                 view.child(self.t(Key::OpsPayoutsManual))
                     .when(online && !desk.busy, |view| {
-                        view.child(self.button(
-                            "payouts-settlement-file",
-                            self.t(Key::OpsSettlementChoose),
-                            Kind::Primary,
-                            cx.listener(|root, _, _, cx| root.pick_settlement_file(cx)),
-                        ))
+                        view.child(
+                            self.button(
+                                "payouts-settlement-file",
+                                self.t(Key::OpsSettlementChoose),
+                                Kind::Primary,
+                                cx.listener(|root, _, _, cx| root.pick_settlement_file(cx)),
+                            )
+                            .self_start(),
+                        )
                     })
             }
             _ => view

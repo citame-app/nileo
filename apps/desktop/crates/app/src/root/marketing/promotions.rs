@@ -137,6 +137,7 @@ impl ExtraWindow {
 impl Editor {
     fn new(
         initial: Option<Promotion>,
+        locale: Locale,
         tz: chrono_tz::Tz,
         generation: String,
         service_placeholder: &'static str,
@@ -157,8 +158,8 @@ impl Editor {
                 .unwrap_or_default(),
             number(terms.and_then(|t| t.usage_limit)),
             number(terms.map_or(Some(1), |t| t.per_client_limit)),
-            local_input(tz, terms.and_then(|t| t.starts_at)),
-            local_input(tz, terms.and_then(|t| t.ends_at)),
+            local_input(locale, tz, terms.and_then(|t| t.starts_at)),
+            local_input(locale, tz, terms.and_then(|t| t.ends_at)),
             timing
                 .map(|t| i18n::promotion_clock(t.start_minute))
                 .unwrap_or_default(),
@@ -422,6 +423,7 @@ impl Root {
     }
 
     fn edit_promotion(&mut self, id: Option<Uuid>, cx: &mut Context<Self>) {
+        let locale = self.locale;
         let zone = self.tz;
         let generation = self.svc.store.verified_reviewed_generation().ok();
         let service_placeholder = self.t(Key::AssignmentSearch);
@@ -447,6 +449,7 @@ impl Root {
         }
         desk.editor = Some(Editor::new(
             initial,
+            locale,
             zone,
             generation,
             service_placeholder,
@@ -646,9 +649,9 @@ impl Root {
             let id = promotion.id;
             let terms = &promotion.terms;
             let amount = if terms.kind == Discount::Percent {
-                format!("{}%", decimal_amount(u64::from(terms.value)))
+                self.tax_rate(terms.value)
             } else {
-                format!("{} EUR", decimal_amount(u64::from(terms.value)))
+                self.amount_label(terms.value.into(), "EUR").to_string()
             };
             div()
                 .flex()

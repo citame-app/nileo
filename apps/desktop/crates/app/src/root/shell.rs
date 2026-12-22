@@ -14,14 +14,19 @@ use super::{CalendarMode, Kind, Overlay, Root};
 use crate::theme;
 use crate::ui::{self, Icon, Tooltip};
 
-/// Width of the navigation rail, taken from the calendar's horizontal space.
-pub(super) const RAIL_WIDTH: Pixels = px(68.);
+/// Width of the icon-only navigation rail, used when the window is narrow.
+const RAIL_NARROW: Pixels = px(68.);
+/// Width of the rail once every entry shows its name beside the icon.
+const RAIL_WIDE: Pixels = px(196.);
+/// Windows from this width on can spare the room for the named entries.
+const RAIL_WIDE_FROM: Pixels = px(1180.);
 /// Inset of the calendar card from the window edges.
 pub(super) const PAGE_GUTTER: Pixels = px(20.);
 
 /// Which rail entry an open overlay belongs to, so the rail shows where the person is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Section {
+    Settings,
     Agenda,
     Clients,
     Waitlist,
@@ -50,6 +55,156 @@ pub(super) fn product_mark() -> std::sync::Arc<gpui::Image> {
 }
 
 impl Root {
+    pub(super) fn rail_named(&self) -> bool {
+        self.modal_viewport.width >= RAIL_WIDE_FROM
+    }
+
+    /// How tall one rail entry is: smaller in a short window, so all of them stay in sight.
+    fn rail_entry_height(&self) -> Pixels {
+        const ENTRIES: f32 = 18.;
+        const AROUND: Pixels = px(132.);
+        ((self.modal_viewport.height - AROUND) / ENTRIES)
+            .floor()
+            .clamp(px(28.), px(40.))
+    }
+
+    /// The rail's width in this window, taken from the calendar's horizontal space.
+    pub(super) fn rail_width(&self) -> Pixels {
+        if self.rail_named() {
+            RAIL_WIDE
+        } else {
+            RAIL_NARROW
+        }
+    }
+
+    /// The heading of a section: the title on the left, its actions and Close on the right. On a
+    /// rail page it is set like the agenda's; in a dialog it keeps the dialog's size.
+    pub(super) fn page_header(
+        &self,
+        title: impl Into<SharedString>,
+        actions: gpui::Div,
+    ) -> gpui::Div {
+        div()
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(self.page_title(title))
+            .child(
+                actions
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_end()
+                    .gap_2(),
+            )
+    }
+
+    pub(super) fn page_title(&self, title: impl Into<SharedString>) -> gpui::Div {
+        div()
+            .min_w_0()
+            .font_weight(FontWeight::BOLD)
+            .map(|heading| {
+                if self.page_frame.get().is_some() {
+                    heading
+                        .text_2xl()
+                        .line_height(px(32.))
+                        .font_family(theme::display_font())
+                } else {
+                    heading.text_lg()
+                }
+            })
+            .child(title.into())
+    }
+
+    /// How tall a list may grow: `dialog` in a floating dialog, the whole page beside the rail.
+    pub(super) fn list_height(&self, dialog: f32) -> Pixels {
+        self.page_frame
+            .get()
+            .map_or(px(dialog), |page| page.height.max(px(dialog)))
+    }
+
+    /// A tick box, with its label when it has one.
+    pub(super) fn checkbox(
+        &self,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        checked: bool,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<gpui::Div> {
+        let label = label.into();
+        div()
+            .id(id)
+            .role(gpui::Role::CheckBox)
+            .aria_toggled(if checked {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            })
+            .aria_label(label.clone())
+            .tab_index(0)
+            .flex()
+            .items_center()
+            .gap_2()
+            .min_h(px(28.))
+            .text_sm()
+            .cursor_pointer()
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(18.))
+                    .rounded(theme::radius_sm())
+                    .border_1()
+                    .border_color(if checked {
+                        theme::accent()
+                    } else {
+                        theme::muted()
+                    })
+                    .when(checked, |tick| {
+                        tick.bg(theme::accent()).child(crate::ui::icon(
+                            Icon::Check,
+                            px(14.),
+                            theme::on_accent(),
+                        ))
+                    }),
+            )
+            .when(!label.is_empty(), |row| row.child(label))
+            .on_click(on_click)
+    }
+
+    /// What a list shows when there is nothing in it.
+    pub(super) fn empty_state(&self, icon: Icon, text: impl Into<SharedString>) -> gpui::Div {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .py(px(48.))
+            .child(
+                div()
+                    .size(px(48.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(theme::accent_soft())
+                    .child(ui::icon(icon, px(22.), theme::accent_soft_fg())),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_center()
+                    .text_color(theme::muted())
+                    .child(text.into()),
+            )
+    }
+
     /// Rail workspaces open as a full page beside the rail rather than as a floating dialog.
     pub(super) fn is_workspace_page(&self) -> bool {
         matches!(
@@ -69,6 +224,11 @@ impl Root {
                 | Overlay::Inbox(_)
                 | Overlay::Blocks
                 | Overlay::Plans(_)
+                | Overlay::Unpaid(_)
+                | Overlay::GiftCards(_)
+                | Overlay::Operations(_)
+                | Overlay::SalesHistory(_)
+                | Overlay::Cloud(_)
         )
     }
 
@@ -82,6 +242,7 @@ impl Root {
             | Overlay::SalesHistory(_)
             | Overlay::Unpaid(_)
             | Overlay::GiftCards(_)
+            | Overlay::Operations(_)
             | Overlay::Plans(_) => Section::Cash,
             Overlay::Inventory(_) => Section::Inventory,
             Overlay::Reports(_) | Overlay::Commissions(_) => Section::Reports,
@@ -92,12 +253,13 @@ impl Root {
             Overlay::Reviews(_) | Overlay::ReviewModeration(_) => Section::Reputation,
             Overlay::Inbox(_) => Section::Inbox,
             Overlay::Blocks => Section::TimeOff,
+            Overlay::Cloud(_) => Section::Settings,
             _ => Section::Agenda,
         }
     }
 
-    /// One rail entry: an icon in a rounded square, highlighted when its workspace is open,
-    /// with an optional count in the corner.
+    /// One rail entry, highlighted when its workspace is open, with an optional count: the icon
+    /// and its name in a wide window, only the icon with a tooltip in a narrow one.
     pub(super) fn rail_item(
         &self,
         id: impl Into<ElementId>,
@@ -109,6 +271,13 @@ impl Root {
     ) -> Stateful<gpui::Div> {
         let active = section.is_some_and(|section| section == self.current_section());
         let label = label.into();
+        let named = self.rail_named();
+        let entry = self.rail_entry_height();
+        let color = if active {
+            theme::on_accent()
+        } else {
+            theme::rail_fg()
+        };
         div()
             .id(id)
             .role(gpui::Role::Button)
@@ -117,8 +286,13 @@ impl Root {
             .flex()
             .flex_none()
             .items_center()
-            .justify_center()
-            .size(px(40.))
+            .map(|item| {
+                if named {
+                    item.w_full().h(entry.min(px(34.))).px(px(10.)).gap(px(10.))
+                } else {
+                    item.w(px(40.)).h(entry).justify_center()
+                }
+            })
             .rounded(theme::radius_md())
             .border_1()
             .border_color(gpui::transparent_black())
@@ -126,23 +300,34 @@ impl Root {
             .when(active, |item| item.bg(theme::accent()))
             .when(!active, |item| item.hover(|s| s.bg(theme::rail_active())))
             .focus(|s| s.border_color(theme::rail_fg()))
-            .tooltip(Tooltip::text(label))
+            .when(!named, |item| item.tooltip(Tooltip::text(label.clone())))
             .on_click(on_click)
             .child(ui::icon(
                 icon,
-                px(20.),
-                if active {
-                    theme::on_accent()
+                if named || entry < px(36.) {
+                    px(18.)
                 } else {
-                    theme::rail_fg()
+                    px(20.)
                 },
+                color,
             ))
+            .when(named, |item| {
+                item.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(color)
+                        .child(label),
+                )
+            })
             .when_some(count.filter(|count| *count > 0), |item, count| {
                 item.child(
                     div()
-                        .absolute()
-                        .top(px(2.))
-                        .right(px(2.))
+                        .when(!named, |badge| badge.absolute().top(px(2.)).right(px(2.)))
+                        .flex_none()
                         .min_w(px(18.))
                         .h(px(18.))
                         .px(px(4.))
@@ -167,6 +352,7 @@ impl Root {
 
     pub(super) fn render_rail(&self, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
         let top = div()
+            .w_full()
             .flex()
             .flex_col()
             .items_center()
@@ -180,7 +366,8 @@ impl Root {
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_centre_menu(cx)))
                     })
                     .size(px(38.))
-                    .mb_3()
+                    .mb_2()
+                    .when(self.rail_named(), |cell| cell.self_start().ml_1())
                     .flex()
                     .items_center()
                     .justify_center()
@@ -227,6 +414,7 @@ impl Root {
                         if matches!(this.overlay, Overlay::None) {
                             this.today(cx);
                         } else {
+                            this.return_to_settings = false;
                             this.overlay = Overlay::None;
                             cx.notify();
                         }
@@ -303,7 +491,19 @@ impl Root {
                     cx.notify();
                 }),
             ))
-            .child(div().w(px(24.)).h(px(1.)).my_1().bg(theme::rail_active()))
+            .child(
+                div()
+                    .map(|line| {
+                        if self.rail_named() {
+                            line.w_full()
+                        } else {
+                            line.w(px(24.))
+                        }
+                    })
+                    .h(px(1.))
+                    .my_1()
+                    .bg(theme::rail_active()),
+            )
             .child(self.rail_item(
                 "messages",
                 Icon::Messages,
@@ -331,6 +531,7 @@ impl Root {
             ));
 
         let bottom = div()
+            .w_full()
             .flex()
             .flex_col()
             .items_center()
@@ -338,9 +539,9 @@ impl Root {
             .when(self.cloud_calendar_url().is_some(), |d| {
                 d.child(self.rail_item(
                     "open-cloud-management",
-                    Icon::External,
+                    Icon::Settings,
                     self.t(Key::CloudManagement),
-                    None,
+                    Some(Section::Settings),
                     None,
                     cx.listener(|this, _, _, cx| this.open_web_management(cx)),
                 ))
@@ -406,9 +607,10 @@ impl Root {
             .flex_none()
             .items_center()
             .justify_between()
-            .w(RAIL_WIDTH)
+            .w(self.rail_width())
             .h_full()
             .py_3()
+            .when(self.rail_named(), |rail| rail.px_2())
             .bg(theme::rail())
             .overflow_y_scroll()
             .child(top)
@@ -424,7 +626,7 @@ impl Root {
             div()
                 .absolute()
                 .bottom(px(12.))
-                .left(RAIL_WIDTH + px(8.))
+                .left(self.rail_width() + px(8.))
                 .w(px(300.))
                 .p_4()
                 .flex()
@@ -525,6 +727,16 @@ impl Root {
         } else {
             self.t(Key::NeverSynced).to_owned()
         };
+        // A narrow header keeps the room for its actions; the time is in the sync button's tooltip.
+        let detail_shown = self.rail_named()
+            || s.syncing
+            || s.connectivity != Connectivity::Online
+            || s.last_sync_at.is_none();
+        let sync_hint = if detail_shown {
+            self.t(Key::SyncNow).to_owned()
+        } else {
+            format!("{} · {detail}", self.t(Key::SyncNow))
+        };
         let pending = self.summary.pending;
         let conflicts = self.summary.conflicts;
         div()
@@ -557,12 +769,14 @@ impl Root {
                             .font_weight(FontWeight::MEDIUM)
                             .child(self.t(label)),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme::muted())
-                            .child(SharedString::from(detail)),
-                    )
+                    .when(detail_shown, |pill| {
+                        pill.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme::muted())
+                                .child(SharedString::from(detail)),
+                        )
+                    })
                     .child(if pending > 0 {
                         self.badge(
                             &i18n::fill(self.t(Key::PendingCount), &[("n", &pending.to_string())]),
@@ -582,7 +796,7 @@ impl Root {
                             .rounded_full()
                             .cursor_pointer()
                             .hover(|s| s.bg(theme::line_soft()))
-                            .tooltip(Tooltip::text(self.t(Key::SyncNow).into()))
+                            .tooltip(Tooltip::text(sync_hint.into()))
                             .on_click(cx.listener(|this, _, _, cx| this.sync_calendar(cx)))
                             .child(ui::icon(Icon::Sync, px(15.), theme::muted())),
                     ),
@@ -795,6 +1009,49 @@ impl Root {
     }
 }
 
+/// One pickable line of a list: its name on the left, the price on the right.
+pub(super) fn choice_row(
+    id: impl Into<gpui::ElementId>,
+    name: impl Into<SharedString>,
+    price: Option<String>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<gpui::Div> {
+    let name = name.into();
+    div()
+        .id(id)
+        .role(gpui::Role::Button)
+        .tab_index(0)
+        .aria_label(name.clone())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .gap_4()
+        .min_h(px(36.))
+        .px_3()
+        .rounded(theme::radius_md())
+        .cursor_pointer()
+        .hover(|row| row.bg(theme::line_soft()))
+        .child(div().min_w_0().truncate().child(name))
+        .when_some(price, |row, price| {
+            row.child(div().flex_none().text_color(theme::muted()).child(price))
+        })
+        .on_click(on_click)
+}
+
+/// A line of a list that opens what it names.
+pub(super) fn list_row(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<gpui::Div> {
+    choice_row(id, name, None, on_click).child(crate::ui::icon(
+        Icon::ChevronRight,
+        px(16.),
+        theme::muted(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -820,7 +1077,16 @@ mod tests {
         });
         assert!(cx.debug_bounds("calendar-scroll").is_none());
         let rail_entry = cx.debug_bounds("team-shifts").expect("the rail stays");
-        assert!(rail_entry.right() <= RAIL_WIDTH);
+        assert!(
+            rail_entry.size.width > RAIL_NARROW,
+            "a wide window names it"
+        );
+        assert!(rail_entry.right() <= RAIL_WIDE);
+
+        cx.simulate_resize(gpui::size(px(1000.), px(800.)));
+        cx.run_until_parked();
+        let rail_entry = cx.debug_bounds("team-shifts").expect("the rail stays");
+        assert!(rail_entry.right() <= RAIL_NARROW);
 
         root.update(cx, |root, cx| {
             root.overlay = Overlay::None;

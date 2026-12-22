@@ -43,7 +43,7 @@ impl Root {
         let date = self.date;
         let date_field = cx.new(|cx| {
             let mut field = TextField::new(self.t(Key::ShiftDatePlaceholder), false, cx);
-            field.set_text(&date.to_string(), cx);
+            field.set_text(&sob_core::dates::day(self.locale, date), cx);
             field
         });
         self.overlay = Overlay::Unpaid(Box::new(Desk {
@@ -90,9 +90,8 @@ impl Root {
             return;
         };
         let value = desk.date_field.read(cx).text().trim();
-        let date = NaiveDate::parse_from_str(value, "%Y-%m-%d")
-            .ok()
-            .filter(|date| (1..=9998).contains(&date.year()) && date.to_string() == value);
+        let date =
+            sob_core::dates::parse_day(value).filter(|date| (1..=9998).contains(&date.year()));
         if let Some(date) = date {
             self.select_unpaid_date(date, cx);
         } else {
@@ -111,8 +110,9 @@ impl Root {
         }
         desk.date = date;
         desk.invalid_date = false;
+        let text = sob_core::dates::day(self.locale, date);
         desk.date_field
-            .update(cx, |field, cx| field.set_text(&date.to_string(), cx));
+            .update(cx, |field, cx| field.set_text(&text, cx));
         self.load_unpaid(cx);
     }
 
@@ -225,23 +225,12 @@ impl Root {
         viewport: gpui::Size<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let toolbar = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(self.button(
-                "unpaid-register",
-                self.t(Key::CashRegister),
-                Kind::Ghost,
-                cx.listener(|root, _, _, cx| root.load_register(cx)),
-            ))
-            .child(self.button(
-                "unpaid-close",
-                self.t(Key::Close),
-                Kind::Ghost,
-                cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-            ));
+        let toolbar = div().child(self.button(
+            "unpaid-close",
+            self.t(Key::Back),
+            Kind::Ghost,
+            cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+        ));
         let step = |id: &'static str, label: &'static str, days: i64| {
             self.button(
                 id,
@@ -264,6 +253,12 @@ impl Root {
             .child(step("unpaid-previous-day", "‹", -1))
             .child(div().w(px(140.)).child(desk.date_field.clone()))
             .child(step("unpaid-next-day", "›", 1))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(i18n::date_label(self.locale, desk.date)),
+            )
             .child(self.button(
                 "unpaid-date-submit",
                 self.t(Key::DueLoadDate),
@@ -316,7 +311,7 @@ impl Root {
                     .filter(|_| online && !loading && desk.error.is_none()),
                 |body, rows| {
                     body.when(rows.appointments.is_empty(), |body| {
-                        body.child(self.t(Key::DueEmpty))
+                        body.child(self.empty_state(crate::ui::Icon::Cash, self.t(Key::DueEmpty)))
                     })
                     .children(rows.appointments.iter().map(|appointment| {
                         let mut labels = Vec::new();
@@ -378,24 +373,9 @@ impl Root {
             );
         self.modal_with_height(
             div()
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_lg()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(self.t(Key::DueAppointments)),
-                        )
-                        .child(toolbar),
-                )
+                .child(self.page_header(self.t(Key::DueAppointments), toolbar))
                 .child(self.label(Key::DueDate))
                 .child(date)
-                .child(i18n::date_label(self.locale, desk.date))
                 .child(body),
             (viewport.width - px(24.)).clamp(px(260.), px(820.)),
             (viewport.height - px(24.)).clamp(px(220.), px(780.)),
@@ -422,7 +402,7 @@ impl Root {
             .flex()
             .flex_col()
             .gap_1()
-            .p_2()
+            .p_3()
             .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())

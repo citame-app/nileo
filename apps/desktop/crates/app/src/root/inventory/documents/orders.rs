@@ -37,7 +37,7 @@ impl ReceiptForm {
         proposal.action = PurchaseOrderAction::Save(PurchaseOrderFields {
             supplier_id: self.supplier_id?,
             supplier_reference: optional(&self.invoice, cx),
-            expected_on: optional(&self.date, cx),
+            expected_on: optional_day(&self.date, cx),
             notes: optional(&self.notes, cx),
             lines,
         });
@@ -73,12 +73,14 @@ impl Root {
             .iter()
             .map(|line| self.cost_text(line.unit_cost_cents))
             .collect();
+        let locale = self.locale;
         self.edit_inventory_receipt(None, cx);
         if let Some(panel) = self.document_panel()
             && let Some(Editor::Receipt(form)) = &mut panel.editor
         {
-            form.date =
-                cx.new(|cx| text_input(fields.expected_on.as_deref().unwrap_or(""), "", cx));
+            let expected =
+                sob_core::dates::from_iso(locale, fields.expected_on.as_deref().unwrap_or(""));
+            form.date = cx.new(|cx| text_input(&expected, "", cx));
             form.default_date.clear();
             form.invoice =
                 cx.new(|cx| text_input(fields.supplier_reference.as_deref().unwrap_or(""), "", cx));

@@ -231,7 +231,7 @@ impl Root {
                 .debug_selector(|| "centre-menu".to_owned())
                 .absolute()
                 .top(px(12.))
-                .left(shell::RAIL_WIDTH + px(8.))
+                .left(self.rail_width() + px(8.))
                 .w(px(320.))
                 .max_h(px(520.))
                 .overflow_y_scroll()

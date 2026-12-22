@@ -1,5 +1,5 @@
 use crate::sync::TransportError;
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -184,7 +184,7 @@ pub fn expiry_date(value: DateTime<Utc>, tz: Tz) -> String {
 }
 
 fn end_of_day(value: &str, tz: Tz) -> Option<DateTime<Utc>> {
-    let day = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
+    let day = crate::dates::parse_day(value)?;
     let midnight = day.succ_opt()?.and_hms_opt(0, 0, 0)?;
     // Choose the earlier boundary if midnight occurs twice.
     tz.from_local_datetime(&midnight)
@@ -211,7 +211,8 @@ impl Draft<'_> {
         let original = self.card.and_then(|card| card.stamp_expires_at);
         let expires_at = if expiry.is_empty() {
             None
-        } else if original.is_some_and(|value| expiry_date(value, tz) == expiry) {
+        } else if original.is_some_and(|value| expiry_date(value, tz) == crate::dates::iso(expiry))
+        {
             original
         } else {
             Some(end_of_day(expiry, tz)?)

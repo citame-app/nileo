@@ -416,102 +416,116 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let allowed = self.can_create_catalogue_item();
-        let content = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.t(Key::PoolManagement)),
-                    )
-                    .child(self.button(
-                        "pools-back",
-                        self.t(Key::Back),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.close_resource_pools(cx)),
-                    )),
-            )
-            .when(!allowed, |view| view.child(self.t(Key::CatalogAccessLost)))
-            .when(
-                allowed && self.status.connectivity != Connectivity::Online,
-                |view| view.child(self.t(Key::CatalogOffline)),
-            )
-            .when_some(desk.notice, |view, key| {
-                view.child(div().text_sm().child(self.t(key)))
-            })
-            .when(desk.confirm_close, |view| {
-                view.child(self.t(Key::SalonConfirmDiscard))
-                    .child(self.button(
-                        "pools-discard",
-                        self.t(Key::SalonDiscard),
-                        Kind::Primary,
-                        cx.listener(|root, _, _, cx| {
-                            if let Overlay::ResourcePools(desk) = &mut root.overlay {
-                                desk.confirm_close = false;
-                                desk.editor = None;
-                            }
-                            cx.notify();
-                        }),
-                    ))
-            })
-            .when(allowed && !desk.confirm_close, |view| {
-                if let Some(editor) = &desk.editor {
-                    return view.child(self.render_pool_editor(desk, editor, cx));
-                }
-                view.when(desk.catalogue.is_none(), |view| {
-                    view.child(self.t(Key::ResourceNeedsSync))
+        let content =
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_lg()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.t(Key::PoolManagement)),
+                        )
+                        .child(self.button(
+                            "pools-back",
+                            self.t(Key::Back),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| root.close_resource_pools(cx)),
+                        )),
+                )
+                .when(!allowed, |view| view.child(self.t(Key::CatalogAccessLost)))
+                .when(
+                    allowed && self.status.connectivity != Connectivity::Online,
+                    |view| view.child(self.t(Key::CatalogOffline)),
+                )
+                .when_some(desk.notice, |view, key| {
+                    view.child(div().text_sm().child(self.t(key)))
                 })
-                .when_some(desk.catalogue.as_ref(), |view, catalogue| {
-                    view.child(self.button(
-                        "pool-new",
-                        self.t(Key::PoolNew),
-                        Kind::Primary,
-                        cx.listener(|root, _, _, cx| root.choose_pool(None, cx)),
-                    ))
-                    .child(
-                        div()
-                            .id("managed-resource-pools")
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .children(desk.pending.iter().map(|row| {
-                                div().text_sm().child(format!(
-                                    "{} · {}",
-                                    self.pool_summary(&row.edit.proposed),
-                                    self.t(Key::CatalogPending)
+                .when(desk.confirm_close, |view| {
+                    view.child(self.t(Key::SalonConfirmDiscard)).child(
+                        self.button(
+                            "pools-discard",
+                            self.t(Key::SalonDiscard),
+                            Kind::Primary,
+                            cx.listener(|root, _, _, cx| {
+                                if let Overlay::ResourcePools(desk) = &mut root.overlay {
+                                    desk.confirm_close = false;
+                                    desk.editor = None;
+                                }
+                                cx.notify();
+                            }),
+                        )
+                        .self_start(),
+                    )
+                })
+                .when(allowed && !desk.confirm_close, |view| {
+                    if let Some(editor) = &desk.editor {
+                        return view.child(self.render_pool_editor(desk, editor, cx));
+                    }
+                    view.when(desk.catalogue.is_none(), |view| {
+                        view.child(self.t(Key::ResourceNeedsSync))
+                    })
+                    .when_some(desk.catalogue.as_ref(), |view, catalogue| {
+                        view.child(
+                            self.button(
+                                "pool-new",
+                                self.t(Key::PoolNew),
+                                Kind::Primary,
+                                cx.listener(|root, _, _, cx| root.choose_pool(None, cx)),
+                            )
+                            .self_start(),
+                        )
+                        .when(
+                            catalogue.pools.is_empty() && desk.pending.is_empty(),
+                            |view| {
+                                view.child(self.empty_state(
+                                    crate::ui::Icon::Inventory,
+                                    self.t(Key::PoolEmpty),
                                 ))
-                            }))
-                            .children(
-                                catalogue
-                                    .pools
-                                    .iter()
-                                    .filter(|pool| {
-                                        !desk.pending.iter().any(|row| row.edit.id == pool.id)
-                                    })
-                                    .map(|pool| {
-                                        let id = pool.id.clone();
-                                        self.button(
-                                            SharedString::from(format!("managed-pool-{id}")),
-                                            self.pool_summary(&pool.settings),
-                                            Kind::Ghost,
-                                            cx.listener(move |root, _, _, cx| {
-                                                root.choose_pool(Some(&id), cx)
-                                            }),
-                                        )
-                                    }),
-                            ),
-                    )
-                })
-            });
+                            },
+                        )
+                        .child(
+                            div()
+                                .id("managed-resource-pools")
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .children(desk.pending.iter().map(|row| {
+                                    div().text_sm().child(format!(
+                                        "{} · {}",
+                                        self.pool_summary(&row.edit.proposed),
+                                        self.t(Key::CatalogPending)
+                                    ))
+                                }))
+                                .children(
+                                    catalogue
+                                        .pools
+                                        .iter()
+                                        .filter(|pool| {
+                                            !desk.pending.iter().any(|row| row.edit.id == pool.id)
+                                        })
+                                        .map(|pool| {
+                                            let id = pool.id.clone();
+                                            super::shell::list_row(
+                                                SharedString::from(format!("managed-pool-{id}")),
+                                                self.pool_summary(&pool.settings),
+                                                cx.listener(move |root, _, _, cx| {
+                                                    root.choose_pool(Some(&id), cx)
+                                                }),
+                                            )
+                                        }),
+                                ),
+                        )
+                    })
+                });
         self.modal_with_height(
             content,
             (viewport.width - px(32.)).max(px(270.)).min(px(560.)),

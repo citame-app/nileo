@@ -108,6 +108,9 @@ impl Root {
             );
             if payment.pass_period_id.is_some() {
                 field.set_text("0", cx);
+            } else {
+                // Most refunds give everything back; a partial one is typed over it.
+                field.set_text(&amount_entry(payment.available), cx);
             }
             field
         });
@@ -169,6 +172,7 @@ impl Root {
         form.busy = true;
         form.error = None;
         cx.notify();
+        let locale = self.locale;
         cx.spawn(async move |root, cx| {
             let result = cx
                 .background_executor()
@@ -211,7 +215,7 @@ impl Root {
                         form.error = Some(if editor.payment.pass_period_id.is_some() {
                             quote_failed.to_owned()
                         } else {
-                            error
+                            sob_core::server_text::reason(locale, &error)
                         });
                         form.observed_revision = -1;
                     }
@@ -250,6 +254,7 @@ impl Root {
         form.busy = true;
         form.error = None;
         cx.notify();
+        let locale = self.locale;
         cx.spawn(async move |root, cx| {
             let result = cx
                 .background_executor()
@@ -276,7 +281,7 @@ impl Root {
                         form.confirming_void = false;
                     }
                     Err(TransportError::BadRequest(error) | TransportError::Forbidden(error)) => {
-                        form.error = Some(error);
+                        form.error = Some(sob_core::server_text::reason(locale, &error));
                         form.confirming_void = false;
                     }
                     Err(_) => form.error = Some(message.into()),
@@ -417,6 +422,7 @@ impl Root {
                                     Kind::Ghost,
                                     cx.listener(move |root, _, _, cx| root.select_refund(id, cx)),
                                 )
+                                .self_start()
                             }),
                     )
                 },
@@ -458,41 +464,50 @@ impl Root {
                     amount.is_none() && editor.payment.pass_period_id.is_some(),
                     |view| view.child(self.t(Key::CheckoutPassRefundQuoteFailed)),
                 )
-                .when(amount.is_some() && !form.refreshing, |view| {
-                    view.child(self.checkout_keyboard_button(
-                        "confirm-checkout-refund",
-                        self.t(match (editor.has_attempt(), editor.payment.tender) {
-                            (true, _) => Key::CheckoutRefundRetry,
-                            (false, RefundTender::Bank(_)) => Key::CheckoutBankRefundReserve,
-                            (false, RefundTender::Manual(_)) => Key::CheckoutRefundConfirm,
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap_2()
+                        .when(!editor.has_attempt(), |view| {
+                            view.child(self.checkout_keyboard_button(
+                                "edit-checkout-refund",
+                                self.t(Key::Back),
+                                Kind::Ghost,
+                                cx.listener(|root, _, _, cx| {
+                                    if let Some(CheckoutReview::Receipt(form)) =
+                                        root.checkout_review_mut()
+                                        && let Some(editor) = &mut form.refund
+                                    {
+                                        editor.reviewed = false;
+                                        editor.bank_generation = None;
+                                        editor.pass_quote = None;
+                                        cx.notify();
+                                    }
+                                }),
+                            ))
+                        })
+                        .when(amount.is_some() && !form.refreshing, |view| {
+                            view.child(self.checkout_keyboard_button(
+                                "confirm-checkout-refund",
+                                self.t(match (editor.has_attempt(), editor.payment.tender) {
+                                    (true, _) => Key::CheckoutRefundRetry,
+                                    (false, RefundTender::Bank(_)) => {
+                                        Key::CheckoutBankRefundReserve
+                                    }
+                                    (false, RefundTender::Manual(_)) => Key::CheckoutRefundConfirm,
+                                }),
+                                Kind::Danger,
+                                cx.listener(|root, _, _, cx| root.confirm_refund(cx)),
+                            ))
                         }),
-                        Kind::Danger,
-                        cx.listener(|root, _, _, cx| root.confirm_refund(cx)),
-                    ))
-                })
-                .when(!editor.has_attempt(), |view| {
-                    view.child(self.checkout_keyboard_button(
-                        "edit-checkout-refund",
-                        self.t(Key::Back),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| {
-                            if let Some(CheckoutReview::Receipt(form)) = root.checkout_review_mut()
-                                && let Some(editor) = &mut form.refund
-                            {
-                                editor.reviewed = false;
-                                editor.bank_generation = None;
-                                editor.pass_quote = None;
-                                cx.notify();
-                            }
-                        }),
-                    ))
-                });
+                );
         }
         body.map(|view| {
             if editor.payment.pass_period_id.is_some() {
                 return view.child(self.render_pass_refund_quote(form, editor, cx));
             }
-            let view = view.child(self.label(Key::CheckoutAmount));
+            let view = view.child(self.label(Key::CheckoutRefundAmount));
             if editor.payment.is_full_visit() {
                 view.child(money(editor.payment.available))
             } else {
@@ -501,44 +516,50 @@ impl Root {
         })
         .child(self.label(Key::CheckoutRefundReason))
         .child(editor.reason.clone())
-        .when(
-            editor.reviewed_amount(receipt, cx).is_some()
-                && editor.valid_reason(cx)
-                && !form.refreshing,
-            |view| {
-                let generation = receipt.refund_review_generation.clone();
-                view.child(self.checkout_keyboard_button(
-                    "review-checkout-refund",
-                    self.t(Key::CheckoutRefundReview),
+        .child(
+            div()
+                .flex()
+                .justify_end()
+                .gap_2()
+                .child(self.checkout_keyboard_button(
+                    "cancel-checkout-refund",
+                    self.t(Key::Cancel),
                     Kind::Ghost,
-                    cx.listener(move |root, _, _, cx| {
-                        if let Some(CheckoutReview::Receipt(form)) = root.checkout_review_mut()
-                            && let Some(editor) = &mut form.refund
-                        {
-                            if matches!(editor.payment.tender, RefundTender::Bank(_)) {
-                                if form.receipt.refund_review_generation != generation {
-                                    return;
-                                }
-                                editor.bank_generation = generation.clone();
-                            }
-                            editor.reviewed = true;
+                    cx.listener(|root, _, _, cx| {
+                        if let Some(CheckoutReview::Receipt(form)) = root.checkout_review_mut() {
+                            form.refund = None;
+                            form.error = None;
                             cx.notify();
                         }
                     }),
                 ))
-            },
+                .child({
+                    let ready = editor.reviewed_amount(receipt, cx).is_some()
+                        && editor.valid_reason(cx)
+                        && !form.refreshing;
+                    let generation = receipt.refund_review_generation.clone();
+                    self.checkout_keyboard_button(
+                        "review-checkout-refund",
+                        self.t(Key::CheckoutRefundReview),
+                        Kind::Primary,
+                        cx.listener(move |root, _, _, cx| {
+                            if let Some(CheckoutReview::Receipt(form)) = root.checkout_review_mut()
+                                && let Some(editor) = &mut form.refund
+                                && ready
+                            {
+                                if matches!(editor.payment.tender, RefundTender::Bank(_)) {
+                                    if form.receipt.refund_review_generation != generation {
+                                        return;
+                                    }
+                                    editor.bank_generation = generation.clone();
+                                }
+                                editor.reviewed = true;
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .when(!ready, |button| button.opacity(0.5))
+                }),
         )
-        .child(self.checkout_keyboard_button(
-            "cancel-checkout-refund",
-            self.t(Key::Close),
-            Kind::Ghost,
-            cx.listener(|root, _, _, cx| {
-                if let Some(CheckoutReview::Receipt(form)) = root.checkout_review_mut() {
-                    form.refund = None;
-                    form.error = None;
-                    cx.notify();
-                }
-            }),
-        ))
     }
 }

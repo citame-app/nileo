@@ -133,7 +133,10 @@ impl Root {
                                 report_table_row(
                                     i18n::date_label(self.locale, day.date),
                                     day.occupancy.minutes().map(|minute| minute.to_string()),
-                                    Some(occupancy_label(day.occupancy.occupancy_rate)),
+                                    Some(occupancy_label(
+                                        self.locale,
+                                        day.occupancy.occupancy_rate,
+                                    )),
                                     false,
                                 )
                             }),

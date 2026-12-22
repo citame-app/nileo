@@ -686,12 +686,17 @@ impl Root {
                             .filter(|_| !locked || desk.review_after_restore),
                         |body, editor| body.child(self.render_salon_editor(editor, cx)),
                     )
-                    .child(actions.child(self.button(
-                        "salon-close",
-                        self.t(Key::Close),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-                    )))
+                    .child(
+                        actions.child(
+                            self.button(
+                                "salon-close",
+                                self.t(Key::Close),
+                                Kind::Ghost,
+                                cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                            )
+                            .ml_auto(),
+                        ),
+                    )
             });
         self.modal_with_height(
             body,
@@ -773,21 +778,18 @@ impl Root {
         )
     }
 
-    /// An on/off chip bound to one of the editor's switches.
+    /// A tick box bound to one of the editor's switches.
     fn salon_switch(
         &self,
         id: &'static str,
+        label: Key,
         on: bool,
         field: fn(&mut Editor) -> &mut bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        self.chip(
+        self.checkbox(
             id,
-            self.t(if on {
-                Key::CounterMethodEnabled
-            } else {
-                Key::CounterMethodDisabled
-            }),
+            self.t(label),
             on,
             cx.listener(move |root, _, _, cx| {
                 if let Overlay::SalonConfiguration(desk) = &mut root.overlay
@@ -892,14 +894,9 @@ impl Root {
                         )
                     })),
             )
-            .child(div().text_sm().child(self.t(Key::SalonBooking)))
-            .child(self.chip(
+            .child(self.checkbox(
                 "salon-online",
-                self.t(if editor.online {
-                    Key::SalonBookingOn
-                } else {
-                    Key::SalonBookingOff
-                }),
+                self.t(Key::SalonBooking),
                 editor.online,
                 cx.listener(|root, _, _, cx| {
                     if let Overlay::SalonConfiguration(desk) = &mut root.overlay
@@ -910,9 +907,9 @@ impl Root {
                     }
                 }),
             ))
-            .child(div().text_sm().child(self.t(Key::SalonApprovalRequired)))
             .child(self.salon_switch(
                 "salon-approval",
+                Key::SalonApprovalRequired,
                 editor.approval_required,
                 |editor| &mut editor.approval_required,
                 cx,
@@ -923,9 +920,9 @@ impl Root {
                     .text_color(theme::muted())
                     .child(self.t(Key::SalonApprovalHelp)),
             )
-            .child(div().text_sm().child(self.t(Key::SalonAvoidGaps)))
             .child(self.salon_switch(
                 "salon-avoid-gaps",
+                Key::SalonAvoidGaps,
                 editor.avoid_gaps,
                 |editor| &mut editor.avoid_gaps,
                 cx,
@@ -1046,14 +1043,9 @@ impl Root {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.t(Key::SalonCounterSection)),
             )
-            .child(div().text_sm().child(self.t(Key::SalonTips)))
-            .child(self.chip(
+            .child(self.checkbox(
                 "salon-tips",
-                self.t(if editor.tips {
-                    Key::CounterMethodEnabled
-                } else {
-                    Key::CounterMethodDisabled
-                }),
+                self.t(Key::SalonTips),
                 editor.tips,
                 cx.listener(|root, _, _, cx| {
                     if let Overlay::SalonConfiguration(desk) = &mut root.overlay
@@ -1072,9 +1064,9 @@ impl Root {
             )
             .child(div().text_sm().child(self.t(CONTROL_LABELS[0])))
             .child(editor.controls[0].clone())
-            .child(div().text_sm().child(self.t(Key::SalonDrawerPerStaff)))
             .child(self.salon_switch(
                 "salon-drawer-per-staff",
+                Key::SalonDrawerPerStaff,
                 editor.drawer_per_staff,
                 |editor| &mut editor.drawer_per_staff,
                 cx,

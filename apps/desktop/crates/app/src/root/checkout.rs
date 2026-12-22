@@ -473,6 +473,7 @@ impl Root {
         cx.notify();
 
         let submitted = request.clone();
+        let locale = self.locale;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -514,7 +515,7 @@ impl Root {
                         TransportError::BadRequest(message) | TransportError::Forbidden(message),
                     ) => {
                         form.request = None;
-                        form.error = Some(message);
+                        form.error = Some(sob_core::server_text::reason(locale, &message));
                     }
                     Err(TransportError::ReplicaGenerationChanged) if request.tender().is_bank() => {
                         form.request = None;
@@ -561,6 +562,7 @@ impl Root {
         form.busy = true;
         form.error = None;
         cx.notify();
+        let locale = self.locale;
         cx.spawn(async move |root, cx| {
             let (result, refreshed) = cx
                 .background_executor()
@@ -612,7 +614,9 @@ impl Root {
                         form.replace_receipt(receipt, cx);
                         form.selected = None;
                         form.error = Some(match error {
-                            TransportError::BadRequest(message) => message,
+                            TransportError::BadRequest(message) => {
+                                sob_core::server_text::reason(locale, &message)
+                            }
                             _ => fallback.to_owned(),
                         });
                     }
@@ -689,33 +693,40 @@ impl Root {
                                 )
                             }),
                     )
-                    .child(format!(
-                        "{}: {}",
-                        self.t(Key::CheckoutTotal),
-                        money(i64::from(receipt.total_cents))
-                    ))
-                    .when_some(receipt.external_balance, |view, balance| {
-                        view.child(format!(
-                            "{}: {}",
-                            self.t(Key::CheckoutBooksyPaid),
-                            money(i64::from(balance.paid_in_booksy_cents))
-                        ))
-                    })
-                    .when(receipt.paid_cents > 0, |view| {
-                        view.child(format!(
-                            "{}: {}",
-                            self.t(Key::CheckoutPaidInCitame),
-                            money(receipt.paid_cents as i64)
-                        ))
-                    })
-                    .when(receipt.discount_cents > 0, |view| {
-                        view.child(format!(
-                            "{}: {}",
-                            self.t(Key::CheckoutDiscount),
-                            money(i64::from(receipt.discount_cents))
-                        ))
-                    })
-                    .child(format!("{}: {due}", self.t(Key::CheckoutDue)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(amount_row(
+                                self.t(Key::CheckoutTotal),
+                                money(i64::from(receipt.total_cents)),
+                            ))
+                            .when_some(receipt.external_balance, |view, balance| {
+                                view.child(amount_row(
+                                    self.t(Key::CheckoutBooksyPaid),
+                                    money(i64::from(balance.paid_in_booksy_cents)),
+                                ))
+                            })
+                            .when(receipt.paid_cents > 0, |view| {
+                                view.child(amount_row(
+                                    self.t(Key::CheckoutPaidInCitame),
+                                    money(receipt.paid_cents as i64),
+                                ))
+                            })
+                            .when(receipt.discount_cents > 0, |view| {
+                                view.child(amount_row(
+                                    self.t(Key::CheckoutDiscount),
+                                    money(i64::from(receipt.discount_cents)),
+                                ))
+                            })
+                            .child(
+                                amount_row(self.t(Key::CheckoutDue), due)
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::text()),
+                            ),
+                    )
                     .when(receipt.overpaid_cents > 0, |view| {
                         view.child(
                             div()
@@ -757,6 +768,24 @@ impl Root {
                                 .text_color(theme::conflict_fg())
                                 .child(message.clone()),
                         )
+                        .when(
+                            *message
+                                == sob_core::server_text::reason(
+                                    self.locale,
+                                    sob_core::server_text::REGISTER_CLOSED,
+                                ),
+                            |view| {
+                                view.child(
+                                    self.button(
+                                        "checkout-open-register",
+                                        self.t(Key::CashOpen),
+                                        Kind::Ghost,
+                                        cx.listener(|this, _, _, cx| this.load_register(cx)),
+                                    )
+                                    .self_start(),
+                                )
+                            },
+                        )
                     });
                 let body = body.when(form.bank_outcome_changed, |view| {
                     view.child(
@@ -768,21 +797,7 @@ impl Root {
                 });
                 let body = body
                     .child(self.render_checkout_reward(form, cx))
-                    .child(self.render_bank_transaction_review(form, cx))
-                    .when(form.reconciliation.is_none(), |view| {
-                        view.child(self.render_refunds(form, cx))
-                            .child(self.render_void_receipt(form, cx))
-                            .child(self.render_stock_returns(form, cx))
-                    })
-                    .when(form.can_print(), |view| {
-                        view.child(self.render_print_receipt(form, cx))
-                    })
-                    .child(self.render_receipt_invoices(form, cx))
-                    .when(
-                        self.status.connectivity == Connectivity::Online
-                            && form.can_open_in_cloud(),
-                        |view| view.child(self.render_cloud_receipt(form, cx)),
-                    );
+                    .child(self.render_bank_transaction_review(form, cx));
                 let reviewing_prices = form.refund.is_none()
                     && form.reconciliation.is_none()
                     && form.stock_return.is_none()
@@ -837,12 +852,7 @@ impl Root {
                             }),
                     )
                 });
-                let actions = div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(self.render_receipt_email(form, cx))
-                    .child(self.render_assign_sale(form, cx));
+                let actions = self.render_receipt_actions(form, cx);
                 let body = if form.refund.is_some()
                     || form.reconciliation.is_some()
                     || form.stock_return.is_some()
@@ -850,7 +860,12 @@ impl Root {
                 {
                     body
                 } else if receipt.status == "paid" {
-                    body.child(self.t(Key::ReceiptPaid))
+                    body.child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::online())
+                            .child(self.t(Key::ReceiptPaid)),
+                    )
                 } else if self.status.connectivity != Connectivity::Online {
                     body.child(self.t(Key::CheckoutOffline))
                 } else if form.refreshing {
@@ -859,7 +874,11 @@ impl Root {
                     body.child(self.t(Key::CheckoutRecording))
                 } else if collectible == 0 {
                     body.when(!reviewing_prices, |view| {
-                        view.child(self.t(Key::CheckoutCannotCollect))
+                        view.child(self.t(if form.receipt.status == "refunded" {
+                            Key::ReceiptRefunded
+                        } else {
+                            Key::CheckoutCannotCollect
+                        }))
                     })
                 } else {
                     let reviewed = form.reviewed_amount(cx);
@@ -1057,19 +1076,75 @@ impl Root {
             div()
                 .id("checkout-content")
                 .min_h_0()
-                .max_h(px(530.))
+                .max_h((self.modal_viewport.height - px(132.)).clamp(px(200.), px(620.)))
                 .overflow_y_scroll()
                 .child(body),
         );
-        self.modal(div().child(scrollable.when(review.can_go_back(), |view| {
-            view.child(self.checkout_keyboard_button(
-                "back-from-checkout",
-                self.t(Key::Back),
-                Kind::Ghost,
-                cx.listener(|this, _, _, cx| this.dismiss_overlay(cx)),
-            ))
-        })))
+        // An open refund has its own way back.
+        let refunding = matches!(review, CheckoutReview::Receipt(form) if form.refund.is_some());
+        self.modal(
+            div().child(scrollable.when(review.can_go_back() && !refunding, |view| {
+                view.child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .pt_3()
+                        .child(self.checkout_keyboard_button(
+                            "back-from-checkout",
+                            self.t(Key::Back),
+                            Kind::Ghost,
+                            cx.listener(|this, _, _, cx| this.dismiss_overlay(cx)),
+                        )),
+                )
+            })),
+        )
     }
+
+    /// What can be done with the receipt besides charging it: quiet buttons on
+    /// one line, with whatever is being edited opened at full width below.
+    fn render_receipt_actions(&self, form: &ReceiptForm, cx: &mut Context<Self>) -> gpui::Div {
+        let (mut row, mut open) = (Vec::new(), Vec::new());
+        let mut place = |view: gpui::Div, wide: bool| {
+            if wide { &mut open } else { &mut row }.push(view);
+        };
+        if form.can_print() {
+            place(self.render_print_receipt(form, cx), false);
+        }
+        if self.status.connectivity == Connectivity::Online && form.can_open_in_cloud() {
+            place(self.render_cloud_receipt(form, cx), false);
+        }
+        place(self.render_receipt_email(form, cx), form.email.is_some());
+        place(self.render_assign_sale(form, cx), form.assign.is_some());
+        place(
+            self.render_receipt_invoices(form, cx),
+            form.invoices.is_open(),
+        );
+        if form.reconciliation.is_none() {
+            place(self.render_void_receipt(form, cx), form.confirming_void);
+            place(self.render_refunds(form, cx), true);
+            place(self.render_stock_returns(form, cx), true);
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .pt_3()
+            .border_t_1()
+            .border_color(theme::line_soft())
+            .child(div().flex().flex_wrap().gap_2().children(row))
+            .children(open)
+    }
+}
+
+/// A receipt figure: what it is on the left, the amount in the right column.
+fn amount_row(label: &str, amount: String) -> gpui::Div {
+    div()
+        .flex()
+        .justify_between()
+        .gap_4()
+        .text_color(theme::muted())
+        .child(label.to_owned())
+        .child(amount)
 }
 
 impl ReceiptForm {

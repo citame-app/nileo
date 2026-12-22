@@ -101,12 +101,15 @@ impl Root {
                         Key::CheckoutNoPasses
                     }))
                 })
-                .child(self.button(
-                    "checkout-find-pass",
-                    self.t(Key::CheckoutFindPass),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.load_receipt_passes(cx)),
-                )),
+                .child(
+                    self.button(
+                        "checkout-find-pass",
+                        self.t(Key::CheckoutFindPass),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| root.load_receipt_passes(cx)),
+                    )
+                    .self_start(),
+                ),
         }
     }
 }

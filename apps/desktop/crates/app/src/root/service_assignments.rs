@@ -299,10 +299,9 @@ impl Root {
                             } else {
                                 format!("{} · {}", service.name, self.t(Key::StaffPortraitInactive))
                             };
-                            self.button(
+                            super::shell::list_row(
                                 SharedString::from(format!("assigned-service-{id}")),
                                 name,
-                                Kind::Ghost,
                                 cx.listener(move |root, _, _, cx| {
                                     root.select_service_assignment(&id, cx)
                                 }),

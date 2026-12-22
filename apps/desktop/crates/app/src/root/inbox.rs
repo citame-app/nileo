@@ -392,38 +392,9 @@ impl Root {
             .is_some_and(|data| data.entries.is_empty());
         self.modal_with_height(
             div()
-                .child(
+                .child(self.page_header(
+                    self.t(Key::CalendarInbox),
                     div()
-                        .text_lg()
-                        .font_weight(FontWeight::BOLD)
-                        .child(self.t(Key::CalendarInbox)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .child(self.button(
-                            "inbox-active",
-                            self.t(Key::InboxActive),
-                            if show_archived {
-                                Kind::Ghost
-                            } else {
-                                Kind::Primary
-                            },
-                            cx.listener(move |this, _, _, cx| {
-                                this.open_inbox_view(false, kind, 1, cx)
-                            }),
-                        ))
-                        .child(self.chip(
-                            "inbox-archived",
-                            self.t(Key::InboxArchived),
-                            show_archived,
-                            cx.listener(move |this, _, _, cx| {
-                                this.open_inbox_view(true, kind, 1, cx)
-                            }),
-                        ))
                         .when(enabled && self.directory_enabled(), |row| {
                             row.child(self.loyalty_button(
                                 "inbox-rewards",
@@ -443,7 +414,39 @@ impl Root {
                                     this.refresh_approvals(cx);
                                 }),
                             ))
-                        }),
+                        })
+                        .child(self.button(
+                            "inbox-close",
+                            self.t(Key::Close),
+                            Kind::Ghost,
+                            cx.listener(|this, _, _, cx| {
+                                this.overlay = Overlay::None;
+                                cx.notify();
+                            }),
+                        )),
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(self.chip(
+                            "inbox-active",
+                            self.t(Key::InboxActive),
+                            !show_archived,
+                            cx.listener(move |this, _, _, cx| {
+                                this.open_inbox_view(false, kind, 1, cx)
+                            }),
+                        ))
+                        .child(self.chip(
+                            "inbox-archived",
+                            self.t(Key::InboxArchived),
+                            show_archived,
+                            cx.listener(move |this, _, _, cx| {
+                                this.open_inbox_view(true, kind, 1, cx)
+                            }),
+                        )),
                 )
                 .child(
                     div().flex().flex_wrap().gap_2().children(
@@ -492,13 +495,13 @@ impl Root {
                     )
                 })
                 .when(empty, |d| {
-                    d.child(div().text_sm().child(self.t(Key::InboxEmpty)))
+                    d.child(self.empty_state(crate::ui::Icon::Bell, self.t(Key::InboxEmpty)))
                 })
                 .child(
                     div()
                         .id("calendar-inbox-list")
                         .min_h_0()
-                        .max_h(px(420.))
+                        .max_h(self.list_height(420.))
                         .overflow_y_scroll()
                         .flex()
                         .flex_col()
@@ -654,17 +657,7 @@ impl Root {
                                     this.open_inbox_view(show_archived, kind, page + 1, cx)
                                 }),
                             ))
-                        })
-                        .child(div().flex_1())
-                        .child(self.button(
-                            "inbox-close",
-                            self.t(Key::Close),
-                            Kind::Ghost,
-                            cx.listener(|this, _, _, cx| {
-                                this.overlay = Overlay::None;
-                                cx.notify();
-                            }),
-                        )),
+                        }),
                 ),
             (viewport.width - px(24.)).clamp(px(240.), px(560.)),
             (viewport.height - px(24.)).clamp(px(240.), px(720.)),

@@ -67,7 +67,7 @@ impl Root {
         let mut desk = self.backup_desk(None);
         match result {
             Ok(_) => desk.message = Some(self.t(Key::BackupCreated).to_owned()),
-            Err(error) => desk.error = Some(error.to_string()),
+            Err(error) => desk.error = Some(sob_core::server_text::local(self.locale, &error)),
         }
         self.overlay = Overlay::Backups(Box::new(desk));
         cx.notify();
@@ -92,7 +92,7 @@ impl Root {
                     &[("n", &report.carried_changes.to_string())],
                 ));
             }
-            Err(error) => desk.error = Some(error.to_string()),
+            Err(error) => desk.error = Some(sob_core::server_text::local(self.locale, &error)),
         }
         self.overlay = Overlay::Backups(Box::new(desk));
         self.reload(cx);

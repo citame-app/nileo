@@ -78,7 +78,7 @@ impl Root {
             })
             .when(!busy, |body| {
                 body.child(
-                    div().flex_shrink_0().flex().gap_2().child(
+                    div().flex_shrink_0().flex().justify_end().gap_2().child(
                         self.button(
                             "form-back",
                             self.t(if desk.confirm.is_some() {
@@ -130,7 +130,9 @@ impl Root {
             )
             .when(
                 desk.loaded && !desk.denied && desk.forms.is_empty(),
-                |list| list.child(self.t(Key::FormEmpty)),
+                |list| {
+                    list.child(self.empty_state(crate::ui::Icon::Waitlist, self.t(Key::FormEmpty)))
+                },
             )
             .children(desk.forms.iter().enumerate().map(|(index, form)| {
                 let state = match (form.active, form.published_number) {

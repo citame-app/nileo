@@ -212,7 +212,7 @@ impl Root {
                 div()
                     .id(("theme-tile", index))
                     .debug_selector(move || selector.clone())
-                    .w(px(220.))
+                    .w(px(228.))
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -224,9 +224,9 @@ impl Root {
                     } else {
                         theme::line()
                     })
-                    .when(focused, |tile| tile.bg(theme::rail_active()))
+                    .when(focused, |tile| tile.bg(theme::accent_soft()))
                     .cursor_pointer()
-                    .hover(|tile| tile.bg(theme::rail_active()))
+                    .hover(|tile| tile.bg(theme::accent_soft()))
                     .on_click(cx.listener(move |root, _, _, cx| root.apply_theme(index, cx)))
                     .child(
                         div()
@@ -256,7 +256,11 @@ impl Root {
                                     .child(choice.name),
                             )
                             .when(current, |row| {
-                                row.child(div().text_color(theme::accent_text()).child("✓"))
+                                row.child(crate::ui::icon(
+                                    crate::ui::Icon::Check,
+                                    px(16.),
+                                    theme::accent(),
+                                ))
                             }),
                     )
             });

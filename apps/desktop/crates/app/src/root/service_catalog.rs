@@ -126,10 +126,38 @@ struct Editor {
     recovery: Option<Recovery>,
 }
 
+/// What a service is sold by, first in its editor; the fine tuning comes after the team.
+const MAIN_FIELDS: [ServiceField; 5] = [
+    ServiceField::Name,
+    ServiceField::Category,
+    ServiceField::Description,
+    ServiceField::Duration,
+    ServiceField::Price,
+];
+const MORE_FIELDS: [ServiceField; 8] = [
+    ServiceField::Buffer,
+    ServiceField::ProcessingStart,
+    ServiceField::ProcessingLength,
+    ServiceField::BookingInterval,
+    ServiceField::Instructions,
+    ServiceField::Color,
+    ServiceField::Order,
+    ServiceField::Currency,
+];
+
 fn price_text(cents: Option<u32>) -> String {
     cents.map_or_else(String::new, |cents| {
         format!("{}.{:02}", cents / 100, cents % 100)
     })
+}
+
+/// `45,00` as the catalogue writes it, `45.00`, so both spellings compare as one price.
+fn plain_price(text: &str) -> String {
+    if text.contains('.') {
+        text.to_owned()
+    } else {
+        text.replace(',', ".")
+    }
 }
 
 fn staff_price_input(cents: Option<u32>, cx: &mut Context<Root>) -> Entity<TextField> {
@@ -181,7 +209,30 @@ impl Editor {
         }
     }
 
+    /// Untouched prices, written with the decimal sign of the language.
+    fn localise_prices(&self, locale: i18n::Locale, cx: &mut Context<Root>) {
+        let lines = &self.fields[ServiceField::Price.index()];
+        for input in lines
+            .iter()
+            .map(|line| &line.input)
+            .chain(self.prices.values())
+        {
+            let text = input.read(cx).text().to_owned();
+            let shown = i18n::amount_field(locale, &text);
+            if shown != text {
+                input.update(cx, |input, cx| input.set_text(&shown, cx));
+            }
+        }
+    }
+
     fn form(&self, cx: &App) -> CatalogForm {
+        let mut form = self.typed_form(cx);
+        let price = &mut form.fields[ServiceField::Price.index()];
+        *price = plain_price(price);
+        form
+    }
+
+    fn typed_form(&self, cx: &App) -> CatalogForm {
         CatalogForm {
             fields: self.fields.each_ref().map(|lines| {
                 lines
@@ -283,7 +334,7 @@ impl Editor {
             let before = price_text(self.base.staff_prices.get(id).copied());
             let latest = current.staff_prices.get(id).copied();
             match self.prices.get(id) {
-                Some(input) if input.read(cx).text().trim() == before => {
+                Some(input) if plain_price(input.read(cx).text().trim()) == before => {
                     input.update(cx, |input, cx| input.set_text(&price_text(latest), cx));
                 }
                 Some(_) => {}
@@ -540,7 +591,7 @@ impl Root {
                 .then(|| self.svc.store.reviewed_catalogue().ok())
                 .flatten();
             desk.pending_version = self.data_version;
-            Self::refresh_clean_editor(desk, cx);
+            Self::refresh_clean_editor(desk, self.locale, cx);
             cx.notify();
         }
         if reconnected {
@@ -554,7 +605,7 @@ impl Root {
         }
     }
 
-    fn refresh_clean_editor(desk: &mut Desk, cx: &mut Context<Self>) {
+    fn refresh_clean_editor(desk: &mut Desk, locale: i18n::Locale, cx: &mut Context<Self>) {
         let Some(editor) = &desk.editor else { return };
         if editor.creation.is_some()
             || editor.recovery.is_some()
@@ -567,6 +618,7 @@ impl Root {
             let (generation, row) = (generation.to_owned(), row.clone());
             if let Some(editor) = &mut desk.editor {
                 editor.review(generation, row, cx);
+                editor.localise_prices(locale, cx);
             }
         }
     }
@@ -612,7 +664,7 @@ impl Root {
                         desk.replica = root.svc.store.reviewed_catalogue().ok();
                         desk.list = Some(list);
                         desk.denied = false;
-                        Self::refresh_clean_editor(desk, cx);
+                        Self::refresh_clean_editor(desk, root.locale, cx);
                     }
                     Err(TransportError::Forbidden(_) | TransportError::Unauthorized) => {
                         let _ = root.svc.store.forget_catalogue_access();
@@ -660,7 +712,9 @@ impl Root {
         let Some(base) = list.services.iter().find(|s| s.id == id).cloned() else {
             return;
         };
-        desk.editor = Some(Editor::new(base, list.generation.clone(), labels, cx));
+        let editor = Editor::new(base, list.generation.clone(), labels, cx);
+        editor.localise_prices(self.locale, cx);
+        desk.editor = Some(editor);
         desk.notice = None;
         cx.notify();
     }
@@ -762,6 +816,7 @@ impl Root {
             rejected_version: is_version_conflict.then_some(edit.version),
             rejected_team,
         });
+        editor.localise_prices(self.locale, cx);
         desk.editor = Some(editor);
         cx.notify();
     }
@@ -919,12 +974,25 @@ impl Root {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(self.t(Key::CatalogTitle)),
                     )
-                    .child(self.button(
-                        "catalog-back",
-                        self.t(Key::Back),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.close_service_catalog(cx)),
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .when(online && !desk.denied && !desk.confirm_close, |row| {
+                                row.child(self.button(
+                                    "catalog-refresh",
+                                    self.t(Key::CatalogReload),
+                                    Kind::Ghost,
+                                    cx.listener(|root, _, _, cx| root.request_service_catalog(cx)),
+                                ))
+                            })
+                            .child(self.button(
+                                "catalog-back",
+                                self.t(Key::Back),
+                                Kind::Ghost,
+                                cx.listener(|root, _, _, cx| root.close_service_catalog(cx)),
+                            )),
+                    ),
             )
             .when(!online, |body| body.child(self.t(Key::CatalogOffline)))
             .when(desk.busy, |body| {
@@ -934,8 +1002,8 @@ impl Root {
                 body.child(div().text_sm().child(self.t(key)))
             })
             .when(desk.confirm_close, |body| {
-                body.child(self.t(Key::SalonConfirmDiscard))
-                    .child(self.button(
+                body.child(self.t(Key::SalonConfirmDiscard)).child(
+                    self.button(
                         "catalog-discard",
                         self.t(Key::SalonDiscard),
                         Kind::Primary,
@@ -946,18 +1014,12 @@ impl Root {
                             }
                             cx.notify();
                         }),
-                    ))
+                    )
+                    .self_start(),
+                )
             })
             .when(!desk.confirm_close, |body| {
-                body.when(online && !desk.denied, |body| {
-                    body.child(self.button(
-                        "catalog-refresh",
-                        self.t(Key::CatalogReload),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.request_service_catalog(cx)),
-                    ))
-                })
-                .when_some(desk.editor.as_ref(), |body, editor| {
+                body.when_some(desk.editor.as_ref(), |body, editor| {
                     body.child(self.render_catalog_editor(desk, editor, cx))
                 })
                 .when_some(preview, |body, edit| {
@@ -1000,12 +1062,15 @@ impl Root {
                 view.child(div().text_sm().child(self.t(Key::CatalogRevisionsPending)))
             })
             .when(self.can_create_catalogue_item() && !desk.denied, |view| {
-                view.child(self.button(
-                    "catalog-new",
-                    self.t(Key::CatalogNew),
-                    Kind::Primary,
-                    cx.listener(|root, _, _, cx| root.open_catalog_creation(None, cx)),
-                ))
+                view.child(
+                    self.button(
+                        "catalog-new",
+                        self.t(Key::CatalogNew),
+                        Kind::Primary,
+                        cx.listener(|root, _, _, cx| root.open_catalog_creation(None, cx)),
+                    )
+                    .self_start(),
+                )
             })
             .child(desk.search.clone())
             .child(
@@ -1044,23 +1109,21 @@ impl Root {
                             if desk.denied || !self.can_create_catalogue_item() {
                                 return div().text_sm().child(label).into_any_element();
                             }
-                            return self
-                                .button(
-                                    SharedString::from(format!("catalog-pending-{id}")),
-                                    label,
-                                    Kind::Ghost,
-                                    cx.listener(move |root, _, _, cx| {
-                                        if root.can_create_catalogue_item()
-                                            && let Overlay::ServiceCatalog(desk) = &mut root.overlay
-                                            && !desk.denied
-                                            && desk.pending_edit(&id)
-                                        {
-                                            desk.pending_preview = Some(id.clone());
-                                        }
-                                        cx.notify();
-                                    }),
-                                )
-                                .into_any_element();
+                            return super::shell::list_row(
+                                SharedString::from(format!("catalog-pending-{id}")),
+                                label,
+                                cx.listener(move |root, _, _, cx| {
+                                    if root.can_create_catalogue_item()
+                                        && let Overlay::ServiceCatalog(desk) = &mut root.overlay
+                                        && !desk.denied
+                                        && desk.pending_edit(&id)
+                                    {
+                                        desk.pending_preview = Some(id.clone());
+                                    }
+                                    cx.notify();
+                                }),
+                            )
+                            .into_any_element();
                         }
                         if !editable {
                             return div()
@@ -1068,10 +1131,9 @@ impl Root {
                                 .child(format!("{label} · {}", self.t(Key::CatalogRevisionPending)))
                                 .into_any_element();
                         }
-                        self.button(
+                        super::shell::list_row(
                             SharedString::from(format!("catalog-{id}")),
                             label,
-                            Kind::Ghost,
                             cx.listener(move |root, _, _, cx| root.select_catalog_service(&id, cx)),
                         )
                         .into_any_element()
@@ -1109,8 +1171,14 @@ impl Root {
                 body.children(ServiceField::ALL.iter().filter_map(|field| {
                     let index = field.index();
                     let value = &form.fields[index];
-                    (value != &before.fields[index])
-                        .then(|| self.pending_catalogue_field(FIELDS[index], value.clone()))
+                    (value != &before.fields[index]).then(|| {
+                        let value = if *field == ServiceField::Price {
+                            i18n::amount_field(self.locale, value)
+                        } else {
+                            value.clone()
+                        };
+                        self.pending_catalogue_field(FIELDS[index], value)
+                    })
                 }))
                 .when(draft.price_type != edit.reviewed.price_type, |body| {
                     body.child(self.t(price_label(draft.price_type)))
@@ -1209,6 +1277,66 @@ impl Root {
         let latest = current_service.map(|row| &row.details);
         let current = latest.map(CatalogForm::from);
         let original = &editor.baseline.fields;
+        let render_field = |field: ServiceField, cx: &mut Context<Self>| {
+            let index = field.index();
+            let lines = &editor.fields[index];
+            let hint = current
+                .as_ref()
+                .map(|values| &values.fields[index])
+                .filter(|value| **value != original[index]);
+            let input = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(div().text_sm().child(self.t(FIELDS[index])))
+                .when_some(hint, |body, value| {
+                    body.child(div().text_sm().text_color(theme::muted()).child(format!(
+                        "{} {}",
+                        self.t(Key::CatalogCurrent),
+                        value
+                    )))
+                });
+            if desk.denied || field == ServiceField::Price && !editor.price_type.requires_amount() {
+                input.child(
+                    div().text_sm().child(
+                        lines
+                            .iter()
+                            .map(|line| line.input.read(cx).text())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    ),
+                )
+            } else {
+                input
+                    .children(lines.iter().map(|line| line.input.clone()))
+                    .when(multiline(field).is_some(), |body| {
+                        body.child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .flex_wrap()
+                                .child(self.button(
+                                    ("catalog-add-line", index),
+                                    self.t(Key::ReviewAddLine),
+                                    Kind::Ghost,
+                                    cx.listener(move |root, _, _, cx| {
+                                        root.edit_catalogue_line(field, true, cx)
+                                    }),
+                                ))
+                                .when(lines.len() > 1, |body| {
+                                    body.child(self.button(
+                                        ("catalog-remove-line", index),
+                                        self.t(Key::ReviewRemoveLine),
+                                        Kind::Ghost,
+                                        cx.listener(move |root, _, _, cx| {
+                                            root.edit_catalogue_line(field, false, cx)
+                                        }),
+                                    ))
+                                }),
+                        )
+                    })
+            }
+        };
         div()
             .min_h_0()
             .flex()
@@ -1228,87 +1356,7 @@ impl Root {
                     .when_some(editor.creation.as_ref(), |body, draft| {
                         body.child(self.render_creation_options(draft, cx))
                     })
-                    .when(editor.creation.is_none(), |body| {
-                        body.child(self.render_catalog_team(desk, editor, current_service, cx))
-                            .when(!desk.denied && self.can_create_catalogue_item(), |body| {
-                                body.child(self.button(
-                                    "catalog-service-photos",
-                                    self.t(Key::CatalogPhotos),
-                                    Kind::Ghost,
-                                    cx.listener(|root, _, _, cx| root.open_catalog_portfolio(cx)),
-                                ))
-                            })
-                            .when_some(editor.options.as_ref(), |body, options| {
-                                body.child(self.render_existing_options(
-                                    editor,
-                                    options,
-                                    current_service,
-                                    !desk.denied && self.can_create_catalogue_item(),
-                                    cx,
-                                ))
-                            })
-                    })
-                    .children(ServiceField::ALL.map(|field| {
-                        let index = field.index();
-                        let lines = &editor.fields[index];
-                        let hint = current
-                            .as_ref()
-                            .map(|values| &values.fields[index])
-                            .filter(|value| **value != original[index]);
-                        let input =
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(div().text_sm().child(self.t(FIELDS[index])))
-                                .when_some(hint, |body, value| {
-                                    body.child(div().text_sm().text_color(theme::muted()).child(
-                                        format!("{} {}", self.t(Key::CatalogCurrent), value),
-                                    ))
-                                });
-                        if desk.denied
-                            || field == ServiceField::Price && !editor.price_type.requires_amount()
-                        {
-                            input.child(
-                                div().text_sm().child(
-                                    lines
-                                        .iter()
-                                        .map(|line| line.input.read(cx).text())
-                                        .collect::<Vec<_>>()
-                                        .join("\n"),
-                                ),
-                            )
-                        } else {
-                            input
-                                .children(lines.iter().map(|line| line.input.clone()))
-                                .when(multiline(field).is_some(), |body| {
-                                    body.child(
-                                        div()
-                                            .flex()
-                                            .gap_2()
-                                            .flex_wrap()
-                                            .child(self.button(
-                                                ("catalog-add-line", index),
-                                                self.t(Key::ReviewAddLine),
-                                                Kind::Ghost,
-                                                cx.listener(move |root, _, _, cx| {
-                                                    root.edit_catalogue_line(field, true, cx)
-                                                }),
-                                            ))
-                                            .when(lines.len() > 1, |body| {
-                                                body.child(self.button(
-                                                    ("catalog-remove-line", index),
-                                                    self.t(Key::ReviewRemoveLine),
-                                                    Kind::Ghost,
-                                                    cx.listener(move |root, _, _, cx| {
-                                                        root.edit_catalogue_line(field, false, cx)
-                                                    }),
-                                                ))
-                                            }),
-                                    )
-                                })
-                        }
-                    }))
+                    .children(MAIN_FIELDS.map(|field| render_field(field, cx)))
                     .when_some(
                         latest.filter(|value| value.price_type != editor.base.details.price_type),
                         |body, value| {
@@ -1415,6 +1463,32 @@ impl Root {
                                     .child(self.t(Key::CatalogTaxExemptionHelp)),
                             )
                     })
+                    .when(editor.creation.is_none(), |body| {
+                        body.child(self.render_catalog_team(desk, editor, current_service, cx))
+                            .when(!desk.denied && self.can_create_catalogue_item(), |body| {
+                                body.child(
+                                    self.button(
+                                        "catalog-service-photos",
+                                        self.t(Key::CatalogPhotos),
+                                        Kind::Ghost,
+                                        cx.listener(|root, _, _, cx| {
+                                            root.open_catalog_portfolio(cx)
+                                        }),
+                                    )
+                                    .self_start(),
+                                )
+                            })
+                            .when_some(editor.options.as_ref(), |body, options| {
+                                body.child(self.render_existing_options(
+                                    editor,
+                                    options,
+                                    current_service,
+                                    !desk.denied && self.can_create_catalogue_item(),
+                                    cx,
+                                ))
+                            })
+                    })
+                    .children(MORE_FIELDS.map(|field| render_field(field, cx)))
                     .when_some(
                         latest.filter(|value| {
                             value.online_booking != editor.base.details.online_booking
@@ -1433,11 +1507,11 @@ impl Root {
                         div()
                             .flex()
                             .flex_wrap()
-                            .gap_2()
-                            .child(self.button(
+                            .gap_4()
+                            .child(self.checkbox(
                                 "catalog-online",
-                                self.t(visibility_label(editor.visible)),
-                                Kind::Ghost,
+                                self.t(visibility_label(true)),
+                                editor.visible,
                                 cx.listener(|root, _, _, cx| {
                                     if let Overlay::ServiceCatalog(desk) = &mut root.overlay
                                         && !desk.denied
@@ -1449,10 +1523,10 @@ impl Root {
                                 }),
                             ))
                             .when(editor.creation.is_none(), |view| {
-                                view.child(self.button(
+                                view.child(self.checkbox(
                                     "catalog-active",
-                                    self.t(activity_label(editor.active)),
-                                    Kind::Ghost,
+                                    self.t(activity_label(true)),
+                                    editor.active,
                                     cx.listener(|root, _, _, cx| {
                                         if let Overlay::ServiceCatalog(desk) = &mut root.overlay
                                             && !desk.denied
@@ -1524,12 +1598,15 @@ impl Root {
                         (editor.dirty(cx) || editor.recovery.is_some())
                             && !desk.pending_edit(&editor.base.id),
                         |body| {
-                            body.child(self.button(
-                                "catalog-save",
-                                self.t(Key::SaveServiceAnnotations),
-                                Kind::Primary,
-                                cx.listener(|root, _, _, cx| root.save_catalog_service(cx)),
-                            ))
+                            body.child(
+                                self.button(
+                                    "catalog-save",
+                                    self.t(Key::SaveServiceAnnotations),
+                                    Kind::Primary,
+                                    cx.listener(|root, _, _, cx| root.save_catalog_service(cx)),
+                                )
+                                .self_end(),
+                            )
                         },
                     )
                 },
@@ -1597,13 +1674,17 @@ impl Root {
                             .iter()
                             .any(|row| row.id == id && row.active);
                         let before = editor.base.staff_ids.contains(&id);
-                        let label = format!(
-                            "{} · {}",
-                            self.staff_name(&id),
-                            self.t(super::service_assignments::membership_label(
-                                before, assigned
-                            ))
-                        );
+                        let label = if before == assigned && selectable {
+                            self.staff_name(&id).to_string()
+                        } else {
+                            format!(
+                                "{} · {}",
+                                self.staff_name(&id),
+                                self.t(super::service_assignments::membership_label(
+                                    before, assigned
+                                ))
+                            )
+                        };
                         if !selectable || !(active || assigned || before) {
                             return div().p_2().text_sm().child(label).into_any_element();
                         }
@@ -1617,6 +1698,7 @@ impl Root {
                                     && let Some(editor) = &mut desk.editor
                                 {
                                     editor.toggle_staff(&id, cx);
+                                    editor.localise_prices(root.locale, cx);
                                 }
                                 cx.notify();
                             }),

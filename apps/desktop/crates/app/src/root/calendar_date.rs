@@ -3,9 +3,7 @@ use super::*;
 use sob_core::team_shifts::week_start;
 
 pub(super) fn parse_calendar_date(input: &str) -> Option<NaiveDate> {
-    let input = input.trim();
-    let date = NaiveDate::parse_from_str(input, "%Y-%m-%d").ok()?;
-    (date.year() > 0 && input.len() == 10 && date.to_string() == input).then_some(date)
+    sob_core::dates::parse_day(input)
 }
 
 pub(super) struct DatePicker {
@@ -42,7 +40,7 @@ impl Root {
         }
         let input = cx.new(|cx| {
             let mut field = TextField::new(self.t(Key::ShiftDatePlaceholder), false, cx);
-            field.set_text(&self.date.to_string(), cx);
+            field.set_text(&sob_core::dates::day(self.locale, self.date), cx);
             field
         });
         let subscription = cx.subscribe(&input, |root: &mut Root, _, event, cx| match event {
@@ -148,17 +146,17 @@ impl Root {
                     .flex()
                     .justify_between()
                     .items_center()
-                    .child(self.button(
+                    .child(self.icon_button(
                         "calendar-date-prev",
-                        "<",
-                        Kind::Ghost,
+                        crate::ui::Icon::ChevronLeft,
+                        self.t(Key::CalendarPreviousPeriod),
                         cx.listener(|root, _, _, cx| root.shift_picker_month(-1, cx)),
                     ))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(month))
-                    .child(self.button(
+                    .child(self.icon_button(
                         "calendar-date-next",
-                        ">",
-                        Kind::Ghost,
+                        crate::ui::Icon::ChevronRight,
+                        self.t(Key::CalendarNextPeriod),
                         cx.listener(|root, _, _, cx| root.shift_picker_month(1, cx)),
                     )),
             )

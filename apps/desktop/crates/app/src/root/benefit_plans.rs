@@ -422,9 +422,7 @@ impl Root {
                 }));
         };
         if plans.is_empty() {
-            return div()
-                .text_color(theme::muted())
-                .child(self.t(Key::PlansEmpty));
+            return self.empty_state(crate::ui::Icon::Star, self.t(Key::PlansEmpty));
         }
         div()
             .flex()
@@ -705,12 +703,7 @@ impl Root {
                 div()
                     .flex()
                     .flex_col()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::BOLD)
-                            .text_lg()
-                            .child(self.t(Key::PlansTitle)),
-                    )
+                    .child(self.page_title(self.t(Key::PlansTitle)))
                     .child(
                         div()
                             .text_sm()

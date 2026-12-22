@@ -209,18 +209,29 @@ impl Root {
             .focus(|style| style.border_color(theme::text()))
     }
 
+    fn waitlist_tab(
+        &self,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        selected: bool,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<gpui::Div> {
+        self.chip(id, label, selected, on_click)
+            .tab_index(0)
+            .focus(|style| style.border_color(theme::text()))
+    }
+
     pub(super) fn waitlist_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let range = self.calendar_waitlist_range();
         let total = self.waitlist_count.total_for(range);
-        let label = total.map_or_else(
-            || self.t(Key::Waitlist).to_owned(),
-            |total| {
-                i18n::fill(
-                    self.t(Key::WaitlistCalendarCount),
-                    &[("n", &total.to_string())],
-                )
-            },
-        );
+        // The count is a badge on the entry; only a tooltip needs it in words.
+        let label = match total {
+            Some(total) if !self.rail_named() => i18n::fill(
+                self.t(Key::WaitlistCalendarCount),
+                &[("n", &total.to_string())],
+            ),
+            _ => self.t(Key::Waitlist).to_owned(),
+        };
         self.rail_item(
             "waitlist",
             crate::ui::Icon::Waitlist,
@@ -573,19 +584,17 @@ impl Root {
         {
             return;
         }
-        let date = imported
-            .as_ref()
-            .map_or_else(
-                || match &self.overlay {
-                    Overlay::Waitlist(desk) => desk
-                        .view
-                        .range()
-                        .map_or(self.date, |range| range.from.max(today)),
-                    _ => self.date,
-                },
-                |row| row.requested_date,
-            )
-            .to_string();
+        let date = imported.as_ref().map_or_else(
+            || match &self.overlay {
+                Overlay::Waitlist(desk) => desk
+                    .view
+                    .range()
+                    .map_or(self.date, |range| range.from.max(today)),
+                _ => self.date,
+            },
+            |row| row.requested_date,
+        );
+        let date = sob_core::dates::day(self.locale, date);
         let client_search = cx.new(|cx| TextField::new(self.t(Key::SearchClients), false, cx));
         let service_search =
             cx.new(|cx| TextField::new(self.t(Key::WaitlistFindService), false, cx));
@@ -652,8 +661,8 @@ impl Root {
         }
         let value = |input: &Entity<TextField>| input.read(cx).text().trim();
         let request = (|| {
-            let from_date = NaiveDate::parse_from_str(value(&f.from_date), "%Y-%m-%d").ok()?;
-            let to_date = NaiveDate::parse_from_str(value(&f.to_date), "%Y-%m-%d").ok()?;
+            let from_date = sob_core::dates::parse_day(value(&f.from_date))?;
+            let to_date = sob_core::dates::parse_day(value(&f.to_date))?;
             let from = NaiveTime::parse_from_str(value(&f.from_time), "%H:%M").ok()?;
             let to = NaiveTime::parse_from_str(value(&f.to_time), "%H:%M").ok()?;
             if from >= to
@@ -719,11 +728,13 @@ impl Root {
         let calendar_view = WaitlistView::Calendar(self.calendar_waitlist_range());
         let active = view.active();
         let page = desk.page;
+        let browsing =
+            desk.form.is_none() && desk.offer_review.is_none() && desk.policy_review.is_none();
         let (previous, next) = desk.adjacent_pages(online);
         let rows = div()
             .id("waitlist-entries")
             .min_h_0()
-            .max_h(px(395.))
+            .max_h(self.list_height(395.))
             .overflow_y_scroll()
             .flex()
             .flex_col()
@@ -751,47 +762,32 @@ impl Root {
                     div()
                         .flex()
                         .flex_wrap()
+                        .items_center()
                         .gap_2()
-                        .child(self.waitlist_action(
+                        .child(self.waitlist_tab(
                             "wl-calendar",
                             self.t(Key::WaitlistThisPeriod),
-                            if view.range().is_some() {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                            view.range().is_some(),
                             cx.listener(move |this, _, _, cx| {
                                 this.open_waitlist(calendar_view, 1, cx)
                             }),
                         ))
-                        .child(self.waitlist_action(
+                        .child(self.waitlist_tab(
                             "wl-active",
                             self.t(Key::WaitlistActive),
-                            if view == WaitlistView::Active {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                            view == WaitlistView::Active,
                             cx.listener(|this, _, _, cx| {
                                 this.open_waitlist(WaitlistView::Active, 1, cx)
                             }),
                         ))
-                        .child(self.waitlist_action(
+                        .child(self.waitlist_tab(
                             "wl-all",
                             self.t(Key::WaitlistAll),
-                            if !active { Kind::Primary } else { Kind::Ghost },
+                            !active,
                             cx.listener(|this, _, _, cx| {
                                 this.open_waitlist(WaitlistView::History, 1, cx)
                             }),
                         ))
-                        .when(can_join, |d| {
-                            d.child(self.waitlist_action(
-                                "wl-new",
-                                self.t(Key::WaitlistNew),
-                                Kind::Ghost,
-                                cx.listener(|this, _, _, cx| this.start_waitlist_draft(None, cx)),
-                            ))
-                        })
                         .when(
                             can_write
                                 && desk.data.is_some()
@@ -898,7 +894,9 @@ impl Root {
                         }))
                     })
                     .when(data.entries.is_empty(), |r| {
-                        r.child(div().p_2().child(self.t(Key::WaitlistEmpty)))
+                        r.child(
+                            self.empty_state(crate::ui::Icon::Waitlist, self.t(Key::WaitlistEmpty)),
+                        )
                     })
                     .children(
                         data.entries
@@ -921,9 +919,11 @@ impl Root {
                                 }),
                             ))
                         })
-                        .child(SharedString::from(
-                            self.t(Key::InboxPage).replace("{n}", &page.to_string()),
-                        ))
+                        .when(previous.is_some() || next.is_some(), |d| {
+                            d.child(SharedString::from(
+                                self.t(Key::InboxPage).replace("{n}", &page.to_string()),
+                            ))
+                        })
                         .when_some(next, |d, next| {
                             d.child(self.waitlist_action(
                                 "wl-next",
@@ -952,10 +952,39 @@ impl Root {
             div()
                 .tab_group()
                 .child(
-                    div()
-                        .text_lg()
-                        .font_weight(FontWeight::BOLD)
-                        .child(self.t(Key::Waitlist)),
+                    self.page_header(
+                        self.t(Key::Waitlist),
+                        div()
+                            .when(online && !desk.busy, |d| {
+                                d.child(self.waitlist_action(
+                                    "wl-refresh",
+                                    self.t(Key::InboxRefresh),
+                                    Kind::Ghost,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.waitlist_request(Action::Read, cx)
+                                    }),
+                                ))
+                            })
+                            .when(browsing && can_join, |d| {
+                                d.child(self.waitlist_action(
+                                    "wl-new",
+                                    self.t(Key::WaitlistNew),
+                                    Kind::Primary,
+                                    cx.listener(|this, _, _, cx| {
+                                        this.start_waitlist_draft(None, cx)
+                                    }),
+                                ))
+                            })
+                            .child(self.waitlist_action(
+                                "wl-close",
+                                self.t(Key::Close),
+                                Kind::Ghost,
+                                cx.listener(|this, _, _, cx| {
+                                    this.overlay = Overlay::None;
+                                    cx.notify();
+                                }),
+                            )),
+                    ),
                 )
                 .when_some(view.range(), |d, range| {
                     let start = i18n::date_label(self.locale, range.from);
@@ -1005,32 +1034,7 @@ impl Root {
                             )),
                     )
                 })
-                .child(body)
-                .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .gap_2()
-                        .when(online && !desk.busy, |d| {
-                            d.child(self.waitlist_action(
-                                "wl-refresh",
-                                self.t(Key::InboxRefresh),
-                                Kind::Ghost,
-                                cx.listener(|this, _, _, cx| {
-                                    this.waitlist_request(Action::Read, cx)
-                                }),
-                            ))
-                        })
-                        .child(self.waitlist_action(
-                            "wl-close",
-                            self.t(Key::Close),
-                            Kind::Ghost,
-                            cx.listener(|this, _, _, cx| {
-                                this.overlay = Overlay::None;
-                                cx.notify();
-                            }),
-                        )),
-                ),
+                .child(body),
             (viewport.width - px(24.)).clamp(px(240.), px(560.)),
             (viewport.height - px(24.)).clamp(px(240.), px(720.)),
             None,

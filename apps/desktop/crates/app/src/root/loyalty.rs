@@ -788,15 +788,16 @@ impl Root {
                 body.child(div().text_color(theme::conflict_fg()).child(self.t(error)))
             });
         if desk.confirm_exit {
-            body = body
-                .child(self.t(Key::LoyaltyExitReview))
-                .child(self.loyalty_button(
+            body = body.child(self.t(Key::LoyaltyExitReview)).child(
+                self.loyalty_button(
                     "keep-loyalty",
                     Key::Back,
                     Kind::Ghost,
                     |root, cx| root.dismiss_loyalty(false, cx),
                     cx,
-                ));
+                )
+                .self_start(),
+            );
         } else if desk.adjustment.is_some() && !desk.can_review() {
             body = body.child(self.t(Key::LoyaltyExitReview));
         } else if let Some(adjustment) = &desk.adjustment {
@@ -807,44 +808,53 @@ impl Root {
                 })
                 .child(format!("{:+} · {}", adjustment.points, adjustment.reason))
                 .when(ready, |body| {
-                    body.child(self.loyalty_button(
-                        "confirm-loyalty-adjustment",
-                        if desk.uncertain {
-                            Key::MarketingRetry
-                        } else {
-                            Key::LoyaltyRecord
-                        },
-                        Kind::Primary,
-                        Root::confirm_loyalty_adjustment,
-                        cx,
-                    ))
+                    body.child(
+                        self.loyalty_button(
+                            "confirm-loyalty-adjustment",
+                            if desk.uncertain {
+                                Key::MarketingRetry
+                            } else {
+                                Key::LoyaltyRecord
+                            },
+                            Kind::Primary,
+                            Root::confirm_loyalty_adjustment,
+                            cx,
+                        )
+                        .self_start(),
+                    )
                 });
         } else if desk.stamps.visible {
             body = body.child(self.render_stamp_cards(desk, ready, cx));
         } else {
             body = body
                 .when(self.can_configure_points() && ready, |body| {
-                    body.child(self.loyalty_button(
-                        "loyalty-policy",
-                        Key::LoyaltyProgramme,
-                        Kind::Ghost,
-                        Root::open_points_policy,
-                        cx,
-                    ))
-                    .child(self.loyalty_button(
-                        "loyalty-stamp-programme",
-                        Key::StampProgramme,
-                        Kind::Ghost,
-                        Root::open_stamp_programme,
-                        cx,
-                    ))
-                    .child(self.loyalty_button(
-                        "loyalty-stamp-bulk",
-                        Key::StampBulkTitle,
-                        Kind::Ghost,
-                        Root::open_stamp_bulk,
-                        cx,
-                    ))
+                    body.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(self.loyalty_button(
+                                "loyalty-policy",
+                                Key::LoyaltyProgramme,
+                                Kind::Ghost,
+                                Root::open_points_policy,
+                                cx,
+                            ))
+                            .child(self.loyalty_button(
+                                "loyalty-stamp-programme",
+                                Key::StampProgramme,
+                                Kind::Ghost,
+                                Root::open_stamp_programme,
+                                cx,
+                            ))
+                            .child(self.loyalty_button(
+                                "loyalty-stamp-bulk",
+                                Key::StampBulkTitle,
+                                Kind::Ghost,
+                                Root::open_stamp_bulk,
+                                cx,
+                            )),
+                    )
                 })
                 .child(
                     div()
@@ -883,23 +893,29 @@ impl Root {
                 .when(
                     desk.selected.is_some() && desk.statement.is_none() && ready,
                     |body| {
-                        body.child(self.loyalty_button(
-                            "refresh-loyalty",
-                            Key::InboxRefresh,
-                            Kind::Ghost,
-                            |root, cx| root.load_loyalty(1, false, cx),
-                            cx,
-                        ))
+                        body.child(
+                            self.loyalty_button(
+                                "refresh-loyalty",
+                                Key::InboxRefresh,
+                                Kind::Ghost,
+                                |root, cx| root.load_loyalty(1, false, cx),
+                                cx,
+                            )
+                            .self_start(),
+                        )
                     },
                 )
                 .when(desk.selected.is_some() && ready, |body| {
-                    body.child(self.loyalty_button(
-                        "loyalty-stamp-cards",
-                        Key::StampCards,
-                        Kind::Ghost,
-                        Root::show_stamp_cards,
-                        cx,
-                    ))
+                    body.child(
+                        self.loyalty_button(
+                            "loyalty-stamp-cards",
+                            Key::StampCards,
+                            Kind::Ghost,
+                            Root::show_stamp_cards,
+                            cx,
+                        )
+                        .self_start(),
+                    )
                 })
                 .when_some(desk.statement.as_ref(), |body, statement| {
                     body.child(self.render_loyalty_statement(desk, statement, ready, cx))
@@ -915,7 +931,7 @@ impl Root {
         self.modal_with_height(
             div()
                 .tab_group()
-                .child(self.label(Key::LoyaltyTitle))
+                .child(self.page_title(self.t(Key::LoyaltyTitle)))
                 .child(
                     div()
                         .id("loyalty-body")
@@ -924,13 +940,16 @@ impl Root {
                         .child(body),
                 )
                 .when(!desk.saving, |panel| {
-                    panel.child(self.loyalty_button(
-                        "close-loyalty",
-                        close,
-                        Kind::Ghost,
-                        |root, cx| root.dismiss_loyalty(true, cx),
-                        cx,
-                    ))
+                    panel.child(
+                        self.loyalty_button(
+                            "close-loyalty",
+                            close,
+                            Kind::Ghost,
+                            |root, cx| root.dismiss_loyalty(true, cx),
+                            cx,
+                        )
+                        .self_end(),
+                    )
                 }),
             (viewport.width - px(24.)).clamp(px(0.), px(820.)),
             (viewport.height - px(24.)).clamp(px(0.), px(760.)),

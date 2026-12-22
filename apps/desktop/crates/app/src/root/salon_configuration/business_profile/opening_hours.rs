@@ -116,10 +116,7 @@ impl HoursEditor {
             .iter()
             .map(|entry| {
                 let value = entry.date.read(cx).text().trim();
-                let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
-                if value.len() != 10 || date.to_string() != value {
-                    return None;
-                }
+                let date = sob_core::dates::parse_day(value)?;
                 Some(OpeningException {
                     date,
                     ranges: parse(&entry.ranges)?,

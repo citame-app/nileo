@@ -96,12 +96,15 @@ impl Root {
                         .child(self.render_combination_list(desk, cx));
                 }
                 view.when(!desk.at_limit(), |view| {
-                    view.child(self.button(
-                        "combination-new",
-                        self.t(Key::CombinationNew),
-                        Kind::Primary,
-                        cx.listener(|root, _, _, cx| root.choose_combination(None, cx)),
-                    ))
+                    view.child(
+                        self.button(
+                            "combination-new",
+                            self.t(Key::CombinationNew),
+                            Kind::Primary,
+                            cx.listener(|root, _, _, cx| root.choose_combination(None, cx)),
+                        )
+                        .self_start(),
+                    )
                 })
                 .when(desk.at_limit(), |view| {
                     view.child(self.t(Key::CombinationLimit))
@@ -296,20 +299,23 @@ impl Root {
                     })
             }))
             .when(editor.description.len() < 1001, |view| {
-                view.child(self.button(
-                    "combination-add-line",
-                    self.t(Key::AddNoteLine),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| {
-                        root.edit_combination(cx, |desk, cx| {
-                            if let Some(editor) = &mut desk.editor
-                                && editor.description.len() < 1001
-                            {
-                                editor.description.push(description_line("", cx));
-                            }
-                        })
-                    }),
-                ))
+                view.child(
+                    self.button(
+                        "combination-add-line",
+                        self.t(Key::AddNoteLine),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| {
+                            root.edit_combination(cx, |desk, cx| {
+                                if let Some(editor) = &mut desk.editor
+                                    && editor.description.len() < 1001
+                                {
+                                    editor.description.push(description_line("", cx));
+                                }
+                            })
+                        }),
+                    )
+                    .self_start(),
+                )
             })
             .child(self.chip(
                 "combination-active",

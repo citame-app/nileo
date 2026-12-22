@@ -808,7 +808,9 @@ impl Root {
             }
             Err(error) => {
                 let message = match error {
-                    CoreError::Invalid(_) | CoreError::NotFound(_) => error.to_string(),
+                    CoreError::Invalid(_) | CoreError::NotFound(_) => {
+                        sob_core::server_text::local(self.locale, &error)
+                    }
                     _ => self.t(Key::CareSaveFailed).to_owned(),
                 };
                 if let Some(desk) = self.care_desk() {
@@ -1488,23 +1490,21 @@ impl Root {
                             .left_0()
                             .size_full(),
                     )
-                    .child(
-                        div()
-                            .absolute()
-                            .top_2()
-                            .left_2()
-                            .px_2()
-                            .py_1()
-                            .rounded(crate::theme::radius_md())
-                            .bg(theme::panel())
-                            .text_xs()
-                            .text_color(theme::muted())
-                            .child(self.t(if desk.placing {
-                                Key::CarePlaceHint
-                            } else {
-                                Key::CareMapHelp
-                            })),
-                    )
+                    .when(desk.placing, |view| {
+                        view.child(
+                            div()
+                                .absolute()
+                                .bottom_2()
+                                .left_2()
+                                .px_2()
+                                .py_1()
+                                .rounded(crate::theme::radius_md())
+                                .bg(theme::panel())
+                                .text_xs()
+                                .text_color(theme::muted())
+                                .child(self.t(Key::CarePlaceHint)),
+                        )
+                    })
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|root, event: &MouseDownEvent, _, cx| {

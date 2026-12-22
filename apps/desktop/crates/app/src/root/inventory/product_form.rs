@@ -689,7 +689,23 @@ impl Root {
         self.begin_product_form(true, cx);
     }
 
-    pub(super) fn render_product_writes(&self, desk: &Desk, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn new_product_button(
+        &self,
+        desk: &Desk,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<gpui::Div>> {
+        (desk.request.is_none() && self.svc.store.can_queue_product_edits()).then(|| {
+            self.icon_text_button(
+                "inventory-new-product",
+                crate::ui::Icon::Plus,
+                self.t(Key::InventoryNewProduct),
+                Kind::Primary,
+                cx.listener(|root, _, _, cx| root.begin_product_form(false, cx)),
+            )
+        })
+    }
+
+    pub(super) fn render_product_writes(&self, cx: &mut Context<Self>) -> gpui::Div {
         let content = div().flex().flex_wrap().gap_2();
         if !self.svc.store.can_queue_product_edits() {
             return content;
@@ -700,14 +716,6 @@ impl Root {
             Vec::new()
         };
         content
-            .when(desk.request.is_none(), |content| {
-                content.child(self.button(
-                    "inventory-new-product",
-                    self.t(Key::InventoryNewProduct),
-                    Kind::Primary,
-                    cx.listener(|root, _, _, cx| root.begin_product_form(false, cx)),
-                ))
-            })
             .children(
                 self.svc
                     .store

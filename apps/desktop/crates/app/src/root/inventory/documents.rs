@@ -209,7 +209,7 @@ impl ReceiptForm {
         {
             return self.draft_conflict.is_some()
                 || self.supplier_id.unwrap_or_default() != fields.supplier_id
-                || optional(&self.date, cx) != fields.expected_on
+                || optional_day(&self.date, cx) != fields.expected_on
                 || optional(&self.invoice, cx) != fields.supplier_reference
                 || optional(&self.notes, cx) != fields.notes
                 || self.lines.len() != fields.lines.len()
@@ -236,7 +236,7 @@ impl ReceiptForm {
         self.conflict.is_some()
             || line_changed
             || self.warehouse_id.is_some()
-            || self.date.read(cx).text() != self.default_date
+            || sob_core::dates::iso(self.date.read(cx).text()) != self.default_date
             || optional(&self.invoice, cx).is_some()
             || optional(&self.notes, cx).is_some()
     }
@@ -256,6 +256,11 @@ impl Root {
             sob_core::inventory_documents::cost_field_text(cents, self.locale == Locale::Es)
         })
     }
+}
+
+/// An optional date typed in either form, as the ISO text the documents store.
+fn optional_day(field: &Entity<TextField>, cx: &App) -> Option<String> {
+    optional(field, cx).map(|text| sob_core::dates::iso(&text))
 }
 
 fn optional(field: &Entity<TextField>, cx: &App) -> Option<String> {
@@ -882,6 +887,7 @@ impl Root {
             .then(|| self.svc.store.verified_reviewed_generation().ok())
             .flatten();
         let today = Utc::now().with_timezone(&self.tz).date_naive().to_string();
+        let locale = self.locale;
         let draft = conflict.as_ref().map(|(_, draft)| draft);
         let costs: Vec<String> = draft.map_or_else(Vec::new, |draft| {
             draft
@@ -896,7 +902,16 @@ impl Root {
         panel.editor = Some(Editor::Receipt(Box::new(ReceiptForm {
             id: draft.map_or_else(Uuid::now_v7, |draft| draft.id),
             generation,
-            date: cx.new(|cx| text_input(draft.map_or(&today, |draft| &draft.received_on), "", cx)),
+            date: cx.new(|cx| {
+                text_input(
+                    &sob_core::dates::from_iso(
+                        locale,
+                        draft.map_or(&today, |draft| &draft.received_on),
+                    ),
+                    "",
+                    cx,
+                )
+            }),
             default_date: today,
             invoice: cx.new(|cx| {
                 text_input(
@@ -1193,7 +1208,7 @@ impl Root {
                 };
                 let row = Delivery {
                     id: form.id,
-                    received_on: form.date.read(cx).text().into(),
+                    received_on: sob_core::dates::iso(form.date.read(cx).text()),
                     supplier_id: form.supplier_id,
                     warehouse_id: form.warehouse_id,
                     invoice_reference: optional(&form.invoice, cx),

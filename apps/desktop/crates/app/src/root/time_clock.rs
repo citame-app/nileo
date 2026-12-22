@@ -204,22 +204,15 @@ impl Root {
         let height = (viewport.height - px(32.)).clamp(px(200.), px(780.));
         let (width, height) = self.page_size_or((width, height));
         let (from, to) = desk.range();
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.t(Key::TimeClock)),
-            )
-            .child(self.button(
+        let header = self.page_header(
+            self.t(Key::TimeClock),
+            div().child(self.button(
                 "time-clock-close",
                 self.t(Key::Close),
                 Kind::Ghost,
                 cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-            ));
+            )),
+        );
         let mut content = div()
             .id("time-clock-content")
             .debug_selector(|| "time-clock-content".into())

@@ -729,35 +729,26 @@ impl Root {
             },
             |product| &product.name,
         );
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::BOLD)
-                    .child(title.to_owned()),
-            )
+        let listing = desk.editor.is_none()
+            && desk.stock.is_none()
+            && desk.product_form.is_none()
+            && desk.product_photo.is_none()
+            && desk.documents.is_none()
+            && desk.warehouses.is_none()
+            && desk.stock_count.is_none()
+            && desk.classifications.is_none();
+        let actions = div()
+            .when(ready && listing, |header| {
+                header.child(self.button(
+                    "inventory-refresh",
+                    self.t(Key::InventoryRefresh),
+                    Kind::Ghost,
+                    cx.listener(|root, _, _, cx| root.reload_inventory(cx)),
+                ))
+            })
             .when(
-                ready
-                    && desk.editor.is_none()
-                    && desk.stock.is_none()
-                    && desk.product_form.is_none()
-                    && desk.product_photo.is_none()
-                    && desk.documents.is_none()
-                    && desk.warehouses.is_none()
-                    && desk.stock_count.is_none()
-                    && desk.classifications.is_none(),
-                |header| {
-                    header.child(self.button(
-                        "inventory-refresh",
-                        self.t(Key::InventoryRefresh),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.reload_inventory(cx)),
-                    ))
-                },
+                listing && desk.product.is_none() && desk.ledger.is_none(),
+                |header| header.children(self.new_product_button(desk, cx)),
             )
             .when(!desk.saving, |header| {
                 header.child(self.button(
@@ -767,6 +758,7 @@ impl Root {
                     cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
                 ))
             });
+        let header = self.page_header(title.to_owned(), actions);
         let content = if let Some(classifications) = &desk.classifications {
             self.render_classifications(classifications, cx)
         } else if let Some(count) = &desk.stock_count {
@@ -913,14 +905,16 @@ impl Root {
                         ))
                     }),
             )
-            .child(self.render_product_writes(desk, cx))
+            .child(self.render_product_writes(cx))
             .child(self.render_bulk_bar(desk, cx))
             .when_some(desk.quick.as_ref(), |body, quick| {
                 body.child(self.render_quick_adjust(quick, cx))
             })
             .when_some(desk.catalog.as_ref(), |body, page| {
                 body.when(page.products.is_empty(), |body| {
-                    body.child(self.t(Key::InventoryEmpty))
+                    body.child(
+                        self.empty_state(crate::ui::Icon::Inventory, self.t(Key::InventoryEmpty)),
+                    )
                 })
                 .children(page.products.iter().map(|product| {
                     let title = format!("{} · {}", product.name, product.sku);

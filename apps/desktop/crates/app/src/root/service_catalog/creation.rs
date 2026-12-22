@@ -199,6 +199,7 @@ impl Root {
             staff_edited: conflict_id.is_some(),
             needs_restore_review,
         });
+        editor.localise_prices(self.locale, cx);
         desk.editor = Some(editor);
         desk.notice = None;
         cx.notify();
@@ -448,6 +449,7 @@ impl Root {
             defaults.details.duration_minutes = 30;
         }
         editor.review(editor.generation.clone(), defaults, cx);
+        editor.localise_prices(self.locale, cx);
     }
 
     fn choose_catalogue_target(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -495,6 +497,7 @@ impl Root {
                 base.details.currency = source.currency.clone();
             }
             editor.review(editor.generation.clone(), base, cx);
+            editor.localise_prices(self.locale, cx);
         }
         cx.notify();
     }

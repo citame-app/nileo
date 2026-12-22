@@ -94,6 +94,7 @@ mod messages;
 mod slots;
 mod staff_access;
 mod staff_portraits;
+mod start_fields;
 mod team_calendar;
 mod team_shifts;
 mod time_clock;
@@ -289,6 +290,7 @@ struct LoginForm {
 struct NewForm {
     date: NaiveDate,
     minutes: i64,
+    start: start_fields::StartFields,
     selected_end: Option<i64>,
     staff_id: Option<String>,
     services: Vec<String>,
@@ -315,6 +317,24 @@ struct NewForm {
     overbook: bool,
     /// Extra people booked at the same start (`POST /appointments/group`).
     group: Option<group_booking::GroupDraft>,
+}
+
+impl NewForm {
+    fn set_start(&mut self, date: NaiveDate, minutes: i64) {
+        if (self.date, self.minutes) == (date, minutes) {
+            return;
+        }
+        if let Some(selection) = &mut self.combination {
+            if self.date == date {
+                selection.selected_start = None;
+            } else {
+                selection.forget_slots();
+            }
+        }
+        (self.date, self.minutes) = (date, minutes);
+        self.selected_end = None;
+        self.error = None;
+    }
 }
 
 enum AppointmentReturn {
@@ -349,6 +369,7 @@ struct Details {
     id: String,
     reviewed: ops::ReviewedAppointment,
     start: DateTime<Utc>,
+    start_fields: start_fields::StartFields,
     staff_id: String,
     confirm_cancel: bool,
     /// The reason and the message for the client, shown once cancelling is armed.
@@ -373,6 +394,17 @@ struct Details {
 }
 
 impl Details {
+    fn set_start(&mut self, start: DateTime<Utc>) {
+        if self.start == start {
+            return;
+        }
+        self.start = start;
+        if let Some(review) = self.schedule_conflict_mut() {
+            review.keep_start = true;
+        }
+        self.error = None;
+    }
+
     fn conflict_to_resolve(&self) -> Option<&str> {
         if let Some(AppointmentReturn::Conflict { mutation_id, .. }) = &self.return_to {
             Some(mutation_id)
@@ -485,6 +517,8 @@ pub struct Root {
     /// While a rail workspace renders, its dialog frame becomes a full page of this size.
     page_frame: std::cell::Cell<Option<gpui::Size<gpui::Pixels>>>,
     /// A field to focus on the next frame, for handlers that run without the window.
+    /// The open screen was reached from Ajustes, so leaving it goes back there.
+    return_to_settings: bool,
     pending_focus: Option<Entity<TextField>>,
     date: NaiveDate,
     calendar_now: DateTime<Utc>,
@@ -508,6 +542,8 @@ pub struct Root {
     slot_drag: Option<slots::SlotDrag>,
     horizontal_scroll: scrollbar::Scrollbar,
     vertical_scroll: scrollbar::Scrollbar,
+    /// The minute of the day the calendar scrolls to on its next frame.
+    reveal_minute: std::cell::Cell<Option<u32>>,
     week_staff_id: String,
     week_layout: team_calendar::WeekLayout,
     week_working_only: bool,
@@ -606,6 +642,7 @@ impl Root {
             centre_menu: None,
             modal_viewport: gpui::size(px(1280.), px(800.)),
             page_frame: std::cell::Cell::new(None),
+            return_to_settings: false,
             pending_focus: None,
             date: start_date.unwrap_or_else(|| Utc::now().with_timezone(&tz).date_naive()),
             calendar_now: Utc::now(),
@@ -628,6 +665,7 @@ impl Root {
             slot_drag: None,
             horizontal_scroll: scrollbar::Scrollbar::default(),
             vertical_scroll: scrollbar::Scrollbar::default(),
+            reveal_minute: std::cell::Cell::new(None),
             week_staff_id: String::new(),
             week_layout: team_calendar::WeekLayout::Timeline,
             week_working_only: false,
@@ -1423,6 +1461,11 @@ impl Root {
         // Reception usually books by name or phone first, so the search is ready for typing.
         client_search.read(cx).handle().focus(window, cx);
         self.overlay = Overlay::New(Box::new(NewForm {
+            start: start_fields::StartFields::new(
+                self.t(Key::ShiftDatePlaceholder),
+                Self::type_new_start,
+                cx,
+            ),
             date: self.date,
             minutes: default_booking_minutes(self.calendar_now.with_timezone(&self.tz), self.date),
             selected_end: None,
@@ -1467,6 +1510,44 @@ impl Root {
     }
 
     /// Choosing a staff member drops selected services they do not perform.
+    /// An unfinished date or time keeps the last valid start.
+    fn type_new_start(&mut self, cx: &mut Context<Self>) {
+        if let Overlay::New(form) = &mut self.overlay
+            && let Some((date, minutes)) = form.start.read(cx)
+        {
+            form.set_start(date, minutes);
+        }
+        cx.notify();
+    }
+
+    fn type_moved_start(&mut self, cx: &mut Context<Self>) {
+        let tz = self.tz;
+        if let Overlay::Details(d) = &mut self.overlay
+            && let Some((date, minutes)) = d.start_fields.read(cx)
+        {
+            match salon_local_instant(tz, date, minutes) {
+                Some(start) => d.set_start(start),
+                None => d.start_fields.invalid = true,
+            }
+        }
+        cx.notify();
+    }
+
+    /// Writes the start in its fields when something other than typing changed it.
+    fn show_typed_start(&mut self, cx: &mut Context<Self>) {
+        let (locale, tz) = (self.locale, self.tz);
+        match &mut self.overlay {
+            Overlay::New(form) => form.start.show(locale, (form.date, form.minutes), cx),
+            Overlay::Details(d) => {
+                let wall = d.start.with_timezone(&tz);
+                let minutes = i64::from(wall.hour() * 60 + wall.minute());
+                d.start_fields
+                    .show(locale, (wall.date_naive(), minutes), cx);
+            }
+            _ => {}
+        }
+    }
+
     fn pick_new_staff(&mut self, id: String, cx: &mut Context<Self>) {
         if !self.can_edit_staff_calendar(&id) {
             return;
@@ -1510,6 +1591,13 @@ impl Root {
         }
         if matches!(&self.overlay, Overlay::New(form) if form.group.is_some()) {
             self.book_group(cx);
+            return;
+        }
+        if let Overlay::New(form) = &mut self.overlay
+            && form.start.invalid
+        {
+            form.error = Some(Key::NewStartInvalid);
+            cx.notify();
             return;
         }
         if matches!(&self.overlay, Overlay::New(form) if !form.visit_parts.is_empty()) {
@@ -1658,7 +1746,10 @@ impl Root {
 
     fn finish_new_booking(&mut self, starts_at: DateTime<Utc>, cx: &mut Context<Self>) {
         self.overlay = Overlay::None;
-        self.date = starts_at.with_timezone(&self.tz).date_naive();
+        let wall = starts_at.with_timezone(&self.tz);
+        self.date = wall.date_naive();
+        self.reveal_minute
+            .set(Some(wall.hour() * 60 + wall.minute()));
         self.edited(cx);
     }
 
@@ -1718,6 +1809,11 @@ impl Root {
             id: a.id.clone(),
             reviewed: (&a).into(),
             start: a.starts_at,
+            start_fields: start_fields::StartFields::new(
+                self.t(Key::ShiftDatePlaceholder),
+                Self::type_moved_start,
+                cx,
+            ),
             staff_id: a.staff_id,
             confirm_cancel: false,
             cancel_form: None,
@@ -1776,9 +1872,15 @@ impl Root {
         if self.calendar_read_failed {
             return;
         }
+        let invalid = self.t(Key::NewStartInvalid);
         let Overlay::Details(d) = &mut self.overlay else {
             return;
         };
+        if d.start_fields.invalid {
+            d.error = Some(invalid.into());
+            cx.notify();
+            return;
+        }
         let start = (d.start != d.reviewed.starts_at).then_some(d.start);
         let staff = (d.staff_id != d.reviewed.staff_id).then(|| d.staff_id.clone());
         let result = ops::queue_reviewed_appointment_edit(
@@ -2559,6 +2661,8 @@ impl Root {
         // Two lines of 16 px and the padding: a shorter visit shows its service beside the name
         // instead of a second line cut in half.
         let one_line = end - start < 38.;
+        // With room for a third line the service gets its own, instead of being cut after the time.
+        let own_line = end - start >= 56.;
         let inline_services = one_line.then(|| SharedString::from(services.clone()));
         let card = div()
             .id(SharedString::from(format!("appt-{}-{date}", a.id)))
@@ -2663,7 +2767,8 @@ impl Root {
                 card.child(
                     div()
                         .flex()
-                        .gap_1()
+                        .when(own_line, |lines| lines.flex_col())
+                        .when(!own_line, |line| line.gap_1())
                         .min_w_0()
                         .child(div().flex_none().text_color(theme::muted()).child(
                             SharedString::from(format!(
@@ -2674,7 +2779,7 @@ impl Root {
                         ))
                         .child(
                             div()
-                                .flex_1()
+                                .when(!own_line, |line| line.flex_1())
                                 .min_w_0()
                                 .truncate()
                                 .text_color(theme::text())
@@ -2815,7 +2920,12 @@ impl Root {
                         item_indices,
                         bounds,
                         lanes,
-                        width: width.max(160.0),
+                        // A week fits seven days beside the rail; a day keeps roomier columns.
+                        width: width.max(if self.calendar_mode == CalendarMode::Week {
+                            136.0
+                        } else {
+                            160.0
+                        }),
                     }
                 })
                 .collect();
@@ -2833,6 +2943,18 @@ impl Root {
         let height = f32::from(viewport.height);
         let handle = &self.vertical_scroll.handle;
         let last_body_height = f32::from(handle.bounds().size.height).min(height);
+        // A booking just made is brought into view when its hour is scrolled out of the day.
+        if let Some(minute) = self.reveal_minute.take()
+            && last_body_height > 0.
+        {
+            let y = (minute as f32 / 60. - first as f32) * hour_px();
+            let top = -f32::from(handle.offset().y);
+            if y < top || y + hour_px() > top + last_body_height {
+                let target =
+                    (y - last_body_height / 3.).clamp(0., (total_h - last_body_height).max(0.));
+                handle.set_offset(gpui::point(px(0.), px(-target)));
+            }
+        }
         let scroll_y =
             (-f32::from(handle.offset().y)).clamp(0., (total_h - last_body_height).max(0.));
         let visible_start = first as f32 * hour_px() + scroll_y;
@@ -3295,7 +3417,10 @@ impl Root {
             }
             Overlay::WalkIn(sale) if !sale.can_dismiss() => return,
             Overlay::WalkInReceipt(review) if !review.can_go_back() => return,
-            Overlay::WalkIn(_) | Overlay::WalkInReceipt(_) => {
+            Overlay::WalkIn(_)
+            | Overlay::WalkInReceipt(_)
+            | Overlay::Unpaid(_)
+            | Overlay::Operations(_) => {
                 self.load_register(cx);
                 return;
             }
@@ -3632,12 +3757,6 @@ impl Root {
             && f.recurrence.is_none()
             && f.combination.is_none();
         let wide = viewport.width >= px(850.);
-        let start_label = format!(
-            "{} {:02}:{:02}",
-            i18n::date_label(self.locale, f.date),
-            f.minutes / 60,
-            f.minutes % 60,
-        );
         let staff = f.staff_id.as_deref().unwrap_or_default();
         let combination_staff = f.combination.as_ref().map(|selection| {
             combination_booking::eligible_combination_staff(
@@ -3767,27 +3886,23 @@ impl Root {
                     .flex_col()
                     .gap_2()
                     .child(self.label(Key::Start))
-                    .child(
-                        self.stepper("new-start", start_label, cx, |this, minutes, cx| {
+                    .child(self.render_start_fields(
+                        "new-start",
+                        &f.start,
+                        f.date,
+                        |this, minutes, cx| {
                             if let Overlay::New(form) = &mut this.overlay {
                                 let total = form.minutes + minutes;
-                                let day_change = total.div_euclid(1440);
-                                form.date += Span::days(day_change);
-                                form.minutes = total.rem_euclid(1440);
-                                form.selected_end = None;
-                                if let Some(selection) = &mut form.combination {
-                                    if day_change == 0 {
-                                        selection.selected_start = None;
-                                    } else {
-                                        selection.forget_slots();
-                                    }
-                                }
-                                form.error = None;
+                                form.start.reset();
+                                form.set_start(
+                                    form.date + Span::days(total.div_euclid(1440)),
+                                    total.rem_euclid(1440),
+                                );
                             }
                             cx.notify();
-                        })
-                        .flex_wrap(),
-                    )
+                        },
+                        cx,
+                    ))
                     .children(self.render_combination_slots(f, cx))
                     .when_some(f.selected_end, |section, end| {
                         section.child(div().text_sm().text_color(theme::muted()).child(i18n::fill(
@@ -3913,24 +4028,6 @@ impl Root {
                     list.child(f.service_search.clone())
                 })
                 .when(
-                    f.combination.is_none()
-                        && f.recurrence.is_none()
-                        && !f.services.is_empty()
-                        && f.visit_parts.len() < 7,
-                    |list| {
-                        list.child(
-                            self.button(
-                                "visit-add-step",
-                                self.t(Key::VisitAddStep),
-                                Kind::Ghost,
-                                cx.listener(|root, _, _, cx| root.add_visit_part(cx)),
-                            )
-                            .tab_index(0)
-                            .focus(|style| style.border_color(theme::text())),
-                        )
-                    },
-                )
-                .when(
                     offered.is_empty() && combination_picker.is_none(),
                     |section| {
                         section.child(div().p_2().text_sm().text_color(theme::muted()).child(
@@ -3958,6 +4055,25 @@ impl Root {
                                 .into_iter()
                                 .map(|service| self.new_service_row(f, service, cx)),
                         ),
+                )
+                // Below the list, so picking a service never moves the rows under the pointer.
+                .when(
+                    f.combination.is_none()
+                        && f.recurrence.is_none()
+                        && !f.services.is_empty()
+                        && f.visit_parts.len() < 7,
+                    |list| {
+                        list.child(
+                            self.button(
+                                "visit-add-step",
+                                self.t(Key::VisitAddStep),
+                                Kind::Ghost,
+                                cx.listener(|root, _, _, cx| root.add_visit_part(cx)),
+                            )
+                            .tab_index(0)
+                            .focus(|style| style.border_color(theme::text())),
+                        )
+                    },
                 );
 
         let footer = div()
@@ -4023,10 +4139,14 @@ impl Root {
                             && f.recurrence.is_none()
                             && f.combination.is_none(),
                         |actions| {
-                            actions.child(self.chip(
+                            actions.child(self.button(
                                 "new-group",
                                 self.t(Key::GroupBooking),
-                                f.group.is_some(),
+                                if f.group.is_some() {
+                                    Kind::Primary
+                                } else {
+                                    Kind::Ghost
+                                },
                                 cx.listener(|this, _, _, cx| this.toggle_group_booking(cx)),
                             ))
                         },
@@ -4362,9 +4482,11 @@ impl Root {
                     .gap_2()
                     .child(
                         div()
-                            .text_lg()
+                            .min_w_0()
+                            .text_xl()
+                            .font_family(crate::theme::display_font())
                             .font_weight(FontWeight::BOLD)
-                            .child(self.t(Key::Details)),
+                            .child(SharedString::from(client.clone())),
                     )
                     .when(pending, |x| {
                         x.child(self.badge(
@@ -4373,11 +4495,6 @@ impl Root {
                             theme::pending_bg(),
                         ))
                     }),
-            )
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(SharedString::from(client.clone())),
             )
             .when_some(
                 current.as_ref().and_then(|a| self.booking_control_marks(a)),
@@ -4457,13 +4574,19 @@ impl Root {
             .child(
                 div()
                     .text_sm()
-                    .text_color(theme::muted())
-                    .child(SharedString::from(self.staff_name(shown_staff))),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .child(SharedString::from(self.date_time_label(shown_start))),
+                    .child(SharedString::from(match current.as_ref() {
+                        Some(a) if a.starts_at == shown_start => format!(
+                            "{} – {}",
+                            self.date_time_label(shown_start),
+                            self.hhmm(a.ends_at)
+                        ),
+                        _ => self.date_time_label(shown_start),
+                    }))
+                    .child(
+                        div()
+                            .text_color(theme::muted())
+                            .child(SharedString::from(self.staff_name(shown_staff))),
+                    ),
             )
             .when_some(
                 action.and_then(|action| match action {
@@ -4660,7 +4783,7 @@ impl Root {
                         .children(self.visit_payment_button(appointment, d, cx))
                 })
             })
-            .when(!editing_note, |view| {
+            .when(!editing_note && !d.confirm_cancel, |view| {
                 view.children(
                     current
                         .as_ref()
@@ -4669,6 +4792,7 @@ impl Root {
             })
             .when(
                 !editing_note
+                    && !d.confirm_cancel
                     && !pending
                     && (deposit.is_none()
                         || protection
@@ -4725,22 +4849,20 @@ impl Root {
                     }),
                 )
             })
-            .when(can_move, |x| {
+            .when(can_move && !d.confirm_cancel, |x| {
                 x.child(self.label(Key::MoveTo))
-                    .child(self.stepper(
+                    .child(self.render_start_fields(
                         "move",
-                        self.date_time_label(d.start),
-                        cx,
+                        &d.start_fields,
+                        d.start.with_timezone(&self.tz).date_naive(),
                         |this, minutes, cx| {
                             let invalid = this.t(Key::ErrInvalidLocalStart);
                             if let Overlay::Details(d) = &mut this.overlay {
                                 if let Some(start) =
                                     step_appointment_time(this.tz, d.start, minutes)
                                 {
-                                    d.start = start;
-                                    if let Some(review) = d.schedule_conflict_mut() {
-                                        review.keep_start = true;
-                                    }
+                                    d.start_fields.reset();
+                                    d.set_start(start);
                                     d.error = None;
                                 } else {
                                     d.error = Some(invalid.into());
@@ -4748,6 +4870,7 @@ impl Root {
                             }
                             cx.notify();
                         },
+                        cx,
                     ))
                     .child(self.writable_staff_chips(
                         &self.staff,
@@ -4889,29 +5012,30 @@ impl Root {
                     ))
                 },
             )
-            .when(
-                self.calendar_edits_allowed
-                    && !editing_note
-                    && !editing_service_note
-                    && current.is_some(),
-                |footer| {
-                    footer.child(
-                        self.button(
-                            "book-again",
-                            self.t(Key::BookAgain),
-                            Kind::Ghost,
-                            cx.listener(|this, _, window, cx| {
-                                this.book_again_from_details(window, cx)
-                            }),
-                        )
-                        .debug_selector(|| "book-again".into()),
-                    )
-                },
-            )
             .child(
                 div()
                     .flex()
                     .gap_2()
+                    .ml_auto()
+                    .when(
+                        self.calendar_edits_allowed
+                            && !editing_note
+                            && !editing_service_note
+                            && current.is_some(),
+                        |footer| {
+                            footer.child(
+                                self.button(
+                                    "book-again",
+                                    self.t(Key::BookAgain),
+                                    Kind::Ghost,
+                                    cx.listener(|this, _, window, cx| {
+                                        this.book_again_from_details(window, cx)
+                                    }),
+                                )
+                                .debug_selector(|| "book-again".into()),
+                            )
+                        },
+                    )
                     .child(
                         self.button(
                             "details-close",
@@ -5604,6 +5728,7 @@ impl Render for Root {
         if let Some(field) = self.pending_focus.take() {
             field.read(cx).handle().focus(window, cx);
         }
+        self.follow_settings_return(cx);
         if matches!(self.screen, Screen::Main)
             && !self.login.server_editor
             && window.focused(cx).is_none()
@@ -5630,6 +5755,7 @@ impl Render for Root {
         let content_viewport =
             gpui::size(viewport.width, (viewport.height - title_height).max(px(0.)));
         self.modal_viewport = content_viewport;
+        self.show_typed_start(cx);
         let base = div()
             .flex_1()
             .w_full()
@@ -5647,7 +5773,7 @@ impl Render for Root {
                     let page = self.is_workspace_page();
                     self.page_frame.set(page.then(|| {
                         gpui::size(
-                            (content_viewport.width - shell::RAIL_WIDTH - shell::PAGE_GUTTER * 2.)
+                            (content_viewport.width - self.rail_width() - shell::PAGE_GUTTER * 2.)
                                 .max(px(320.)),
                             (content_viewport.height - shell::PAGE_GUTTER * 2.).max(px(240.)),
                         )
@@ -5796,7 +5922,7 @@ impl Render for Root {
                     } else {
                         let main_viewport = gpui::size(
                             (content_viewport.width
-                                - shell::RAIL_WIDTH
+                                - self.rail_width()
                                 - shell::PAGE_GUTTER * 2.
                                 - px(2.))
                             .max(px(0.)),
@@ -6917,7 +7043,7 @@ mod tests {
     async fn a_details_modal_blocks_the_calendar_and_closes_in_one_click(cx: &mut TestAppContext) {
         let (_dir, config) = desk();
         let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
-        cx.simulate_resize(gpui::size(px(1200.), px(600.)));
+        cx.simulate_resize(gpui::size(px(1100.), px(600.)));
         cx.run_until_parked();
         const SELECTOR: &str = "calendar-appointment-01a1d81e-0000-7000-8000-0000000000e1";
         let card = cx.debug_bounds(SELECTOR).unwrap();
@@ -7260,6 +7386,61 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(cx.debug_bounds("calendar-col-0").unwrap(), before);
         assert_eq!(cx.debug_bounds("calendar-hour-12").unwrap(), hour);
+    }
+
+    #[gpui::test]
+    async fn a_typed_start_books_that_minute_and_the_calendar_scrolls_to_it(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(900.), px(550.)));
+        cx.run_until_parked();
+        root.update_in(cx, |root, window, cx| {
+            root.open_new(window, cx);
+            root.pick_new_staff(ANA.into(), cx);
+        });
+        cx.run_until_parked();
+        let (date, time) = root.update(cx, |root, _| {
+            let Overlay::New(form) = &root.overlay else {
+                panic!("the form is open");
+            };
+            (form.start.date.clone(), form.start.time.clone())
+        });
+        let day = root.update(cx, |root, _| root.date + Span::days(1));
+        for (field, text) in [(&date, "31/02/2026"), (&time, "1830")] {
+            field.update(cx, |field, cx| {
+                field.set_text(text, cx);
+                cx.emit(FieldEvent::Changed);
+            });
+        }
+        cx.run_until_parked();
+        root.update(cx, |root, cx| {
+            root.book(cx);
+            let Overlay::New(form) = &root.overlay else {
+                panic!("an unfinished date never books");
+            };
+            assert_eq!(form.error, Some(Key::NewStartInvalid));
+        });
+        date.update(cx, |field, cx| {
+            field.set_text(&day.format("%d/%m/%Y").to_string(), cx);
+            cx.emit(FieldEvent::Changed);
+        });
+        cx.run_until_parked();
+        let starts_at = root.update(cx, |root, _| {
+            let Overlay::New(form) = &root.overlay else {
+                panic!("the form is open");
+            };
+            assert_eq!((form.date, form.minutes), (day, 18 * 60 + 30));
+            assert_eq!(form.error, None);
+            salon_local_instant(root.tz, form.date, form.minutes).unwrap()
+        });
+        root.update(cx, |root, cx| root.finish_new_booking(starts_at, cx));
+        cx.run_until_parked();
+        root.update(cx, |root, _| {
+            assert_eq!(root.date, day);
+            assert!(root.vertical_scroll.handle.offset().y < px(-100.));
+        });
     }
 
     #[gpui::test]

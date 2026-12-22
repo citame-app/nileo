@@ -135,21 +135,23 @@ pub(super) struct Desk {
     chain: chain::Desk,
 }
 
-fn occupancy_label(rate: Option<f64>) -> String {
+fn occupancy_label(locale: Locale, rate: Option<f64>) -> String {
     rate.map_or_else(
         || "—".to_string(),
         |rate| {
             // The API returns four decimal places. Round the integer basis points at the display boundary.
             let basis_points = (rate * 10_000.).round() as u32;
-            format!("{}%", (basis_points + 50) / 100)
+            format!(
+                "{}{}",
+                (basis_points + 50) / 100,
+                if locale == Locale::Es { "\u{a0}%" } else { "%" }
+            )
         },
     )
 }
 
 pub(super) fn parse_report_date(value: &str) -> Option<NaiveDate> {
-    let input = value.trim();
-    let date = NaiveDate::parse_from_str(input, "%Y-%m-%d").ok()?;
-    (input.len() == 10 && date.year() > 0 && date.to_string() == input).then_some(date)
+    sob_core::dates::parse_day(value)
 }
 
 impl Root {
@@ -184,12 +186,12 @@ impl Root {
     fn show_reports(&mut self, client_sales: Option<ClientSalesScope>, cx: &mut Context<Self>) {
         let scoped = client_sales.is_some();
         let today = Utc::now().with_timezone(&self.tz).date_naive();
-        let from = (today - Span::days(29)).to_string();
-        let to = today.to_string();
+        let from = sob_core::dates::day(self.locale, today - Span::days(29));
+        let to = sob_core::dates::day(self.locale, today);
         self.overlay = Overlay::Reports(Box::new(Desk {
             instance: Arc::new(()),
-            from: cx.new(|cx| report_date_field(&from, cx)),
-            to: cx.new(|cx| report_date_field(&to, cx)),
+            from: cx.new(|cx| report_date_field(&from, self.t(Key::ShiftDatePlaceholder), cx)),
+            to: cx.new(|cx| report_date_field(&to, self.t(Key::ShiftDatePlaceholder), cx)),
             staff_id: None,
             currency: None,
             submitted: None,
@@ -514,10 +516,12 @@ impl Root {
         if let Overlay::Reports(desk) = &mut self.overlay {
             let today = Utc::now().with_timezone(&self.tz).date_naive();
             let last = today + Span::days(29);
-            desk.from
-                .update(cx, |field, cx| field.set_text(&today.to_string(), cx));
-            desk.to
-                .update(cx, |field, cx| field.set_text(&last.to_string(), cx));
+            let (from, to) = (
+                sob_core::dates::day(self.locale, today),
+                sob_core::dates::day(self.locale, last),
+            );
+            desk.from.update(cx, |field, cx| field.set_text(&from, cx));
+            desk.to.update(cx, |field, cx| field.set_text(&to, cx));
             self.submit_report(cx);
         }
     }
@@ -637,51 +641,39 @@ impl Root {
         let dimensions = self.page_size_or(dimensions);
         let body = div()
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .child(div().text_lg().font_weight(FontWeight::BOLD).child(self.t(
-                        if desk.client_sales.is_some() {
-                            Key::ClientSalesReport
-                        } else {
-                            Key::Reports
-                        },
-                    )))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .when(desk.client_sales.is_none(), |view| {
-                                view.child(self.button(
-                                    "commissions",
-                                    self.t(Key::Commissions),
-                                    Kind::Ghost,
-                                    cx.listener(|root, _, _, cx| root.open_commissions(cx)),
-                                ))
-                            })
-                            .when(desk.client_sales.is_some(), |view| {
-                                view.child(
-                                    self.button(
-                                        "reports-back-to-client",
-                                        self.t(Key::ReportBackToClient),
-                                        Kind::Ghost,
-                                        cx.listener(|root, _, _, cx| {
-                                            root.return_to_report_client(cx)
-                                        }),
-                                    )
-                                    .debug_selector(|| "reports-back-to-client".to_owned()),
-                                )
-                            })
-                            .child(self.button(
-                                "reports-close",
-                                self.t(Key::Close),
+                self.page_header(
+                    self.t(if desk.client_sales.is_some() {
+                        Key::ClientSalesReport
+                    } else {
+                        Key::Reports
+                    }),
+                    div()
+                        .when(desk.client_sales.is_none(), |view| {
+                            view.child(self.button(
+                                "commissions",
+                                self.t(Key::Commissions),
                                 Kind::Ghost,
-                                cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-                            )),
-                    ),
+                                cx.listener(|root, _, _, cx| root.open_commissions(cx)),
+                            ))
+                        })
+                        .when(desk.client_sales.is_some(), |view| {
+                            view.child(
+                                self.button(
+                                    "reports-back-to-client",
+                                    self.t(Key::ReportBackToClient),
+                                    Kind::Ghost,
+                                    cx.listener(|root, _, _, cx| root.return_to_report_client(cx)),
+                                )
+                                .debug_selector(|| "reports-back-to-client".to_owned()),
+                            )
+                        })
+                        .child(self.button(
+                            "reports-close",
+                            self.t(Key::Close),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                        )),
+                ),
             )
             .child(
                 div()
@@ -1034,7 +1026,7 @@ impl Root {
                 ),
                 (
                     Key::ReportOverviewOccupancy,
-                    occupancy_label(overview.occupancy_rate),
+                    occupancy_label(self.locale, overview.occupancy_rate),
                     Some(Key::ReportAllServiceCurrencies),
                 ),
                 (
@@ -1104,8 +1096,9 @@ impl Root {
                     .children(metrics.into_iter().zip(changes).map(
                         |((key, value, hint), change)| {
                             div()
+                                // Four across at most, so a wide page never strands one tile.
                                 .flex_1()
-                                .min_w(px(120.))
+                                .min_w(px(180.))
                                 .flex()
                                 .flex_col()
                                 .gap_1()
@@ -1228,7 +1221,7 @@ impl Root {
         let rows: Vec<_> = staff
             .filter_map(|entry| {
                 let occupancy = entry.occupancy.as_ref()?;
-                let rate = occupancy_label(occupancy.occupancy_rate);
+                let rate = occupancy_label(self.locale, occupancy.occupancy_rate);
                 Some(report_table_row(
                     entry.display_name.clone(),
                     occupancy.minutes().map(|value| value.to_string()),
@@ -1390,8 +1383,12 @@ fn report_table_row(
         })
 }
 
-fn report_date_field(date: &str, cx: &mut Context<TextField>) -> TextField {
-    let mut field = TextField::new("YYYY-MM-DD", false, cx);
+fn report_date_field(
+    date: &str,
+    placeholder: &'static str,
+    cx: &mut Context<TextField>,
+) -> TextField {
+    let mut field = TextField::new(placeholder, false, cx);
     field.set_text(date, cx);
     field
 }
@@ -1413,7 +1410,7 @@ mod tests {
             (Some(0.575), "58%"),
             (Some(1.), "100%"),
         ] {
-            assert_eq!(occupancy_label(rate), expected);
+            assert_eq!(occupancy_label(Locale::En, rate), expected);
         }
     }
 

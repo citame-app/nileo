@@ -190,10 +190,10 @@ impl Root {
                       on: bool,
                       label: Key,
                       action: Box<dyn Fn(&mut InviteDraft) + 'static>| {
-            self.directory_button(
+            self.checkbox(
                 id,
-                format!("{} {}", if on { "☑" } else { "☐" }, self.t(label)),
-                Kind::Ghost,
+                self.t(label),
+                on,
                 cx.listener(move |root, _, _, cx| root.edit_invite(|draft| action(draft), cx)),
             )
         };

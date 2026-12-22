@@ -201,37 +201,26 @@ impl Root {
         let width = (viewport.width - px(32.)).clamp(px(280.), px(960.));
         let height = (viewport.height - px(32.)).clamp(px(240.), px(780.));
         let (width, height) = self.page_size_or((width, height));
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::BOLD)
-                    .child(self.t(Key::Messages)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .when(online, |row| {
-                        row.child(self.button(
-                            "messages-usage",
-                            self.t(Key::OpsUsage),
-                            Kind::Ghost,
-                            cx.listener(|root, _, _, cx| {
-                                root.open_operations(super::operations::Tab::Usage, cx)
-                            }),
-                        ))
-                    })
-                    .child(self.button(
-                        "messages-close",
-                        self.t(Key::Close),
+        let header = self.page_header(
+            self.t(Key::Messages),
+            div()
+                .when(online, |row| {
+                    row.child(self.button(
+                        "messages-usage",
+                        self.t(Key::OpsUsage),
                         Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-                    )),
-            );
+                        cx.listener(|root, _, _, cx| {
+                            root.open_operations(super::operations::Tab::Usage, cx)
+                        }),
+                    ))
+                })
+                .child(self.button(
+                    "messages-close",
+                    self.t(Key::Close),
+                    Kind::Ghost,
+                    cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                )),
+        );
         let mut list = div()
             .id("message-threads")
             .debug_selector(|| "message-threads".into())
@@ -244,7 +233,9 @@ impl Root {
             .gap_2();
         if let Some(threads) = desk.threads.as_ref() {
             if threads.threads.is_empty() {
-                list = list.child(div().text_sm().child(self.t(Key::MessagesNoThreads)));
+                list = list.child(
+                    self.empty_state(crate::ui::Icon::Messages, self.t(Key::MessagesNoThreads)),
+                );
             }
             for (index, thread) in threads.threads.iter().enumerate() {
                 let id = thread.client_id.clone();
@@ -319,6 +310,10 @@ impl Root {
             }
         } else if desk.busy {
             list = list.child(div().text_sm().child(self.t(Key::ReportLoading)));
+        }
+        // Without any conversation the page is one centred note, not an empty column.
+        if desk.threads.as_ref().is_some_and(|list| list.total == 0) {
+            list = list.w_full();
         }
         let conversation = self.render_message_thread(desk, online, cx);
         let mut body = div().flex().flex_col().gap_3().child(header);
