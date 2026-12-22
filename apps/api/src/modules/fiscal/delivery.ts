@@ -1,3 +1,4 @@
+import { managedPath } from "./certificate";
 import { readFileSync } from "node:fs";
 import { taxIdSchema } from "@sob/contracts";
 import { type Database, fiscalInvoice, fiscalAction } from "@sob/db";
@@ -38,8 +39,8 @@ function credentials<T extends Mode | "off">(mode: T) {
   return {
     mode,
     issuer: taxIdSchema.parse(field("NILEO_FISCAL_ISSUER", 20)),
-    cert: field("NILEO_AEAT_CERT", 512),
-    key: field("NILEO_AEAT_KEY", 512),
+    cert: e.NILEO_AEAT_CERT || e.NILEO_AEAT_KEY ? field("NILEO_AEAT_CERT", 512) : managedPath(),
+    key: e.NILEO_AEAT_CERT || e.NILEO_AEAT_KEY ? field("NILEO_AEAT_KEY", 512) : managedPath(),
     software: {
       name: "Nileo",
       id: "CT",

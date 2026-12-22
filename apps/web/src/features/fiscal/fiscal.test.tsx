@@ -69,6 +69,8 @@ beforeEach(() => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     requests.push({ method, path: url.pathname, body });
+    if (url.pathname === "/api/admin/fiscal/certificate")
+      return Response.json({ current: null, external: false });
     if (
       url.pathname === "/api/admin/fiscal/settings" ||
       url.pathname === "/admin/fiscal/settings"
@@ -222,4 +224,20 @@ test("the printed invoice ends with the salon receipt footer", () => {
     "Gracias por tu visita",
   );
   expect(html.lastElementChild?.textContent).toBe("Gracias por tu visita");
+});
+
+test("imports an optional certificate and clears its password", async () => {
+  renderApp(<FiscalSettingsPanel />, { locale: "es-ES" });
+  const file = await screen.findByLabelText("Certificado digital (opcional)", {
+    selector: "input",
+  });
+  const password = screen.getByLabelText("Contraseña del certificado") as HTMLInputElement;
+  fireEvent.change(file, { target: { files: [new File(["abc"], "test.pfx")] } });
+  fireEvent.change(password, { target: { value: "sample" } });
+  fireEvent.submit(password.closest("form")!);
+  await screen.findByText("Certificado importado.");
+  expect(password.value).toBe("");
+  expect(
+    requests.find((r) => r.path.endsWith("/certificate") && r.method === "POST")?.body,
+  ).toEqual({ bundle: "YWJj", password: "sample", expected: null });
 });

@@ -1059,3 +1059,30 @@ settings.tax.defaultsHelp:
 settings.tax.rate:
   en: "%{rate} %"
   es: "%{rate} %"
+settings.fiscal.cert:
+  en: "Digital certificate"
+  es: "Certificado digital"
+settings.fiscal.certHint:
+  en: "Choose a .p12 or .pfx up to 256 KB. This updates all devices."
+  es: "Elige un .p12 o .pfx de hasta 256 KB. Se actualizará en todos los dispositivos del centro."
+settings.fiscal.external:
+  en: "Server credentials take precedence."
+  es: "Los certificados configurados en el servidor tienen prioridad."
+settings.fiscal.expires:
+  en: "Expires"
+  es: "Caduca el"
+settings.fiscal.password:
+  en: "Certificate password"
+  es: "Contraseña del certificado"
+settings.fiscal.replace:
+  en: "Replace certificate"
+  es: "Sustituir certificado"
+settings.fiscal.importCert:
+  en: "Import certificate"
+  es: "Importar certificado"
+settings.fiscal.certSaved:
+  en: "Certificate imported."
+  es: "Certificado importado."
+settings.fiscal.certError:
+  en: "Check the file, password and connection."
+  es: "Comprueba el archivo, la contraseña y la conexión."

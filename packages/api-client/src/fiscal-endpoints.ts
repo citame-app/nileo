@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   checkoutInvoicesSchema,
   type FiscalRecipient,
@@ -16,6 +17,12 @@ export function fiscalEndpoints(client: ApiClient) {
   return {
     settings: (signal?: AbortSignal) =>
       client.get("/admin/fiscal/settings", fiscalSettingsSchema, { signal }),
+    importCertificate: (bundle: string, password: string, expected: string | null) =>
+      client.post(
+        "/admin/fiscal/certificate",
+        { bundle, password, expected },
+        z.object({ fingerprint: z.string(), expires: z.string() }),
+      ),
     saveSettings: (input: UpdateFiscalSettings) =>
       client.put("/admin/fiscal/settings", input, fiscalSettingsSchema),
     invoices: (page: number, signal?: AbortSignal) =>

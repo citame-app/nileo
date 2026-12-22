@@ -87,8 +87,11 @@ services:
         limits: { cpus: "1", memory: 256m }
 
   api:
+    volumes:
+      - fiscal-certificates:/var/lib/nileo-certificates
     <<: [*api-image, *hardened]
     environment: &api-env
+      NILEO_CERTIFICATE_DIR: /var/lib/nileo-certificates
       NILEO_SIMPLIFIED_LIMIT_EUR: ${NILEO_SIMPLIFIED_LIMIT_EUR:-400}
       NODE_ENV: production
       DATABASE_URL: postgres://sob:${POSTGRES_PASSWORD}@postgres:5432/${SOB_DATABASE_NAME:-sob}
@@ -313,6 +316,7 @@ services:
         condition: service_completed_successfully
 
 volumes:
+  fiscal-certificates:
   postgres-data:
   valkey-data:
   caddy-data:

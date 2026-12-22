@@ -370,6 +370,8 @@ describe("settings", () => {
           enabledAt: null,
           submission: "off",
           invoicesIssued: 0,
+          certificate: { expires: "2028-01-01T00:00:00Z", fingerprint: "AB:CD" },
+          certificateExternal: false,
           canManage: true,
         },
       },
@@ -446,6 +448,8 @@ describe("settings", () => {
 
     await app.press("id:open-settings-fiscal");
     await app.waitFor("id:fiscal-legal-name");
+    await app.waitFor("id:certificate-upload");
+    expect(app.texts()).toContain("Sustituir certificado");
     expect(app.texts()).toContain("Facturación desactivada");
     await app.back();
 

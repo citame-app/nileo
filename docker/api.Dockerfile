@@ -13,6 +13,7 @@ RUN bun install --frozen-lockfile --production
 COPY --from=pruner /app/out/full/ .
 
 FROM base AS runner
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/* && install -d -m 700 -o bun -g bun /var/lib/nileo-certificates
 ENV NODE_ENV=production
 COPY --from=installer --chown=bun:bun /app .
 USER bun

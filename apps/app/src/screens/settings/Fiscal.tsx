@@ -1,3 +1,6 @@
+import { Picker } from "nsh";
+import { ActionButton } from "../../ui/kit";
+import { toBase64 } from "../clients/Photos";
 /**
  * Invoicing (VeriFactu, Spain): whether every settled receipt gets a numbered invoice, who
  * issues them and the series they are numbered in. Whoever sells reads it; only the owner
@@ -51,6 +54,45 @@ const ERROR: Partial<Record<keyof Form, () => string>> = {
 
 export function Fiscal() {
   const settings = resource(() => requireApi().fiscal.settings());
+  const password = signal("");
+  async function pickCertificate() {
+    const current = settings();
+    if (!current || busy() || current.certificate === undefined) return;
+    const api = requireApi();
+    busy.set(true);
+    message.set(null);
+    try {
+      const [file] = await Picker.pickFiles({
+        filters: [{ name: t("settings.fiscal.cert"), extensions: ["p12", "pfx"] }],
+        maxSize: 262144,
+      });
+      if (!file) return;
+      if (file.status !== "read" || !file.file) throw Error();
+      if (
+        current.certificate &&
+        !(await confirm(
+          t("settings.fiscal.replace"),
+          t("settings.fiscal.certHint"),
+          t("settings.fiscal.replace"),
+        ))
+      )
+        return;
+      const bytes = new Uint8Array(await file.file.arrayBuffer());
+      if (!bytes.length || bytes.length > 262144) throw Error();
+      const certificate = await api.fiscal.importCertificate(
+        toBase64(bytes),
+        password(),
+        current.certificate?.fingerprint ?? null,
+      );
+      settings.mutate({ ...current, certificate });
+      message.set({ text: t("settings.fiscal.certSaved"), tone: "success" });
+    } catch {
+      message.set({ text: t("settings.fiscal.certError"), tone: "danger" });
+    } finally {
+      password.set("");
+      busy.set(false);
+    }
+  }
   const edits = signal<Partial<Form>>({});
   const errors = signal<Errors>({});
   const busy = signal(false);
@@ -254,6 +296,40 @@ export function Fiscal() {
             </View>
 
             <WebOnly text={t("settings.fiscal.submission")} />
+            <If when={editable() && data().certificate !== undefined}>
+              <SectionTitle>{t("settings.fiscal.cert")}</SectionTitle>
+              <Text class="text-sm text-muted-foreground">{t("settings.fiscal.certHint")}</Text>
+              <If when={data().certificateExternal}>
+                <Text class="text-sm text-muted-foreground">{t("settings.fiscal.external")}</Text>
+              </If>
+              <If when={data().certificate}>
+                {(cert) => (
+                  <Text class="text-sm text-foreground">
+                    {t("settings.fiscal.expires")} {cert().expires.slice(0, 10)} ·{" "}
+                    {cert().fingerprint.slice(-17)}
+                  </Text>
+                )}
+              </If>
+              <Field
+                testID="certificate-password"
+                label={t("settings.fiscal.password")}
+                value={password()}
+                masked
+                autoCapitalize="none"
+                onChange={(v) => password.set(v)}
+              />
+              <ActionButton
+                testID="certificate-upload"
+                tone="secondary"
+                busy={busy()}
+                label={
+                  data().certificate
+                    ? t("settings.fiscal.replace")
+                    : t("settings.fiscal.importCert")
+                }
+                onPress={() => void pickCertificate()}
+              />
+            </If>
 
             <If when={editable()}>
               <SaveBar

@@ -25,6 +25,14 @@ pub struct FiscalSettings {
     pub enabled_at: Option<String>,
     pub invoices_issued: u32,
     pub can_manage: bool,
+    pub certificate: Option<CertificateInfo>,
+    pub certificate_external: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CertificateInfo {
+    pub fingerprint: String,
+    pub expires: String,
 }
 
 /// What the settings form sends back.
@@ -339,6 +347,16 @@ impl HttpTransport {
         )
     }
 
+    pub fn import_fiscal_certificate(
+        &self,
+        bytes: &[u8],
+        password: &str,
+        expected: Option<&str>,
+    ) -> Result<CertificateInfo, TransportError> {
+        use base64::Engine as _;
+        self.post_json("/admin/fiscal/certificate",&serde_json::json!({"bundle":base64::engine::general_purpose::STANDARD.encode(bytes),"password":password,"expected":expected}))
+    }
+
     pub fn update_fiscal_settings(
         &self,
         draft: &FiscalSettingsDraft,
@@ -466,9 +484,11 @@ mod tests {
             "simplifiedSeries": "T", "fullSeries": "F", "rectifyingSeries": "R",
             "environment": "production", "enabledAt": "2026-12-01T10:00:00.000Z",
             "submission": "off", "invoicesIssued": 12, "canManage": true,
+            "certificateExternal": false, "certificate": {"expires":"2028-01-01T00:00:00Z","fingerprint":"AB:CD"},
         }))
         .unwrap();
         assert_eq!(settings.environment, FiscalEnvironment::Production);
+        assert_eq!(settings.certificate.as_ref().unwrap().fingerprint, "AB:CD");
         let sent = serde_json::to_value(FiscalSettingsDraft::from_settings(&settings)).unwrap();
         assert_eq!(
             sent,

@@ -1,3 +1,4 @@
+import { managedPath } from "./certificate";
 import { supplierDocument } from "./spfe-doc";
 import { registered } from "./spfe-response";
 import { xml } from "./verifactu";
@@ -21,8 +22,7 @@ export async function preConfig(db: Database) {
   const e = process.env;
   if (
     e.NILEO_SPFE !== "pre" ||
-    !e.NILEO_SPFE_CERT ||
-    !e.NILEO_SPFE_KEY ||
+    !!e.NILEO_SPFE_CERT !== !!e.NILEO_SPFE_KEY ||
     e.NILEO_B2B_URL ||
     e.NILEO_B2B_INBOX ||
     e.NILEO_VERIFACTU === "production"
@@ -31,8 +31,8 @@ export async function preConfig(db: Database) {
   const [settings] = await db.select().from(fiscalSettings).limit(1);
   if (!settings?.enabled || settings.environment !== "test" || settings.taxId !== e.NILEO_SPFE_NIF)
     blocked("SPFE test issuer mismatch");
-  const cert = await readFile(e.NILEO_SPFE_CERT, "utf8"),
-    key = await readFile(e.NILEO_SPFE_KEY, "utf8");
+  const cert = await readFile(e.NILEO_SPFE_CERT || managedPath(), "utf8"),
+    key = await readFile(e.NILEO_SPFE_KEY || managedPath(), "utf8");
   const x = new X509Certificate(cert);
   if (
     !x.checkPrivateKey(createPrivateKey(key)) ||
@@ -41,9 +41,9 @@ export async function preConfig(db: Database) {
   )
     blocked("Invalid SPFE certificate");
   return {
-    cert: e.NILEO_SPFE_CERT,
+    cert: e.NILEO_SPFE_CERT || managedPath(),
     seal: e.NILEO_SPFE_CERT_TYPE === "seal",
-    key: e.NILEO_SPFE_KEY,
+    key: e.NILEO_SPFE_KEY || managedPath(),
     nif: settings.taxId,
     name: settings.legalName,
   };

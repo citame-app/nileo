@@ -49,6 +49,7 @@ export function FiscalSettingsPanel() {
           <p className="text-sm text-muted">{t("fiscal.noDeclaration")}</p>
         )}
         <SettingsForm key={query.dataUpdatedAt} settings={query.data} />
+        <CertificateImport />
       </section>
       {query.data.invoicesIssued > 0 && <InvoiceRegister />}
     </div>
@@ -214,6 +215,107 @@ function InvoiceRegister() {
           </Button>
         </nav>
       )}
+    </section>
+  );
+}
+
+function CertificateImport() {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<"ok" | "failed" | null>(null);
+  const endpoint = "/api/admin/fiscal/certificate";
+  const info = useQuery({
+    queryKey: ["fiscal-certificate"],
+    refetchInterval: 30000,
+    retry: false,
+    queryFn: async () => {
+      const response = await fetch(endpoint, { cache: "no-store" });
+      if (!response.ok) throw Error();
+      return (await response.json()) as {
+        current: { expires: string; fingerprint: string } | null;
+        external: boolean;
+      };
+    },
+  });
+  if (!info.data) return null;
+  const { current, external } = info.data;
+  return (
+    <section className="space-y-3" aria-labelledby="cert-heading">
+      <h3 id="cert-heading" className="text-heading">
+        {t("fiscal.cert")}
+      </h3>
+      <p className="text-sm text-muted">{t("fiscal.certHint")}</p>
+      {external && <p className="text-sm">{t("fiscal.certExternal")}</p>}
+      {current && (
+        <p className="text-sm">
+          {t("fiscal.expires")} {new Date(current.expires).toLocaleDateString()} ·{" "}
+          <code>{current.fingerprint.slice(-17)}</code>
+        </p>
+      )}
+      <form
+        className="space-y-3"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          const file = (form.elements.namedItem("certificate") as HTMLInputElement).files?.[0];
+          const password = form.elements.namedItem("password") as HTMLInputElement;
+          setResult(null);
+          setBusy(true);
+          try {
+            if (
+              !(file instanceof File) ||
+              !file.size ||
+              file.size > 256 * 1024 ||
+              !/[.](p12|pfx)$/i.test(file.name)
+            )
+              throw Error();
+            if (current && !window.confirm(t("fiscal.certConfirm"))) return;
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            const bundle = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+            const response = await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                bundle,
+                password: password.value,
+                expected: current?.fingerprint ?? null,
+              }),
+            });
+            if (!response.ok) throw Error();
+            form.reset();
+            setResult("ok");
+            await info.refetch();
+          } catch {
+            setResult("failed");
+          } finally {
+            password.value = "";
+            setBusy(false);
+          }
+        }}
+      >
+        <input
+          className="block w-full text-sm"
+          required
+          type="file"
+          name="certificate"
+          aria-label={t("fiscal.cert")}
+          accept=".p12,.pfx"
+        />
+        <TextField
+          name="password"
+          type="password"
+          autoComplete="new-password"
+          label={t("fiscal.certPassword")}
+        />
+        <Button type="submit" disabled={busy}>
+          {t(current ? "fiscal.certReplace" : "fiscal.certImport")}
+        </Button>
+        {result && (
+          <p role="status" className="text-sm">
+            {t(result === "ok" ? "fiscal.certOk" : "fiscal.certError")}
+          </p>
+        )}
+      </form>
     </section>
   );
 }

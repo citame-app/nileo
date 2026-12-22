@@ -1,0 +1,13 @@
+services:
+  api:
+    environment:
+      NILEO_LOCAL_SIGNING: ${NILEO_LOCAL_SIGNING:-false}
+      NILEO_VERIFACTU: ${NILEO_VERIFACTU:-off}
+      NILEO_FISCAL_ISSUER: ${NILEO_FISCAL_ISSUER:?issuer NIF}
+      NILEO_VENDOR_NIF: ${NILEO_VENDOR_NIF:?producer NIF}
+      NILEO_VENDOR_NAME: ${NILEO_VENDOR_NAME:?producer legal name}
+      NILEO_INSTALLATION: ${NILEO_INSTALLATION:?installation identifier}
+      NILEO_FISCAL_VERSION: ${NILEO_FISCAL_VERSION:?declared software version}
+      NILEO_SPFE: ${NILEO_SPFE:-off}
+      NILEO_SPFE_CERT_TYPE: ${NILEO_SPFE_CERT_TYPE:-certificate}
+      NILEO_SPFE_NIF: ${NILEO_SPFE_NIF:-}

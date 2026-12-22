@@ -193,3 +193,13 @@ Ejecutar `scripts/validate-spfe.sh` para comprobar los ejemplos públicos de alt
 En el servidor con Bun y OpenSSL, ejecutar `scripts/import-fiscal-certificate.sh /ruta/certificado.p12`. OpenSSL solicita la contraseña por terminal. El script comprueba la vigencia y la correspondencia de la clave con el primer certificado del archivo. No comprueba revocación ni representación ante Hacienda.
 
 Cada importación genera un directorio privado nuevo en `$XDG_CONFIG_HOME/nileo/certificates` o `~/.config/nileo/certificates`. La clave PEM se guarda sin contraseña, con permisos 0600. Proteger las copias de seguridad y permitir lectura solo al usuario del servicio. El script imprime las rutas para configurar SPFE. Para VERI*FACTU se pueden usar las mismas rutas en `NILEO_AEAT_CERT` y `NILEO_AEAT_KEY`. Recrear el servicio tras cambiar las rutas. La importación no activa envíos ni sustituye el certificado anterior.
+
+### Importación desde la interfaz web
+
+Como propietario, abre Ajustes → Facturas → Certificado digital. Usa HTTPS. Selecciona un .p12 o .pfx de hasta 256 KiB con un certificado RSA de al menos 2048 bits y su clave. Introduce la contraseña y pulsa Importar certificado. Si ya hay uno, confirma la sustitución. Comprueba la fecha de caducidad y los últimos caracteres de la huella.
+
+El servidor usa OpenSSL y guarda el certificado y la clave privada sin contraseña en `active.pem` con permisos 0600. Protege el volumen `fiscal-certificates` y sus copias. Fuera de Docker se usa `NILEO_CERTIFICATE_DIR` o `~/.config/nileo/certificates`. La contraseña solo se utiliza durante la importación. Se comprueba vigencia y correspondencia de clave, sin comprobar revocación ni representación.
+
+Para usar el certificado importado en Docker, añade `-f compose.fiscal-managed.yaml` tras `-f compose.prod.yaml` con los datos fiscales del centro y del productor. Los modos de firma y envío siguen desactivados por defecto. SPFE requiere una instalación aislada con `NILEO_SPFE=pre` y `NILEO_SPFE_NIF`. Las rutas PEM configuradas explícitamente en las otras superposiciones tienen prioridad. No reutilices el volumen de pruebas en producción.
+
+En las aplicaciones móvil y de escritorio, abre Ajustes → Facturas con la cuenta propietaria. Introduce la contraseña y elige el archivo en el selector del dispositivo. La importación requiere conexión con el servidor del centro. Todas las interfaces usan el mismo certificado y solo reciben la huella y caducidad. La web vuelve a consultar esos datos cada 30 segundos mientras la pantalla está activa. En las aplicaciones vuelve a abrir Facturas para ver cambios de otro dispositivo. Si otra persona ha cambiado el certificado desde que se abrió la pantalla, vuelve a cargar los datos antes de sustituirlo.

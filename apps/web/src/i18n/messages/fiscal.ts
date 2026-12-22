@@ -1,4 +1,15 @@
 export const fiscalEn = {
+  "fiscal.cert": "Digital certificate (optional)",
+  "fiscal.certHint":
+    "Upload a .p12 or .pfx file up to 256 KB. This does not enable tax submissions.",
+  "fiscal.certExternal": "Server-configured certificates take precedence.",
+  "fiscal.expires": "Expires",
+  "fiscal.certConfirm": "Replace the existing certificate?",
+  "fiscal.certPassword": "Certificate password",
+  "fiscal.certReplace": "Replace certificate",
+  "fiscal.certImport": "Import certificate",
+  "fiscal.certOk": "Certificate imported.",
+  "fiscal.certError": "Import failed. Check the file, password and validity.",
   "fiscal.title": "Invoices",
   "fiscal.lead":
     "Every settled receipt gets a numbered invoice with the tax authority's verification QR. Refunds issue a corrective invoice.",
@@ -79,6 +90,17 @@ export const fiscalEn = {
 } as const;
 
 export const fiscalEsES: Record<keyof typeof fiscalEn, string> = {
+  "fiscal.cert": "Certificado digital (opcional)",
+  "fiscal.certHint":
+    "Selecciona un archivo .p12 o .pfx de hasta 256 KB. Importarlo no activa los envíos a Hacienda.",
+  "fiscal.certExternal": "Los certificados configurados en el servidor tienen prioridad.",
+  "fiscal.expires": "Caduca el",
+  "fiscal.certConfirm": "¿Sustituir el certificado actual?",
+  "fiscal.certPassword": "Contraseña del certificado",
+  "fiscal.certReplace": "Sustituir certificado",
+  "fiscal.certImport": "Importar certificado",
+  "fiscal.certOk": "Certificado importado.",
+  "fiscal.certError": "No se pudo importar. Comprueba el archivo, la contraseña y la vigencia.",
   "fiscal.title": "Facturas",
   "fiscal.lead":
     "Cada cobro cerrado recibe una factura numerada con el QR de verificación de la AEAT. Las devoluciones emiten una factura rectificativa.",

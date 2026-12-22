@@ -51,6 +51,7 @@ describe("route mapping", () => {
       "/appointments/desktop-visits/preview",
       "/appointments/desktop-visits",
       "/admin/fiscal/settings",
+      "/admin/fiscal/certificate",
       "/admin/fiscal/invoices?page=2",
       "/admin/fiscal/checkouts/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa",
       "/admin/fiscal/checkouts/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/full",

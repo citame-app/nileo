@@ -1,3 +1,5 @@
+import { certificateInfo, importCertificate } from "./certificate";
+import { requireRole } from "../../auth/policy";
 import { supplierPre, supplierSchema } from "./spfe";
 import { filterSchema, listPre } from "./spfe";
 import { submitPre, downloadPre, downloadSchema } from "./spfe";
@@ -48,6 +50,40 @@ export function fiscalAdminRoutes(app: AppDeps) {
   const deps = fiscalDeps(app);
   return new Hono<AppEnv>()
     .use("*", noStore)
+    .get("/certificate", async (c) => {
+      requireRole(c.get("principal"), "owner");
+      return c.json({
+        current: await certificateInfo(),
+        external: !!(process.env.NILEO_AEAT_CERT || process.env.NILEO_SPFE_CERT),
+      });
+    })
+    .post("/certificate", async (c) => {
+      requireRole(c.get("principal"), "owner");
+      if (!c.req.header("content-type")?.startsWith("application/json")) return c.body(null, 415);
+      const data = parseOrThrow(
+        z.object({
+          bundle: z.string().max(350000).base64(),
+          password: z
+            .string()
+            .max(1024)
+            .regex(/^[^\r\n\0]*$/),
+          expected: z.string().max(100).nullable(),
+        }),
+        await readJson(c),
+      );
+      return c.json(
+        await deps.db.transaction(async (tx) => {
+          await tx.execute(
+            sql`select pg_advisory_xact_lock(hashtextextended('certificate-import',0))`,
+          );
+          return importCertificate(
+            Buffer.from(data.bundle, "base64"),
+            data.password,
+            data.expected,
+          );
+        }),
+      );
+    })
     .use("/b2b/*", async (c, next) => {
       requirePermission(c.get("principal"), "manageSettings");
       requirePermission(c.get("principal"), "financialReports");

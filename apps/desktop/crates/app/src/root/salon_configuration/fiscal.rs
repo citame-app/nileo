@@ -21,6 +21,7 @@ struct Form {
     base: FiscalSettingsDraft,
     enabled: bool,
     environment: FiscalEnvironment,
+    password: Entity<TextField>,
     legal_name: Entity<TextField>,
     tax_id: Entity<TextField>,
     address: Entity<TextField>,
@@ -42,6 +43,7 @@ impl Form {
             input
         };
         Self {
+            password: cx.new(|cx| TextField::new("", true, cx)),
             enabled: base.enabled,
             environment: base.environment,
             legal_name: field(&base.legal_name, cx),
@@ -130,6 +132,105 @@ impl Root {
         if reconnected && desk.fiscal.open && !desk.fiscal.busy {
             self.request_fiscal(Request::Load, cx);
         }
+    }
+
+    fn pick_certificate(&mut self, cx: &mut Context<Self>) {
+        if self.status.connectivity != Connectivity::Online {
+            return;
+        }
+        let Some(transport) = self.svc.transport() else {
+            return;
+        };
+        let session = self.svc.session.clone();
+        let Overlay::SalonConfiguration(desk) = &mut self.overlay else {
+            return;
+        };
+        let instance = desk.instance.clone();
+        let panel = &mut desk.fiscal;
+        if panel.busy {
+            return;
+        }
+        let (Some(form), Some(settings)) = (&panel.form, &panel.settings) else {
+            return;
+        };
+        let expected = settings.certificate.as_ref().map(|c| c.fingerprint.clone());
+        let password = form.password.read(cx).text().to_owned();
+        form.password.update(cx, |field, cx| field.set_text("", cx));
+        panel.busy = true;
+        panel.notice = None;
+        let picker = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(
+                self.t(if expected.is_some() {
+                    Key::FiscalReplace
+                } else {
+                    Key::FiscalImportCert
+                })
+                .into(),
+            ),
+        });
+        cx.notify();
+        cx.spawn(async move |root, cx| {
+            let selected = picker.await;
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    use std::io::Read;
+                    let Some(path) = selected
+                        .map_err(|_| ())?
+                        .map_err(|_| ())?
+                        .and_then(|v| v.into_iter().next())
+                    else {
+                        return Ok(None);
+                    };
+                    if !path.extension().is_some_and(|ext| {
+                        ext.eq_ignore_ascii_case("p12") || ext.eq_ignore_ascii_case("pfx")
+                    }) {
+                        return Err(());
+                    }
+                    let file = std::fs::File::open(path).map_err(|_| ())?;
+                    if !file.metadata().map_err(|_| ())?.is_file() {
+                        return Err(());
+                    }
+                    let mut bytes = Vec::new();
+                    file.take(262145).read_to_end(&mut bytes).map_err(|_| ())?;
+                    if bytes.is_empty() || bytes.len() > 262144 {
+                        return Err(());
+                    }
+                    transport
+                        .import_fiscal_certificate(&bytes, &password, expected.as_deref())
+                        .map(Some)
+                        .map_err(|_| ())
+                })
+                .await;
+            let _ = root.update(cx, |root, cx| {
+                if !Arc::ptr_eq(&root.svc.session, &session) {
+                    return;
+                }
+                let Overlay::SalonConfiguration(desk) = &mut root.overlay else {
+                    return;
+                };
+                if !Arc::ptr_eq(&desk.instance, &instance) {
+                    return;
+                }
+                let panel = &mut desk.fiscal;
+                panel.busy = false;
+                panel.notice = match result {
+                    Ok(Some(cert)) => {
+                        if let Some(settings) = &mut panel.settings {
+                            settings.certificate = Some(cert);
+                        }
+                        Some(Key::FiscalCertSaved)
+                    }
+                    Ok(None) => None,
+                    Err(()) => Some(Key::FiscalCertError),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn save_fiscal(&mut self, cx: &mut Context<Self>) {
@@ -358,6 +459,48 @@ impl Root {
                         )
                     }),
                 ),
+            )
+            .when_some(
+                panel
+                    .settings
+                    .as_ref()
+                    .filter(|s| s.certificate_external.is_some()),
+                |body, s| {
+                    body.child(div().text_sm().child(self.t(Key::FiscalCertHint)))
+                        .when(s.certificate_external == Some(true), |body| {
+                            body.child(div().text_sm().child(self.t(Key::FiscalExternal)))
+                        })
+                        .when_some(s.certificate.as_ref(), |body, cert| {
+                            body.child(self.render_fiscal_value(
+                                "certificate-expiry",
+                                Key::FiscalExpires,
+                                &format!(
+                                        "{} · {}",
+                                        cert.expires.get(..10).unwrap_or_default(),
+                                        cert.fingerprint
+                                            .get(cert.fingerprint.len().saturating_sub(17)..)
+                                            .unwrap_or_default()
+                                    ),
+                            ))
+                        })
+                        .when(online && !panel.busy, |body| {
+                            body.child(self.render_fiscal_field(
+                                "certificate-password",
+                                Key::FiscalPassword,
+                                &form.password,
+                            ))
+                            .child(self.button(
+                                "certificate-import",
+                                self.t(if s.certificate.is_some() {
+                                    Key::FiscalReplace
+                                } else {
+                                    Key::FiscalImportCert
+                                }),
+                                Kind::Ghost,
+                                cx.listener(|root, _, _, cx| root.pick_certificate(cx)),
+                            ))
+                        })
+                },
             )
             .when(online && !panel.busy && panel.dirty(cx), |body| {
                 body.child(

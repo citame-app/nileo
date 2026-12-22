@@ -72,6 +72,8 @@ export const fiscalSettingsSchema = z.object({
   submission: z.enum(["off", "test", "production"]),
   invoicesIssued: z.number().int().nonnegative(),
   canManage: z.boolean(),
+  certificate: z.object({ expires: z.string(), fingerprint: z.string() }).nullable().optional(),
+  certificateExternal: z.boolean().optional(),
 });
 export type FiscalSettings = z.infer<typeof fiscalSettingsSchema>;
 

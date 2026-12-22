@@ -843,3 +843,68 @@ test("SPFE PRE validates a Nileo replacement before one submission and isolates 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("owner imports PKCS12 and a bad password preserves the active certificate", async () => {
+  const { mkdtemp, rm, stat } = await import("node:fs/promises");
+  const dir = await mkdtemp((await import("node:os")).tmpdir() + "/nileo-cert-");
+  const saved = process.env.NILEO_CERTIFICATE_DIR;
+  process.env.NILEO_CERTIFICATE_DIR = dir;
+  try {
+    const endpoint = "/admin/fiscal/certificate";
+    const staff = await actor(t, "staff", "staff-cert@example.com");
+    expect((await call(endpoint, {}, "POST", staff)).status).toBe(403);
+    expect(
+      Bun.spawnSync([
+        "openssl",
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-subj",
+        "/CN=test",
+        "-addext",
+        "basicConstraints=CA:FALSE",
+        "-keyout",
+        dir + "/key",
+        "-out",
+        dir + "/crt",
+      ]).exitCode,
+    ).toBe(0);
+    const pfx = Bun.spawnSync([
+      "openssl",
+      "pkcs12",
+      "-export",
+      "-inkey",
+      dir + "/key",
+      "-in",
+      dir + "/crt",
+      "-passout",
+      "pass:sample",
+    ]);
+    expect(pfx.exitCode).toBe(0);
+    const bundle = pfx.stdout.toString("base64");
+    const res = await call(endpoint, { bundle, password: "sample", expected: null });
+    expect(res.status).toBe(200);
+    const current = (await res.json()) as { fingerprint: string };
+    expect(current.fingerprint).toHaveLength(95);
+    expect(await (await call("/admin/fiscal/settings")).json()).toMatchObject({
+      certificate: current,
+      certificateExternal: false,
+    });
+    expect((await call(endpoint, { bundle, password: "sample", expected: null })).ok).toBe(false);
+    expect((await stat(dir + "/active.pem")).mode & 0o777).toBe(0o600);
+    expect(
+      (await call(endpoint, { bundle, password: "incorrect", expected: current.fingerprint })).ok,
+    ).toBe(false);
+    expect(await (await call(endpoint)).json()).toMatchObject({ current });
+    const { signFiscalXml } = await import("./signature");
+    expect(
+      await signFiscalXml("<Test/>", { cert: dir + "/active.pem", key: dir + "/active.pem" }),
+    ).toContain("SignedProperties");
+  } finally {
+    if (saved === undefined) delete process.env.NILEO_CERTIFICATE_DIR;
+    else process.env.NILEO_CERTIFICATE_DIR = saved;
+    await rm(dir, { recursive: true, force: true });
+  }
+});

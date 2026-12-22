@@ -1,3 +1,4 @@
+import { certificateInfo } from "./certificate";
 import { fiscalDeclaration } from "./declaration";
 import { journal } from "./journal";
 import { ublDocument } from "./ubl";
@@ -112,6 +113,12 @@ export async function getFiscalSettings(deps: FiscalDeps, p: Principal): Promise
     localSigning: !!localConfig(),
     invoicesIssued: Number(count?.n ?? 0),
     canManage: perms.manageSettings,
+    ...(p.role === "owner"
+      ? {
+          certificate: await certificateInfo(),
+          certificateExternal: !!(process.env.NILEO_AEAT_CERT || process.env.NILEO_SPFE_CERT),
+        }
+      : {}),
   };
 }
 
