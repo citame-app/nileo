@@ -22,6 +22,7 @@ ndk-context = "0.1.1"
 # `android/libs/` (not committed). The service takes over from Firebase's own (priority -500).
 [package.metadata.nsh.android]
 application = [
+  '<activity android:name="app.citame.fcm.CertificateActivity" android:exported="false" android:excludeFromRecents="true"/>',
   '<service android:name="app.citame.fcm.CitameMessagingService" android:exported="false"><intent-filter android:priority="1"><action android:name="com.google.firebase.MESSAGING_EVENT"/></intent-filter></service>',
   '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="citame_notices"/>',
 ]

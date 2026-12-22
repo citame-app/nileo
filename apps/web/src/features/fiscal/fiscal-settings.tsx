@@ -1,7 +1,8 @@
 import { fiscalInvoicesKey, fiscalSettingsKey } from "@sob/api-client";
 import { type FiscalSettings, isSpanishTaxId, type UpdateFiscalSettings } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { generateBookingQr } from "../acquisition/qr";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
@@ -224,6 +225,25 @@ function CertificateImport() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<"ok" | "failed" | null>(null);
   const endpoint = "/api/admin/fiscal/certificate";
+  const [qr, setQr] = useState<string>();
+  const [ticket, setTicket] = useState<string>();
+  const [expired, setExpired] = useState(false);
+  const [desktop, setDesktop] = useState(false);
+  useEffect(() => {
+    setDesktop(
+      !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) &&
+        !(navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) &&
+        /Linux|Mac|Windows/i.test(navigator.userAgent),
+    );
+  }, []);
+  useEffect(() => {
+    if (!qr) return;
+    const timeout = window.setTimeout(() => {
+      setQr(undefined);
+      setExpired(true);
+    }, 300000);
+    return () => window.clearTimeout(timeout);
+  }, [qr]);
   const info = useQuery({
     queryKey: ["fiscal-certificate"],
     refetchInterval: 30000,
@@ -237,6 +257,41 @@ function CertificateImport() {
       };
     },
   });
+  const transfer = useCallback(async () => {
+    setBusy(true);
+    setExpired(false);
+    setResult(null);
+    try {
+      const response = await fetch(endpoint + "/transfer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticket }),
+      });
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      if (ticket) {
+        if (data.fingerprint !== (info.data?.current?.fingerprint ?? null)) throw Error();
+        setTicket(undefined);
+      } else {
+        const url = new URL("/certificate-transfer.html", window.location.origin);
+        url.hash = "certificate=" + data.ticket;
+        setQr(await generateBookingQr(url.href));
+      }
+    } catch {
+      setExpired(true);
+    } finally {
+      setBusy(false);
+    }
+  }, [ticket, info.data]);
+  useEffect(() => {
+    if (!info.data || info.data.external) return;
+    const action = window.sessionStorage.getItem("nileo.fiscal.transfer");
+    if (!action) return;
+    window.sessionStorage.removeItem("nileo.fiscal.transfer");
+    if (action === "transfer") void transfer();
+    else if (/^certificate=[A-Za-z0-9_-]{43}$/.test(action)) setTicket(action.slice(12));
+    document.getElementById("cert-heading")?.scrollIntoView?.();
+  }, [info.data, transfer]);
   if (!info.data) return null;
   const { current, external } = info.data;
   return (
@@ -252,70 +307,106 @@ function CertificateImport() {
           <code>{current.fingerprint.slice(-17)}</code>
         </p>
       )}
-      <form
-        className="space-y-3"
-        onSubmit={async (event) => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          const file = (form.elements.namedItem("certificate") as HTMLInputElement).files?.[0];
-          const password = form.elements.namedItem("password") as HTMLInputElement;
-          setResult(null);
-          setBusy(true);
-          try {
-            if (
-              !(file instanceof File) ||
-              !file.size ||
-              file.size > 256 * 1024 ||
-              !/[.](p12|pfx)$/i.test(file.name)
-            )
-              throw Error();
-            if (current && !window.confirm(t("fiscal.certConfirm"))) return;
-            const bytes = new Uint8Array(await file.arrayBuffer());
-            const bundle = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
-            const response = await fetch(endpoint, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                bundle,
-                password: password.value,
-                expected: current?.fingerprint ?? null,
-              }),
-            });
-            if (!response.ok) throw Error();
-            form.reset();
-            setResult("ok");
-            await info.refetch();
-          } catch {
-            setResult("failed");
-          } finally {
-            password.value = "";
-            setBusy(false);
-          }
-        }}
-      >
-        <input
-          className="block w-full text-sm"
-          required
-          type="file"
-          name="certificate"
-          aria-label={t("fiscal.cert")}
-          accept=".p12,.pfx"
-        />
-        <TextField
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          label={t("fiscal.certPassword")}
-        />
-        <Button type="submit" disabled={busy}>
-          {t(current ? "fiscal.certReplace" : "fiscal.certImport")}
-        </Button>
-        {result && (
-          <p role="status" className="text-sm">
-            {t(result === "ok" ? "fiscal.certOk" : "fiscal.certError")}
-          </p>
-        )}
-      </form>
+      {!external && (
+        <div className="space-y-2">
+          {ticket ? (
+            <>
+              <p>{t("fiscal.transferAccept")}</p>
+              <Button type="button" disabled={busy || expired} onClick={transfer}>
+                {t("fiscal.continue")}
+              </Button>
+            </>
+          ) : (
+            <div className="flex flex-wrap gap-3">
+              {desktop && (
+                <a className="text-sm underline" href="nileo://certificate">
+                  {t("fiscal.desktop")}
+                </a>
+              )}
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => (qr ? setQr(undefined) : void transfer())}
+              >
+                {t(qr ? "fiscal.hideQr" : "fiscal.showQr")}
+              </Button>
+            </div>
+          )}
+          {qr && (
+            <>
+              <img src={qr} width={240} height={240} alt={t("fiscal.showQr")} />
+              <p className="text-sm">{t("fiscal.qrHint")}</p>
+            </>
+          )}
+          {expired && <p role="alert">{t("fiscal.expiredQr")}</p>}
+        </div>
+      )}
+      {!external && !ticket && !qr && (
+        <form
+          className="space-y-3"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const file = (form.elements.namedItem("certificate") as HTMLInputElement).files?.[0];
+            const password = form.elements.namedItem("password") as HTMLInputElement;
+            setResult(null);
+            setBusy(true);
+            try {
+              if (
+                !(file instanceof File) ||
+                !file.size ||
+                file.size > 256 * 1024 ||
+                !/[.](p12|pfx)$/i.test(file.name)
+              )
+                throw Error();
+              if (current && !window.confirm(t("fiscal.certConfirm"))) return;
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              const bundle = btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+              const response = await fetch(endpoint, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  bundle,
+                  password: password.value,
+                  expected: current?.fingerprint ?? null,
+                }),
+              });
+              if (!response.ok) throw Error();
+              form.reset();
+              setResult("ok");
+              await info.refetch();
+            } catch {
+              setResult("failed");
+            } finally {
+              password.value = "";
+              setBusy(false);
+            }
+          }}
+        >
+          <input
+            className="block w-full text-sm"
+            required
+            type="file"
+            name="certificate"
+            aria-label={t("fiscal.cert")}
+            accept=".p12,.pfx"
+          />
+          <TextField
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            label={t("fiscal.certPassword")}
+          />
+          <Button type="submit" disabled={busy}>
+            {t(current ? "fiscal.certReplace" : "fiscal.certImport")}
+          </Button>
+          {result && (
+            <p role="status" className="text-sm">
+              {t(result === "ok" ? "fiscal.certOk" : "fiscal.certError")}
+            </p>
+          )}
+        </form>
+      )}
     </section>
   );
 }

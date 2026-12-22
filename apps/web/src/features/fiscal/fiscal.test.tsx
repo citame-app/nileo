@@ -69,6 +69,8 @@ beforeEach(() => {
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     requests.push({ method, path: url.pathname, body });
+    if (url.pathname === "/api/admin/fiscal/certificate/transfer")
+      return Response.json({ fingerprint: null });
     if (url.pathname === "/api/admin/fiscal/certificate")
       return Response.json({ current: null, external: false });
     if (
@@ -240,4 +242,18 @@ test("imports an optional certificate and clears its password", async () => {
   expect(
     requests.find((r) => r.path.endsWith("/certificate") && r.method === "POST")?.body,
   ).toEqual({ bundle: "YWJj", password: "sample", expected: null });
+});
+
+test("a QR handoff requires confirmation before claiming the ticket, without sending a key", async () => {
+  const ticket = "X".repeat(43);
+  window.sessionStorage.setItem("nileo.fiscal.transfer", "certificate=" + ticket);
+  renderApp(<FiscalSettingsPanel />, { locale: "es-ES" });
+  const button = await screen.findByText("Continuar importación");
+  expect(requests.some((r) => r.path.endsWith("/transfer"))).toBe(false);
+  expect(window.sessionStorage.getItem("nileo.fiscal.transfer")).toBeNull();
+  fireEvent.click(button);
+  await screen.findByLabelText("Contraseña del certificado");
+  expect(requests.filter((r) => r.path.endsWith("/transfer")).map((r) => r.body)).toEqual([
+    { ticket },
+  ]);
 });

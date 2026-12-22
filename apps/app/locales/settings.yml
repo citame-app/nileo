@@ -1086,3 +1086,12 @@ settings.fiscal.certSaved:
 settings.fiscal.certError:
   en: "Check the file, password and connection."
   es: "Comprueba el archivo, la contraseña y la conexión."
+settings.fiscal.transfer:
+  en: "Create a QR in the browser"
+  es: "Crear QR en el navegador"
+settings.fiscal.local:
+  en: "Test a local signature"
+  es: "Probar firma local"
+settings.fiscal.localHint:
+  en: "Sign a random challenge on this device. This neither imports the key nor enables automated invoicing."
+  es: "Se firmará una prueba aleatoria en este dispositivo. La clave seguirá en Android y la facturación automática no se activará."

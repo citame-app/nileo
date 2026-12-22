@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { certificateInfo, importCertificate } from "./certificate";
 import { requireRole } from "../../auth/policy";
 import { supplierPre, supplierSchema } from "./spfe";
@@ -48,8 +49,45 @@ const noStore = async (
 /** Mounted at `/admin/fiscal`. */
 export function fiscalAdminRoutes(app: AppDeps) {
   const deps = fiscalDeps(app);
+  const transferKey = (userId: string, ticket: string) =>
+    app.config.valkeyKeyPrefix +
+    "fiscal-transfer:" +
+    createHash("sha256")
+      .update(JSON.stringify([app.config.auth.baseURL, userId, ticket]))
+      .digest("hex");
   return new Hono<AppEnv>()
     .use("*", noStore)
+    .post("/certificate/transfer", async (c) => {
+      const owner = c.get("principal");
+      requireRole(owner, "owner");
+      if (!c.req.header("content-type")?.startsWith("application/json")) return c.body(null, 415);
+      if (process.env.NILEO_AEAT_CERT || process.env.NILEO_SPFE_CERT) return c.body(null, 409);
+      const { ticket } = parseOrThrow(
+        z
+          .object({
+            ticket: z
+              .string()
+              .regex(/^[A-Za-z0-9_-]{43}$/)
+              .optional(),
+          })
+          .strict(),
+        await readJson(c),
+      );
+      const fingerprint = (await certificateInfo())?.fingerprint ?? null;
+      if (ticket) {
+        const value = await app.valkey.send("GETDEL", [transferKey(owner.userId, ticket)]);
+        if (value !== JSON.stringify(fingerprint)) return c.body(null, 410);
+        return c.json({ fingerprint });
+      }
+      const token = randomBytes(32).toString("base64url");
+      await app.valkey.send("SET", [
+        transferKey(owner.userId, token),
+        JSON.stringify(fingerprint),
+        "EX",
+        "300",
+      ]);
+      return c.json({ ticket: token, seconds: 300 });
+    })
     .get("/certificate", async (c) => {
       requireRole(c.get("principal"), "owner");
       return c.json({

@@ -856,7 +856,18 @@ test("owner imports PKCS12 and a bad password preserves the active certificate",
   process.env.NILEO_CERTIFICATE_DIR = dir;
   try {
     const endpoint = "/admin/fiscal/certificate";
+    const transfer = endpoint + "/transfer";
+    const otherOwner = await actor(t, "owner", "other-fiscal@example.com");
+    const start = await call(transfer, {});
+    expect(start.status).toBe(200);
+    const { ticket, seconds } = (await start.json()) as { ticket: string; seconds: number };
+    expect(seconds).toBe(300);
+    expect((await call(transfer, { ticket }, "POST", otherOwner)).status).toBe(410);
+    const attempts = await Promise.all([call(transfer, { ticket }), call(transfer, { ticket })]);
+    expect(attempts.map((r) => r.status).sort()).toEqual([200, 410]);
+    const stale = (await (await call(transfer, {})).json()) as { ticket: string };
     const staff = await actor(t, "staff", "staff-cert@example.com");
+    expect((await call(transfer, {}, "POST", staff)).status).toBe(403);
     expect((await call(endpoint, {}, "POST", staff)).status).toBe(403);
     expect(
       Bun.spawnSync([
@@ -894,6 +905,7 @@ test("owner imports PKCS12 and a bad password preserves the active certificate",
     const bundle = pfx.stdout.toString("base64");
     const res = await call(endpoint, { bundle, password: "sample", expected: null });
     expect(res.status).toBe(200);
+    expect((await call(transfer, { ticket: stale.ticket })).status).toBe(410);
     const current = (await res.json()) as { fingerprint: string };
     const mac = exportArchive([
       "-legacy",

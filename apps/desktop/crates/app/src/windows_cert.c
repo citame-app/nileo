@@ -84,3 +84,27 @@ done:
     if (choices) CertCloseStore(choices, 0);
     return result;
 }
+
+// Bind only a new per-user scheme. No browser input is passed to the executable.
+void nileo_register_certificate_link(void) {
+    WCHAR path[32768], command[32800];
+    DWORD length = GetModuleFileNameW(NULL, path, 32768);
+    if (!length || length >= 32768) return;
+    if (swprintf(command, 32800, L"\"%ls\" nileo://certificate", path) < 0) return;
+    HKEY existing, key;
+    if (RegOpenKeyExW(HKEY_CLASSES_ROOT, L"nileo", 0, KEY_READ, &existing) == ERROR_SUCCESS) {
+        RegCloseKey(existing);
+        return;
+    }
+    DWORD disposition;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\nileo", 0, NULL,
+        REG_OPTION_NON_VOLATILE, KEY_WRITE, NULL, &key, &disposition) != ERROR_SUCCESS) return;
+    if (disposition == REG_CREATED_NEW_KEY) {
+        const WCHAR label[] = L"URL:Nileo";
+        RegSetValueExW(key, NULL, 0, REG_SZ, (const BYTE*)label, sizeof label);
+        RegSetValueExW(key, L"URL Protocol", 0, REG_SZ, (const BYTE*)L"", sizeof(WCHAR));
+        RegSetKeyValueW(key, L"shell\\open\\command", NULL, REG_SZ, command,
+            (DWORD)((wcslen(command) + 1) * sizeof(WCHAR)));
+    }
+    RegCloseKey(key);
+}

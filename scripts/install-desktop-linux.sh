@@ -44,7 +44,8 @@ GenericName=Salon appointments
 GenericName[es]=Agenda del centro
 Keywords=appointments;calendar;booking;salon;
 Keywords[es]=citas;agenda;reservas;centro;estética;caja;
-Exec=/usr/bin/env -- "$exec_path"
+Exec=/usr/bin/env -- "$exec_path" %u
+MimeType=x-scheme-handler/nileo;
 Icon=$app_id
 Terminal=false
 StartupWMClass=$app_id
@@ -55,4 +56,5 @@ chmod 644 "$launcher"
 mv -fT -- "$binary" "$bin_dir/sob-desktop"
 mv -fT -- "$icon" "$icon_dir/$app_id.svg"
 mv -fT -- "$launcher" "$app_dir/$app_id.desktop"
+if command -v update-desktop-database >/dev/null; then update-desktop-database "$app_dir" || true; fi
 printf 'Nileo is installed. Launch it from the applications menu or run %s\n' "$bin_dir/sob-desktop"

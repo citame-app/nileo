@@ -184,3 +184,13 @@ extern "system" fn Java_app_citame_fcm_CitameMessagingService_nativeMessage(
         push::provide_notification(RemoteNotification::new(id, "", crate::payload(&data)));
     jint::from(presentation.banner || presentation.list)
 }
+
+pub(crate) fn verify_certificate() -> Result<(), String> {
+    nsh::with_env(|env| {
+        let activity = app_class(env, "app.citame.fcm.CertificateActivity")?;
+        env.call_static_method(
+            activity, "open", "(Landroid/content/Context;)V", &[JValue::Object(&context())],
+        )?;
+        Ok(())
+    }).map_err(|_| "Certificate picker unavailable".to_string())
+}

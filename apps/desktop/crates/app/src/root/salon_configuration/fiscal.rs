@@ -134,7 +134,7 @@ fn field_notice(field: FiscalField) -> Key {
 }
 
 impl Root {
-    pub(super) fn open_fiscal(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::root) fn open_fiscal(&mut self, cx: &mut Context<Self>) {
         let Overlay::SalonConfiguration(desk) = &mut self.overlay else {
             return;
         };
@@ -569,6 +569,19 @@ impl Root {
                                         cx.listener(|root, _, _, cx| {
                                             root.pick_certificate(true, cx)
                                         }),
+                                    ))
+                                });
+                                let origin = self.svc.config.network_origin();
+                                let body = body.when(origin.starts_with("https://"), |body| {
+                                    body.child(self.button(
+                                        "certificate-transfer",
+                                        self.t(Key::FiscalTransfer),
+                                        Kind::Ghost,
+                                        move |_, _, cx| {
+                                            cx.open_url(&format!(
+                                                "{origin}/certificate-transfer.html#transfer"
+                                            ))
+                                        },
                                     ))
                                 });
                                 return body.child(self.button(

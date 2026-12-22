@@ -969,6 +969,16 @@ impl Root {
         if !matches!(self.screen, Screen::Main) {
             return;
         }
+        let marker = self.svc.config.data_dir.join(".open-certificate");
+        if crate::SHOW_CERTIFICATE.swap(false, std::sync::atomic::Ordering::Relaxed)
+            || (marker.is_dir() && std::fs::remove_dir(marker).is_ok())
+        {
+            cx.activate(true);
+            if matches!(self.overlay, Overlay::None) {
+                self.open_salon_configuration(cx);
+                self.open_fiscal(cx);
+            }
+        }
         let before = self.notices.len();
         let now = Instant::now();
         let wall_now = Utc::now();

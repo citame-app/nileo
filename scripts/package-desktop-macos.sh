@@ -44,6 +44,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleURLTypes</key>
+    <array><dict><key>CFBundleURLSchemes</key><array><string>nileo</string></array></dict></array>
     <key>CFBundleIdentifier</key><string>app.citame.desktop</string>
     <key>CFBundleName</key><string>Nileo</string>
     <key>CFBundleDisplayName</key><string>Nileo</string>

@@ -92,6 +92,12 @@ fn check_installation() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+// This protocol accepts one fixed navigation target and never carries credentials.
+static SHOW_CERTIFICATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn certificate_link(value: &str) -> bool {
+    matches!(value, "nileo://certificate" | "nileo://certificate/")
+}
+
 fn main() {
     if std::env::args_os()
         .nth(1)
@@ -111,9 +117,21 @@ fn main() {
     #[cfg(target_os = "linux")]
     linux_window::prefer_native_gnome_decorations();
 
+    #[cfg(windows)]
+    {
+        unsafe extern "C" {
+            fn nileo_register_certificate_link();
+        }
+        // No inputs or borrowed pointers cross this boundary.
+        unsafe { nileo_register_certificate_link() };
+    }
     let startup = std::time::Instant::now();
     let report_startup = std::env::var_os("SOB_STARTUP_TIMINGS").is_some();
     let config = config::Config::from_env();
+    let certificate = std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg.to_str().is_some_and(certificate_link));
+    SHOW_CERTIFICATE.store(certificate, std::sync::atomic::Ordering::Relaxed);
     // A sync worker can still be shutting down after the GPUI event loop returns.
     static PROFILE_LOCK: OnceLock<File> = OnceLock::new();
     match profile_lock::acquire(&config.data_dir) {
@@ -121,6 +139,10 @@ fn main() {
             .set(lock)
             .expect("initialize the profile lock once"),
         Ok(None) => {
+            if certificate {
+                let _ = std::fs::create_dir(config.data_dir.join(".open-certificate"));
+                return;
+            }
             eprintln!("Nileo is already open with this local profile.");
             return;
         }
@@ -133,6 +155,12 @@ fn main() {
     let application = linux_window::open_application();
     #[cfg(not(target_os = "linux"))]
     let application = gpui_kit::platform::application();
+    #[cfg(target_os = "macos")]
+    application.on_open_urls(|urls| {
+        if urls.iter().any(|url| certificate_link(url)) {
+            SHOW_CERTIFICATE.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
     application
         .with_assets(ui::Assets)
         .run(move |cx: &mut App| {

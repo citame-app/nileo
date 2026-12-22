@@ -20,7 +20,7 @@ fn main() {
         cc::Build::new()
             .file("src/windows_cert.c")
             .compile("nileo_windows_cert");
-        for lib in ["cryptui", "crypt32", "bcrypt", "user32"] {
+        for lib in ["cryptui", "crypt32", "bcrypt", "user32", "advapi32"] {
             println!("cargo:rustc-link-lib={lib}");
         }
     }

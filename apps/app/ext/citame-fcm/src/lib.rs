@@ -1,5 +1,5 @@
 //! Firebase Cloud Messaging for the Nileo app: the push service's binding `nsh-extra`'s `Push`
-//! needs on Android (`nsh_extra::push::PushProvider`). It has no TSX API of its own: once linked,
+//! needs on Android (`nsh_extra::push::PushProvider`). Once linked,
 //! `Push.available()` is true on an Android package that carries a Firebase configuration, and
 //! `Push.register()` resolves with the device's FCM token, which `src/push/device.ts` registers
 //! with the salon's Nileo as `provider: "fcm"`.
@@ -7,7 +7,7 @@
 //! The package carries Firebase's libraries, the messaging service (`android/java`) and the
 //! configuration as resources (`scripts/android-libs.ts`, from `google-services.json`). Without a
 //! configuration the binding stays unset, so `Push.available()` is false and the app says
-//! notifications are unavailable. Elsewhere (iOS has APNs, the desktops nothing) it does nothing.
+//! notifications are unavailable. The Android certificate chooser uses the same Java bridge independently of Firebase.
 
 #[cfg(target_os = "android")]
 mod android;
@@ -16,6 +16,7 @@ use nsh_core::prelude::*;
 
 #[native_module("citame-fcm")]
 fn native(_registry: &mut Registry) {
+    _registry.module::<LocalCertificate>();
     #[cfg(target_os = "android")]
     android::install();
 }
@@ -46,5 +47,20 @@ mod tests {
         for data in ["", "null", "[1]", "\"x\"", "{broken"] {
             assert!(matches!(payload(data), nsh_core::JsonValue::Object(map) if map.is_empty()), "{data}");
         }
+    }
+}
+
+/// Android certificate checks that never export the private key.
+#[module]
+pub struct LocalCertificate;
+
+#[module]
+impl LocalCertificate {
+    /// Opens the Android chooser and checks a signature over a local random challenge.
+    pub async fn verify() -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        return android::verify_certificate();
+        #[cfg(not(target_os = "android"))]
+        Err("Android only".into())
     }
 }

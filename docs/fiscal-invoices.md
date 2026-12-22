@@ -219,6 +219,18 @@ Para usar el certificado importado en Docker, añade `-f compose.fiscal-managed.
 
 En las aplicaciones móvil y de escritorio, abre Ajustes → Facturas con la cuenta propietaria. En escritorio, pulsa **Importar archivo .p12 o .pfx** para abrir el campo de contraseña. Introduce la contraseña y elige el archivo en el selector del dispositivo. La importación requiere conexión con el servidor del centro. Todas las interfaces usan el mismo certificado y solo reciben la huella y caducidad. La web vuelve a consultar esos datos cada 30 segundos mientras la pantalla está activa. En las aplicaciones vuelve a abrir Facturas para ver cambios de otro dispositivo. Si otra persona ha cambiado el certificado desde que se abrió la pantalla, vuelve a cargar los datos antes de sustituirlo.
 
+### Continuar en otro dispositivo
+
+En la web elige **Continuar en otro dispositivo**. En móvil o escritorio, **Crear QR en el navegador** abre la web del centro. Si se solicita, inicia sesión con la cuenta propietaria. Escanea el QR con la cámara del otro dispositivo, inicia sesión con la misma cuenta en ese navegador y pulsa **Continuar importación**. Selecciona allí el archivo y su contraseña. En iOS puedes elegirlo desde Archivos, incluido iCloud Drive. El navegador necesita almacenamiento de sesión.
+
+El QR se genera en el navegador y contiene una referencia aleatoria de un solo uso, válida cinco minutos. No contiene archivos, contraseñas ni credenciales de sesión. El servidor comprueba la cuenta, el centro y la huella vigente antes de aceptar la continuación. El enlace por sí solo no autoriza la importación. Cerrar el QR lo oculta hasta que caduque. La importación se confirma en el dispositivo donde está el archivo.
+
+En Android, **Probar firma local** permite elegir una identidad del sistema para firmar y verificar un reto aleatorio en el dispositivo. Esta prueba no firma facturas, no envía la clave al centro y no habilita los envíos automáticos.
+
+### Abrir la aplicación de escritorio
+
+En un navegador de escritorio, **Abrir Nileo Desktop** usa `nileo://certificate`. Requiere la versión instalada con el protocolo registrado. Windows lo registra para el usuario al abrir la aplicación si el esquema está libre. En Linux y macOS hay que instalar la versión actualizada. Comprueba el centro activo en la aplicación antes de continuar. Si tienes otro diálogo abierto, ciérralo y entra en **Ajustes → Facturas**. El enlace no transporta datos del centro ni del certificado.
+
 La aplicación de escritorio solo ofrece el almacén del sistema que está ejecutando. Requiere HTTPS y una identidad candidata. Si el servidor ya tiene credenciales externas configuradas, las opciones de importación se ocultan. La comprobación inicial consulta los datos públicos. Solo al confirmar la copia se solicita la exportación de la clave privada. El proveedor puede denegarla incluso si el certificado aparece en el selector.
 
 En Windows se consulta el almacén **Personal** del usuario actual (`CurrentUser\My`). Elige la identidad en el selector de Windows y comprueba la dirección del centro antes de confirmar. Las claves protegidas contra exportación no se pueden transferir.

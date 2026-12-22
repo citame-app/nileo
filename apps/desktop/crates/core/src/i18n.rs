@@ -1016,6 +1016,7 @@ keys! {
     FiscalReplace => ("Replace certificate", "Sustituir certificado"),
     FiscalImportCert => ("Import certificate", "Importar certificado"),
     FiscalCertSaved => ("Certificate imported.", "Certificado importado."),
+    FiscalTransfer => ("Create a QR in the browser", "Crear QR en el navegador"),
     FiscalFile => ("Import a .p12 or .pfx file", "Importar archivo .p12 o .pfx"),
     FiscalWindows => ("Import from the Windows certificate store", "Importar desde el almacén de Windows"),
     FiscalNss => ("Import from Linux (NSS)", "Importar desde Linux (NSS)"),

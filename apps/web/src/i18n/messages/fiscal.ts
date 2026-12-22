@@ -1,4 +1,12 @@
 export const fiscalEn = {
+  "fiscal.desktop": "Open Nileo Desktop · Settings → Invoices",
+  "fiscal.showQr": "Continue on another device",
+  "fiscal.hideQr": "Close QR",
+  "fiscal.qrHint":
+    "Scan within five minutes and sign in as the same owner. The QR contains no certificate or password.",
+  "fiscal.transferAccept": "Confirm that you started this import on your other device.",
+  "fiscal.continue": "Continue import",
+  "fiscal.expiredQr": "Link expired or unavailable. Generate a new QR.",
   "fiscal.cert": "Digital certificate (optional)",
   "fiscal.certHint":
     "Upload a .p12 or .pfx file up to 256 KB. This does not enable tax submissions.",
@@ -90,6 +98,14 @@ export const fiscalEn = {
 } as const;
 
 export const fiscalEsES: Record<keyof typeof fiscalEn, string> = {
+  "fiscal.desktop": "Abrir Nileo Desktop · Ajustes → Facturas",
+  "fiscal.showQr": "Continuar en otro dispositivo",
+  "fiscal.hideQr": "Cerrar QR",
+  "fiscal.qrHint":
+    "Escanea en cinco minutos e inicia sesión con la misma cuenta propietaria. El QR no contiene el certificado ni la contraseña.",
+  "fiscal.transferAccept": "Confirma que iniciaste esta importación en tu otro dispositivo.",
+  "fiscal.continue": "Continuar importación",
+  "fiscal.expiredQr": "Enlace caducado o no disponible. Genera otro QR.",
   "fiscal.cert": "Certificado digital (opcional)",
   "fiscal.certHint":
     "Selecciona un archivo .p12 o .pfx de hasta 256 KB. Importarlo no activa los envíos a Hacienda.",

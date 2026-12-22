@@ -1,4 +1,6 @@
-import { Picker } from "nsh";
+import { Picker, openUrl, platform } from "nsh";
+import { LocalCertificate } from "citame-fcm";
+import { account } from "../../auth/session";
 import { ActionButton } from "../../ui/kit";
 import { toBase64 } from "../clients/Photos";
 /**
@@ -91,6 +93,29 @@ export function Fiscal() {
     } finally {
       password.set("");
       busy.set(false);
+    }
+  }
+  async function certificateAction(local: boolean) {
+    try {
+      if (local) {
+        if (
+          await confirm(
+            t("settings.fiscal.local"),
+            t("settings.fiscal.localHint"),
+            t("settings.fiscal.local"),
+          )
+        )
+          await LocalCertificate.verify();
+      } else {
+        const server = account()?.server;
+        if (
+          !server?.startsWith("https://") ||
+          !(await openUrl(server + "/certificate-transfer.html#transfer")).opened
+        )
+          throw Error();
+      }
+    } catch {
+      message.set({ text: t("settings.fiscal.certError"), tone: "danger" });
     }
   }
   const edits = signal<Partial<Form>>({});
@@ -310,25 +335,43 @@ export function Fiscal() {
                   </Text>
                 )}
               </If>
-              <Field
-                testID="certificate-password"
-                label={t("settings.fiscal.password")}
-                value={password()}
-                masked
-                autoCapitalize="none"
-                onChange={(v) => password.set(v)}
-              />
-              <ActionButton
-                testID="certificate-upload"
-                tone="secondary"
-                busy={busy()}
-                label={
-                  data().certificate
-                    ? t("settings.fiscal.replace")
-                    : t("settings.fiscal.importCert")
-                }
-                onPress={() => void pickCertificate()}
-              />
+              <If when={!data().certificateExternal}>
+                <If when={platform.os === "android"}>
+                  <ActionButton
+                    testID="certificate-local"
+                    tone="secondary"
+                    label={t("settings.fiscal.local")}
+                    onPress={() => void certificateAction(true)}
+                  />
+                </If>
+                <If when={account()?.server.startsWith("https://")}>
+                  <ActionButton
+                    testID="certificate-transfer"
+                    tone="secondary"
+                    label={t("settings.fiscal.transfer")}
+                    onPress={() => void certificateAction(false)}
+                  />
+                </If>
+                <Field
+                  testID="certificate-password"
+                  label={t("settings.fiscal.password")}
+                  value={password()}
+                  masked
+                  autoCapitalize="none"
+                  onChange={(v) => password.set(v)}
+                />
+                <ActionButton
+                  testID="certificate-upload"
+                  tone="secondary"
+                  busy={busy()}
+                  label={
+                    data().certificate
+                      ? t("settings.fiscal.replace")
+                      : t("settings.fiscal.importCert")
+                  }
+                  onPress={() => void pickCertificate()}
+                />
+              </If>
             </If>
 
             <If when={editable()}>
