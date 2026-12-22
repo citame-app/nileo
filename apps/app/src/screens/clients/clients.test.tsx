@@ -351,7 +351,7 @@ describe("clients", () => {
     expect(app.texts()).toContain("Reservada");
     expect(app.texts()).toContain("Realizada");
     await app.press(`id:client-appointment-${past.id}`);
-    await app.waitFor("text:Cita");
+    await app.waitFor("id:appointment");
     await app.waitFor("text:Manicura semipermanente");
   });
 

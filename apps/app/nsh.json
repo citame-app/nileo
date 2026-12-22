@@ -33,7 +33,7 @@
       "path": "ext/nsh-oauth2"
     },
     "nsh-extra": {
-      "version": "^0.10.1",
+      "path": "ext/nsh-extra",
       "features": ["push"]
     },
     "citame-fcm": {

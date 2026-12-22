@@ -167,7 +167,6 @@ export function ClientDetail(props: { id: string }) {
     <NavPage
       testID="client"
       headerTitle={<Text>{detail()?.client.name ?? t("clients.title")}</Text>}
-      headerRight={editButton}
     >
       <Screen>
         <If
@@ -240,6 +239,7 @@ export function ClientDetail(props: { id: string }) {
                     </Each>
                   </View>
                 </If>
+                {editButton}
                 <If when={can("editClients") && controls()}>
                   <Button
                     testID="client-controls"

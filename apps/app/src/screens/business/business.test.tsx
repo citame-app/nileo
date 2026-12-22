@@ -352,8 +352,8 @@ describe("business", () => {
     const calls: Call[] = [];
     const app = await openMore(calls);
     await app.press("id:open-reviews");
-    await app.waitFor("id:reviews-automatic >> nth=1");
-    await app.press("id:reviews-automatic >> nth=1");
+    await app.waitFor("id:reviews-automatic");
+    await app.press("id:reviews-automatic");
     await app.waitFor("text:Pedir reseñas por correo");
     await app.press("id:reviews-automatic-24");
     const saves = () =>
@@ -407,8 +407,8 @@ describe("business", () => {
     const calls: Call[] = [];
     const app = await openMore(calls);
     await app.press("id:open-inventory");
-    await app.waitFor("id:new-product >> nth=1");
-    await app.press("id:new-product >> nth=1");
+    await app.waitFor("id:new-product");
+    await app.press("id:new-product");
     await app.waitFor("id:product-name");
 
     // Nothing is sent without a name.

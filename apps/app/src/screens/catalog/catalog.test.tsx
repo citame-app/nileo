@@ -279,7 +279,7 @@ describe("catalog", () => {
     await app.waitFor(`id:service-${serviceId}`);
     expect(app.texts()).toContain("Manicura semipermanente");
 
-    await app.press("id:service-add >> nth=1");
+    await app.press("id:service-add");
     await app.waitFor("id:service-name");
     await app.type("id:service-name", "Pedicura spa");
     await app.type("id:service-category", "Pies");
@@ -314,8 +314,8 @@ describe("catalog", () => {
     const calls: Call[] = [];
     const app = await openMore(calls);
     await app.press("id:open-catalog-services");
-    await app.waitFor("id:service-add >> nth=1");
-    await app.press("id:service-add >> nth=1");
+    await app.waitFor("id:service-add");
+    await app.press("id:service-add");
     await app.waitFor("id:service-name");
     await app.type("id:service-name", "Tinte");
     await app.type("id:service-price", "veinte");
@@ -404,7 +404,7 @@ describe("catalog", () => {
     await app.waitFor(`id:time-off-${timeOffId}`);
     expect(app.texts()).toContain("Navidad");
 
-    await app.press("id:time-off-add >> nth=1");
+    await app.press("id:time-off-add");
     await app.waitFor("id:time-off-reason");
     await app.type("id:time-off-reason", "Médico");
     await app.press("id:time-off-save");
