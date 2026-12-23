@@ -34,6 +34,7 @@ export function start({
   extraBindings = {},
   services = {},
   images = false,
+  entry,
 } = {}) {
   const bindings = { ...extraBindings, NILEO_CENTRES: JSON.stringify(centres) };
   for (const [id, secret] of Object.entries(secrets))
@@ -41,8 +42,14 @@ export function start({
   const options = () =>
     convertV4MiniflareOptions({
       host: "127.0.0.1",
-      modules: true,
-      script: worker,
+      ...(entry
+        ? {
+            modules: [
+              { type: "ESModule", path: "meter.mjs", contents: entry },
+              { type: "ESModule", path: "worker.mjs", contents: worker },
+            ],
+          }
+        : { modules: true, script: worker }),
       compatibilityDate: config.compatibility_date,
       compatibilityFlags: config.compatibility_flags,
       cf: false,
@@ -118,3 +125,59 @@ export function start({
   return { mf, centre, loopback, localOperator };
 }
 export { manifest, credentials };
+
+export async function setupCalendar(a) {
+  const staff = await a.json(
+    "/api/admin/staff-accounts",
+    {
+      method: "POST",
+      body: {
+        email: "staff@example.com",
+        name: "Ana",
+        password: a.secret.OWNER_PASSWORD,
+      },
+    },
+    201,
+  );
+  const staffId = staff.staffId;
+  assert.ok(staffId);
+  const service = await a.json(
+    "/api/admin/services",
+    {
+      method: "POST",
+      body: {
+        name: "Corte",
+        durationMinutes: 30,
+        bufferMinutes: 0,
+        priceCents: 2500,
+        staffIds: [staffId],
+      },
+    },
+    201,
+  );
+  const date = new Date(Date.now() + 7 * 86400000);
+  date.setUTCDate(date.getUTCDate() + ((8 - date.getUTCDay()) % 7));
+  date.setUTCHours(10, 0, 0, 0);
+  const day = date.toISOString().slice(0, 10);
+  await a.json(`/api/admin/staff/${staffId}/working-hours`, {
+    method: "PUT",
+    body: {
+      hours: [{ weekday: date.getUTCDay(), startTime: "08:00", endTime: "19:00" }],
+    },
+  });
+  const availability = `/api/availability?date=${day}&staffId=${staffId}&serviceIds=${service.id}`;
+  const startsAt = date.toISOString();
+  const book = async () => {
+    const r = await a.request("/api/appointments", {
+      method: "POST",
+      body: {
+        staffId,
+        startsAt,
+        serviceIds: [service.id],
+        client: { name: "Ada", email: "ada@example.com" },
+      },
+    });
+    return { status: r.status, body: await r.json() };
+  };
+  return { availability, startsAt, book };
+}
