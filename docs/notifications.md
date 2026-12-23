@@ -27,14 +27,15 @@ Scheduling happens regardless (rows are written with every booking), so enabling
 
 ### Appointment email delivery
 
-An owner can inherit the deployment's SMTP sender, disable appointment email, or configure SMTP, Gmail / Google Workspace, or Resend in **Settings → Email delivery**. Save and send a test message before enabling operational reminders. See [operations.md](operations.md#appointment-email) for provider requirements. Account-security email uses the deployment SMTP settings.
+In **Settings → Email delivery**, an owner can inherit the server sender, disable appointment mail or configure Resend. Bun deployments also support SMTP and Gmail / Google Workspace. Save and send a test message before enabling operational reminders. [Provider requirements](operations.md#appointment-email) apply to the chosen sender. Account security and marketing messages use the server configuration. [Cloudflare Workers](cloudflare-workers.md) uses Resend over HTTPS and schedules deliveries through the salon's alarm.
 
 ### Environment
 
 | Variable                                                    | Default                                  | Meaning                                                                                          |
 | ----------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `NOTIFY_WORKER_ENABLED`                                     | `false`                                  | Run the worker in the API process.                                                               |
-| `NOTIFY_EMAIL_PROVIDER`                                     | `none`                                   | `none` or `smtp`.                                                                                |
+| `NOTIFY_EMAIL_PROVIDER`                                     | `none`                                   | `none`, `smtp` or `resend`.                                                                                |
+| `RESEND_API_KEY`                                            |                                          | Secret API key for `resend`. Set `NOTIFY_EMAIL_FROM` to a verified sender.                          |
 | `SMTP_URL`                                                  |                                          | `smtp://user:pass@host:587` (`smtps://` for implicit TLS). Required for `smtp`. Secret.          |
 | `NOTIFY_EMAIL_FROM`                                         | `Nileo <no-reply@localhost>` | Sender. Use an address on a domain you control (SPF, DKIM, DMARC).                               |
 | `NOTIFY_SMS_PROVIDER`                                       | `none`                                   | `none` or `twilio`.                                                                              |

@@ -50,10 +50,12 @@ El archivo contiene datos privados, sesiones, hashes de contraseñas y secretos 
 
    ```sh
    bun --no-env-file "$operator" export-postgres ida.nileo
-   bun --no-env-file "$operator" verify ida.nileo
+   bun --no-env-file "$operator" verify-worker ida.nileo
    ```
 
    Compara el centro, el cursor, los recuentos y las secuencias. Conserva el `id` y el `digest`. El origen debe seguir en mantenimiento cuando la exportación suelte los bloqueos.
+
+   `verify-worker` comprueba el archivo y la compatibilidad del remitente de correo sin contactar al destino. Ante `unsupported_email_provider` o `invalid_email_settings`, revisa el origen. Con la autorización del propietario, configura Resend, hereda el remitente del despliegue o desactiva el correo de citas. Comprueba el remitente del servidor para el correo de cuenta. Vuelve a exportar y verificar. `import-worker` e `import-sqlite` también hacen esta comprobación antes de cargar las filas. `verify` e `import-postgres` conservan la compatibilidad con SMTP y Gmail.
 
 2. Configura la generación nueva en el Worker y en `NILEO_TRANSFER_GENERATION`. Carga la URL y el token del operador para ese centro. Conserva la clave del archivo.
 
@@ -70,11 +72,11 @@ El archivo contiene datos privados, sesiones, hashes de contraseñas y secretos 
    bun --no-env-file "$operator" release-worker "$id" "$digest"
    ```
 
-4. Prueba las lecturas con el acceso todavía restringido. Concilia los datos registrados antes del traslado. Configura el enrutamiento y habilita un único procesador de trabajos. Abre el centro únicamente si se cumplen las comprobaciones. Los escritorios reconstruyen su réplica y pasan los cambios pendientes a revisión según el [ADR 0021](../../../../docs/adr/0021-desktop-replica-recovery.md).
+4. Confirma la conciliación y que el origen sigue cerrado. Configura `mode=active` en el destino conservando la generación de importación. Los trabajos pueden volver a ejecutarse. Mantén restringido el acceso externo hasta que se propague la configuración. Envía `GET /api/ready` para iniciar el objeto y programar las alarmas. Exige HTTP 200 con `status` igual a `ready`, comprueba el acceso del propietario y verifica que el operador ya recibe 404. Abre el centro únicamente si se cumplen las comprobaciones. Los escritorios reconstruyen su réplica y pasan los cambios pendientes a revisión según el [ADR 0021](../../../../docs/adr/0021-desktop-replica-recovery.md).
 
 ## Volver a PostgreSQL
 
-Antes de aceptar escrituras en Workers puedes mantener cerrado el destino y reabrir el origen intacto. Si Workers ya recibió cambios, sigue estos pasos.
+Si el destino sigue cerrado y no ha generado cambios ni efectos externos, puedes reabrir el origen intacto. Si Workers ya recibió cambios o ejecutó envíos, sigue estos pasos.
 
 1. Vuelve a cerrar escrituras, alarmas y envíos. Drena operaciones. Con la identidad y generación activas del Worker, exporta el estado actualizado y conserva el bloqueo de origen.
 

@@ -17,7 +17,7 @@ OWNER_EMAIL=owner@example.com OWNER_PASSWORD='change-me-please' bun run bootstra
 bun run dev                                     # API :3000, web :5173
 ```
 
-Layout: `apps/api` (Hono), `apps/web` (TanStack Start), `apps/desktop` (Rust, GPUI), `packages/{contracts,db,config}`, `k6/`, `scripts/`, `docs/`. See the README for details and the full environment reference in [docs/env-reference.md](docs/env-reference.md).
+Layout: `apps/api` (Hono), `apps/web` (TanStack Start), `apps/worker` (Cloudflare Workers and SQLite Durable Objects), `apps/desktop` (Rust, GPUI), `packages/{contracts,db,config}`, `k6/`, `scripts/`, `docs/`. See the README for details and the full environment reference in [docs/env-reference.md](docs/env-reference.md).
 
 ## Workflow: test first
 
@@ -62,6 +62,8 @@ cargo test --workspace --locked
 The build directory is large (a debug GUI build is about 2 GB): `cargo clean` when you are done. Headless sync tests against a real API are described in [apps/desktop/README.md](apps/desktop/README.md).
 
 Production images and the smoke test: `scripts/smoke-prod.sh` (see [docs/operations.md](docs/operations.md)).
+
+When changing a shared service, check the [Worker adapter](apps/worker/src/database/README.md) and run `bun run --cwd apps/worker test:api` and `bun run cloudflare:check`. For migrations, regenerate the SQLite schema from a disposable PostgreSQL 18 database, add an upgrade path for existing objects and rehearse a round trip. The [operator guide](docs/cloudflare-workers.md#actualizar-el-código-y-validar-cambios) lists the checks.
 
 ## Screens and visual changes
 

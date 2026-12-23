@@ -12,7 +12,7 @@ What the production stack is (`compose.prod.yaml`): Postgres 18, Valkey 9, the A
 | Software | Docker Engine 26+ with the Compose plugin, `git`, `openssl` | Nothing else is installed on the host; images build from source (a few minutes the first time).                                                                                         |
 | Network  | A public IPv4 (or IPv6) address, ports 80 and 443 open      | Port 80 is needed by Let's Encrypt validation.                                                                                                                                          |
 | Domain   | A host name you control, e.g. `salon.example`               | Cookies are `Secure`, so the public site must be https.                                                                                                                                 |
-| Email    | An SMTP account (provider, or your own server)              | Required: clients must confirm their address, and reminders go out by email. See section 4.                                                                                             |
+| Email    | An SMTP account or a Resend API key              | Required: clients must confirm their address, and reminders go out by email. See section 4.                                                                                             |
 
 ## 2. DNS and TLS
 
@@ -45,7 +45,9 @@ EOF
 
 `PUBLIC_URL` has no trailing slash. URL-encode special characters in the SMTP user and password (`@` becomes `%40`). The full table, including SMS, metrics and retention settings, is in [env-reference.md](env-reference.md). Prefer Docker secrets? Use the `*_FILE` variants.
 
-## 4. SMTP setup
+## 4. Email setup
+
+Production Compose defaults to SMTP. To send through the Resend HTTPS API, replace the `SMTP_URL` line in the example with `NOTIFY_EMAIL_PROVIDER=resend` and `RESEND_API_KEY` from your secret manager. Use a verified domain in `NOTIFY_EMAIL_FROM`. The API and the background worker need the same settings.
 
 Any SMTP provider works (Postmark, SES, Mailgun, Brevo, your hosting provider, a self-run server). You need three things:
 
@@ -119,9 +121,9 @@ The Linux front-desk app (`apps/desktop`) points at your site: `SOB_API_URL=http
 | Symptom                                                                   | Look at                                                                                                                                               |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `docker compose up` fails with "set POSTGRES_PASSWORD" / "set PUBLIC_URL" | The `.env` file is missing a required variable, or you are not in the directory that holds it.                                                        |
-| API container restarts, log says `Invalid environment configuration`      | The message lists every problem: secret shorter than 32 characters, missing `SMTP_URL`, verification required with no provider.                       |
+| API container restarts, log says `Invalid environment configuration`      | The message lists every problem: secret shorter than 32 characters, missing `SMTP_URL` or `RESEND_API_KEY`, verification required with no provider.                       |
 | Cannot sign in, page reloads on submit                                    | Cookies are `Secure`: you must use https (or `localhost`). Check that `PUBLIC_URL` is exactly the address in the browser bar.                         |
-| Sign-up "check your inbox" but nothing arrives                            | SMTP credentials or sender domain (spam folder, SPF/DKIM). Check owner `accountEmails` queue stats and safe outbox error codes.                       |
+| Sign-up "check your inbox" but nothing arrives                            | Provider credentials or sender domain (spam folder, SPF/DKIM). Check owner `accountEmails` queue stats and safe outbox error codes.                       |
 | Caddy cannot get a certificate                                            | DNS not pointing at the server yet, ports 80/443 closed, or another service holds them. `docker compose ... logs caddy`.                              |
 | Everybody gets 429 "rate_limited"                                         | All visitors share one address: the proxy does not append `X-Forwarded-For`, or `WEB_TRUST_PROXY` is wrong.                                           |
 | `/ready` is 503                                                           | The body names `database` or `valkey`; check that container's health and logs.                                                                        |

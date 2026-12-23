@@ -2,22 +2,25 @@
 
 El punto de entrada del Worker es [index.ts](index.ts). Solo depende de las API web y del esquema SQLite generado. Los módulos de operador, PostgreSQL, archivo y ensayo necesitan Bun y quedan fuera del grafo del Worker.
 
+El protocolo de archivo y el esquema de datos tienen versiones independientes. El archivo v1 contiene el número y la huella del esquema, actualmente v2. Los extremos del traslado deben compartir el esquema y el historial de migraciones.
+
 ## Integración
 
 El servidor recibe un `POST /_nileo/transfer` con JSON, autentica al operador y resuelve el centro antes de abrir el objeto. Limita la solicitud a 16 MiB. No registres credenciales ni cuerpos de solicitud o respuesta. Devuelve el resultado con estado 200, `Content-Type: application/json` y `Cache-Control: no-store`. En errores, publica únicamente el código de `TransferError` y un estado de error. Devuelve un error genérico para las demás excepciones.
 
 ```ts
-import { transfer, transferLocked } from "./transfer";
+import { openTransferGuard, transfer } from "./transfer";
 
+const locked = openTransferGuard(ctx.storage.sql);
 const result = await transfer(ctx.storage, { salonId, generation }, requestBody);
-const inMaintenance = transferLocked(ctx.storage.sql);
+const inMaintenance = locked();
 ```
 
 La identidad procede de la configuración de confianza. Los campos opcionales `salonId` y `generation` de la solicitud solo sirven para contrastarla. Los valores que envía el operador deben coincidir con la configuración del extremo.
 
 El almacenamiento expone `sql.exec(query, ...bindings)` y `transactionSync(fn)`. Las filas son objetos y las variables enlazadas admiten texto, números, `ArrayBuffer` y `null`. Instala el esquema antes del primer uso. Los disparadores pueden estar instalados.
 
-El enrutador debe detener y drenar las peticiones normales, alarmas y tareas en curso antes de comenzar. Mientras `transferLocked(sql)` sea verdadero, bloquea todas las demás entradas, incluidos los trabajos y las escrituras diferidas. La sesión sobrevive a reinicios y no caduca automáticamente. Mantén también un cierre externo durante el cambio de autoridad. El bloqueo interno termina al liberar el objeto.
+El enrutador debe detener y drenar las peticiones normales, alarmas y tareas en curso antes de comenzar. Crea `locked` una vez al inicializar el objeto. Comprueba su valor en cada entrada para leer por clave primaria el estado actual. Mientras `locked()` sea verdadero, bloquea todas las demás entradas, incluidos los trabajos y las escrituras diferidas. La sesión sobrevive a reinicios y no caduca automáticamente. Mantén también un cierre externo durante el cambio de autoridad. El bloqueo interno termina al liberar el objeto.
 
 ## Operaciones
 
