@@ -3,9 +3,12 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { pgErrorCode } from "../../../../packages/db/src/errors";
 import {
   auditLog,
+  clientBodyMark,
   clientProfile,
   purchaseOrder,
   staffPortrait,
+  stockTake,
+  timeOff,
   user,
   workingHours,
 } from "../../../../packages/db/src/schema";
@@ -212,6 +215,55 @@ test("raw rows preserve aliases, comments, literal dollar signs and numbered par
   expect(await db.execute(sql`select ${"2026-03-30T00:15:00.012345Z"} as created_at`)).toEqual([
     { created_at: new Date(created) },
   ]);
+});
+
+test("dates, instants and real coordinates stay representable during a return to PostgreSQL", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec(`
+    create table stock_take(counted_on text, updated_at text);
+    create table time_off(starts_at text, updated_at text);
+    create table client_body_mark(x real, updated_at text);
+    insert into stock_take(counted_on) values ('2026-01-01');
+    insert into time_off(starts_at) values ('2026-01-01T00:00:00.000000Z');
+    insert into client_body_mark(x) values (0.25);
+  `);
+  const db = createWorkerDb(storage, () => {});
+  for (const invalid of ["0000-01-01", "2026-02-29", "1900-02-29"]) {
+    const error = await db
+      .update(stockTake)
+      .set({ countedOn: invalid })
+      .catch((e: unknown) => e);
+    expect(pgErrorCode(error)).toBe("22008");
+  }
+  for (const invalid of [
+    "0000-01-01T00:00:00Z",
+    "0001-01-01T00:01:00+01:00",
+    "9999-12-31T23:59:59-01:00",
+  ]) {
+    const error = await db
+      .update(timeOff)
+      .set({ startsAt: new Date(invalid) })
+      .catch((e: unknown) => e);
+    expect(pgErrorCode(error)).toBe("22008");
+  }
+  const beyond = "9999-12-31T23:59:59.9999999Z";
+  const error = await db.execute(sql`select ${beyond}::timestamptz`).catch((e: unknown) => e);
+  expect(pgErrorCode(error)).toBe("22008");
+  for (const invalid of [1.2e-50, -1.2e-50, 1e40]) {
+    const error = await db
+      .update(clientBodyMark)
+      .set({ x: invalid })
+      .catch((e: unknown) => e);
+    expect(pgErrorCode(error)).toBe("22003");
+  }
+  expect(storage.db.query("select counted_on from stock_take").values()).toEqual([["2026-01-01"]]);
+  expect(storage.db.query("select starts_at from time_off").values()).toEqual([
+    ["2026-01-01T00:00:00.000000Z"],
+  ]);
+  expect(storage.db.query("select x from client_body_mark").values()).toEqual([[0.25]]);
+  for (const countedOn of ["0001-01-01", "2000-02-29", "9999-12-31"])
+    await db.update(stockTake).set({ countedOn });
+  for (const x of [0, -0.5, 1e-45]) await db.update(clientBodyMark).set({ x });
 });
 
 test("driver errors retain SQLSTATE without leaking bindings or the failed query", async () => {

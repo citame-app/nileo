@@ -4,8 +4,11 @@ import {
   PgArray,
   PgBoolean,
   PgColumn,
+  PgDate,
+  PgDateString,
   PgDialect,
   type PgInsertConfig,
+  PgReal,
   PgTime,
   PgTimestamp,
   PgTimestampString,
@@ -13,7 +16,7 @@ import {
   type SelectedFieldsOrdered,
 } from "drizzle-orm/pg-core";
 import { constraintError, type Statement, type Value } from "./storage";
-import { timestamp } from "./time";
+import { calendarDate, timestamp } from "./time";
 
 export interface WorkerQuery extends QueryWithTypings {
   columns?: Map<number, PgColumn>;
@@ -107,6 +110,8 @@ export function bind(value: unknown, column?: PgColumn): Value {
       if (is(column, PgArray))
         return arrayJson(is(column.baseColumn, PgUUID) ? value.toLowerCase() : value);
       if (column?.getSQLType() === "jsonb") checkJsonText(value);
+      if (is(column, PgDateString)) return calendarDate(value);
+      if (is(column, PgDate)) return calendarDate(value.slice(0, 10));
       if (is(column, PgTimestamp) || is(column, PgTimestampString)) return timestamp(value);
       if (is(column, PgTime) && /^\d\d:\d\d$/.test(value)) return `${value}:00`;
       if (is(column, PgUUID)) return value.toLowerCase();
@@ -117,6 +122,11 @@ export function bind(value: unknown, column?: PgColumn): Value {
       if (!Number.isSafeInteger(Number(value))) throw new RangeError("Unsafe SQLite integer");
       return Number(value);
     case "number":
+      if (is(column, PgReal)) {
+        const stored = Math.fround(value);
+        if (!Number.isFinite(stored) || (value !== 0 && stored === 0))
+          throw constraintError("22003", "Coordinate outside the supported range");
+      }
       if (!Number.isFinite(value)) throw new RangeError("Non-finite SQLite parameter");
       if (Number.isInteger(value) && !Number.isSafeInteger(value))
         throw new RangeError("Unsafe SQLite integer");

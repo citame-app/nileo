@@ -1,5 +1,5 @@
 import { parameter, unsupported } from "./statement";
-import type { Value, WorkerSql } from "./storage";
+import { constraintError, type Value, type WorkerSql } from "./storage";
 
 // PostgreSQL parses the fractional second as a double before rounding ties to even.
 function roundedMicroseconds(fraction: string) {
@@ -8,10 +8,7 @@ function roundedMicroseconds(fraction: string) {
   return micros - lower === 0.5 && lower % 2 === 0 ? lower : Math.round(micros);
 }
 
-// SQLite compares timestamps as text. Every writer and range bound must use
-// the same UTC offset and precision, including values imported from Postgres.
-export function timestamp(value: Date | string): string {
-  if (value instanceof Date) return value.toISOString().slice(0, -1) + "000Z";
+function utc(value: string) {
   try {
     const fraction = /\d\d:\d\d:\d\d(\.\d{7,})(?=[Zz+-])/.exec(value)?.[1];
     const instant = fraction
@@ -24,6 +21,30 @@ export function timestamp(value: Date | string): string {
     // Temporal includes the original binding in its exception message.
     throw new RangeError("Invalid timestamp");
   }
+}
+
+// PostgreSQL has no year zero. Offsets and subsecond rounding can move
+// otherwise valid timestamps outside the four-digit years in the archive.
+function checkYear(value: string) {
+  if (!/^\d{4}-/.test(value) || value.startsWith("0000"))
+    throw constraintError("22008", "Date outside the supported range");
+}
+
+export function calendarDate(value: string) {
+  checkYear(value);
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value)
+    throw constraintError("22008", "Invalid calendar date");
+  return value;
+}
+
+// SQLite compares timestamps as text. Store UTC with six fractional digits.
+export function timestamp(value: Date | string): string {
+  if (typeof value === "string" && value.startsWith("0000-"))
+    throw constraintError("22008", "Date outside the supported range");
+  const result = value instanceof Date ? value.toISOString().slice(0, -1) + "000Z" : utc(value);
+  checkYear(result);
+  return result;
 }
 
 function stringParam(params: Value[], id: string) {

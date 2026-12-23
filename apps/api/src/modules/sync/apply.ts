@@ -98,6 +98,9 @@ export function rejectionReason(
     return reason ? { reason, message: error.message } : null;
   }
   switch (pgErrorCode(error)) {
+    case "22003":
+    case "22008":
+      return { reason: "invalid", message: "Date or number outside the supported range" };
     case "22021":
     case "22P05":
       return { reason: "invalid", message: "Mutation contains unsupported text" };
