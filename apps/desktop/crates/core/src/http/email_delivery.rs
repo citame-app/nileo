@@ -1,7 +1,7 @@
 use super::{HttpTransport, TransportError, classify_status, read_response, read_response_with};
 use serde::{Deserialize, Serialize};
 
-const PATH: &str = "/admin/email-delivery";
+const PATH: &str = "/admin/email-delivery?capabilities=1";
 pub const LIVE_TOPIC: &str = "email_delivery";
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -45,7 +45,14 @@ pub struct EmailDelivery {
     pub revision: Option<String>,
     pub settings: EmailProvider,
     pub server_email_enabled: bool,
+    pub smtp_available: Option<bool>,
     pub has_secret: bool,
+}
+
+impl EmailDelivery {
+    pub fn supports(&self, provider: Provider) -> bool {
+        self.smtp_available.unwrap_or(true) || !matches!(provider, Provider::Smtp | Provider::Gmail)
+    }
 }
 
 #[derive(Serialize)]
@@ -178,6 +185,9 @@ impl EmailDraft<'_> {
     }
 
     pub fn validated(&self, saved: &EmailDelivery) -> Option<UpdateEmailDelivery> {
+        if !saved.supports(self.provider) {
+            return None;
+        }
         let settings = self.settings()?;
         let secret = if self.provider.active() {
             if self.credential.is_empty() {
@@ -273,5 +283,31 @@ fn delivery_error(status: u16, retry_after: Option<&str>, body: &str) -> SaveErr
         SaveError::Conflict
     } else {
         classify_status(status, retry_after, body, false).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smtp_and_gmail_require_a_server_with_smtp_support() {
+        let mut settings = serde_json::json!({
+            "revision": null,
+            "settings": { "provider": "inherit" },
+            "serverEmailEnabled": true,
+            "hasSecret": false
+        });
+        let legacy: EmailDelivery = serde_json::from_value(settings.clone()).unwrap();
+        settings["smtpAvailable"] = false.into();
+        let worker: EmailDelivery = serde_json::from_value(settings).unwrap();
+        for provider in [Provider::Smtp, Provider::Gmail] {
+            assert!(legacy.supports(provider));
+            assert!(!worker.supports(provider));
+        }
+        for provider in [Provider::Inherit, Provider::Resend, Provider::Disabled] {
+            assert!(legacy.supports(provider));
+            assert!(worker.supports(provider));
+        }
     }
 }

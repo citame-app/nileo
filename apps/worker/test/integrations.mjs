@@ -420,7 +420,14 @@ test("the salon can select Resend but cannot enable an SMTP sender in Workers", 
   t.after(() => mf.dispose());
   const a = centre("madrid");
   await a.login();
-  const path = "/api/admin/email-delivery";
+  const legacy = "/api/admin/email-delivery";
+  const path = legacy + "?capabilities=1";
+  assert.deepEqual(Object.keys(await a.json(legacy)).sort(), [
+    "hasSecret",
+    "revision",
+    "serverEmailEnabled",
+    "settings",
+  ]);
   assert.equal((await a.json(path)).smtpAvailable, false);
   const save = (settings, secret, status) =>
     a.json(path, { method: "PUT", body: { settings, secret, revision: null } }, status);
@@ -442,6 +449,12 @@ test("the salon can select Resend but cannot enable an SMTP sender in Workers", 
   assert.equal(result.settings.provider, "resend");
   assert.equal(result.smtpAvailable, false);
   assert.equal(result.hasSecret, true);
+  const saved = await a.json(legacy, {
+    method: "PUT",
+    body: { settings: { provider: "inherit" }, revision: result.revision },
+  });
+  assert.equal(saved.settings.provider, "inherit");
+  assert.equal("smtpAvailable" in saved, false);
 });
 
 test("delivery statistics only count the current salon even on the same isolate", async (t) => {

@@ -22,6 +22,26 @@ function setup(body: unknown, status = 200) {
 }
 
 describe("admin endpoints", () => {
+  test("email reads and saves opt in to provider capabilities", async () => {
+    const { api, calls } = setup({
+      revision: ID,
+      settings: { provider: "inherit" },
+      serverEmailEnabled: true,
+      smtpAvailable: false,
+      hasSecret: false,
+    });
+    const original = await api.emailDelivery.get();
+    const updated = await api.emailDelivery.save({
+      revision: original.revision,
+      settings: original.settings,
+    });
+    expect(updated.smtpAvailable).toBe(false);
+    expect(calls.map(({ url, init }) => [init.method, url])).toEqual([
+      ["GET", "/api/admin/email-delivery?capabilities=1"],
+      ["PUT", "/api/admin/email-delivery?capabilities=1"],
+    ]);
+  });
+
   test("calendar sends the instants and the comma-separated staff filter", async () => {
     const { api, calls } = setup({
       timezone: "UTC",

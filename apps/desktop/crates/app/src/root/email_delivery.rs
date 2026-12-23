@@ -114,7 +114,8 @@ impl Editor {
     }
 
     fn can_test(&self, cx: &App) -> bool {
-        !self.dirty(cx)
+        self.saved.supports(self.provider)
+            && !self.dirty(cx)
             && (self.provider.active()
                 || (self.provider == Provider::Inherit && self.saved.server_email_enabled))
     }
@@ -490,6 +491,7 @@ impl Root {
                     ]
                     .into_iter()
                     .enumerate()
+                    .filter(|(_, (provider, _))| editor.saved.supports(*provider))
                     .map(|(index, (provider, label))| {
                         self.chip(
                             ("email-provider", index),
@@ -592,6 +594,7 @@ impl Desk {
         if let Some(editor) = &mut self.editor {
             if editor.saved.revision == saved.revision {
                 editor.saved.server_email_enabled = saved.server_email_enabled;
+                editor.saved.smtp_available = saved.smtp_available;
                 return self.message;
             }
             if editor.dirty(cx) {
@@ -636,6 +639,7 @@ mod tests {
                         from_name: "Nileo".into(),
                     },
                     server_email_enabled: true,
+                    smtp_available: None,
                     has_secret: true,
                 };
                 let editor = Editor::new(saved, root.locale, cx);
@@ -658,6 +662,7 @@ mod tests {
                     settings: editor.saved.settings.clone(),
                     has_secret: true,
                     server_email_enabled: false,
+                    smtp_available: Some(false),
                 };
                 let same = refreshed("revision".into());
                 let newer = refreshed("another-revision".into());
@@ -667,6 +672,7 @@ mod tests {
                 ));
                 assert!(!desk.blocked);
                 assert!(!desk.editor.as_ref().unwrap().saved.server_email_enabled);
+                assert!(!desk.editor.as_ref().unwrap().saved.supports(Provider::Smtp));
                 assert!(matches!(
                     desk.apply_refresh(newer, root.locale, cx),
                     Some(Key::EmailDeliveryConflict)

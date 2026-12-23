@@ -33,7 +33,6 @@ function view(row: Row | undefined, config: NotificationConfig): EmailDeliverySe
     revision: row?.revision ?? null,
     settings: settingsFor(row),
     serverEmailEnabled: config.email.provider !== "none",
-    ...(config.email.smtpAvailable === false ? { smtpAvailable: false } : {}),
     hasSecret: Boolean(row?.encryptedSecret),
   };
 }

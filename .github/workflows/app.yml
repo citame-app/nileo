@@ -74,6 +74,7 @@ jobs:
       # nsh test takes a single path.
       - run: nsh test App.test.tsx
       - run: nsh test src/logic.test.ts
+      - run: nsh test src/screens/settings/settings.test.tsx
       - name: Rust tests of the app's crates
         run: |
           for crate in ext/citame-native ext/citame-fcm; do

@@ -1,6 +1,7 @@
 import { uuidv7 } from "@sob/db";
 import {
   emailDeliveryInputSchema,
+  type EmailDeliverySettings,
   emailDeliverySettingsSchema,
   emailDeliveryTestInputSchema,
   emailDeliveryTestReceiptSchema,
@@ -21,6 +22,13 @@ export function emailDeliveryRoutes(
   { db, config, emailFetch, disableProviderTests }: AppDeps,
   limiter: RateLimiter,
 ) {
+  function settingsResponse(c: Context<AppEnv>, settings: EmailDeliverySettings) {
+    // Older clients reject unknown keys, even on a successful save.
+    if (c.req.query("capabilities") === "1" && config.notifications.email.smtpAvailable === false)
+      return c.json(emailDeliverySettingsSchema.parse({ ...settings, smtpAvailable: false }));
+    return c.json(emailDeliverySettingsSchema.parse(settings));
+  }
+
   async function sendTest(c: Context<AppEnv>, revision?: string | null) {
     if (disableProviderTests)
       throw new DomainError("forbidden", "Los envíos están desactivados en las pruebas locales.");
@@ -74,12 +82,11 @@ export function emailDeliveryRoutes(
       c.header("Cache-Control", "private, no-store");
       await next();
     })
-    .get("/", async (c) =>
-      c.json(emailDeliverySettingsSchema.parse(await getEmailDelivery(db, config.notifications))),
-    )
+    .get("/", async (c) => settingsResponse(c, await getEmailDelivery(db, config.notifications)))
     .put("/", bodyLimit({ maxSize: 4096 }), async (c) => {
       const input = parseOrThrow(emailDeliveryInputSchema, await readJson(c));
-      return c.json(
+      return settingsResponse(
+        c,
         await updateEmailDelivery(db, config.notifications, c.get("principal").userId, input),
       );
     })

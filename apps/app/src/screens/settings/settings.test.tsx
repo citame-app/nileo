@@ -340,7 +340,7 @@ describe("settings", () => {
 
   test("offers only supported email providers when the server disables SMTP", async () => {
     const app = await openSettings([], {
-      [`GET ${api}/admin/email-delivery`]: {
+      [`GET ${api}/admin/email-delivery?capabilities=1`]: {
         body: {
           revision: null,
           settings: { provider: "inherit" },
@@ -366,7 +366,7 @@ describe("settings", () => {
     const centreId = "6f7a8b9c-0d1e-4f2a-9b3c-5d6e7f8a9b0c";
     let zones: unknown[] = [];
     const app = await openSettings(calls, {
-      [`GET ${api}/admin/email-delivery`]: {
+      [`GET ${api}/admin/email-delivery?capabilities=1`]: {
         body: {
           revision: null,
           settings: { provider: "inherit" },

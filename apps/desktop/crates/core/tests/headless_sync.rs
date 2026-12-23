@@ -1914,6 +1914,9 @@ fn native_email_delivery_uses_the_owner_revision_through_the_proxy() {
     browser.sync();
     let observed = browser.store.live_view_revision(LIVE_TOPIC).unwrap();
     let original = device.transport.email_delivery().unwrap();
+    let capabilities = browser.rest_get("/admin/email-delivery?capabilities=1");
+    let smtp = capabilities["smtpAvailable"].as_bool();
+    assert_eq!(original.smtp_available, smtp);
     assert_eq!(original.settings, EmailProvider::Inherit);
     assert!(!original.has_secret);
     let synthetic_secret = "re_smoke_provider_credential";
@@ -1926,9 +1929,11 @@ fn native_email_delivery_uses_the_owner_revision_through_the_proxy() {
         secret: Some(synthetic_secret.into()),
     };
     let saved = device.transport.save_email_delivery(&change).unwrap();
+    assert_eq!(saved.smtp_available, smtp);
     assert_eq!(saved.settings, change.settings);
     assert!(saved.has_secret);
     let web = browser.rest_get("/admin/email-delivery");
+    assert!(web.get("smtpAvailable").is_none());
     assert_eq!(web["settings"]["provider"], "resend");
     assert_eq!(web["revision"], json!(saved.revision));
     assert!(!web.to_string().contains(synthetic_secret));
