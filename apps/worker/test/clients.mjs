@@ -7,7 +7,7 @@ import { captureMail } from "./mail.mjs";
 import { start, manifest as base, credentials } from "./runtime.mjs";
 
 const client = process.argv[2];
-assert(client === "desktop" || client === "web");
+assert(client === "desktop" || client === "web" || client === "load");
 const generation = "worker-" + client;
 const manifest = base.map((c) => ({ ...c, generation }));
 const root = process.env.NILEO_TEST_ROOT;
@@ -21,7 +21,7 @@ Object.assign(secrets.madrid, {
   NOTIFY_EMAIL_FROM: "Nileo <mail@madrid.example>",
   RESEND_API_KEY: crypto.randomUUID(),
   METRICS_TOKEN: crypto.randomUUID(),
-  RATE_LIMIT_GLOBAL_MAX: "5000",
+  RATE_LIMIT_GLOBAL_MAX: client === "load" ? "1000000" : "5000",
   SYNC_PULL_RATE_LIMIT_NETWORK_MAX: "5000",
   SYNC_PULL_RATE_LIMIT_ACCOUNT_MAX: "5000",
   RATE_LIMIT_AUTH_MAX: "1000",
@@ -36,7 +36,8 @@ Object.assign(secrets.madrid, {
 });
 const owner = secrets.madrid;
 async function drainJobs(salon) {
-  const deadline = Date.now() + 60_000;
+  const deadline = Date.now() + 120_000;
+  let idleSince;
   for (;;) {
     const response = await salon.request("/_nileo/metrics", {
       headers: { authorization: "Bearer " + owner.METRICS_TOKEN },
@@ -44,7 +45,16 @@ async function drainJobs(salon) {
     assert.equal(response.status, 200);
     const metrics = await response.text();
     assert.match(metrics, /^sob_job_handlers\{phase="dead"\} 0$/m);
-    if (/^sob_job_handlers\{phase="running"\} 0$/m.test(metrics)) return;
+    // A backlog can start its next alarm between two batches with zero running handlers.
+    const next = Number(metrics.match(/^sob_next_alarm_timestamp_seconds ([\d.]+)$/m)?.[1]);
+    assert.ok(Number.isFinite(next));
+    const idle =
+      /^sob_job_handlers\{phase="running"\} 0$/m.test(metrics) &&
+      /^sob_reminders_due 0$/m.test(metrics);
+    if (idle && (!next || next * 1000 > Date.now() + 1000)) {
+      idleSince ??= Date.now();
+      if (Date.now() - idleSince >= 500) return;
+    } else idleSince = undefined;
     assert(Date.now() < deadline, "Jobs still running before export");
     await delay(100);
   }
@@ -111,6 +121,8 @@ await maintenance(async (run) => {
   assert.equal((await run("release-worker", snapshot.id, snapshot.digest)).phase, "idle");
 });
 const mail = client === "web" ? await captureMail() : undefined;
+const mailKeys = new Set();
+let attempts = 0;
 const active = start({
   persist,
   secrets,
@@ -120,75 +132,99 @@ const active = start({
   outboundService: async (req) => {
     if (req.method === "POST" && req.url === "https://api.resend.com/emails") {
       const id = crypto.randomUUID();
+      if (client === "load") {
+        attempts++;
+        const key = req.headers.get("idempotency-key");
+        if (key) mailKeys.add(key);
+      }
       mail?.receive(await req.json(), id);
       return Response.json({ id });
     }
     return new Response(null, { status: 502 });
   },
 });
+function launchClient(url) {
+  if (client === "load")
+    return spawn(
+      "bun",
+      ["--no-env-file", "../../k6/chaos.ts", "--worker-report", join(root, "refused.json")],
+      {
+        stdio: "inherit",
+        timeout: 180000,
+        env: {
+          PATH: process.env.PATH,
+          K6_EMAIL: owner.OWNER_EMAIL,
+          K6_PASSWORD: owner.OWNER_PASSWORD,
+          BASE_URL: url,
+          API_PREFIX: "/api",
+          DAYS: "60",
+        },
+      },
+    );
+  if (client === "web")
+    return spawn(
+      process.execPath,
+      [
+        "node_modules/@playwright/test/cli.js",
+        "test",
+        ...webSuites.map((name) => `e2e/${name}.spec.ts`),
+        "--output=../worker/dist/web-results",
+        "--retries=0",
+        "--reporter=list",
+      ],
+      {
+        cwd: new URL("../../web/", import.meta.url),
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
+          E2E_BASE_URL: url,
+          E2E_MAILPIT_URL: mail.url,
+          E2E_AUTH_SECRET: owner.BETTER_AUTH_SECRET,
+          E2E_OWNER_EMAIL: owner.OWNER_EMAIL,
+          E2E_OWNER_PASSWORD: owner.OWNER_PASSWORD,
+        },
+        stdio: "inherit",
+        timeout: 900000,
+      },
+    );
+  return spawn(
+    "cargo",
+    [
+      "test",
+      "-p",
+      "sob-core",
+      "--test",
+      "headless_sync",
+      "--locked",
+      "--",
+      "--ignored",
+      "--test-threads=1",
+    ],
+    {
+      cwd: new URL("../../desktop/", import.meta.url),
+      env: {
+        ...process.env,
+        NILEO_TRANSFER_KEY: "",
+        SOB_TEST_API_URL: url,
+        SOB_TEST_REST_PREFIX: "/api",
+        SOB_TEST_MANAGED_REVIEW: "0198f5a0-7b1c-7000-8000-00000000a103",
+        SOB_TEST_REVIEW_APPOINTMENT: "0198f5a0-7b1c-7000-8000-00000000a102",
+        SOB_TEST_IMPORTED_WAITLIST: "0198f5a0-7b1c-7000-8000-00000000c001",
+        SOB_TEST_INVENTORY_PRODUCT: "0198f5a0-7b1c-7000-8000-00000000b001",
+        SOB_TEST_UNLINKED_ACCOUNT_EMAIL: "smoke-role-review@example.test",
+        SOB_TEST_EMAIL: owner.OWNER_EMAIL,
+        SOB_TEST_PASSWORD: owner.OWNER_PASSWORD,
+      },
+      stdio: "inherit",
+      timeout: 600000,
+    },
+  );
+}
 try {
   const url = await active.loopback("madrid");
   assert.equal((await fetch(url + "/api/ready")).status, 200);
-  const child =
-    client === "web"
-      ? spawn(
-          process.execPath,
-          [
-            "node_modules/@playwright/test/cli.js",
-            "test",
-            ...webSuites.map((name) => `e2e/${name}.spec.ts`),
-            "--output=../worker/dist/web-results",
-            "--retries=0",
-            "--reporter=list",
-          ],
-          {
-            cwd: new URL("../../web/", import.meta.url),
-            env: {
-              PATH: process.env.PATH,
-              HOME: process.env.HOME,
-              PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
-              E2E_BASE_URL: url,
-              E2E_MAILPIT_URL: mail.url,
-              E2E_AUTH_SECRET: owner.BETTER_AUTH_SECRET,
-              E2E_OWNER_EMAIL: owner.OWNER_EMAIL,
-              E2E_OWNER_PASSWORD: owner.OWNER_PASSWORD,
-            },
-            stdio: "inherit",
-            timeout: 900000,
-          },
-        )
-      : spawn(
-          "cargo",
-          [
-            "test",
-            "-p",
-            "sob-core",
-            "--test",
-            "headless_sync",
-            "--locked",
-            "--",
-            "--ignored",
-            "--test-threads=1",
-          ],
-          {
-            cwd: new URL("../../desktop/", import.meta.url),
-            env: {
-              ...process.env,
-              NILEO_TRANSFER_KEY: "",
-              SOB_TEST_API_URL: url,
-              SOB_TEST_REST_PREFIX: "/api",
-              SOB_TEST_MANAGED_REVIEW: "0198f5a0-7b1c-7000-8000-00000000a103",
-              SOB_TEST_REVIEW_APPOINTMENT: "0198f5a0-7b1c-7000-8000-00000000a102",
-              SOB_TEST_IMPORTED_WAITLIST: "0198f5a0-7b1c-7000-8000-00000000c001",
-              SOB_TEST_INVENTORY_PRODUCT: "0198f5a0-7b1c-7000-8000-00000000b001",
-              SOB_TEST_UNLINKED_ACCOUNT_EMAIL: "smoke-role-review@example.test",
-              SOB_TEST_EMAIL: owner.OWNER_EMAIL,
-              SOB_TEST_PASSWORD: owner.OWNER_PASSWORD,
-            },
-            stdio: "inherit",
-            timeout: 600000,
-          },
-        );
+  const child = launchClient(url);
   assert.equal(
     await new Promise((resolve, reject) => {
       child.once("error", reject);
@@ -197,6 +233,11 @@ try {
     0,
   );
   await drainJobs(active.centre("madrid"));
+  if (client === "load") {
+    assert.ok(attempts > 0);
+    assert.equal(mailKeys.size, attempts, "Repeated or missing email idempotency key");
+    console.log("Distinct synthetic email requests", attempts);
+  }
 } finally {
   mail?.close();
   await active.mf.dispose();

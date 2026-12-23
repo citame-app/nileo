@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectToNamedDatabase, runMigrations } from "@sob/db";
 import { seedSampleData } from "@sob/db/seed";
+import { checkChaos } from "../../../k6/chaos-check";
 import { readArchive, saveArchive } from "../src/transfer/archive";
 import { exportPostgres, importPostgres } from "../src/transfer/postgres";
 import type { Frame } from "../src/transfer/format";
@@ -16,7 +17,7 @@ import { compareRows, withRehearsalPostgres } from "../src/transfer/rehearse";
 import { consume } from "../src/transfer/stream";
 
 const client = process.argv[2];
-assert(client === "desktop" || client === "web");
+assert(client === "desktop" || client === "web" || client === "load");
 const history = process.argv[3] === "--history";
 
 await withRehearsalPostgres(async (url, signal) => {
@@ -82,7 +83,7 @@ await withRehearsalPostgres(async (url, signal) => {
       stdout: "inherit",
       stderr: "inherit",
     });
-    // The test runner launches Playwright or Cargo in this private process group.
+    // The test runner launches its client in this private process group.
     const stop = () => {
       if (run.pid <= 1) return;
       try {
@@ -120,7 +121,11 @@ await withRehearsalPostgres(async (url, signal) => {
       await compareRows(exported, restored);
       const [row] = await target.client`SELECT COUNT(*)::int AS appointments FROM appointment`;
       assert(row);
-      if (client === "desktop") assert(row.appointments > 0);
+      if (client !== "web") assert(row.appointments > 0);
+      if (client === "load") {
+        const refused = await Bun.file(join(root, "refused.json")).json();
+        await checkChaos(target.client, refused);
+      }
       if (history) assert(row.appointments > 20_000);
       console.log(`Restored all ${client} changes to a new PostgreSQL instance`, {
         verifiedTables: Object.keys(check.manifest.counts).length,

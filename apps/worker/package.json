@@ -14,6 +14,7 @@
     "test:desktop": "bun --no-env-file test/clients.ts desktop",
     "test:web": "bun --no-env-file test/clients.ts web",
     "test:history": "bun --no-env-file test/clients.ts web --history",
+    "test:load": "bun --no-env-file test/clients.ts load",
     "test:api": "bun --no-env-file scripts/test-api.ts",
     "test:worker": "node --test --test-timeout=60000 test/workerd.mjs test/transfer.mjs test/fiscal.mjs test/integrations.mjs test/reservations.mjs",
     "schema:check": "bun --no-env-file src/schema/generate.ts --check",

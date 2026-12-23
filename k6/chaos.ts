@@ -9,6 +9,8 @@
 // Use a scratch database: it signs up clients and creates hundreds of appointments.
 // WORKERS (default 40), CLIENTS (default 30), DURATION seconds (default 60), DAYS (default 10).
 import { SQL } from "bun";
+import { writeFile } from "node:fs/promises";
+import { checkChaos, type RefusedSlot } from "./chaos-check";
 
 const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const PREFIX = process.env.API_PREFIX ?? "";
@@ -43,7 +45,12 @@ const EXPECTED = new Set([
   "busy",
 ]);
 
-const debugSql = new SQL(process.env.DATABASE_URL ?? "postgres://sob:sob@localhost:5432/sob");
+const report = process.argv[2] === "--worker-report" ? process.argv[3] : undefined;
+if (process.argv[2] === "--worker-report" && (!report || new URL(BASE).hostname !== "127.0.0.1"))
+  throw new Error("Worker checks require a local test endpoint and report path");
+const sql = report
+  ? null
+  : new SQL(process.env.DATABASE_URL ?? "postgres://sob:sob@localhost:5432/sob");
 const stats = new Map<string, { n: number; ms: number[]; codes: Map<string, number> }>();
 const failures: string[] = [];
 
@@ -94,13 +101,18 @@ async function call(
     json = text ? JSON.parse(text) : null;
   } catch {}
   record(action, res.status, res.ok ? "" : (json?.error?.code ?? "?"), performance.now() - started);
-  if (process.env.CHAOS_DEBUG && res.status === 409 && json?.error?.code === "version_conflict")
+  if (
+    sql &&
+    process.env.CHAOS_DEBUG &&
+    res.status === 409 &&
+    json?.error?.code === "version_conflict"
+  )
     console.log(
       action,
       path,
       JSON.stringify(body),
       JSON.stringify(
-        await debugSql`select version, status, updated_at from appointment where id = ${path.split("/")[2]}::uuid`,
+        await sql`select version, status, updated_at from appointment where id = ${path.split("/")[2]}::uuid`,
       ),
     );
   if (res.status >= 500 && failures.length < 50)
@@ -151,6 +163,7 @@ console.log(
   `chaos: ${WORKERS} workers, ${clients.length} clients, ${staffIds.length} professionals, ${serviceIds.length} services, ${DURATION_MS / 1000}s`,
 );
 
+let collisions = 0;
 const known: Known[] = [];
 const freed: { staffId: string; serviceId: string; startsAt: string; endsAt: string }[] = [];
 
@@ -264,6 +277,8 @@ async function collide(appt: Known) {
     }),
   ]);
   const wins = [a, b].filter((r) => r.status === 200).length;
+  collisions++;
+  if (report && !wins) failures.push(`collide ${appt.id}: neither edit won`);
   if (wins > 1) failures.push(`collide ${appt.id}: both edits of version ${appt.version} won`);
   await refresh(appt);
 }
@@ -296,7 +311,7 @@ const seconds = (Date.now() - started) / 1000;
 
 // Freed time is bookable again (unless someone else took it meanwhile, which is a 409).
 let rebooked = 0;
-let retaken = 0;
+const refused: RefusedSlot[] = [];
 for (const slot of freed.slice(0, 20)) {
   const { status } = await call("rebook_freed", owner, "POST", "/appointments", {
     staffId: slot.staffId,
@@ -306,17 +321,9 @@ for (const slot of freed.slice(0, 20)) {
   });
   if (status === 201) rebooked++;
   else if (status === 409) {
-    // Only fine if someone else really is there now.
-    const [row] = await debugSql`
-      select count(*)::int as n from appointment
-      where staff_id = ${slot.staffId}::uuid and status <> 'cancelled' and deleted_at is null
-        and tstzrange(starts_at, ends_at, '[)')
-         && tstzrange(${slot.startsAt}::timestamptz, ${slot.endsAt}::timestamptz, '[)')`;
-    if (row.n > 0) retaken++;
-    else failures.push(`freed slot ${slot.staffId} ${slot.startsAt} refused with nobody in it`);
+    refused.push({ staffId: slot.staffId, startsAt: slot.startsAt, endsAt: slot.endsAt });
   }
 }
-await debugSql.close();
 
 const p = (list: number[], q: number) => {
   const sorted = [...list].sort((x, y) => x - y);
@@ -335,49 +342,18 @@ const rows = [...stats.entries()]
 console.table(rows);
 const total = rows.reduce((sum, r) => sum + r.requests, 0);
 console.log(
-  `${total} requests in ${seconds.toFixed(0)}s (${(total / seconds).toFixed(0)}/s); freed slots rebooked ${rebooked}, taken again by others ${retaken}`,
+  `${total} requests in ${seconds.toFixed(0)}s (${(total / seconds).toFixed(0)}/s); freed slots rebooked ${rebooked}, contested ${refused.length}`,
 );
 
-const sql = new SQL(process.env.DATABASE_URL ?? "postgres://sob:sob@localhost:5432/sob");
-const [checks] = await sql`
-  select
-    (select count(*)::int from staff_reservation a join staff_reservation b
-       on a.staff_id = b.staff_id and a.unit_index = b.unit_index and a.id < b.id
-      and a.active and b.active
-      and tstzrange(a.starts_at, a.ends_at, '[)') && tstzrange(b.starts_at, b.ends_at, '[)')) as overlaps,
-    (select count(*)::int from staff_reservation r join appointment ap on ap.id = r.appointment_id
-      where r.active and (ap.status = 'cancelled' or ap.deleted_at is not null)) as cancelled_still_holding,
-    (select count(*)::int from appointment ap where ap.status <> 'cancelled' and ap.deleted_at is null
-      and ap.starts_at > now()
-      and not exists (select 1 from staff_reservation r where r.appointment_id = ap.id and r.active)) as live_without_reservation,
-    -- A move must replace the reminders, not add a second set (a notes edit keeps them as they are).
-    (select count(*)::int from (select appointment_id, kind, channel from reminder
-      where status = 'pending' group by 1, 2, 3 having count(*) > 1) d) as duplicate_reminders,
-    (select count(*)::int from reminder rm join appointment ap on ap.id = rm.appointment_id
-      where rm.status = 'pending' and rm.kind in ('reminder_24h', 'reminder_2h')
-        and rm.scheduled_for >= ap.starts_at) as reminders_after_start,
-    (select count(*)::int from reminder rm join appointment ap on ap.id = rm.appointment_id
-      where rm.status = 'pending' and rm.kind in ('reminder_24h', 'reminder_2h')
-        and ap.status = 'cancelled') as reminders_for_cancelled,
-    (select count(*)::int from appointment where status <> 'cancelled' and deleted_at is null) as live,
-    (select count(*)::int from appointment where status = 'cancelled') as cancelled`;
-await sql.close();
-console.log(JSON.stringify(checks));
-
-const broken = [
-  checks.overlaps && `${checks.overlaps} overlapping reservations`,
-  checks.cancelled_still_holding &&
-    `${checks.cancelled_still_holding} cancelled still holding time`,
-  checks.live_without_reservation && `${checks.live_without_reservation} live without reservation`,
-  checks.duplicate_reminders &&
-    `${checks.duplicate_reminders} appointments with two pending reminders of a kind`,
-  checks.reminders_after_start &&
-    `${checks.reminders_after_start} reminders after the appointment starts`,
-  checks.reminders_for_cancelled && `${checks.reminders_for_cancelled} reminders for cancelled`,
-].filter(Boolean);
-if (failures.length || broken.length) {
-  console.error("FAIL");
-  for (const line of [...broken, ...failures]) console.error(`  ${line}`);
-  process.exit(1);
+if (sql) {
+  try {
+    await checkChaos(sql, refused, failures);
+  } finally {
+    await sql.close();
+  }
+} else if (report) {
+  if (failures.length) throw new Error(failures.join("\n"));
+  if (!collisions || !freed.length) throw new Error("No booking contention was exercised");
+  await writeFile(report, JSON.stringify(refused), { flag: "wx", mode: 0o600 });
+  console.log(`Deferred SQL checks for ${refused.length} contested slots until restore`);
 }
-console.log("OK: every answer expected, no overlaps, nothing duplicated, freed time reusable");
