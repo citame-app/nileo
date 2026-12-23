@@ -257,7 +257,6 @@ export async function createCampaign(db: Database, input: CampaignCreate, p: Pri
       await campaignViews(connection, [previous], includeEmailLayout, includeHeaderImage)
     )[0]!;
   }
-  // A retry must still return its receipt if the image provider is unavailable.
   if (fields.emailLayout?.headerImage) {
     const previous = await replay(db);
     if (previous) return previous;

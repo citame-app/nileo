@@ -102,7 +102,6 @@ export class Salon extends DurableObject<Bindings> {
       const runtime = await this.#ready();
       if (!runtime) return unavailable();
       const { app, jobs } = runtime;
-      // GETs also create rate-limit entries, even if the salon has no scheduled work.
       if (this.#requests++ % 128 === 0) purgeExpired(storage.sql);
       const write =
         !["GET", "HEAD", "OPTIONS"].includes(request.method) ||

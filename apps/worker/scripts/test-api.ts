@@ -1,7 +1,5 @@
 import { resolve } from "node:path";
 
-// Run the actual API assertions with the Worker adapter. PG-only tests still
-// run in full in the normal test job. workerd tests race whole HTTP requests.
 const postgresOnly = [
   // PostgreSQL session state, roles, system views and upgrade scripts.
   "loads the principal once on the account and appointment routes",
@@ -51,8 +49,6 @@ for (const path of new Bun.Glob("apps/api/src/**/*.test.ts").scanSync({ cwd: roo
     /\/appointments\/(activation-race|busy|catalog-race)\.test\.ts$/.test(path)
   )
     continue;
-  // Restoring an external Booksy export into a quarantined PG review database
-  // is an operator workflow. The stock and waitlist checks run on either store.
   if (path.includes("/booksy-transfer/") && !/\/(stock|waitlist)-check\.test\.ts$/.test(path))
     continue;
   const source = await Bun.file(resolve(root, path)).text();

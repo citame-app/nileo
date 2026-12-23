@@ -1,8 +1,6 @@
 import { resolve } from "node:path";
 import { build } from "esbuild";
 
-// Only serve paths produced by the web build. Fiscal declarations can be added to
-// the private _nileo directory, but users must retrieve them through the API.
 const assets = Array.from(
   new Bun.Glob("**/*").scanSync({
     cwd: "dist/web/client",

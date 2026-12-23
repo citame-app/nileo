@@ -15,8 +15,6 @@ import type { Frame } from "../src/transfer/format";
 import { compareRows, withRehearsalPostgres } from "../src/transfer/rehearse";
 import { consume } from "../src/transfer/stream";
 
-// A disposable upgraded PostgreSQL installation supplies the initial catalogue.
-// The desktop can only talk to workerd. Restore its writes to a new PG database.
 await withRehearsalPostgres(async (url) => {
   const root = await mkdtemp(join(tmpdir(), "nileo-desktop-"));
   const key = randomBytes(32);
@@ -29,7 +27,6 @@ await withRehearsalPostgres(async (url) => {
       await runMigrations(source.db);
       await seedSampleData(source.db);
       const config = loadConfig({ BETTER_AUTH_SECRET: secret });
-      // Bootstrap only needs the password hasher. Any unexpected Redis access must fail.
       const valkey = new RedisClient("redis://127.0.0.1:1");
       try {
         const auth = createAuth({ db: source.db, config, valkey, seedOAuthResources: false });

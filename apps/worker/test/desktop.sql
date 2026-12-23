@@ -1,5 +1,3 @@
--- Synthetic counterparts of the accounts, completed visits, review, product
--- and imported waitlist request used by the production proxy smoke test.
 INSERT INTO "user" (id, name, email, email_verified)
 VALUES ('smoke-client', 'Smoke Client', 'client@example.com', true),
        ('smoke-unlinked', 'Synthetic role review', 'smoke-role-review@example.test', true);
