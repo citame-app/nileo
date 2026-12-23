@@ -115,6 +115,7 @@ export interface AppDeps {
   booksyNativePreview?: NonNullable<CalendarResponse["importSnapshot"]>;
   paymentGateway?: PaymentGateway | null;
   whatsappFetch?: typeof fetch;
+  whatsappWrites?: import("./notifications/whatsapp/service").WhatsAppWrites;
   /** Instagram Graph and CDN requests of the portfolio import. */
   instagramFetch?: (url: string, init?: RequestInit) => Promise<Response>;
   /** Downloads of staff members' external calendars (iCal feeds). */

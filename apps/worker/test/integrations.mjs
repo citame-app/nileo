@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { start } from "./runtime.mjs";
+import { start, credentials } from "./runtime.mjs";
 
 test("linked salons use scoped API keys and enforce revocation within one deployment", async (t) => {
   const { mf, centre } = start();
@@ -226,4 +226,121 @@ test("an Images outage leaves the upload retryable under the original mutation I
   assert.equal(results[0].status, "applied");
   assert.equal(results[0].replayed, false);
   assert.equal((await b.json(path, push)).results[0].replayed, true);
+});
+
+test("WhatsApp signup allows incoming verification while serializing sender changes", async (t) => {
+  const secrets = structuredClone(credentials);
+  const token = crypto.randomUUID();
+  Object.assign(secrets.madrid, {
+    META_WHATSAPP_APP_ID: "123456",
+    META_WHATSAPP_CONFIG_ID: "234567",
+    META_WHATSAPP_APP_SECRET: crypto.randomUUID(),
+    META_WHATSAPP_VERIFY_TOKEN: token,
+  });
+  const challenge =
+    "/api/whatsapp/webhook?hub.verify_token=" + token + "&hub.mode=subscribe&hub.challenge=12345";
+  const path = "/api/admin/whatsapp";
+  let exchanged = 0;
+  let renewal;
+  let verified, other, competing;
+  const { mf, centre } = start({
+    secrets,
+    outboundService: async (req) => {
+      const endpoint = new URL(req.url).pathname;
+      if (endpoint.endsWith("/oauth/access_token")) {
+        exchanged++;
+        if (renewal) {
+          renewal.started.resolve();
+          return await renewal.response.promise;
+        }
+        return Response.json({ access_token: "synthetic" });
+      }
+      if (endpoint.endsWith("/message_templates")) {
+        renewal.templates.resolve();
+        return Response.json({
+          data: [
+            {
+              id: "678901",
+              name: "recordatorio",
+              language: "es_ES",
+              status: "APPROVED",
+              category: "UTILITY",
+              components: [{ type: "BODY", text: "Tu cita es a las {{1}}." }],
+            },
+          ],
+        });
+      }
+      if (endpoint.endsWith("/phone_numbers"))
+        return Response.json({
+          data: [{ id: "345678", display_phone_number: "+34 611 000 000", is_on_biz_app: true }],
+        });
+      if (endpoint.endsWith("/subscribed_apps")) {
+        const [hook, ready, disconnect] = await Promise.all([
+          a.request(challenge, { cookie: "" }),
+          a.request("/api/ready"),
+          a.request(path, { method: "DELETE" }),
+        ]);
+        verified = await hook.text();
+        other = ready.status;
+        competing = disconnect.status;
+        return Response.json({ success: hook.ok });
+      }
+      return new Response(null, { status: 502 });
+    },
+  });
+  t.after(() => mf.dispose());
+  const a = centre("madrid");
+  await a.login();
+  assert.equal((await a.request(challenge.replace(token, "invalid"), { cookie: "" })).status, 403);
+  const { signupRevision } = await a.json(path);
+  const connect = (revision = signupRevision) =>
+    a.request(path + "/connect/reviewed", {
+      method: "POST",
+      body: {
+        revision,
+        code: "synthetic-login-code",
+        wabaId: "456789",
+        phoneId: "345678",
+      },
+    });
+  const response = await connect();
+  assert.equal(response.status, 200);
+  assert.equal(verified, "12345");
+  assert.equal(other, 200);
+  assert.equal(competing, 409);
+  assert.ok((await a.json(path)).connection);
+  assert.equal((await connect()).status, 409);
+  assert.equal(exchanged, 1);
+  for (const succeeds of [true, false]) {
+    const { revision } = (await a.json(path)).connection;
+    renewal = {
+      started: Promise.withResolvers(),
+      response: Promise.withResolvers(),
+      templates: Promise.withResolvers(),
+    };
+    const next = connect(revision);
+    await Promise.race([
+      renewal.started.promise,
+      next.then((r) => assert.fail("Unexpected signup result " + r.status)),
+    ]);
+    const edit = a.request(path + "/rules/reviewed", {
+      method: "PATCH",
+      body: {
+        revision,
+        rules: [{ kind: "confirmation", templateId: "678901", variables: ["time"] }],
+      },
+    });
+    try {
+      await Promise.race([
+        renewal.templates.promise,
+        edit.then((r) => assert.fail("Premature edit " + r.status)),
+      ]);
+    } finally {
+      renewal.response.resolve(
+        succeeds ? Response.json({ access_token: "renewed" }) : new Response(null, { status: 400 }),
+      );
+    }
+    assert.equal((await next).status, succeeds ? 200 : 409);
+    assert.equal((await edit).status, succeeds ? 409 : 200);
+  }
 });

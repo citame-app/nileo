@@ -22,6 +22,7 @@ import { createMeta, tokenCipher } from "./meta";
 const savedRule = whatsappRuleSchema.extend({ template: whatsappTemplateSchema });
 const savedRules = z.array(savedRule);
 type SavedRule = z.infer<typeof savedRule>;
+export type WhatsAppWrites = <T>(kind: "sender" | "rules", write: () => Promise<T>) => Promise<T>;
 
 export async function readConnection(db: Pick<Database, "select">, lock?: "share" | "update") {
   const query = db.select().from(whatsappConnection).where(eq(whatsappConnection.id, 1));
@@ -130,6 +131,7 @@ export async function updateWhatsAppRules(
   now: Date,
   request?: typeof fetch,
   reviewedRevision?: string,
+  writes?: WhatsAppWrites,
 ) {
   const connection = await readConnection(db);
   if (!connection)
@@ -144,36 +146,38 @@ export async function updateWhatsAppRules(
   const mapped = rules.length
     ? mapRules(rules, await listTemplates(config, connection, request))
     : [];
-  return db.transaction(async (tx) => {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock_shared(hashtext('citame.whatsapp.connection'))`,
-    );
-    await lockScheduling(tx);
-    const current = await readConnection(tx, "update");
-    if (!current || senderRevision(current) !== loadedRevision) throw changed();
-    const [updated] = await tx
-      .update(whatsappConnection)
-      .set({ rules: mapped })
-      .where(eq(whatsappConnection.id, 1))
-      .returning();
-    if (!updated) throw changed();
-    const enabled = new Set(rules.map(({ kind }) => kind));
-    const disabled = whatsappKindSchema.options.filter((kind) => !enabled.has(kind));
-    if (disabled.length)
-      await tx
-        .update(reminder)
-        .set({ status: "cancelled", lockedUntil: null, lastError: "whatsapp_rule_disabled" })
-        .where(
-          and(
-            eq(reminder.channel, "whatsapp"),
-            inArray(reminder.kind, disabled),
-            inArray(reminder.status, ["pending", "processing"]),
-            isNull(reminder.whatsappDispatchAt),
-          ),
-        );
-    await backfillWhatsAppReminders(tx, now, enabled);
-    return updated;
-  });
+  const save = () =>
+    db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock_shared(hashtext('citame.whatsapp.connection'))`,
+      );
+      await lockScheduling(tx);
+      const current = await readConnection(tx, "update");
+      if (!current || senderRevision(current) !== loadedRevision) throw changed();
+      const [updated] = await tx
+        .update(whatsappConnection)
+        .set({ rules: mapped })
+        .where(eq(whatsappConnection.id, 1))
+        .returning();
+      if (!updated) throw changed();
+      const enabled = new Set(rules.map(({ kind }) => kind));
+      const disabled = whatsappKindSchema.options.filter((kind) => !enabled.has(kind));
+      if (disabled.length)
+        await tx
+          .update(reminder)
+          .set({ status: "cancelled", lockedUntil: null, lastError: "whatsapp_rule_disabled" })
+          .where(
+            and(
+              eq(reminder.channel, "whatsapp"),
+              inArray(reminder.kind, disabled),
+              inArray(reminder.status, ["pending", "processing"]),
+              isNull(reminder.whatsappDispatchAt),
+            ),
+          );
+      await backfillWhatsAppReminders(tx, now, enabled);
+      return updated;
+    });
+  return writes ? writes("rules", save) : save();
 }
 
 async function lockWhatsAppConnection(tx: Tx) {
@@ -217,6 +221,7 @@ export async function connectWhatsApp(
   now: () => Date,
   request: typeof fetch | undefined,
   review?: { revision: string; generation: string },
+  writes?: WhatsAppWrites,
 ) {
   const settings = notifications.whatsapp;
   if (!settings) throw new DomainError("invalid_state", "Meta WhatsApp no está configurado.");
@@ -224,8 +229,7 @@ export async function connectWhatsApp(
     throw new DomainError("invalid_state", "La conexión necesita una URL pública HTTPS.");
   const meta = createMeta(settings, request);
   try {
-    return await db.transaction(async (tx) => {
-      await lockWhatsAppConnection(tx);
+    const connect = async (tx: Pick<Database, "select" | "insert">) => {
       const current = await readConnection(tx);
       if (
         review &&
@@ -290,6 +294,13 @@ export async function connectWhatsApp(
         .returning();
       if (!saved) throw new Error("Could not persist WhatsApp connection");
       return saved;
+    };
+    // Meta waits for a webhook challenge on this same salon. Its Durable Object
+    // must accept that request while the sender lock is held.
+    if (writes) return await writes("sender", () => connect(db));
+    return await db.transaction(async (tx) => {
+      await lockWhatsAppConnection(tx);
+      return connect(tx);
     });
   } catch (error) {
     if (error instanceof DomainError) throw error;
@@ -303,22 +314,26 @@ export async function connectWhatsApp(
 export async function disconnectWhatsApp(
   db: Database,
   review?: { revision: string; signupGeneration?: string },
+  writes?: WhatsAppWrites,
 ) {
-  return db.transaction(async (tx) => {
-    await lockWhatsAppConnection(tx);
-    await lockScheduling(tx);
-    const current = await readConnection(tx, "update");
-    if (current && review && senderRevision(current) !== review.revision)
-      throw new DomainError(
-        "version_conflict",
-        "The WhatsApp connection changed. Review the current number before disconnecting.",
-      );
-    if (current) await disableWhatsApp(tx);
-    if (review?.signupGeneration === undefined) return undefined;
-    // Publish this disconnect's marker before calculating its revision inside the lock.
-    if (current) await tx.execute(sql`set constraints sync_whatsapp_settings_live_view immediate`);
-    return disconnectedRevision(tx, review.signupGeneration);
-  });
+  const remove = () =>
+    db.transaction(async (tx) => {
+      await lockWhatsAppConnection(tx);
+      await lockScheduling(tx);
+      const current = await readConnection(tx, "update");
+      if (current && review && senderRevision(current) !== review.revision)
+        throw new DomainError(
+          "version_conflict",
+          "The WhatsApp connection changed. Review the current number before disconnecting.",
+        );
+      if (current) await disableWhatsApp(tx);
+      if (review?.signupGeneration === undefined) return undefined;
+      // Publish this disconnect's marker before calculating its revision inside the lock.
+      if (current)
+        await tx.execute(sql`set constraints sync_whatsapp_settings_live_view immediate`);
+      return disconnectedRevision(tx, review.signupGeneration);
+    });
+  return writes ? writes("sender", remove) : remove();
 }
 
 export async function disableWhatsApp(db: Pick<Database, "delete" | "update">) {

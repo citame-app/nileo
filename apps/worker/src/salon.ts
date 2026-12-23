@@ -5,12 +5,31 @@ import { createApp } from "../../api/src/app";
 import { bootstrapOwner, ownerFromEnv } from "../../api/src/auth/accounts";
 import { createAuth } from "../../api/src/auth/auth";
 import { ensureOAuthSeeds } from "../../api/src/oauth/clients";
+import { DomainError } from "../../api/src/errors";
+import type { WhatsAppWrites } from "../../api/src/notifications/whatsapp/service";
 import { createProviders } from "../../api/src/notifications/providers";
 import { createLogger } from "../../api/src/observability/logger";
 import { appConfig, centres, type Bindings, type Centre } from "./centres";
 import type { Fetch } from "../../api/src/outbound";
 import { salonHub } from "./hub";
 import { sqliteState } from "./state";
+
+function serializeWhatsAppWrites(): WhatsAppWrites {
+  let pending: Promise<void> | undefined;
+  return async (kind, write) => {
+    if (kind === "sender" && pending)
+      throw new DomainError("invalid_state", "Ya hay una conexión en curso.");
+    while (pending) await pending;
+    const lock = Promise.withResolvers<void>();
+    pending = lock.promise;
+    try {
+      return await write();
+    } finally {
+      pending = undefined;
+      lock.resolve();
+    }
+  };
+}
 
 // Keep the signed integration request intact. Only the configured peer's
 // chain endpoints can use a DO stub. External centres still go through DNS.
@@ -48,6 +67,7 @@ export async function initializeSalon(
   const deps = {
     db,
     config,
+    whatsappWrites: serializeWhatsAppWrites(),
     chainLocal: chainTransport(env, centre),
     valkey: { state: sqliteState(ctx.storage.sql), hub },
     emailProvider: providers.email,
