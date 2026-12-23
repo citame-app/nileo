@@ -1,0 +1,116 @@
+# Trasladar un centro entre PostgreSQL y un Durable Object
+
+Usa la misma versión de Nileo en los dos extremos. La herramienta mueve un centro completo, incluidos sus recibos, trabajos pendientes, adjuntos guardados en la base de datos y registros fiscales. Mantén un solo origen de escritura. Después del primer cambio en el destino, la vuelta exige una exportación nueva.
+
+## Ensayar sin datos reales
+
+Desde la raíz del repositorio, con las dependencias instaladas, ejecuta las pruebas y el ensayo.
+
+```sh
+bun test --no-env-file apps/worker/src/transfer/transfer.test.ts
+bun --no-env-file apps/worker/src/transfer/rehearse.ts
+```
+
+El ensayo necesita Docker local en `/var/run/docker.sock` y la imagen `postgres:18-alpine` en la caché. Inicia un contenedor temporal en un puerto aleatorio de `127.0.0.1`, usa bases sintéticas y lo elimina al terminar. No usa `DATABASE_URL`. Comprueba la lectura bajo bloqueo, el rechazo de un cursor incorrecto, la restauración de las restricciones y la igualdad de las filas. Crea una reserva y un cobro en SQLite antes de volver a PostgreSQL. Espera `"result":"PASS"`.
+
+## Preparar el cambio
+
+1. Confirma la copia restaurable del origen y prepara un destino aislado. Aplica las migraciones de la misma versión. En PostgreSQL usa una base nueva y el propietario de sus tablas y secuencias. El destino admite las dos formas de pago originales de la migración 0160 si siguen intactas.
+2. Ensaya con el tamaño real previsto. Reserva espacio para las tablas temporales y definitivas, sus índices y el diario. La publicación SQLite usa una sola transacción. Si el centro supera los [límites de almacenamiento, CPU o tamaño de fila de Durable Objects](https://developers.cloudflare.com/durable-objects/platform/limits/), detén el traslado.
+3. Reúne por separado las claves de cifrado y firma, los certificados, las credenciales de proveedores, la configuración de autenticación y los archivos externos a la base. Conserva el origen público y las claves de sesión si procede. Si cambian las claves o las cookies, planifica que los usuarios vuelvan a iniciar sesión.
+4. Sincroniza los escritorios disponibles y anota los cambios pendientes. Cierra las escrituras del origen. Detén tareas, alarmas y envíos en ambos extremos. Drena las peticiones en curso y garantiza que los webhooks entrantes se puedan repetir.
+5. Registra el último cursor, las últimas facturas y sus huellas, la numeración de documentos, las citas, el inventario, los cobros y los trabajos pendientes. Revisa con el responsable del centro cualquier envío de resultado incierto antes de reanudarlo.
+
+## Configurar la sesión del operador
+
+Usa una máquina de confianza, un directorio privado y un gestor de secretos. Desactiva el registro de órdenes con sus argumentos y el volcado de variables. Ejecuta las órdenes desde la raíz. El operador omite los archivos `.env` al arrancar con `--no-env-file`.
+
+```sh
+umask 077
+operator=apps/worker/src/transfer/operator.ts
+```
+
+Carga únicamente las variables que necesite cada operación.
+
+| Variable | Valor |
+| --- | --- |
+| `NILEO_TRANSFER_KEY` | Clave de archivo de 32 bytes aleatorios en Base64 estándar. Genera una por traslado y guárdala por separado. Sin ella no se puede recuperar el archivo. |
+| `NILEO_TRANSFER_SALON_ID` | Identificador interno del centro. Al exportar PostgreSQL, confirma manualmente la correspondencia entre la base y el centro. |
+| `NILEO_TRANSFER_GENERATION` | Generación activa de la réplica en el extremo de la operación. Para importar, asigna una generación nueva y única al destino. |
+| `NILEO_TRANSFER_POSTGRES_URL` | URL PostgreSQL con usuario, servidor y base explícitos. Fuera de la máquina local exige `sslmode=verify-full`. |
+| `NILEO_TRANSFER_URL` | URL HTTPS exacta de `/_nileo/transfer` en el centro autorizado. HTTP solo se admite en la máquina local. |
+| `NILEO_TRANSFER_TOKEN` | Credencial Bearer exclusiva del operador. Usa una distinta de la clave del archivo. |
+| `NILEO_TRANSFER_SQLITE` | Ruta local para el ensayo opcional con SQLite. |
+
+El archivo contiene datos privados, sesiones, hashes de contraseñas y secretos almacenados en filas. La herramienta cifra el archivo con AES-256-GCM. Mantén también las copias temporales y las bases SQLite locales en un volumen protegido. El servidor recibe filas en claro dentro del canal TLS. Desactiva los registros de cuerpos, cabeceras de autorización y parámetros SQL.
+
+## Pasar de PostgreSQL a Workers
+
+1. Selecciona la URL, el centro y la generación del PostgreSQL de origen. Exporta a una ruta nueva.
+
+   ```sh
+   bun --no-env-file "$operator" export-postgres ida.nileo
+   bun --no-env-file "$operator" verify ida.nileo
+   ```
+
+   Compara el centro, el cursor, los recuentos y las secuencias. Conserva el `id` y el `digest`. El origen debe seguir en mantenimiento cuando la exportación suelte los bloqueos.
+
+2. Configura la generación nueva en el Worker y en `NILEO_TRANSFER_GENERATION`. Carga la URL y el token del operador para ese centro. Conserva la clave del archivo.
+
+   ```sh
+   bun --no-env-file "$operator" import-worker ida.nileo
+   bun --no-env-file "$operator" status-worker
+   ```
+
+   Espera `ready`. Compara el identificador, la huella y el cursor con la salida anterior. En este estado los datos ya están publicados y la aplicación sigue bloqueada.
+
+3. Mantén el acceso público y los envíos cerrados durante la conciliación. Con las variables `id` y `digest` de la exportación, libera el bloqueo interno.
+
+   ```sh
+   bun --no-env-file "$operator" release-worker "$id" "$digest"
+   ```
+
+4. Prueba las lecturas con el acceso todavía restringido. Concilia los datos registrados antes del traslado. Configura el enrutamiento y habilita un único procesador de trabajos. Abre el centro únicamente si se cumplen las comprobaciones. Los escritorios reconstruyen su réplica y pasan los cambios pendientes a revisión según el [ADR 0021](../../../../docs/adr/0021-desktop-replica-recovery.md).
+
+## Volver a PostgreSQL
+
+Antes de aceptar escrituras en Workers puedes mantener cerrado el destino y reabrir el origen intacto. Si Workers ya recibió cambios, sigue estos pasos.
+
+1. Vuelve a cerrar escrituras, alarmas y envíos. Drena operaciones. Con la identidad y generación activas del Worker, exporta el estado actualizado y conserva el bloqueo de origen.
+
+   ```sh
+   bun --no-env-file "$operator" export-worker vuelta.nileo
+   bun --no-env-file "$operator" verify vuelta.nileo
+   ```
+
+2. Selecciona una base PostgreSQL nueva y migrada. Configura una generación inédita en `NILEO_TRANSFER_GENERATION` y en `SYNC_REPLICA_GENERATION` de todas las réplicas de la API de destino.
+
+   ```sh
+   bun --no-env-file "$operator" import-postgres vuelta.nileo
+   ```
+
+3. Compara los resultados y concilia los cobros, documentos fiscales, cambios y trabajos pendientes. Abre solo PostgreSQL. Mantén el Worker de origen cerrado para evitar escrituras simultáneas. Configura la retención del archivo, de la clave y del origen retirado.
+
+## Recuperar una operación interrumpida
+
+Ejecuta `status-worker` con las variables del Worker afectado. Usa el identificador que corresponda a esa operación.
+
+| Estado | Acción |
+| --- | --- |
+| `export` | Repite `export-worker` con otra ruta. El mismo bloqueo conserva la instantánea. Si cancelas el cambio antes de escribir en otro destino, usa `release-worker "$id"` para reabrir el origen. |
+| `import` | Repite `import-worker` con el mismo archivo. El operador comprueba la última página confirmada. Para descartar únicamente las tablas temporales usa `abort-worker "$id"`. |
+| `ready` | Repite `import-worker` para comprobar una respuesta perdida. Libera con el identificador y la huella verificados. No se puede abortar una importación publicada. |
+| `idle` | No hay un bloqueo activo. Comprueba qué extremo acepta escrituras antes de cambiar el enrutamiento. |
+
+Si falla una importación PostgreSQL, la transacción revierte también las secuencias, las restricciones y los disparadores. Si se perdió la conexión durante la confirmación, comprueba los datos antes de repetir. La herramienta rechaza un destino ocupado. Si no puedes demostrar la conciliación, conserva el mantenimiento y restaura en otra base vacía.
+
+## Ensayar con un archivo SQLite local
+
+Para importar usa una ruta nueva en `NILEO_TRANSFER_SQLITE` y una generación de destino distinta. La base local contiene datos descifrados y el esquema de transferencia. Para exportar usa la misma generación del archivo SQLite y una ruta de salida nueva.
+
+```sh
+bun --no-env-file "$operator" import-sqlite ida.nileo
+bun --no-env-file "$operator" export-sqlite copia.nileo
+```
+
+Consulta el [protocolo interno](PROTOCOL.md) para integrar el transporte con un Durable Object.
