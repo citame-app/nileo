@@ -2,7 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "
 import { errorResponseSchema, meResponseSchema } from "@sob/contracts";
 import { account, clientProfile, session, user } from "@sob/db";
 import { eq } from "drizzle-orm";
-import { json, PASSWORD, setupApiTest, signIn, signUp } from "../../test/helpers";
+import { actor, json, PASSWORD, setupApiTest, signIn, signUp } from "../../test/helpers";
+import { mailTo } from "../../test/mail";
+import { FakeEmailProvider } from "../notifications/providers/fake";
 
 let t: Awaited<ReturnType<typeof setupApiTest>>;
 
@@ -21,6 +23,47 @@ async function me(cookie?: string) {
 }
 
 describe("sign-up", () => {
+  test("closed registration rejects password sign-up but provisioned staff can sign in", async () => {
+    const closed = await setupApiTest({ env: { NILEO_DISABLE_PUBLIC_SIGNUP: "true" } });
+    try {
+      const res = await json(closed.app, "/api/auth/sign-up/email", "POST", {
+        email: "new@example.com",
+        name: "New",
+        password: PASSWORD,
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "EMAIL_PASSWORD_SIGN_UP_DISABLED" });
+      const staff = await actor(closed, "staff", "staff@example.com");
+      const profile = await json(closed.app, "/me", "GET", undefined, staff.cookie);
+      expect(await profile.json()).toMatchObject({ user: { role: "staff" } });
+    } finally {
+      await closed.close();
+    }
+  });
+
+  test.each([false, true])(
+    "new addresses receive sign-in codes only when public signup is open (disabled=%s)",
+    async (disabled) => {
+      const mail = new FakeEmailProvider();
+      const instance = await setupApiTest({
+        env: disabled ? { NILEO_DISABLE_PUBLIC_SIGNUP: "true" } : {},
+        deps: { emailProvider: mail },
+      });
+      const email = "new@example.com";
+      try {
+        const res = await json(instance.app, "/api/auth/email-otp/send-verification-otp", "POST", {
+          email,
+          type: "sign-in",
+        });
+        expect(res.status).toBe(200);
+        if (!disabled) await mailTo(mail, email);
+      } finally {
+        await instance.close();
+      }
+      expect(mail.calls).toHaveLength(disabled ? 0 : 1);
+    },
+  );
+
   test("creates a client user, a linked client profile and a session cookie", async () => {
     const { cookie, userId } = await signUp(t.app, "lucia@example.com", "Lucia");
     expect(cookie).toContain("session_token=");

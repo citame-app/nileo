@@ -15,6 +15,7 @@
     "themes": "bun scripts/themes.ts",
     "ui:add": "bun scripts/ui-add.ts",
     "e2e": "bun --bun playwright test",
+    "e2e:admin-only": "E2E_ADMIN_ONLY_FIXTURE=true NILEO_ADMIN_ONLY=true bun --bun playwright test",
     "e2e:recurring": "E2E_RECURRING_FIXTURE=true bun --bun playwright test",
     "e2e:deposits": "E2E_DEPOSIT_FIXTURE=true bun --bun playwright test",
     "e2e:waitlist": "E2E_WAITLIST_FIXTURE=true bun --bun playwright test",

@@ -19,17 +19,18 @@ export const Route = createFileRoute("/sign-in")({
     // in: the authorization server only sends signed-in users straight to consent, so this
     // happens with an explicit prompt=login and the form below simply continues the flow.
     if (parseOAuthRequest(location.searchStr)) return;
+    if (context.adminOnly && context.session?.user.role === "client") return;
     if (resolveAccess("guest", context.session).type === "redirect-home" && context.session) {
       throw redirect({ to: search.redirect ?? homeFor(context.session.user.role) });
     }
   },
   head: ({ match }) => {
-    const { locale, salon } = match.context;
+    const { locale, salon, adminOnly } = match.context;
     const t = createTranslator(locale);
     return {
       meta: pageMeta({
         title: t("auth.signIn.title"),
-        description: t("auth.signIn.lead"),
+        description: adminOnly ? t("access.title") : t("auth.signIn.lead"),
         siteName: salon.name,
         locale,
         noindex: true,
@@ -42,7 +43,7 @@ export const Route = createFileRoute("/sign-in")({
 function SignInPage() {
   const { t } = useI18n();
   const { redirect: redirectTo } = Route.useSearch();
-  const { salon } = Route.useRouteContext();
+  const { salon, adminOnly } = Route.useRouteContext();
   const auth = useAuth();
   const searchStr = useRawSearch();
   const oauth = parseOAuthRequest(searchStr);
@@ -51,7 +52,7 @@ function SignInPage() {
   const desktop = oauth?.scopes.includes("desktop:sign-in") ?? false;
   // The Nileo app has the same rule (ADR 0033).
   const app = oauth?.scopes.includes("app:sign-in") ?? false;
-  const centre = desktop || app;
+  const centre = adminOnly || desktop || app;
   const form = (
     <div className="rounded-xl border border-line bg-surface p-6 shadow-sm">
       <AuthForm
@@ -107,7 +108,10 @@ function SignInPage() {
   return (
     <AuthFrame>
       <div className="py-10 sm:py-16">
-        <PageHeading title={t("auth.signIn.title")} lead={t("auth.signIn.lead")} />
+        <PageHeading
+          title={adminOnly ? t("access.title") : t("auth.signIn.title")}
+          lead={adminOnly ? salon.name : t("auth.signIn.lead")}
+        />
         {form}
       </div>
     </AuthFrame>

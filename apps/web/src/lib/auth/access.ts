@@ -27,6 +27,24 @@ export function homeFor(role: UserRole): string {
   return role === "client" ? "/account" : "/admin/calendar";
 }
 
+const sharedPaths = new Set([
+  "/sign-in",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-email",
+  "/consent",
+  "/marketing/opt-out",
+  "/notifications/opt-out",
+]);
+
+/** Keep the team routes' own role checks and deep-link redirects intact. */
+export function adminOnlyRedirect(path: string, session: MeResponse | null) {
+  if (sharedPaths.has(path)) return;
+  if (session?.user.role === "client") return "/sign-in";
+  if (path === "/admin" || path.startsWith("/admin/")) return;
+  return session ? "/admin/calendar" : "/sign-in";
+}
+
 const AUTH_PATHS = ["/sign-in", "/sign-up"];
 
 /** Only same-site relative paths survive; everything else becomes the fallback. */

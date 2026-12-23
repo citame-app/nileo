@@ -35,10 +35,12 @@ export function Header({
   onLocaleChange,
   onThemeChange,
   showDiscovery = false,
+  adminOnly = false,
   adminMode = false,
   calendarMode = false,
 }: {
   showDiscovery?: boolean;
+  adminOnly?: boolean;
   adminMode?: boolean;
   calendarMode?: boolean;
   salonName: string;
@@ -53,7 +55,7 @@ export function Header({
   const { t } = useI18n();
   const auth = useAuth();
   const staff = session && session.user.role !== "client";
-  const customer = session?.user.role === "client" && Boolean(session.clientId);
+  const customer = !adminOnly && session?.user.role === "client" && Boolean(session.clientId);
   const rewards = useStampNoticeCount(
     "client",
     session?.user.id ?? "",
@@ -96,9 +98,11 @@ export function Header({
                     {salonName}
                   </Link>
                   <LocaleSwitch locale={locale} onChange={onLocaleChange} />
-                  <Link to="/account/profile" hash="appearance" className="text-sm">
-                    {t("appearance.title")}
-                  </Link>
+                  {!adminOnly && (
+                    <Link to="/account/profile" hash="appearance" className="text-sm">
+                      {t("appearance.title")}
+                    </Link>
+                  )}
                   <div className="flex items-center justify-between">
                     <Link to="/admin/calendar" className="text-sm">
                       {t("nav.dashboard")}
@@ -163,7 +167,11 @@ export function Header({
           )}
           <LocaleSwitch locale={locale} onChange={onLocaleChange} />
           {!fixedTheme && <ThemeToggle initial={theme} onChange={onThemeChange} />}
-          {session ? (
+          {session && adminOnly && !staff ? (
+            <button type="button" onClick={() => void auth.signOut()}>
+              {t("nav.signOut")}
+            </button>
+          ) : session ? (
             <Link
               to={staff ? "/admin/calendar" : "/account"}
               className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-sunken sm:px-3"
@@ -184,9 +192,11 @@ export function Header({
               <span className="hidden sm:inline">{t("nav.signIn")}</span>
             </Link>
           )}
-          <Link to="/book" className={`${buttonClasses({ variant: "primary" })} max-sm:hidden`}>
-            {t("nav.book")}
-          </Link>
+          {!adminOnly && (
+            <Link to="/book" className={`${buttonClasses({ variant: "primary" })} max-sm:hidden`}>
+              {t("nav.book")}
+            </Link>
+          )}
         </nav>
       </div>
     </header>

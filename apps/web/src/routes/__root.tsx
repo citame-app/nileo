@@ -19,6 +19,7 @@ import { OfflineBanner } from "~/components/ui/states";
 import { ToastHost } from "~/components/ui/toast";
 import { createTranslator, DEFAULT_LOCALE, type Locale } from "~/i18n";
 import { I18nProvider } from "~/i18n/react";
+import { adminOnlyRedirect } from "~/lib/auth/access";
 import { buildCsp, isWhatsAppSettingsPath } from "~/lib/csp";
 import { salonQuery } from "~/lib/queries";
 import { useRenderedPathname } from "~/lib/rendered-pathname";
@@ -69,7 +70,12 @@ export const Route = createRootRouteWithContext<{
       ),
       context.queryClient.ensureQueryData(salonQuery).catch(() => FALLBACK_SALON),
     ]);
+    if (bootstrap.adminOnly) {
+      const to = adminOnlyRedirect(location.pathname, bootstrap.session);
+      if (to) throw redirect({ to, replace: true });
+    }
     return {
+      adminOnly: bootstrap.adminOnly,
       locale: bootstrap.locale,
       theme: bootstrap.theme,
       themeId: bootstrap.session?.themeId,
@@ -226,6 +232,7 @@ function Chrome({
   onLocaleChange: (locale: Locale) => void;
   onThemeChange: (theme: Theme) => void;
 }) {
+  const { adminOnly } = Route.useRouteContext();
   const mainRef = useRef<HTMLElement>(null);
   const pathname = useRenderedPathname();
   const firstRender = useRef(true);
@@ -249,6 +256,7 @@ function Chrome({
       <OfflineBanner />
       {!inWidget && (
         <Header
+          adminOnly={adminOnly}
           adminMode={inAdmin}
           calendarMode={pathname === "/admin/calendar"}
           showDiscovery={["/", "/reviews", "/portfolio"].includes(pathname)}
@@ -282,7 +290,7 @@ function Chrome({
       >
         <Outlet />
       </main>
-      {!inAdmin && !inWidget && <Footer salonName={salonName} timeZone={timeZone} />}
+      {!adminOnly && !inAdmin && !inWidget && <Footer salonName={salonName} timeZone={timeZone} />}
     </>
   );
 }

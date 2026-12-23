@@ -132,6 +132,7 @@ export function createAuth({
     },
     emailAndPassword: {
       enabled: true,
+      disableSignUp: config.auth.disablePublicSignup,
       minPasswordLength: 8,
       maxPasswordLength: 128,
       autoSignIn: true,
@@ -204,6 +205,7 @@ export function createAuth({
       // are ever emailed, and only for client accounts: team accounts keep their password
       // (app.ts also refuses the other email-otp endpoints and team sign-ins by code).
       emailOTP({
+        disableSignUp: config.auth.disablePublicSignup,
         otpLength: 6,
         expiresIn: SIGN_IN_CODE_SECONDS,
         allowedAttempts: SIGN_IN_CODE_ATTEMPTS,

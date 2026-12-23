@@ -63,6 +63,7 @@ services:
       # Development stack: off by default so you can sign up without a mail server. Turn it on
       # (and run `docker compose --profile mail up -d mailpit`, SMTP_URL=smtp://mailpit:1025) to
       # exercise the confirmation flow; compose.prod.yaml has it on.
+      NILEO_DISABLE_PUBLIC_SIGNUP: ${NILEO_DISABLE_PUBLIC_SIGNUP:-false}
       AUTH_REQUIRE_EMAIL_VERIFICATION: ${AUTH_REQUIRE_EMAIL_VERIFICATION:-false}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # OAuth 2.1 / MCP (ADR 0009). The MCP resource defaults to ${BETTER_AUTH_URL}/mcp.
@@ -180,6 +181,7 @@ services:
       api:
         condition: service_healthy
     environment:
+      NILEO_ADMIN_ONLY: ${NILEO_ADMIN_ONLY:-false}
       API_INTERNAL_URL: http://api:3000
       # Set to true only when an edge proxy you operate sits in front of this service.
       WEB_TRUST_PROXY: ${WEB_TRUST_PROXY:-false}

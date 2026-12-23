@@ -30,3 +30,11 @@ describe("public discovery navigation", () => {
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
   });
 });
+
+test("admin-only sign-in has no link to the public booking flow", () => {
+  renderApp(<Header {...props} adminOnly />);
+  expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
+  expect(screen.getAllByRole("link").some((link) => link.getAttribute("href") === "/book")).toBe(
+    false,
+  );
+});

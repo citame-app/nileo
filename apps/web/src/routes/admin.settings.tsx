@@ -171,7 +171,7 @@ export const Route = createFileRoute("/admin/settings")({
 
 function SettingsPage() {
   const { t, locale } = useI18n();
-  const { session } = Route.useRouteContext();
+  const { session, adminOnly } = Route.useRouteContext();
   // No section: the index of cards. A section: its page, with a way back to the index.
   const { section } = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -291,7 +291,7 @@ function SettingsPage() {
           <div id="business-profile" hidden={section !== "profile"} className="settings-section">
             {visited.has("profile") && (
               <div className="space-y-8">
-                <PublicProfileActions />
+                {!adminOnly && <PublicProfileActions />}
                 <ProfileChecklist />
                 <BusinessProfileForm />
                 <ProfileMediaEditor />
