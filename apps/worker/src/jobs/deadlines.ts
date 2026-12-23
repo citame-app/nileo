@@ -205,13 +205,6 @@ export function salonDeadlines(
         and c.auto_pay_ready and not c.cancel_at_period_end and c.consent is not null
         and p.status='active' and p.ends_at is not null
         and not exists(select 1 from pass_period n where n.contract_id=p.contract_id and n."index">p."index")`),
-    cloud: () =>
-      next(`select id, 0 as due, version from (
-      select a.id, v.delivered, coalesce((select sum(part.version) from appointment_visit_part vp
-        join appointment part on part.id=vp.appointment_id where vp.visit_id=a.id), a.version) as version
-      from cloud_visit v join appointment a on a.id=v.appointment_id
-      join integration_api_key k on k.id=v.key_id join "user" u on u.id=k.created_by
-      where k.cloud and k.revoked_at is null and u.role='owner') where version>delivered`),
     invoices: () =>
       first(
         next(

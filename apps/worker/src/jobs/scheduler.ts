@@ -30,7 +30,7 @@ type State = {
 };
 
 const LEASE_MS = 120_000;
-const RETRY_MS = [15_000, 60_000, 300_000, 1_800_000];
+export const RETRY_MS = [15_000, 60_000, 300_000, 1_800_000] as const;
 const MAX_JOBS = 6;
 
 /** The domain tables own their payloads. One row per handler fences duplicate alarm deliveries. */

@@ -305,8 +305,7 @@ test("stock and gifts enqueue once on the correct local dates across daylight sa
   expect(salon.next()).toBeNull();
 });
 
-test("Nileo Cloud waits for acknowledgement and retries only the undelivered version", async () => {
-  using salon = fixture();
+async function cloudAppointment(salon: ReturnType<typeof fixture>) {
   const id = await visit(salon);
   await owner(salon);
   const [client] = await salon.db.select().from(clientProfile);
@@ -325,6 +324,12 @@ test("Nileo Cloud waits for acknowledgement and retries only the undelivered ver
   await salon.db
     .insert(cloudVisit)
     .values({ appointmentId: id, subject: "client", keyId: key!.id });
+  return { id, keyId: key!.id };
+}
+
+test("Nileo Cloud waits for acknowledgement and retries only the undelivered version", async () => {
+  using salon = fixture();
+  const { id } = await cloudAppointment(salon);
   const received: unknown[] = [];
   const request = Object.assign(
     async (_url: unknown, init?: RequestInit) => {
@@ -346,6 +351,50 @@ test("Nileo Cloud waits for acknowledgement and retries only the undelivered ver
     { id, version: 1 },
   ]);
   expect(await salon.db.select().from(cloudVisit)).toMatchObject([{ delivered: 1 }]);
+  expect(salon.next()).toBeNull();
+});
+
+test("one exhausted Cloud visit does not consume another visit's retry budget", async () => {
+  using salon = fixture();
+  const { id, keyId } = await cloudAppointment(salon);
+  const received: string[] = [];
+  const request = Object.assign(
+    async (_url: unknown, init?: RequestInit) => {
+      const event = JSON.parse(String(init?.body));
+      received.push(event.id);
+      return new Response(null, { status: event.id === id && event.version === 1 ? 503 : 204 });
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const create = () => createSalonJobs({ ...salon.options, fetch: request });
+  await create().schedule();
+  for (let i = 0; i < 5; i++) {
+    salon.fire();
+    await create().alarm();
+  }
+  expect(salon.next()).toBeNull();
+  const [booked] = await salon.db.select().from(appointment);
+  const [newer] = await salon.db
+    .insert(appointment)
+    .values({
+      clientId: booked!.clientId,
+      staffId: booked!.staffId,
+      startsAt: booked!.endsAt,
+      endsAt: new Date(booked!.endsAt.getTime() + 3_600_000),
+    })
+    .returning();
+  await salon.db.insert(cloudVisit).values({ appointmentId: newer!.id, subject: "client", keyId });
+  expect(await create().schedule()).toBe(salon.now());
+  salon.fire();
+  await create().alarm();
+  expect(received).toEqual([id, id, id, id, id, newer!.id]);
+  expect(salon.next()).toBeNull();
+  salon.sqlite.query("update appointment set version=version+1 where id=?").run(id);
+  expect(await create().schedule()).toBe(salon.now());
+  salon.fire();
+  await create().alarm();
+  await create().alarm();
+  expect(received).toEqual([id, id, id, id, id, newer!.id, id]);
   expect(salon.next()).toBeNull();
 });
 

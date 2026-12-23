@@ -2,7 +2,6 @@ import { fiscalEnvironment } from "../../../api/src/modules/fiscal/context";
 import type { Database } from "@sob/db";
 import { createAccountEmailWorker } from "../../../api/src/auth/outbox";
 import type { AppConfig } from "../../../api/src/config";
-import { publishChanges } from "../../../api/src/integrations/cloud-events";
 import { runMaintenance } from "../../../api/src/maintenance";
 import { expirePendingApprovals } from "../../../api/src/modules/appointments/approval";
 import { expireBookingHolds } from "../../../api/src/modules/booking-protection/value";
@@ -45,6 +44,7 @@ import { type Lookup, readCapped } from "../../../api/src/outbound";
 import { recurringSettings } from "../../../api/src/payments/recurring-settings";
 import { RedsysGateway } from "../../../api/src/payments/redsys";
 import { accountProvider } from "./account-mail";
+import { cloudEvents } from "./cloud-events";
 import { salonDeadlines } from "./deadlines";
 import { createScheduler, type Deadline, type Job, type JobStorage } from "./scheduler";
 
@@ -129,7 +129,7 @@ export function createSalonJobs(options: SalonJobOptions) {
     centres: { next: next.centres, run: () => refreshCentres(chain), repeatAfterMs: 3_600_000 },
     shipments: queue(next.shipments, () => deliverDueShipments(chain)),
     reversals: queue(next.reversals, () => settleChainPayments(chain)),
-    cloud: queue(next.cloud, () => publishChanges(db, request)),
+    cloud: cloudEvents(storage.sql, db, request, clock),
   };
   if (config.notifications.workerEnabled) {
     const notifications = {
