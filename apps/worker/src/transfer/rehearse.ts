@@ -81,6 +81,14 @@ async function rehearse(url: string) {
         { errno: "55P03" },
       );
     });
+    await source.client`
+      INSERT INTO account_email_outbox(id,idempotency_key,throttle_key,payload,expires_at,scheduled_for,status,locked_until)
+        VALUES (uuidv7(),'synthetic','test','private',now() + interval '1 day',now(),'processing',now())`;
+    await assert.rejects(
+      exportPostgres(url, identity, async () => assert.fail("export started with a claimed email")),
+      /delivery_in_progress/,
+    );
+    await source.client`UPDATE account_email_outbox SET status='pending',locked_until=NULL`;
   } finally {
     await source.close();
   }
@@ -101,6 +109,9 @@ async function rehearse(url: string) {
     const call = (request: unknown) => transfer(storage, migrated, request);
     const restored = await importSqlite(call, stream(input));
     assert.deepEqual(restored, original);
+    assert.deepEqual(db.query("SELECT expires_at FROM session WHERE id='sess'").values(), [
+      ["2027-07-26T14:00:00.000000Z"],
+    ]);
     await call({ op: "release", id: restored.manifest.id, digest: restored.seal.digest });
     const unchanged: Frame[] = [];
     const validated = await exportSqlite(call, migrated, async (f) => {
@@ -110,15 +121,16 @@ async function rehearse(url: string) {
     await call({ op: "release", id: validated.manifest.id });
     storage.transactionSync(() => {
       db.exec(`
+      UPDATE service_combination SET id=upper(id),fixed_staff_ids=upper(fixed_staff_ids);
       INSERT INTO appointment(id,staff_id,client_id,starts_at,ends_at)
         SELECT '0198f5a0-7b1c-7000-8000-00000000a102',staff_id,client_id,
-          '2026-12-16T08:00:00.000Z','2026-12-16T08:50:00.000Z' FROM appointment;
+          '2026-12-16T08:00:00.000000Z','2026-12-16T08:50:00.000000Z' FROM appointment;
       INSERT INTO checkout(id,appointment_id,total_cents,subtotal_cents,idempotency_key,request_hash)
         VALUES ('0198f5a0-7b1c-7000-8000-00000000c002','0198f5a0-7b1c-7000-8000-00000000a102',500,500,'new','synthetic');
       INSERT INTO checkout_payment(id,checkout_id,amount_cents,status,method,idempotency_key,request_hash)
         VALUES ('0198f5a0-7b1c-7000-8000-00000000c003','0198f5a0-7b1c-7000-8000-00000000c002',500,'succeeded','cash','new','synthetic');
       INSERT INTO fiscal_journal(position,occurred_at,event,hash,previous_hash,document)
-        VALUES (2,'2026-12-16T09:00:00.000Z','synthetic','h2','h1','B');
+        VALUES (2,'2026-12-16T09:00:00.000900Z','synthetic','h2','h1','B');
       `);
       validateCommit(storage.sql);
     });

@@ -59,6 +59,36 @@ async function* stream(frames: unknown[]) {
   yield* frames;
 }
 
+async function snapshot(source: ReturnType<typeof salon>) {
+  const frames: Frame[] = [];
+  const { manifest } = await exportSqlite(source.call, from, async (frame) => {
+    frames.push(frame);
+  });
+  await source.call({ op: "release", id: manifest.id });
+  return frames;
+}
+
+async function replaceValue(frames: Frame[], table: string, field: string, value: string) {
+  const result: Frame[] = [];
+  const [manifest] = frames;
+  if (manifest?.kind !== "manifest") throw new Error("Missing test manifest");
+  await produce(
+    manifest,
+    async function* (name) {
+      for (const frame of frames) {
+        if (frame.kind !== "page" || frame.table !== name) continue;
+        const rows = structuredClone(frame.rows);
+        if (name === table) rows[0]![columns[name]!.indexOf(field)] = value;
+        yield rows;
+      }
+    },
+    async (frame) => {
+      result.push(frame);
+    },
+  );
+  return result;
+}
+
 async function temporary() {
   const path = await mkdtemp(join(tmpdir(), "nileo-transfer-"));
   directories.push(path);
@@ -167,20 +197,7 @@ test("foreign key failure rolls back publication and reinstates the installed tr
   target.db.exec(
     `CREATE TRIGGER reject_replay BEFORE INSERT ON "user" BEGIN SELECT RAISE(ABORT,'replayed'); END`,
   );
-  const invalid: Frame[] = [];
-  await produce(
-    manifest,
-    async function* (table) {
-      for (const frame of structuredClone(frames)) {
-        if (frame.kind !== "page" || frame.table !== table) continue;
-        if (table === "session") frame.rows[0]![columns.session!.indexOf("user_id")] = "missing";
-        yield frame.rows;
-      }
-    },
-    async (frame) => {
-      invalid.push(frame);
-    },
-  );
+  const invalid = await replaceValue(frames, "session", "user_id", "missing");
   await expect(importSqlite(target.call, stream(invalid))).rejects.toThrow("foreign_key_failure");
   expect(transferLocked(target.sql)).toBe(true);
   expect([...target.sql.exec('SELECT * FROM "user"')]).toHaveLength(0);
@@ -274,6 +291,252 @@ test("private archives and local databases reject replacement, tampering, trunca
   await expect(consume(readArchive(path, key))).rejects.toThrow("invalid_archive_or_key");
   await chmod(path, 0o644);
   await expect(consume(readArchive(path, key))).rejects.toThrow("private_file_required");
+});
+
+test.each(["id", "fixed_staff_ids"])(
+  "existing mixed-case UUIDs in %s survive SQLite export",
+  async (field) => {
+    const source = salon(from);
+    const target = salon(to);
+    const id = "0198f5a0-7b1c-7000-8000-00000000a001";
+    const staff = '["0198f5a0-7b1c-7000-8000-00000000c001","0198f5a0-7b1c-7000-8000-00000000b001"]';
+    source.db.exec(`
+    INSERT INTO "user"(id,name,email) VALUES ('Owner','Ana','ana@example.invalid');
+    INSERT INTO service_combination(id,name,service_ids,created_by,idempotency_key,request_fingerprint,fixed_prices_cents,fixed_staff_ids)
+      VALUES ('${id}','ABC','${staff}','Owner','${id}','${"a".repeat(64)}','[123,456]','${staff}');
+    UPDATE service_combination SET ${field}=upper(${field});
+  `);
+    const frames = await snapshot(source);
+    await importSqlite(target.call, stream(frames));
+    const read = "SELECT id,fixed_staff_ids,created_by,name FROM service_combination";
+    expect([...target.sql.exec(read)]).toEqual([
+      { id, fixed_staff_ids: staff, created_by: "Owner", name: "ABC" },
+    ]);
+    expect([...source.sql.exec(read)][0]![field]).toBe((field === "id" ? id : staff).toUpperCase());
+    source.db.exec(`UPDATE service_combination SET fixed_staff_ids='["NOT-A-UUID"]'`);
+    await expect(snapshot(source)).rejects.toThrow("invalid_uuid");
+  },
+);
+
+test("SQLite exports fixed-width instants with the same precision as PostgreSQL", async () => {
+  const source = salon(from);
+  source.db.exec(`
+    INSERT INTO "user"(id,name,email) VALUES ('Owner','Ana','ana@example.invalid');
+    INSERT INTO session(id,user_id,token,expires_at) VALUES
+      ('1','Owner','2030-01-01T00:00:00.123000Z','2030-01-01T00:00:00.123000Z'),
+      ('2','Owner','other','2030-01-01T00:00:00.123001Z');
+  `);
+  const frames = await snapshot(source);
+  const page = frames.find((f): f is Page => f.kind === "page" && f.table === "session")!;
+  expect(page.rows.map((row) => row[columns.session!.indexOf("expires_at")])).toEqual([
+    "2030-01-01T00:00:00.123Z",
+    "2030-01-01T00:00:00.123001Z",
+  ]);
+  expect(page.rows[0]![columns.session!.indexOf("token")]).toBe("2030-01-01T00:00:00.123000Z");
+});
+
+test.each(["", ".1", ".123", ".0009", ".123456"])(
+  "v1 timestamps with fraction '%s' are padded only after checking the original digest",
+  async (fraction) => {
+    const { frames } = await fixture();
+    const target = salon(to);
+    const seconds = "2026-03-31T22:00:00";
+    const archive = await replaceValue(frames, "session", "expires_at", seconds + fraction + "Z");
+    const expected = [[seconds + "." + fraction.slice(1).padEnd(6, "0") + "Z"]];
+    const restored = await importSqlite(async (request) => {
+      if (request.op === "finish") {
+        expect(
+          target.db.query("SELECT expires_at FROM _nileo_transfer_rows_session").values(),
+        ).toEqual(expected);
+      }
+      return target.call(request);
+    }, stream(archive));
+    expect(restored.seal).toEqual(archive.at(-1)!);
+    expect(target.db.query("SELECT expires_at FROM session").values()).toEqual(expected);
+  },
+);
+
+function visit() {
+  const source = salon(from);
+  source.db.exec(`
+    INSERT INTO "user"(id,name,email,role) VALUES ('owner','Ana','ana@example.invalid','owner');
+    INSERT INTO integration_api_key(id,name,prefix,key_hash,scopes,created_by,cloud)
+      VALUES ('01900000-0000-7000-8000-000000000001','Test','test','synthetic','[]','owner',1);
+    INSERT INTO staff_profile(id,display_name) VALUES ('01900000-0000-7000-8000-000000000002','Test');
+    INSERT INTO client_profile(id,name) VALUES ('01900000-0000-7000-8000-000000000003','Test');
+    INSERT INTO appointment(id,staff_id,client_id,starts_at,ends_at,version)
+      SELECT '01900000-0000-7000-8000-000000000004',s.id,c.id,
+        '2030-01-01T00:00:00.000Z','2030-01-01T01:00:00.000Z',4 FROM staff_profile s,client_profile c;
+    INSERT INTO cloud_client(subject,client_id) SELECT 'test',id FROM client_profile;
+    INSERT INTO cloud_visit(appointment_id,key_id,subject)
+      SELECT a.id,k.id,'test' FROM appointment a,integration_api_key k;
+  `);
+  return source;
+}
+
+async function blocked(source: ReturnType<typeof salon>, code: string) {
+  const emitted: Frame[] = [];
+  await expect(
+    exportSqlite(source.call, from, async (frame) => {
+      emitted.push(frame);
+    }),
+  ).rejects.toThrow(code);
+  expect(emitted).toHaveLength(0);
+  expect(transferLocked(source.sql)).toBe(false);
+}
+
+function retryingVisit() {
+  const source = visit();
+  source.db.exec(`
+    CREATE TABLE _nileo_cloud_retry(id TEXT PRIMARY KEY, version INTEGER, attempts INTEGER, next_at INTEGER);
+    INSERT INTO _nileo_cloud_retry SELECT id,version,5,NULL FROM appointment;
+  `);
+  return source;
+}
+
+test("a Cloud callback keeps its retry budget until the same version is acknowledged", async () => {
+  const source = retryingVisit();
+  await blocked(source, "cloud_delivery_unresolved");
+  expect([...source.sql.exec("SELECT attempts,next_at FROM _nileo_cloud_retry")]).toEqual([
+    { attempts: 5, next_at: null },
+  ]);
+  source.db.exec("UPDATE _nileo_cloud_retry SET attempts=1,next_at=100");
+  await blocked(source, "cloud_delivery_unresolved");
+  source.db.exec("UPDATE cloud_visit SET delivered=4");
+  expect(JSON.stringify(await snapshot(source))).not.toContain("_nileo_cloud_retry");
+});
+
+test("permanently revoking a Cloud link retires its outstanding callbacks", async () => {
+  const source = retryingVisit();
+  source.db.exec("UPDATE integration_api_key SET revoked_at='2030-01-01T00:00:00.000000Z'");
+  const target = salon(to);
+  await importSqlite(target.call, stream(await snapshot(source)));
+  expect([
+    ...target.sql.exec("SELECT id FROM integration_api_key WHERE revoked_at IS NULL"),
+  ]).toHaveLength(0);
+});
+
+test("Cloud retries follow the total version of a visit and expire when its parts change", async () => {
+  const source = retryingVisit();
+  source.db.exec(`
+    INSERT INTO appointment_visit(id,client_id,created_by,request_hash)
+      SELECT id,client_id,'owner','synthetic' FROM appointment;
+    INSERT INTO appointment(id,staff_id,client_id,starts_at,ends_at,version)
+      SELECT '01900000-0000-7000-8000-000000000005',staff_id,client_id,
+        '2030-01-01T01:00:00.000Z','2030-01-01T02:00:00.000Z',2 FROM appointment;
+    INSERT INTO appointment_visit_part(visit_id,position,appointment_id)
+      SELECT v.id,a.id<>v.id,a.id FROM appointment_visit v,appointment a;
+    UPDATE _nileo_cloud_retry SET version=6;
+  `);
+  await blocked(source, "cloud_delivery_unresolved");
+  source.db.exec("UPDATE appointment SET version=3 WHERE version=2");
+  await snapshot(source);
+});
+
+const mail = `
+  INSERT INTO account_email_outbox(id,idempotency_key,throttle_key,payload,expires_at,scheduled_for)
+    VALUES ('01900000-0000-7000-8000-000000000001','synthetic','test','private',
+      '2030-01-02T00:00:00.000Z','2030-01-01T00:00:00.000Z');
+`;
+
+test("a non-idempotent email dispatch blocks only while it could be sent again", async () => {
+  const source = salon(from);
+  source.db.exec(`${mail}
+    CREATE TABLE _nileo_account_dispatch(id TEXT PRIMARY KEY);
+    INSERT INTO _nileo_account_dispatch SELECT id FROM account_email_outbox;
+  `);
+  await blocked(source, "account_delivery_unresolved");
+  source.db.exec(
+    "UPDATE account_email_outbox SET status='failed',last_error='delivery_failed',payload=''",
+  );
+  const frames = await snapshot(source);
+  expect(JSON.stringify(frames)).not.toContain("_nileo_account_dispatch");
+  const target = salon(to);
+  await importSqlite(target.call, stream(frames));
+  expect([...target.sql.exec("SELECT status,last_error FROM account_email_outbox")]).toEqual([
+    { status: "failed", last_error: "delivery_failed" },
+  ]);
+});
+
+test("processing outbox rows cannot move even after a lease expires, but unclaimed work can", async () => {
+  const source = salon(from);
+  source.db.exec(`${mail}
+    UPDATE account_email_outbox SET status='processing',locked_by='test',locked_until='2020-01-01T00:00:00.000Z';
+  `);
+  await blocked(source, "delivery_in_progress");
+  source.db.exec(
+    "UPDATE account_email_outbox SET status='pending',locked_by=NULL,locked_until=NULL",
+  );
+  const frames = await snapshot(source);
+  const unsafe = await replaceValue(frames, "account_email_outbox", "status", "processing");
+  const target = salon(to);
+  await expect(importSqlite(target.call, stream(unsafe))).rejects.toThrow("delivery_in_progress");
+  expect([...target.sql.exec("SELECT id FROM account_email_outbox")]).toHaveLength(0);
+  expect(await target.call({ op: "status" })).toMatchObject({ phase: "import" });
+  await target.call({ op: "abort", id: (await consume(stream(unsafe))).manifest.id });
+  await importSqlite(target.call, stream(frames));
+});
+
+test("a pending WhatsApp send must be reconciled before transfer", async () => {
+  const source = visit();
+  source.db.exec(`
+    INSERT INTO reminder(id,appointment_id,kind,channel,appointment_version,scheduled_for,whatsapp_dispatch_at)
+      SELECT id,id,'confirmation','whatsapp',version,starts_at,starts_at FROM appointment;
+  `);
+  await blocked(source, "delivery_in_progress");
+  source.db.exec("UPDATE reminder SET status='failed',last_error='whatsapp_delivery_unknown'");
+  await snapshot(source);
+});
+
+test("live alarm leases and claimed deliveries must drain before taking a snapshot", async () => {
+  const source = visit();
+  source.db.exec(`
+    CREATE TABLE _nileo_jobs(name TEXT PRIMARY KEY, phase TEXT, wake_at INTEGER);
+    INSERT INTO _nileo_jobs VALUES ('hooks','running',${Date.now() + 60_000});
+  `);
+  await blocked(source, "delivery_in_progress");
+  source.db.exec(`
+    UPDATE _nileo_jobs SET phase='done';
+    INSERT INTO marketing_campaign(id,name,channel,request_digest)
+      SELECT id,'Test','email','test' FROM appointment;
+    INSERT INTO marketing_delivery(id,campaign_id,client_id,channel,occurrence,status,scheduled_for)
+      SELECT id,id,client_id,'email','test','processing',starts_at FROM appointment;
+  `);
+  await blocked(source, "delivery_in_progress");
+  source.db.exec(`
+    UPDATE marketing_delivery SET status='unknown';
+    INSERT INTO push_device(id,user_id,platform,provider,token,locale)
+      SELECT id,'owner','ios','apns','synthetic','es-ES' FROM appointment;
+    INSERT INTO audit_log(id,action,entity) SELECT id,'test','test' FROM appointment;
+    INSERT INTO push_job(id,device_id,notice_id,kind,scheduled_for,status)
+      SELECT id,id,id,'new',starts_at,'processing' FROM appointment;
+  `);
+  await blocked(source, "delivery_in_progress");
+  source.db.exec(`
+    UPDATE push_job SET status='sent';
+    INSERT INTO chain_stock_shipment(id,centre_name,status,lines)
+      SELECT id,'Test','sending','[{}]' FROM appointment;
+  `);
+  await blocked(source, "delivery_in_progress");
+  source.db.exec("UPDATE chain_stock_shipment SET status='delivered'");
+  await snapshot(source);
+});
+
+test("only known delivery refusals reach the operator from a remote conflict", async () => {
+  let error = "cloud_delivery_unresolved";
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => Response.json({ error }, { status: 409 }),
+  });
+  try {
+    const remote = workerTransport(new URL("/_nileo/transfer", server.url).href, "synthetic", from);
+    await expect(remote({ op: "begin-export" })).rejects.toThrow(error);
+    error = "cloud_delivery_unresolved private-token";
+    await expect(remote({ op: "begin-export" })).rejects.toThrow(/^worker_http_409$/);
+  } finally {
+    await server.stop(true);
+  }
 });
 
 test("pending deferred work and receipts beyond the last change cannot be exported", async () => {
