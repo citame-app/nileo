@@ -81,6 +81,8 @@ import {
   type PaymentGatewayCredentials,
   type PaymentGatewayUpdate,
   paymentGatewayCheckSchema,
+  bookingAccessViewSchema,
+  type BookingAccessUpdate,
   paymentGatewaySettingsSchema,
   type PeakPricePolicy,
   type ProfileMediaWrite,
@@ -597,6 +599,12 @@ export function createEndpoints(client: ApiClient) {
       receivablesReport: (query: { from: string; to: string; staffId?: string }) =>
         client.get("/admin/reports/receivables", reportReceivablesSchema, { query }),
       clientsAtRisk: () => client.get("/admin/reports/clients-at-risk", reportClientsAtRiskSchema),
+      bookingAccess: {
+        get: (signal?: AbortSignal) =>
+          client.get("/admin/settings/booking-access", bookingAccessViewSchema, { signal }),
+        save: (input: BookingAccessUpdate) =>
+          client.put("/admin/settings/booking-access", input, bookingAccessViewSchema),
+      },
       paymentGateways: {
         get: (signal?: AbortSignal) =>
           client.get(paymentGatewaysPath, paymentGatewaySettingsSchema, { signal }),

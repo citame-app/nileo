@@ -56,6 +56,7 @@ export interface SetupOptions {
       | "jwksRefetchMs"
       | "emailProvider"
       | "paymentGateway"
+      | "turnstileFetch"
       | "now"
       | "whatsappFetch"
       | "instagramFetch"

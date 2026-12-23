@@ -157,3 +157,60 @@ test("the packaged Spanish example supports keyboard selection and a narrow view
   await page.getByLabel("Fecha", { exact: true }).blur();
   await page.screenshot({ path: test.info().outputPath("example.png"), fullPage: true });
 });
+
+test("owner can enable Turnstile from Integrations for an existing storefront", async ({
+  page,
+  context,
+}) => {
+  const session = await page.request.get(control + "/owner", { headers });
+  const cookies = (await session.text()).split("; ").map((pair) => ({
+    name: pair.slice(0, pair.indexOf("=")),
+    value: pair.slice(pair.indexOf("=") + 1),
+    url: nileo,
+  }));
+  await context.addCookies(cookies);
+  await page.goto(nileo + "/admin/settings?section=integrations");
+  const toggle = page.getByRole("checkbox", {
+    name: /Activar Cloudflare Turnstile|Require Cloudflare Turnstile/,
+  });
+  const inherit = page.getByRole("checkbox", {
+    name: /Usar los dominios del servidor|Use server domains/,
+  });
+  await inherit.uncheck();
+  await page.locator("#booking-origins").fill("https://shop.example.org");
+  const saveAccess = page.getByRole("button", {
+    name: /Guardar acceso a reservas|Save booking access/,
+  });
+  await saveAccess.click();
+  await expect(page.getByText(/Acceso a reservas guardado|Booking access saved/)).toBeVisible();
+  const catalog = nileo + "/api/booking/v1/catalog";
+  expect((await page.request.get(catalog, { headers: { origin: shop } })).status()).toBe(403);
+  expect(
+    (await page.request.get(catalog, { headers: { origin: "https://shop.example.org" } })).status(),
+  ).toBe(200);
+  await inherit.check();
+  await toggle.check();
+  const panel = page.getByRole("region", { name: /Reservas en otras webs|Embedded bookings/ });
+  await panel.getByLabel(/Clave pública|Site key/).fill("local_site_key");
+  await panel.locator("[name=secret]").fill("local_test_secret");
+  const save = panel.getByRole("button", { name: /Guardar acceso a reservas|Save booking access/ });
+  await save.click();
+  await expect(panel.getByRole("status")).toBeVisible();
+  const merchant = await context.newPage();
+  await merchant.route("https://challenges.cloudflare.com/turnstile/v0/api.js*", (route) =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: `window.turnstile={render(el,config){
+ if(config.sitekey==="local_site_key" && config.action==="nileo_booking" && el.isConnected) setTimeout(()=>config.callback("local_test_token"),1);
+ return "demo";},remove(){}};`,
+    }),
+  );
+  try {
+    const widget = await review(merchant, "14:00");
+    await expect(widget.locator('[slot="challenge"]')).toHaveCount(0);
+  } finally {
+    await toggle.uncheck();
+    await save.click();
+    await expect(panel.getByRole("status")).toBeVisible();
+  }
+});

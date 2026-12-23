@@ -65,6 +65,9 @@ const sections = {
   ],
   integrations: [
     "integrations.title",
+    "bookingAccess.title",
+    "bookingAccess.enabled",
+    "bookingAccess.domains",
     "gateways.title",
     "gateways.lead",
     "integrations.lead",

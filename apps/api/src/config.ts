@@ -319,7 +319,7 @@ function withSecretFiles(env: Record<string, string | undefined>) {
   return resolved;
 }
 
-function bookingOrigins(raw: string, production: boolean) {
+export function bookingOrigins(raw: string, production: boolean) {
   const origins = new Set<string>();
   for (const entry of raw.split(",")) {
     const value = entry.trim();

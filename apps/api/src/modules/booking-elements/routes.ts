@@ -22,6 +22,7 @@ import { DomainError } from "../../errors";
 import { errorBody, parseOrThrow, readJson } from "../../http";
 import { type RateLimiter, rateLimit } from "../../rate-limit";
 import { assertOnlineBookingEnabled, getSalonSettings } from "../settings/service";
+import { type Access, checkChallenge, readAccess } from "./access";
 import { clientForToken, requestCode, verifyCode } from "./identity";
 import {
   bookingCatalog,
@@ -42,11 +43,15 @@ function storefront(c: Context, config: AppConfig) {
 }
 
 /** Mounted before rate limiting so callers can also read 429 and Retry-After. */
-export function bookingAccess(config: AppConfig): MiddlewareHandler {
-  const allowed = new Set(config.bookingOrigins);
+type BookingEnv = { Variables: { access: Access } };
+export function bookingAccess(deps: AppDeps): MiddlewareHandler<BookingEnv> {
+  const { config } = deps;
   return async (c, next) => {
     c.header("Cache-Control", "private, no-store");
     c.header("Vary", "Origin");
+    const access = await readAccess(deps);
+    c.set("access", access);
+    const allowed = new Set(access.view.origins);
     if (!allowed.size) return c.json(errorBody("not_found", "Route not found"), 404);
     const origin = storefront(c, config);
     if (!allowed.has(origin)) return forbidden(c);
@@ -90,7 +95,7 @@ export function bookingRoutes(deps: AppDeps, auth: Auth, limiter: RateLimiter) {
     return clientForToken(deps, storefront(c, config), token);
   }
 
-  return new Hono()
+  return new Hono<BookingEnv>()
     .onError((error, c) => {
       if (!(error instanceof DomainError)) throw error;
       return c.json(errorBody(error.code, "Booking request failed"), errorStatus[error.code]);
@@ -110,7 +115,16 @@ export function bookingRoutes(deps: AppDeps, auth: Auth, limiter: RateLimiter) {
     .options("/verify", preflight("POST"))
     .options("/bookings", preflight("POST"))
     .options("/bookings/:id", preflight("GET"))
-    .get("/catalog", async (c) => c.json(bookingCatalogSchema.parse(await bookingCatalog(deps))))
+    .get("/catalog", async (c) =>
+      c.json(
+        bookingCatalogSchema.parse({
+          ...(await bookingCatalog(deps)),
+          ...(c.get("access").view.enabled
+            ? { turnstileSiteKey: c.get("access").view.siteKey }
+            : {}),
+        }),
+      ),
+    )
     .get("/slots", async (c) => {
       const input = parseOrThrow(bookingSlotQuerySchema, c.req.query());
       return c.json(bookingAvailabilitySchema.parse(await bookingSlots(deps, input)));
@@ -121,6 +135,7 @@ export function bookingRoutes(deps: AppDeps, auth: Auth, limiter: RateLimiter) {
     })
     .post("/code", limit("booking-code"), body, open, async (c) => {
       const input = parseOrThrow(bookingCodeRequestSchema, await readJson(c));
+      await checkChallenge(deps, c.get("access"), storefront(c, config), input.turnstileToken);
       return c.json(
         bookingChallengeSchema.parse(await requestCode(deps, storefront(c, config), input)),
       );

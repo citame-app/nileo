@@ -1,4 +1,23 @@
 export const integrationsEn = {
+  "bookingAccess.title": "Embedded bookings",
+  "bookingAccess.domains": "Allowed origins",
+  "bookingAccess.hint":
+    "Enter one HTTPS origin per line, without paths or wildcards. An empty custom list disables embedded bookings.",
+  "bookingAccess.inherit": "Use server domains",
+  "bookingAccess.enabled": "Require Cloudflare Turnstile",
+  "bookingAccess.lead":
+    "Create a Turnstile widget for the storefront domains. Customers must pass the check before each verification email.",
+  "bookingAccess.site": "Site key",
+  "bookingAccess.secret": "Secret key",
+  "bookingAccess.keep":
+    "Leave blank to keep the current secret. Changing the site key requires a new secret.",
+  "bookingAccess.save": "Save booking access",
+  "bookingAccess.saved": "Booking access saved.",
+  "bookingAccess.invalid": "Check the domains and both Turnstile keys.",
+  "bookingAccess.conflict":
+    "Settings changed in another session. Review the current values before saving.",
+  "bookingAccess.clear": "Remove stored keys",
+  "bookingAccess.none": "No domains enabled",
   "gateways.check": "Check credentials",
   "gateways.local": "Format checked. Make a test payment to verify your bank connection.",
   "gateways.remote": "Stripe accepted the API key. Verify webhook delivery in Stripe.",
@@ -90,6 +109,25 @@ export const integrationsEn = {
 } as const;
 
 export const integrationsEs: Record<keyof typeof integrationsEn, string> = {
+  "bookingAccess.title": "Reservas en otras webs",
+  "bookingAccess.domains": "Orígenes permitidos",
+  "bookingAccess.hint":
+    "Escribe un origen HTTPS por línea, sin rutas ni comodines. Una lista personalizada vacía desactiva las reservas externas.",
+  "bookingAccess.inherit": "Usar los dominios del servidor",
+  "bookingAccess.enabled": "Activar Cloudflare Turnstile",
+  "bookingAccess.lead":
+    "Crea un widget de Turnstile para los dominios de tu web. Cada envío del código por correo requerirá superar la comprobación.",
+  "bookingAccess.site": "Clave pública",
+  "bookingAccess.secret": "Clave secreta",
+  "bookingAccess.keep":
+    "Déjala en blanco para conservar la clave actual. Si cambias la clave pública, introduce la nueva clave secreta.",
+  "bookingAccess.save": "Guardar acceso a reservas",
+  "bookingAccess.saved": "Acceso a reservas guardado.",
+  "bookingAccess.invalid": "Revisa los dominios y las dos claves de Turnstile.",
+  "bookingAccess.conflict":
+    "Otra sesión ha cambiado la configuración. Revisa los valores actuales antes de guardar.",
+  "bookingAccess.clear": "Eliminar las claves guardadas",
+  "bookingAccess.none": "Sin dominios habilitados",
   "gateways.check": "Comprobar credenciales",
   "gateways.local":
     "Formato correcto. Haz un pago de prueba para verificar la conexión con tu banco.",

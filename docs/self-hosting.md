@@ -47,7 +47,7 @@ EOF
 
 ### Running a custom frontend
 
-For an embedded booking flow, install [@nileo/booking](../packages/booking/README.md). Set `NILEO_BOOKING_ORIGINS=https://www.example.com` on the API, restart it, configure outbound mail and enable online bookings in the dashboard. Each storefront needs its own exact origin. The components work with either value of `NILEO_ADMIN_ONLY`. Leave the origin list empty to keep the embedded API disabled.
+For an embedded booking flow, install [@nileo/booking](../packages/booking/README.md). Run database migrations, configure outbound mail and enable online bookings. Open **Settings → Integrations → Embedded bookings** as the owner to set allowed origins and optional Cloudflare Turnstile keys. Settings are encrypted using a key derived from `BETTER_AUTH_SECRET`. Keep that secret stable and back it up separately. Each storefront needs its own exact origin. The components work with either value of `NILEO_ADMIN_ONLY`. An empty custom list disables the embedded API. To restore the server default, select **Use server domains**.
 
 Set `NILEO_ADMIN_ONLY=true` on the **web** service to use Nileo as the team dashboard. Opening `/` sends visitors to sign-in and signed-in team members to their calendar. The built-in booking pages, public profile, widget, registration form and customer portal are unavailable. Keep the default `false` to serve the full site.
 

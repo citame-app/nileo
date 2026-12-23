@@ -1,3 +1,4 @@
+import { challenge } from "./turnstile.js";
 import { LitElement, html, nothing, type PropertyValues } from "lit";
 import { BookingClient, BookingError, openPayment } from "./client.js";
 import { messages } from "./messages.js";
@@ -240,6 +241,8 @@ export class NileoBooking extends LitElement {
 
   private explain(code: string, task: Task) {
     const t = this.t;
+    if (code === "challenge_failed" || (task === "send" && code === "forbidden"))
+      return t.challenge;
     switch (code) {
       case "invalid_origin":
         return t.setup;
@@ -334,7 +337,12 @@ export class NileoBooking extends LitElement {
     this.contact = contact;
     this.run(
       "send",
-      (signal) => this.client!.requestCode(contact, signal),
+      async (signal) => {
+        const key = this.catalog?.turnstileSiteKey;
+        const turnstileToken = key ? await challenge(this, key, this.language, signal) : undefined;
+        signal.throwIfAborted();
+        return this.client!.requestCode({ ...contact, turnstileToken }, signal);
+      },
       ({ challengeId }) => {
         this.go({ kind: "verify", intent, email: contact.email, challengeId });
       },
@@ -770,6 +778,7 @@ export class NileoBooking extends LitElement {
       ${"intent" in step ? this.summary(step.intent) : nothing}
       ${this.error ? html`<p part="error" class="error" role="alert">${this.error}</p>` : nothing}
       ${this.view(step)}
+      <slot name="challenge"></slot>
       <slot name="footer"></slot>
     </section>`;
   }

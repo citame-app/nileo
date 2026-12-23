@@ -59,3 +59,4 @@ export * from "./stamps";
 export * from "./sync";
 export * from "./time-clock";
 export * from "./waitlist";
+export * from "./booking-access-settings";

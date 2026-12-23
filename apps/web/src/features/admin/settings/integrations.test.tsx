@@ -27,6 +27,16 @@ function serve() {
     const path = new URL(String(url), "http://localhost").pathname;
     if (method !== "GET")
       sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (path.endsWith("/booking-access"))
+      return Response.json({
+        revision: 0,
+        enabled: false,
+        siteKey: "",
+        hasSecret: false,
+        origins: [],
+        serverOrigins: [],
+        fromEnvironment: true,
+      });
     if (path.endsWith("/payment-gateways"))
       return Response.json({
         revision: 0,

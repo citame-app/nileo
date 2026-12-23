@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { salonSettings } from "@sob/db";
+import { bookingAccessSettings, salonSettings } from "@sob/db";
 import {
   type ApiTest,
   type Fixtures,
   actor,
+  json,
   MONDAY,
   seedFixtures,
   setupApiTest,
@@ -27,6 +28,17 @@ beforeAll(async () => {
       RATE_LIMIT_AUTH_MAX: "2",
     },
     deps: {
+      turnstileFetch: async (url, init) => {
+        expect(url).toBe("https://challenges.cloudflare.com/turnstile/v0/siteverify");
+        const values = new URLSearchParams(String(init.body));
+        const token = values.get("response");
+        if (token === "down") throw new Error("offline");
+        return Response.json({
+          success: token !== "expired" && values.get("secret") === "secret_for_testing_only",
+          hostname: token === "other" ? "wrong.example.org" : "booking.example.org",
+          action: token === "different" ? "other" : "nileo_booking",
+        });
+      },
       emailProvider: {
         async send(message) {
           mail.push(message.text);
@@ -216,3 +228,68 @@ test("a verified booking token stays bound to its storefront and cannot authoriz
   expect(status.status).toBe(200);
   expect(await status.json()).toMatchObject({ id: input.requestId, state: "confirmed" });
 }, 30000);
+
+test("owner can replace, clear and restore storefronts and enforce Turnstile before email", async () => {
+  const path = "/admin/settings/booking-access";
+  const owner = await actor(t, "owner", "manager@example.org");
+  const staff = await actor(t, "staff", "member@example.org");
+  const save = (data: unknown) => json(t.app, path, "PUT", data, owner.cookie);
+  const secret = "secret_for_testing_only";
+  const data = {
+    revision: 0,
+    origins: [origin],
+    enabled: true,
+    siteKey: "public_site_key",
+    secret,
+  };
+  expect((await json(t.app, path, "GET", undefined, staff.cookie)).status).toBe(403);
+  expect((await json(t.app, path, "PUT", data, staff.cookie)).status).toBe(403);
+  expect((await save({ ...data, origins: ["https://*.example.org"] })).status).toBe(400);
+  expect((await save({ ...data, secret: undefined })).status).toBe(400);
+  const saved = await save(data);
+  expect(saved.status).toBe(200);
+  expect(await saved.text()).not.toContain(secret);
+  expect(JSON.stringify(await t.db.select().from(bookingAccessSettings))).not.toContain(secret);
+  expect(await (await json(t.app, path, "GET", undefined, owner.cookie)).text()).not.toContain(
+    secret,
+  );
+  expect((await save(data)).status).toBe(409);
+  expect((await get("/catalog", { origin: second })).status).toBe(403);
+  const catalog = await get("/catalog");
+  expect(await catalog.json()).toMatchObject({ turnstileSiteKey: data.siteKey });
+  expect((await post("/code", customer)).status).toBe(403);
+  expect(mail).toHaveLength(0);
+  expect((await post("/code", { ...customer, turnstileToken: "valid" })).status).toBe(200);
+  expect(mail).toHaveLength(1);
+  expect((await save({ ...data, revision: 1, origins: [], secret: undefined })).ok).toBe(true);
+  expect((await get("/catalog")).status).toBe(404);
+  expect((await save({ revision: 2, origins: null, enabled: false, siteKey: "" })).ok).toBe(true);
+  expect((await get("/catalog", { origin: second })).status).toBe(200);
+}, 30000);
+
+for (const [token, status] of [
+  ["expired", 403],
+  ["other", 403],
+  ["different", 403],
+  ["down", 503],
+] as const) {
+  test("Turnstile fails closed before dispatching email: " + token, async () => {
+    const owner = await actor(t, "owner", "manager@example.org");
+    const saved = await json(
+      t.app,
+      "/admin/settings/booking-access",
+      "PUT",
+      {
+        revision: 0,
+        origins: null,
+        enabled: true,
+        siteKey: "public_site_key",
+        secret: "secret_for_testing_only",
+      },
+      owner.cookie,
+    );
+    expect(saved.status).toBe(200);
+    expect((await post("/code", { ...customer, turnstileToken: token })).status).toBe(status);
+    expect(mail).toHaveLength(0);
+  });
+}

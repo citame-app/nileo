@@ -4,7 +4,7 @@ Embed bookings on your own site with one HTML tag, or build a custom flow with t
 
 ## Prepare Nileo
 
-1. Run the Nileo API and web proxy with support for `/api/booking/v1`. Set the following on the **API** and restart it. Use the site that hosts the component, including any non-default port.
+1. Run the Nileo API and web proxy with support for `/api/booking/v1`. As the owner, open **Settings → Integrations → Embedded bookings**. Uncheck **Use server domains**, enter one HTTPS origin per line and save. Use the site that hosts the component, including any non-default port. Saving replaces the list immediately. Removing a site also stops status reads there, so plan changes around pending payments. To manage the default list at deployment instead, set the following on the **API** and restart it.
 
    ```dotenv
    NILEO_BOOKING_ORIGINS=https://www.example.com,https://shop.example.com
@@ -13,6 +13,14 @@ Embed bookings on your own site with one HTML tag, or build a custom flow with t
    The list defaults to empty, which disables these endpoints. Include the Nileo origin too if embedding there. Use exact HTTPS origins without paths or wildcards. HTTP loopback is supported only in development and tests. Leave cookie-based sign-in origins unchanged.
 2. Enable online booking, assign online services to visible professionals and set their hours. Configure outbound email. With `NILEO_DISABLE_PUBLIC_SIGNUP=true`, only existing verified clients can book. Staff and owner accounts cannot be claimed. The web app can run with `NILEO_ADMIN_ONLY=true`.
 3. Configure your payment provider and webhook in Nileo if accepting online payments. Test the entire flow in the provider sandbox before switching to live. Keep the public return URL and webhook reachable.
+
+## Optional Cloudflare Turnstile
+
+Create a [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/) for the hostnames where your customers book. In **Embedded bookings**, enable Turnstile, enter the site key and secret and save. Only the site key is public. Leave the secret blank on later edits to keep it. Disable the check to optionally remove both keys. A custom empty origin list blocks all sites, including those in the environment. **Use server domains** restores the environment list.
+
+Update the storefront component before enabling this setting. The element loads Cloudflare only when a code is requested and protection is active. Allow `https://challenges.cloudflare.com` in the storefront's CSP `script-src` and `frame-src`. Test with a real storefront after configuring the keys. If verification fails or Cloudflare cannot be reached, email delivery is blocked.
+
+For a custom client, read `turnstileSiteKey` from the catalog. When present, [render Turnstile](https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/) using that site key and action `nileo_booking`. Pass the fresh token as `turnstileToken` in each `requestCode` call, including resends. Never send the secret to the storefront.
 
 ## Install
 
@@ -66,12 +74,14 @@ Use the **Nileo web origin** for `base-url`. The client appends `/api/booking/v1
 import { BookingClient, openPayment } from "@nileo/booking/client";
 
 const api = new BookingClient("https://agenda.example.com");
-const { services, staff, timezone } = await api.catalog();
+const { services, staff, timezone, turnstileSiteKey } = await api.catalog();
 // Use a local YYYY-MM-DD in the salon's timezone and values selected by the visitor.
 const { slots } = await api.slots({ serviceId, staffId, date });
 const selection = { serviceId, staffId, startsAt: selectedSlot.startsAt };
 const quote = await api.quote(selection);
-const { challengeId } = await api.requestCode({ name, email, locale: "en" });
+// runChallenge is your own Turnstile renderer, as described above.
+const turnstileToken = turnstileSiteKey ? await runChallenge(turnstileSiteKey, "nileo_booking") : undefined;
+const { challengeId } = await api.requestCode({ name, email, locale: "en", turnstileToken });
 await api.verifyCode({ challengeId, code });
 
 // Show the totals, due amount, approval and policy. Require explicit acceptance.

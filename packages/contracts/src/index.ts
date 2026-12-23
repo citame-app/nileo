@@ -86,3 +86,4 @@ export * from "./themes";
 export * from "./time-clock";
 export * from "./vcard";
 export * from "./waitlist";
+export * from "./booking-access";

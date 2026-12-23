@@ -1,4 +1,6 @@
+import { readAccess, saveAccess } from "../booking-elements/access";
 import {
+  bookingAccessUpdateSchema,
   paymentGatewayCredentialsSchema,
   paymentGatewayUpdateSchema,
   advanceInventoryNumberingSchema,
@@ -17,7 +19,7 @@ import {
   getPaymentGateways,
   savePaymentGateways,
 } from "../../payments/settings";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import type { AppDeps } from "../../app";
 import { requireRole } from "../../auth/policy";
 import type { AppEnv } from "../../auth/principal";
@@ -44,13 +46,22 @@ import {
 
 /** Owner-only salon settings, mounted at `/admin/settings` behind `requireAuth`. */
 export function settingsAdminRoutes({ db, config, now = () => new Date() }: AppDeps) {
+  const ownerWeb: MiddlewareHandler<AppEnv> = async (c, next) => {
+    c.header("Cache-Control", "private, no-store");
+    requireRole(c.get("principal"), "owner");
+    if (c.get("mcpAuditSource") || c.get("desktopRequest") || c.get("appRequest"))
+      throw new DomainError("forbidden", "Owner web session required");
+    await next();
+  };
   return new Hono<AppEnv>()
-    .use("/payment-gateways/*", async (c, next) => {
-      c.header("Cache-Control", "private, no-store");
-      requireRole(c.get("principal"), "owner");
-      if (c.get("mcpAuditSource") || c.get("desktopRequest") || c.get("appRequest"))
-        throw new DomainError("forbidden", "Owner web session required");
-      await next();
+    .use("/payment-gateways/*", ownerWeb)
+    .use("/booking-access/*", ownerWeb)
+    .get("/booking-access", async (c) => c.json((await readAccess({ db, config })).view))
+    .put("/booking-access", async (c) => {
+      const parsed = bookingAccessUpdateSchema.safeParse(await readJson(c));
+      if (!parsed.success)
+        throw new DomainError("validation_error", "Invalid booking access settings");
+      return c.json(await saveAccess({ db, config }, parsed.data, c.get("principal").userId));
     })
     .get("/payment-gateways", async (c) => c.json(await getPaymentGateways({ db, config })))
     .post("/payment-gateways/check", async (c) => {

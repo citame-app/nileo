@@ -10,6 +10,7 @@ import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
 import { formatDateWithYear } from "~/lib/format";
 import { PaymentGateways } from "./payment-gateways";
+import { BookingAccess } from "./booking-access";
 
 const queryKey = ["admin", "api-keys"] as const;
 
@@ -74,6 +75,7 @@ export function Integrations() {
         </h2>
       </div>
       <PaymentGateways />
+      <BookingAccess />
 
       <div className="space-y-3 rounded-xl border border-line bg-surface p-5">
         <h3 className="flex items-center gap-2 font-semibold">

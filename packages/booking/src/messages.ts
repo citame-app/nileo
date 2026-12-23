@@ -67,6 +67,7 @@ const en = {
   busy: "Too many attempts. Please wait a moment before trying again.",
   changed: "The price or terms have changed. Go back and review the service again.",
   setup: "Bookings could not be loaded. Please contact the venue.",
+  challenge: "Security check failed. Allow Cloudflare Turnstile and try again.",
   emailDown: "Email verification is unavailable. Please contact the venue.",
   paymentDown: "Payment is unavailable. Check your booking with the venue before trying again.",
   cannotBook: "We couldn’t complete the booking. Please contact the venue.",
@@ -143,6 +144,8 @@ const es: typeof en = {
   busy: "Demasiados intentos. Espera un momento antes de volver a intentarlo.",
   changed: "El precio o las condiciones han cambiado. Vuelve atrás y revisa el servicio.",
   setup: "No se han podido cargar las reservas. Contacta con el local.",
+  challenge:
+    "No se ha podido completar la comprobación de seguridad. Permite Cloudflare Turnstile y vuelve a intentarlo.",
   emailDown: "La verificación por correo no está disponible. Contacta con el local.",
   paymentDown:
     "El pago no está disponible. Consulta tu reserva con el local antes de volver a intentarlo.",

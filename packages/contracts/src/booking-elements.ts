@@ -16,6 +16,7 @@ const timezone = z
     }
   });
 export const bookingCatalogSchema = z.strictObject({
+  turnstileSiteKey: z.string().min(1).max(256).optional(),
   name: z.string().min(1),
   timezone,
   services: z.array(
@@ -70,6 +71,7 @@ export const bookingQuoteSchema = z.strictObject({
   review,
 });
 export const bookingCodeRequestSchema = z.strictObject({
+  turnstileToken: z.string().min(1).max(2048).optional(),
   email: z.email().max(LIMITS.email).toLowerCase(),
   name: requiredTextSchema(LIMITS.name).refine((v) => !/[\p{Cc}]/u.test(v)),
   locale: z.enum(["es", "en"]),

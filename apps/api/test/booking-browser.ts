@@ -1,6 +1,6 @@
 /** Loopback-only test server. Neither the mailbox nor the bank simulator ships in the API. */
 import { service } from "@sob/db";
-import { seedFixtures, setupApiTest } from "./helpers";
+import { actor, seedFixtures, setupApiTest } from "./helpers";
 import { redsysSignature } from "../src/payments/redsys";
 import { RECURRING_FIXTURE } from "./recurring-values";
 const key = process.env.BOOKING_FIXTURE_KEY;
@@ -17,6 +17,7 @@ const t = await setupApiTest({
   dbSuffix: "elements_browser",
   env: {
     BETTER_AUTH_URL: address,
+    TRUSTED_ORIGINS: "http://localhost:3000",
     NOTIFY_PUBLIC_URL: address,
     NILEO_BOOKING_ORIGINS: "http://127.0.0.1:4391," + address,
     PAYMENT_PROVIDER: "redsys",
@@ -27,6 +28,12 @@ const t = await setupApiTest({
     REDSYS_BIZUM_ENABLED: "true",
   },
   deps: {
+    turnstileFetch: async (_url, init) =>
+      Response.json({
+        success: String(init.body) === "secret=local_test_secret&response=local_test_token",
+        hostname: "127.0.0.1",
+        action: "nileo_booking",
+      }),
     emailProvider: {
       async send(message) {
         const code = message.text.match(/\b\d{6}\b/)?.[0];
@@ -38,6 +45,7 @@ const t = await setupApiTest({
 });
 await t.reset();
 await seedFixtures(t.db);
+const owner = await actor(t, "owner", "owner@example.test");
 await t.db.update(service).set({ currency: "EUR" });
 const hostname = "127.0.0.1";
 const api = Bun.serve({
@@ -45,8 +53,9 @@ const api = Bun.serve({
   port: 4390,
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === "/code" || url.pathname === "/settle") {
+    if (url.pathname === "/owner" || url.pathname === "/code" || url.pathname === "/settle") {
       if (request.headers.get("x-fixture-key") !== key) return new Response(null, { status: 403 });
+      if (url.pathname === "/owner") return new Response(owner.cookie);
       if (url.pathname === "/code") {
         const code = inbox.get(url.searchParams.get("email") ?? "");
         return new Response(code, { status: code ? 200 : 404 });

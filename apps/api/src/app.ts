@@ -115,6 +115,7 @@ export interface AppDeps {
   booksyConsultation?: BooksySourceReadModel;
   /** Local read-only review using the native candidate rows. */
   booksyNativePreview?: NonNullable<CalendarResponse["importSnapshot"]>;
+  turnstileFetch?: (url: string, init: RequestInit) => Promise<Response>;
   paymentGateway?: PaymentGateway | null;
   whatsappFetch?: typeof fetch;
   /** Instagram Graph and CDN requests of the portfolio import. */
@@ -334,7 +335,7 @@ export function createApp(input: AppDeps): App {
   }
 
   app.route("/payments", paymentNotificationRoutes(deps));
-  app.use("/booking/v1/*", bookingAccess(deps.config));
+  app.use("/booking/v1/*", bookingAccess(deps));
 
   // Moderate limit for everything else, strict one for credential endpoints (brute force).
   // The global limiter fails open (a Valkey outage must not take public browsing down); the
