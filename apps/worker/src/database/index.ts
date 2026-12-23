@@ -22,6 +22,7 @@ import {
 import * as schema from "../../../../packages/db/src/schema";
 import { execute, type Scope } from "./execute";
 import { databaseError, type ConstraintHooks, type WorkerSql, type WorkerStorage } from "./storage";
+import { timestamp } from "./time";
 import { bind, WorkerDialect, type WorkerQuery } from "./values";
 
 type Schema = typeof schema;
@@ -68,7 +69,7 @@ export function createWorkerDb<Sql extends WorkerSql>(
     try {
       return await storage.transaction(async () => {
         const scope: Scope = {
-          now: parent?.now ?? new Date().toISOString(),
+          now: parent?.now ?? timestamp(new Date()),
           readOnly: parent?.readOnly || config?.accessMode === "read only",
           written: false,
           closed: false,
@@ -128,7 +129,7 @@ export function createWorkerDb<Sql extends WorkerSql>(
           if (this.scope) return run(this.scope);
           if (/^\s*\(?select\b/i.test(source) && !/\binventory_numbering_advance\b/i.test(source)) {
             return run({
-              now: new Date().toISOString(),
+              now: timestamp(new Date()),
               readOnly: true,
               written: false,
               closed: false,

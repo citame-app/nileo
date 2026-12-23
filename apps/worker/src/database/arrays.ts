@@ -7,6 +7,15 @@ function uuidList(value: Value | undefined) {
   return value === "{}" ? [] : value.slice(1, -1).toLowerCase().split(",");
 }
 
+function uuidElements(elements: string, params: Value[]) {
+  return Array.from(elements.matchAll(/\$(\d+)/g), ([, index]) => {
+    const id = params[Number(index) - 1];
+    if (id === null) return null;
+    if (typeof id !== "string") unsupported("UUID array element");
+    return id.toLowerCase();
+  });
+}
+
 export function arrays(source: string, params: Value[]) {
   // An add-on applies to the most recent non-add-on preceding it in the cart.
   // json_each.key starts at zero; only relative order matters here.
@@ -25,12 +34,14 @@ export function arrays(source: string, params: Value[]) {
       "json_each($1) as client_tag",
     )
     .replace(/\bclient_tag\.name\b/g, "client_tag.value")
-    .replace(/=\s*any\(\$(\d+)::uuid\[\]\)/gi, (_, index) => {
-      const ids = uuidList(params[Number(index) - 1]);
-      return ` in (select value from json_each(${parameter(params, JSON.stringify(ids))}))`;
-    })
-    .replace(/=\s*any\(\(([\d$, ]+)\)::uuid\[\]\)/gi, " in ($1)")
-    .replace(/=\s*any\(([\w".]+)\)/gi, " in (select value from json_each($1))")
+    .replace(/\$(\d+)::uuid\[\]/gi, (_, index) =>
+      parameter(params, JSON.stringify(uuidList(params[Number(index) - 1]))),
+    )
+    .replace(
+      /(?:\(((?:\$\d+[, ]*)*)\)|\barray\[((?:\$\d+[, ]*)*)\])::uuid\[\]/gi,
+      (_, tuple, array) => parameter(params, JSON.stringify(uuidElements(tuple ?? array, params))),
+    )
+    .replace(/=\s*any\(([\w".$]+)\)/gi, " in (select value from json_each($1))")
     .replace(
       /c\.tags && array\[([\d$, ]+)\]::text\[\]/gi,
       "exists (select 1 from json_each(c.tags) tag where tag.value in ($1))",

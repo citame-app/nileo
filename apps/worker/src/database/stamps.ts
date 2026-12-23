@@ -1,5 +1,6 @@
 import { parameter, runStatement, unsupported } from "./statement";
 import type { Value, WorkerSql } from "./storage";
+import { timestampParameter } from "./time";
 
 // Match exactly the shared review protocol: sort by ID, concatenate the
 // canonical card state and calculate the same UTF-8 digest as PostgreSQL.
@@ -27,10 +28,12 @@ export const stampBatch =
   /^with changed as \( (update "stamp_card" set voided_at = \$\d+, updated_at = \$\d+, version = version \+ 1 where id in \(.+\) returning id) \), recorded as \( insert into "stamp_card_event" \(source, card_id, request_hash\) select (\$\d+) \|\| id::text, id, (\$\d+) from changed returning card_id \) select count\(\*\)::int as total from recorded$/i;
 
 export function recordBatch(sql: WorkerSql, batch: RegExpExecArray, params: Value[]) {
-  const update = batch[1]!.replace(
-    /where id in \(\((select .*)\)\) returning id$/i,
-    "where id in ($1) returning id",
-  );
+  const update = batch[1]!
+    .replace(
+      /((?:voided|updated)_at = )\$(\d+)/gi,
+      (_, field, id) => field + timestampParameter(params, id),
+    )
+    .replace(/where id in \(\((select .*)\)\) returning id$/i, "where id in ($1) returning id");
   const ids = Array.from(runStatement(sql, update, params).raw(), (row) => row[0]);
   const changed = parameter(params, JSON.stringify(ids));
   const insert = `insert into "stamp_card_event" (source, card_id, request_hash)

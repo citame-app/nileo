@@ -1,4 +1,4 @@
-import { lowerExpression, lowerPairs } from "../schema/case-fold";
+import { lowerExpression } from "../schema/case-fold";
 import { parameter, unsupported } from "./statement";
 import type { Value, WorkerSql } from "./storage";
 
@@ -10,40 +10,6 @@ function digits(field: string) {
       then substr(rest, 1, 1) else '' end
     from digits where length(rest) > 0
   ) select n from digits where rest = '')`;
-}
-
-// Applying the full case-fold expression inside each nested search exceeds
-// workerd's expression depth limit. Only letters present in a search term can
-// participate in the match. Bind those substitutions and cap the nesting.
-function foldForSearch(expression: string, pattern: string, params: Value[]) {
-  const pairs: [string, string][] = [];
-  for (const letter of new Set(pattern.toLowerCase())) {
-    if (letter.charCodeAt(0) < 128) continue;
-    const upper = letter === "ß" ? "ẞ" : letter.toUpperCase();
-    if (upper.toLowerCase() === letter && upper !== letter) pairs.push([upper, letter]);
-  }
-  const ascii = `lower(${expression})`;
-  if (pairs.length <= 8) {
-    return pairs.reduce(
-      (sql, [upper, lower]) =>
-        `replace(${sql}, ${parameter(params, upper)}, ${parameter(params, lower)})`,
-      ascii,
-    );
-  }
-  return recursiveFold(ascii, pairs, params);
-}
-
-function recursiveFold(
-  ascii: string,
-  pairs: readonly (readonly [string, string])[],
-  params: Value[],
-) {
-  const data = parameter(params, JSON.stringify(pairs));
-  return `(with recursive folded(term, step) as (
-    select ${ascii}, 0 union all
-    select replace(term, value->>0, value->>1), step + 1
-    from folded join json_each(${data}) on key = step
-  ) select term from folded where step = ${pairs.length})`;
 }
 
 // SQLite has no NFKC operator. Only duplicate detection and client group names
@@ -60,11 +26,13 @@ function normalized(sql: WorkerSql, params: Value[], field: string) {
   const map = new Map<string, string>();
   for (const [value] of values) {
     if (typeof value !== "string") continue;
-    map.set(value, value.normalize("NFKC").trim().toLowerCase());
+    map.set(value, value.normalize("NFKC").trim());
   }
   if (!map.size) return `lower(trim(${field}))`;
   const data = parameter(params, JSON.stringify(Object.fromEntries(map)));
-  return `coalesce(json_extract(${data}, '$.' || json_quote(${field})), lower(trim(${field})))`;
+  return lowerExpression(
+    `coalesce(json_extract(${data}, '$.' || json_quote(${field})), trim(${field}))`,
+  );
 }
 
 export function search(source: string, params: Value[], sql: WorkerSql) {
@@ -83,13 +51,9 @@ export function search(source: string, params: Value[], sql: WorkerSql) {
       /\bregexp_replace\(((?:coalesce\()?[\w".]+(?:, ?''\))?), ?'\[\^0-9\]', ?'', ?'g'\)/gi,
       (_, field) => digits(field),
     )
-    .replace(/\blower\(((?:btrim|trim)\([\w".$]+\)|[\w".$]+)\)/gi, (_, field) => {
-      if (!/^trim\(/i.test(field)) return lowerExpression(field);
-      // Reading reviews nests two trimmed e-mail comparisons in identity
-      // subqueries. Inline folding there exceeds workerd's depth of 100.
-      const ascii = `lower(${field})`;
-      return `(case when ${field} glob '*[^ -~]*' then ${recursiveFold(ascii, lowerPairs, params)} else ${ascii} end)`;
-    })
+    .replace(/\blower\(((?:btrim|trim)\([\w".$]+\)|[\w".$]+)\)/gi, (_, field) =>
+      lowerExpression(field),
+    )
     .replace(
       /\blower\((?:normalize\(btrim\(([\w".]+)\), ?NFKC\)|btrim\(normalize\(([\w".]+), ?NFKC\)\))\)/gi,
       (_, before, after) => {
@@ -110,13 +74,13 @@ export function search(source: string, params: Value[], sql: WorkerSql) {
         const expression = array
           ? `(select group_concat(value, ' ') from json_each(${array}))`
           : field;
-        const folded = foldForSearch(expression, pattern, params);
-        const term = /^(%?)((?:\\.|[^\\%_])*)(%?)$/s.exec(pattern.toLowerCase());
+        const folded = lowerExpression(expression);
+        const term = /^(%?)((?:\\.|[^\\%_])*)(%?)$/s.exec(pattern);
         // The API escapes substring searches. instr also avoids workerd's
         // 50-byte LIKE limit for long customer names.
         if (term) {
           const value = term[2]!.replace(/\\(.)/gs, "$1");
-          const key = parameter(params, value);
+          const key = lowerExpression(parameter(params, value));
           if (!term[1] && !term[3]) return `${folded} = ${key}`;
           if (!value || (term[1] && term[3])) return `instr(${folded}, ${key}) > 0`;
           if (!term[1]) return `instr(${folded}, ${key}) = 1`;
@@ -124,7 +88,7 @@ export function search(source: string, params: Value[], sql: WorkerSql) {
         }
         if (new TextEncoder().encode(pattern).byteLength > 50)
           unsupported("complex wildcard pattern");
-        return `${folded} like ${parameter(params, pattern.toLowerCase())} escape '\\'`;
+        return `${folded} like ${lowerExpression(parameter(params, pattern))} escape '\\'`;
       },
     );
 }

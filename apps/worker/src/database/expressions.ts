@@ -2,7 +2,7 @@ import { arrays } from "./arrays";
 import { clientIdentities } from "./clients";
 import { reports } from "./reports";
 import { search } from "./search";
-import { parameter, unsupported } from "./statement";
+import { nullOrdering, parameter, unsupported } from "./statement";
 import type { Value, WorkerSql } from "./storage";
 import { dates } from "./time";
 
@@ -49,15 +49,19 @@ const patterns = new Set([
 
 export function translate(source: string, params: Value[], sql: WorkerSql, now: string) {
   const literals: string[] = [];
-  let text = storedJson(source).replace(/'(?:''|[^'])*'|"(?:""|[^"])*"/g, (quoted) => {
-    if (
-      /^"[a-zA-Z_]\w*"$/.test(quoted) ||
-      patterns.has(quoted) ||
-      /^'\d+ (?:minutes?|days?|seconds?|years?)'$/.test(quoted)
-    )
-      return quoted;
-    return `\uE000${literals.push(quoted) - 1}\uE001`;
-  });
+  let text = storedJson(source).replace(
+    /'((?:''|[^'])*)'(::timestamptz\b|::uuid\[\])?|"(?:""|[^"])*"/gi,
+    (quoted, value, cast) => {
+      if (cast) return parameter(params, value.replaceAll("''", "'")) + cast;
+      if (
+        /^"[a-zA-Z_]\w*"$/.test(quoted) ||
+        patterns.has(quoted) ||
+        /^'\d+ (?:minutes?|days?|seconds?|years?)'$/.test(quoted)
+      )
+        return quoted;
+      return `\uE000${literals.push(quoted) - 1}\uE001`;
+    },
+  );
   text = reports(text);
   text = arrays(text, params);
   text = dates(text, params, sql, now);
@@ -104,5 +108,5 @@ export function translate(source: string, params: Value[], sql: WorkerSql, now: 
     )
   )
     unsupported("PostgreSQL expression");
-  return text.replace(/\uE000(\d+)\uE001/g, (_, index) => literals[Number(index)]!);
+  return nullOrdering(text).replace(/\uE000(\d+)\uE001/g, (_, index) => literals[Number(index)]!);
 }

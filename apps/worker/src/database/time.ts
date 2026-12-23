@@ -1,17 +1,47 @@
 import { parameter, unsupported } from "./statement";
 import type { Value, WorkerSql } from "./storage";
 
+// SQLite compares timestamps as text. Every writer and range bound must use
+// the same UTC offset and precision, including values imported from Postgres.
+export function timestamp(value: Date | string): string {
+  if (value instanceof Date) return value.toISOString().slice(0, -1) + "000Z";
+  try {
+    return Temporal.Instant.from(value).toString({ smallestUnit: "microsecond" });
+  } catch {
+    // Temporal includes the original binding in its exception message.
+    throw new RangeError("Invalid timestamp");
+  }
+}
+
 function stringParam(params: Value[], id: string) {
   const value = params[Number(id) - 1];
   if (typeof value !== "string") unsupported("timestamp or timezone parameter");
   return value;
 }
 
-// PostgreSQL exports keep six fractional digits, while native writes use
-// milliseconds. Normalize both sides of paginated timestamp keys so an
-// imported .123001Z compares after .123Z and equivalent instants tie on ID.
+export function timestampParameter(params: Value[], id: string) {
+  const value = params[Number(id) - 1];
+  if (value === null || value === "-infinity" || value === "infinity") return `$${id}`;
+  const utc = timestamp(stringParam(params, id));
+  return value === utc ? `$${id}` : parameter(params, utc);
+}
+
+function fraction(field: string) {
+  return `substr(rtrim(substr(${field},21,6),'Z')||'000000',1,6)`;
+}
+
 function microseconds(field: string) {
-  return `(substr(${field},1,19)||'.'||substr(rtrim(substr(${field},21,6),'Z')||'000000',1,6)||'Z')`;
+  return `(substr(${field},1,19)||'.'||${fraction(field)}||'Z')`;
+}
+
+// SQLite's date functions round their input to milliseconds. Pass whole
+// seconds to them and keep the original fractional part for exact arithmetic.
+function epochMicros(field: string) {
+  return `(unixepoch(substr(${field},1,19))*1000000+cast(${fraction(field)} as integer))`;
+}
+
+function shift(field: string, modifier: string) {
+  return `(strftime('%Y-%m-%dT%H:%M:%S',substr(${field},1,19),${modifier})||'.'||${fraction(field)}||'Z')`;
 }
 
 function cursorTimes(source: string) {
@@ -71,7 +101,7 @@ function offsets(sql: WorkerSql, zone: string, field: string) {
 export function dates(source: string, params: Value[], sql: WorkerSql, now: string) {
   const zones = new Map<string, string>();
   let timestampParam: string | undefined;
-  const timestamp = () => (timestampParam ??= parameter(params, now));
+  const transactionTime = () => (timestampParam ??= parameter(params, now));
   const local = (field: string, zoneIndex: string, format: string) => {
     const zone = stringParam(params, zoneIndex);
     const key = `${field}:${zone}`;
@@ -90,6 +120,10 @@ export function dates(source: string, params: Value[], sql: WorkerSql, now: stri
     }
     return `strftime('${format}', ${timestamp}, ${modifier})`;
   };
+  source = source.replace(
+    /\$(\d+)::timestamptz\b/gi,
+    (_, id) => `${timestampParameter(params, id)}::timestamptz`,
+  );
   return cursorTimes(source)
     .replace(
       /\(\$(\d+)::timestamptz at time zone coalesce\(\(select ["\w.]+ from "?salon_settings"? limit 1\), 'Europe\/Madrid'\)\)::date(?:::text)?/gi,
@@ -124,7 +158,7 @@ export function dates(source: string, params: Value[], sql: WorkerSql, now: stri
       const date = Temporal.Instant.from(stringParam(params, id)).toZonedDateTimeISO("UTC");
       return parameter(
         params,
-        date.subtract({ months: 3 }).toInstant().toString({ smallestUnit: "millisecond" }),
+        date.subtract({ months: 3 }).toInstant().toString({ smallestUnit: "microsecond" }),
       );
     })
     .replace(/\bnow\(\)\s*([+-])\s*interval '(\d+) years?'/gi, (_, sign, count) => {
@@ -134,28 +168,27 @@ export function dates(source: string, params: Value[], sql: WorkerSql, now: stri
         date
           .add({ years: Number(sign + count) })
           .toInstant()
-          .toString({ smallestUnit: "millisecond" }),
+          .toString({ smallestUnit: "microsecond" }),
       );
     })
     .replace(/\bextract\(epoch from clock_timestamp\(\)\)/gi, "unixepoch('now','subsec')")
     .replace(
       /\bextract\(epoch from ([\w".]+) - ([\w".]+)\)/gi,
-      "(round(unixepoch($1,'subsec')*1000)-round(unixepoch($2,'subsec')*1000))/1000.0",
+      (_, end, start) => `(${epochMicros(end)}-${epochMicros(start)})/1000000.0`,
     )
     .replace(
       /\b(now|clock_timestamp)\(\)\s*([+-])\s*(?:(\$\d+)\s*\*\s*)?interval '(\d+) (minutes?|days?|seconds?)'/gi,
       (_, name, sign, multiplier, amount, unit) =>
-        `strftime('%Y-%m-%dT%H:%M:%fZ',${name === "now" ? timestamp() : "'now'"},(${sign}${amount}*${multiplier ?? 1}) || ' ${unit}')`,
+        `strftime('%Y-%m-%dT%H:%M:%f000Z',${name === "now" ? transactionTime() : "'now'"},(${sign}${amount}*${multiplier ?? 1}) || ' ${unit}')`,
     )
-    .replace(/\bnow\(\)/gi, timestamp)
-    .replace(/\bclock_timestamp\(\)/gi, "strftime('%Y-%m-%dT%H:%M:%fZ','now')")
+    .replace(/\bnow\(\)/gi, transactionTime)
+    .replace(/\bclock_timestamp\(\)/gi, "strftime('%Y-%m-%dT%H:%M:%f000Z','now')")
     .replace(
       /([\w".$]+)(?:::timestamptz)?\s*([+-])\s*interval '(\d+) (minutes?|days?|seconds?)'/gi,
-      "strftime('%Y-%m-%dT%H:%M:%fZ', $1, '$2$3 $4')",
+      (_, field, sign, amount, unit) => shift(field, `'${sign}${amount} ${unit}'`),
     )
-    .replace(
-      /([\w".]+) \+ make_interval\(days => (\$\d+)\)/gi,
-      "strftime('%Y-%m-%dT%H:%M:%fZ', $1, $2 || ' days')",
+    .replace(/([\w".]+) \+ make_interval\(days => (\$\d+)\)/gi, (_, field, days) =>
+      shift(field, `${days} || ' days'`),
     )
     .replace(/(\$\d+)::date \+ (\$\d+)/gi, "date($1, $2 || ' days')")
     .replace(

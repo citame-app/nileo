@@ -78,6 +78,37 @@ export function list(source: string) {
   return [...parts, source.slice(from).trim()];
 }
 
+// PostgreSQL sorts NULL above every non-null value. Track ORDER BY lists
+// separately at each nesting level so functions, windows and subqueries can
+// contain their own commas, directions and explicit NULLS FIRST/LAST.
+export function nullOrdering(source: string) {
+  if (!/\border by\b/i.test(source)) return source;
+  const terms = new Map<number, number>();
+  let depth = 0;
+  return source.replace(
+    /'(?:''|[^'])*'|"(?:""|[^"])*"|\border by\b|\(|\s*(?:[,)]|\b(?:limit|offset|fetch|union|except|intersect|returning)\b|\b(?:rows|range|groups)\b(?=\s+(?:between|unbounded|current|\d|\$))|$)/gi,
+    (token, position) => {
+      if (token[0] === "'" || token[0] === '"') return token;
+      if (token === "(") {
+        depth++;
+        return token;
+      }
+      if (/^order by$/i.test(token)) {
+        terms.set(depth, position + token.length);
+        return token;
+      }
+      const start = terms.get(depth);
+      if (start !== undefined && token.endsWith(",")) terms.set(depth, position + token.length);
+      else terms.delete(depth);
+      if (token.endsWith(")")) depth--;
+      if (start === undefined) return token;
+      const term = source.slice(start, position);
+      if (/\bnulls\s+(first|last)$/i.test(term)) return token;
+      return (/\bdesc$/i.test(term) ? " nulls first" : " nulls last") + token;
+    },
+  );
+}
+
 export function parameter(params: Value[], value: Value) {
   return `$${params.push(value)}`;
 }

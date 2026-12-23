@@ -7,10 +7,13 @@ import {
   PgDialect,
   type PgInsertConfig,
   PgTime,
+  PgTimestamp,
+  PgTimestampString,
   PgUUID,
   type SelectedFieldsOrdered,
 } from "drizzle-orm/pg-core";
 import type { Statement, Value } from "./storage";
+import { timestamp } from "./time";
 
 export interface WorkerQuery extends QueryWithTypings {
   columns?: Map<number, PgColumn>;
@@ -83,10 +86,12 @@ export function bind(value: unknown, column?: PgColumn): Value {
   if (ArrayBuffer.isView(value)) {
     return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice().buffer;
   }
-  if (value instanceof Date) return value.toISOString();
+  if (value instanceof Date) return timestamp(value);
   switch (typeof value) {
     case "string":
-      if (is(column, PgArray)) return arrayJson(value);
+      if (is(column, PgArray))
+        return arrayJson(is(column.baseColumn, PgUUID) ? value.toLowerCase() : value);
+      if (is(column, PgTimestamp) || is(column, PgTimestampString)) return timestamp(value);
       if (is(column, PgTime) && /^\d\d:\d\d$/.test(value)) return `${value}:00`;
       if (is(column, PgUUID)) return value.toLowerCase();
       return value;
