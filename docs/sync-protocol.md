@@ -336,17 +336,23 @@ Rules:
 ```
 event: change
 id: 415
-data: {"seq":415}
+data: {"seq":415,"generation":"initial"}
 
 : ping
 ```
 
-- A `change` event is sent on connection and when the committed head advances. API writes publish through Valkey. Each API process with active streams also checks the database head once a second to detect background commits and recover missed notifications. A `change` event only signals that clients should pull.
+- A `change` event is sent on connection and when the committed head advances. On Docker, API writes publish through Valkey. Each API process with active streams also checks the database head once a second. On Workers, the salon object publishes after writes and alarms. Each SSE connection checks the head again on its heartbeat to recover missed notifications. A `change` event only signals that clients should pull.
 - `: ping` comment lines arrive every 15 s; if nothing arrives for 45 s, reconnect.
 - Reconnect with the same backoff as above, then pull. `Last-Event-ID` is not needed: the cursor is the source of truth.
 - The web client lets the browser retry transient EventSource errors. If the browser closes the source after a terminal HTTP error, the web client checks every 30 seconds and opens a new source once online. A rate-limited web pull keeps its cursor and pauses recovery requests until `Retry-After` expires.
 - Authentication accepts a web session cookie or a first-party desktop OAuth bearer token. Rate limited per caller: `429` with `Retry-After` (default 30 new connections per minute). `401`/`403` as for the other endpoints.
 - The server closes streams when it shuts down; treat a closed stream like any disconnect.
+
+### WebSockets on Workers
+
+The Workers build sets `VITE_NILEO_SYNC=websocket`. The calendar opens `/api/sync/stream` with a same-origin WebSocket upgrade and an authenticated staff or owner session cookie. The [salon object](../apps/worker/src/hub.ts) can hibernate between messages. Each text frame contains the current head and generation, for example `{"seq":415,"generation":"initial"}`. Pull on connection and on each change. Keep the durable cursor from a completed pull. A notification alone never advances it.
+
+This channel is read-only. Client messages close it with code `1008`. The object checks the session and generation before subsequent notifications. The [web client](../apps/web/src/features/admin/calendar/live-source.ts) falls back to SSE when a socket cannot open or closes unexpectedly. Desktop clients continue to use SSE with a bearer token. Both transports use the same push, pull and recovery rules.
 
 ## Error summary
 

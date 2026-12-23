@@ -142,7 +142,7 @@ Espera a que termine el proceso de origen que reservó el trabajo. Comprueba las
 
 ### Repetir la exportación
 
-Vuelve a detener y drenar los procesos del origen. Repite la exportación en una ruta nueva y ejecuta `verify` antes de importar. Un archivo anterior a estas comprobaciones no contiene las marcas privadas de Cloud y correo. Si no puedes acreditar su estado al tomar la copia, vuelve a exportar desde el origen conservado.
+Vuelve a detener y drenar los procesos del origen. Repite la exportación en una ruta nueva. Antes de importar ejecuta `verify-worker` si el destino es un Durable Object o SQLite local y `verify` si es PostgreSQL. Un archivo anterior a estas comprobaciones no contiene las marcas privadas de Cloud y correo. Si no puedes acreditar su estado al tomar la copia, vuelve a exportar desde el origen conservado.
 
 ## Ensayar con un archivo SQLite local
 
