@@ -13,6 +13,7 @@ export * from "./appointment-visits";
 export * from "./appointments";
 export * from "./auth";
 export * from "./availability";
+export * from "./booking-elements";
 export * from "./booking-intent";
 export * from "./booking-promotions";
 export * from "./booking-protection";

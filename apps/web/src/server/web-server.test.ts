@@ -30,7 +30,7 @@ function server(
       handle: async (request, address) => {
         proxied.push(`${new URL(request.url).pathname}|${address}`);
         return new Response('{"proxied":true}', {
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", vary: "Origin" },
         });
       },
     },
@@ -226,6 +226,16 @@ describe("rate-limited renders", () => {
 });
 
 describe("api proxy", () => {
+  test("gzip keeps the upstream CORS variation on booking responses", async () => {
+    const response = await get(server(), "/api/booking/v1/catalog", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(response.headers.get("content-encoding")).toBe("gzip");
+    expect(response.headers.get("vary")).toContain("Origin");
+    expect(response.headers.get("vary")).toContain("Accept-Encoding");
+    await response.body?.cancel();
+  });
+
   test("SSE bypasses gzip and delivers the first event before the stream closes", async () => {
     let end: ReadableStreamDefaultController<Uint8Array> | undefined;
     const stream = new ReadableStream<Uint8Array>({

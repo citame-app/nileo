@@ -19,7 +19,7 @@ import { OfflineBanner } from "~/components/ui/states";
 import { ToastHost } from "~/components/ui/toast";
 import { createTranslator, DEFAULT_LOCALE, type Locale } from "~/i18n";
 import { I18nProvider } from "~/i18n/react";
-import { adminOnlyRedirect } from "~/lib/auth/access";
+import { adminOnlyRedirect, isPaymentReturn } from "~/lib/auth/access";
 import { buildCsp, isWhatsAppSettingsPath } from "~/lib/csp";
 import { salonQuery } from "~/lib/queries";
 import { useRenderedPathname } from "~/lib/rendered-pathname";
@@ -238,6 +238,7 @@ function Chrome({
   const firstRender = useRef(true);
   const inAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
   const inWidget = pathname === "/widget";
+  const standalone = inWidget || (isPaymentReturn(pathname) && (adminOnly || !session));
 
   // Move focus to the page content after client-side navigations so keyboard and screen reader
   // users land on the new page instead of being left on the link they activated.
@@ -252,9 +253,9 @@ function Chrome({
 
   return (
     <>
-      {inWidget && <SkipLink />}
+      {standalone && <SkipLink />}
       <OfflineBanner />
-      {!inWidget && (
+      {!standalone && (
         <Header
           adminOnly={adminOnly}
           adminMode={inAdmin}
@@ -290,7 +291,9 @@ function Chrome({
       >
         <Outlet />
       </main>
-      {!adminOnly && !inAdmin && !inWidget && <Footer salonName={salonName} timeZone={timeZone} />}
+      {!adminOnly && !inAdmin && !standalone && (
+        <Footer salonName={salonName} timeZone={timeZone} />
+      )}
     </>
   );
 }

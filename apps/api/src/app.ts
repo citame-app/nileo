@@ -26,6 +26,7 @@ import { accountingRoutes } from "./modules/accounting/routes";
 import { adminRoutes } from "./modules/admin/routes";
 import { appointmentsRoutes } from "./modules/appointments/routes";
 import { availabilityRoutes } from "./modules/availability/routes";
+import { bookingAccess, bookingRoutes } from "./modules/booking-elements/routes";
 import type { BooksySourceReadModel } from "./modules/booksy-transfer/source-read-model";
 import { booksySourceRoutes } from "./modules/booksy-transfer/source-routes";
 import { calendarImportRoutes } from "./modules/calendar-import/routes";
@@ -333,6 +334,7 @@ export function createApp(input: AppDeps): App {
   }
 
   app.route("/payments", paymentNotificationRoutes(deps));
+  app.use("/booking/v1/*", bookingAccess(deps.config));
 
   // Moderate limit for everything else, strict one for credential endpoints (brute force).
   // The global limiter fails open (a Valkey outage must not take public browsing down); the
@@ -590,6 +592,7 @@ export function createApp(input: AppDeps): App {
     rateLimit({ limiter, scope: "integrations", rule: limits.mcp, trustProxy }),
   );
   app.route("/integrations/v1", integrationRoutes(deps));
+  app.route("/booking/v1", bookingRoutes(deps, auth, limiter));
 
   // Public catalog and availability: anonymous visitors browse before they sign up.
   app.route("/salon/chain", publicChainRoutes(deps));

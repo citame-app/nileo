@@ -40,6 +40,8 @@ const envSchema = z.object({
   NILEO_DISABLE_PUBLIC_SIGNUP: z.stringbool().default(false),
   /** Comma-separated origins allowed to call the auth endpoints from a browser (the web app). */
   TRUSTED_ORIGINS: z.string().default(""),
+  /** Only the cookie-free booking API, independent of trusted session origins. */
+  NILEO_BOOKING_ORIGINS: z.string().default(""),
 
   /**
    * Bearer token Prometheus presents to `/metrics`. Unset: `/metrics` answers only requests that
@@ -241,6 +243,7 @@ export interface AppConfig {
   databaseUrl: string;
   valkeyUrl: string;
   valkeyKeyPrefix: string;
+  bookingOrigins: string[];
   port: number;
   workerHealthPort?: number;
   http: { idleTimeoutSeconds: number; maxRequestBodyBytes: number };
@@ -314,6 +317,27 @@ function withSecretFiles(env: Record<string, string | undefined>) {
     resolved[name] = readSecretFile(name, path);
   }
   return resolved;
+}
+
+function bookingOrigins(raw: string, production: boolean) {
+  const origins = new Set<string>();
+  for (const entry of raw.split(",")) {
+    const value = entry.trim();
+    if (!value) continue;
+    const url = URL.parse(value);
+    const local = url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (
+      !url ||
+      !/^https?:\/\/[^\s\\/?#@*%]+\/?$/i.test(value) ||
+      (url.protocol !== "https:" && (production || !local))
+    ) {
+      throw new Error(
+        "Invalid environment configuration:\n  - NILEO_BOOKING_ORIGINS: list exact HTTPS origins without paths, wildcards or credentials (HTTP loopback only in development)",
+      );
+    }
+    origins.add(url.origin);
+  }
+  return [...origins];
 }
 
 /** Parses and validates the environment once, failing fast with every problem listed. */
@@ -456,6 +480,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
     databaseUrl: e.DATABASE_URL,
     valkeyUrl: e.VALKEY_URL,
     valkeyKeyPrefix: e.VALKEY_KEY_PREFIX,
+    bookingOrigins: bookingOrigins(e.NILEO_BOOKING_ORIGINS, e.NODE_ENV === "production"),
     port: e.PORT,
     workerHealthPort: e.WORKER_HEALTH_PORT,
     http: {

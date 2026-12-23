@@ -119,7 +119,7 @@ export function createWebServer({
     }
     const headers = new Headers(response.headers);
     headers.set("content-encoding", "gzip");
-    headers.set("vary", "Accept-Encoding");
+    headers.append("vary", "Accept-Encoding");
     headers.delete("content-length");
     return new Response(response.body.pipeThrough(new CompressionStream("gzip")), {
       status: response.status,

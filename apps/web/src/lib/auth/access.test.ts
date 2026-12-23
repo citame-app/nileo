@@ -112,6 +112,24 @@ describe("admin-only website", () => {
     }
   });
 
+  test("a hosted payment can return to a neutral page, including with a staff session", () => {
+    for (const session of [null, me("owner"), me("staff"), me("client")]) {
+      expect(adminOnlyRedirect("/payments/1234", session)).toBeUndefined();
+      expect(adminOnlyRedirect("/payments/0123abcdXYZ9", session)).toBeUndefined();
+    }
+    for (const invalid of [
+      "/payments",
+      "/payments/",
+      "/payments/xyz",
+      "/payments/1234567890123",
+      "/payments/1234/receipt",
+      "/payments/1234%2Freceipt",
+    ]) {
+      expect(adminOnlyRedirect(invalid, null)).toBe("/sign-in");
+      expect(adminOnlyRedirect(invalid, me("owner"))).toBe("/admin/calendar");
+    }
+  });
+
   test("client sessions can reach sign-in to switch accounts without visiting /account", () => {
     expect(adminOnlyRedirect("/admin/calendar", me("client"))).toBe("/sign-in");
     expect(adminOnlyRedirect("/account", me("client"))).toBe("/sign-in");

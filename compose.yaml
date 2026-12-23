@@ -63,6 +63,7 @@ services:
       # Development stack: off by default so you can sign up without a mail server. Turn it on
       # (and run `docker compose --profile mail up -d mailpit`, SMTP_URL=smtp://mailpit:1025) to
       # exercise the confirmation flow; compose.prod.yaml has it on.
+      NILEO_BOOKING_ORIGINS: ${NILEO_BOOKING_ORIGINS:-}
       NILEO_DISABLE_PUBLIC_SIGNUP: ${NILEO_DISABLE_PUBLIC_SIGNUP:-false}
       AUTH_REQUIRE_EMAIL_VERIFICATION: ${AUTH_REQUIRE_EMAIL_VERIFICATION:-false}
       METRICS_TOKEN: ${METRICS_TOKEN:-}

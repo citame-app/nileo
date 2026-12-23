@@ -106,6 +106,10 @@ export const commerceEn = {
     "For a catalog service, start from its appointment to preserve the booked price.",
   "commerce.back": "Back to sales",
   "commerce.returnTitle": "Your payment",
+  "commerce.returnBooking": "Return to your booking",
+  "commerce.returnCheck":
+    "Check the payment status in the tab where you started your booking before trying to pay again.",
+  "commerce.returnClose": "You can close this tab.",
   "commerce.refresh": "Check payment status",
   "commerce.register": "Cash register",
   "commerce.registerClosed": "The cash register is closed",
@@ -281,6 +285,10 @@ export const commerceEsES: Record<keyof typeof commerceEn, string> = {
     "Para un servicio del catálogo, inicia el cobro desde su cita y conserva el precio reservado.",
   "commerce.back": "Volver a ventas",
   "commerce.returnTitle": "Tu pago",
+  "commerce.returnBooking": "Vuelve a tu reserva",
+  "commerce.returnCheck":
+    "Antes de volver a pagar, comprueba el estado del pago en la pestaña donde empezaste la reserva.",
+  "commerce.returnClose": "Puedes cerrar esta pestaña.",
   "commerce.refresh": "Comprobar estado del pago",
   "commerce.register": "Caja",
   "commerce.registerClosed": "La caja está cerrada",

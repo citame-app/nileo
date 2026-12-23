@@ -37,9 +37,14 @@ const sharedPaths = new Set([
   "/notifications/opt-out",
 ]);
 
+/** Same restricted order format as the hosted payment adapters. */
+export function isPaymentReturn(path: string) {
+  return /^\/payments\/\d{4}[A-Za-z0-9]{0,8}$/.test(path);
+}
+
 /** Keep the team routes' own role checks and deep-link redirects intact. */
 export function adminOnlyRedirect(path: string, session: MeResponse | null) {
-  if (sharedPaths.has(path)) return;
+  if (sharedPaths.has(path) || isPaymentReturn(path)) return;
   if (session?.user.role === "client") return "/sign-in";
   if (path === "/admin" || path.startsWith("/admin/")) return;
   return session ? "/admin/calendar" : "/sign-in";

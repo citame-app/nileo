@@ -1,19 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 import { PageContainer, PageHeading } from "~/components/pages";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { CheckoutPanel } from "~/features/admin/commerce/checkout-panel";
 import { adminHead } from "~/features/admin/route-head";
+import { PaymentReturnNotice } from "~/features/booking/payment-return";
+import { isPaymentReturn } from "~/lib/auth/access";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
 export const Route = createFileRoute("/payments/$order")({
-  beforeLoad: ({ context, location }) => {
-    if (!context.session) throw redirect({ to: "/sign-in", search: { redirect: location.href } });
+  beforeLoad: ({ location }) => {
+    if (!isPaymentReturn(location.pathname)) throw notFound();
   },
   head: adminHead("commerce.returnTitle"),
   component: PaymentReturn,
 });
 function PaymentReturn() {
+  const { session, adminOnly } = Route.useRouteContext();
+  if (adminOnly || !session) return <PaymentReturnNotice />;
+  return <AuthenticatedPaymentReturn />;
+}
+
+function AuthenticatedPaymentReturn() {
   const { t } = useI18n();
   const { order } = Route.useParams();
   const { session } = Route.useRouteContext();
