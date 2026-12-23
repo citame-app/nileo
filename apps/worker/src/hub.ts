@@ -1,5 +1,6 @@
 import type { SyncHub } from "../../api/src/modules/sync/hub";
 import { DomainError } from "../../api/src/errors";
+import { timestamp } from "./database/time";
 
 export function salonHub(ctx: DurableObjectState, generation: string): SyncHub {
   const listeners = new Map<(seq: number) => void, () => void>();
@@ -11,7 +12,7 @@ export function salonHub(ctx: DurableObjectState, generation: string): SyncHub {
           `SELECT 1 FROM session s JOIN user u ON u.id = s.user_id
        WHERE s.id = ? AND s.expires_at > ? AND u.role IN ('owner', 'staff')`,
           session,
-          new Date().toISOString(),
+          timestamp(new Date()),
         )
         .toArray().length > 0
     );
