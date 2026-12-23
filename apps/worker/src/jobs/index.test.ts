@@ -9,6 +9,8 @@ import {
   cloudVisit,
   giftCard,
   integrationApiKey,
+  marketingConsent,
+  marketingDelivery,
   paymentHook,
   paymentHookDelivery,
   reminder,
@@ -409,4 +411,110 @@ test("signed payment webhooks are delivered once and retained until cleanup is d
   await create().alarm();
   expect(await salon.db.select().from(paymentHookDelivery)).toEqual([]);
   expect(salon.next()).toBeNull();
+});
+
+test("expired account links are scrubbed before their next retry, even after a restart", async () => {
+  using salon = fixture();
+  const now = salon.options.now();
+  await enqueueAccountEmail(salon.db, config.notifications.signingSecret, letter, { now });
+  await salon.db
+    .update(accountEmailOutbox)
+    .set({ scheduledFor: new Date(salon.now() + 7_200_000) });
+  expect(await salon.create().schedule()).toBe(salon.now() + 3_600_000);
+  salon.fire();
+  await salon.create().alarm();
+  expect(await salon.db.select().from(accountEmailOutbox)).toMatchObject([
+    { status: "skipped", payload: "", lastError: "link_expired", attempts: 0 },
+  ]);
+  expect(salon.email.calls).toHaveLength(0);
+  expect(salon.next()).toBeNull();
+});
+
+test("disabled delivery leaves messages untouched for an explicitly enabled worker", async () => {
+  using salon = fixture();
+  await enqueueAccountEmail(salon.db, config.notifications.signingSecret, letter, {
+    now: salon.options.now(),
+  });
+  const disabled = createSalonJobs({
+    ...salon.options,
+    config: { ...config, notifications: { ...config.notifications, workerEnabled: false } },
+  });
+  expect(await disabled.schedule()).toBeNull();
+  await disabled.alarm();
+  expect(salon.email.calls).toHaveLength(0);
+  expect(await salon.db.select().from(accountEmailOutbox)).toMatchObject([{ status: "pending" }]);
+  await salon.create().alarm();
+  expect(salon.email.calls).toHaveLength(1);
+});
+
+test("periodic maintenance resumes after missed cycles without replaying the backlog", async () => {
+  using salon = fixture();
+  const create = () =>
+    createSalonJobs({
+      ...salon.options,
+      config: {
+        ...config,
+        maintenance: { ...config.maintenance, enabled: true, intervalHours: 24 },
+      },
+    });
+  expect(await create().schedule()).toBe(salon.now());
+  await create().alarm();
+  expect(salon.next()).toBe(salon.now() + 86_400_000);
+  await create().alarm();
+  expect(salon.next()).toBe(salon.now() + 86_400_000);
+  salon.fire();
+  await create().alarm();
+  expect(salon.next()).toBe(salon.now() + 86_400_000);
+});
+
+test("review deadlines follow eligibility and consent is rechecked before delivery", async () => {
+  using salon = fixture();
+  const id = await visit(salon);
+  const [booked] = await salon.db.update(appointment).set({ status: "completed" }).returning();
+  await salon.db
+    .update(salonSettings)
+    .set({ reviewRequestsSince: salon.options.now(), reviewRequestDelayHours: 2 });
+  await salon.db.insert(user).values({
+    id: "client",
+    role: "client",
+    name: "Client",
+    email: letter.to,
+    emailVerified: true,
+  });
+  await salon.db.update(clientProfile).set({ userId: "client" });
+  expect(await salon.create().schedule()).toBeNull();
+  await salon.db.insert(marketingConsent).values({
+    clientId: booked!.clientId,
+    channel: "email",
+    enabled: true,
+    source: "client",
+  });
+  expect(await salon.create().schedule()).toBe(booked!.endsAt.getTime() + 7_200_000);
+  salon.fire();
+  await salon.create().alarm();
+  expect(await salon.db.select().from(marketingDelivery)).toMatchObject([
+    { reviewAppointmentId: id, status: "pending" },
+  ]);
+  expect(salon.next()).toBe(salon.now());
+  await salon.db.update(marketingConsent).set({ enabled: false });
+  salon.fire();
+  await salon.create().alarm();
+  expect(await salon.db.select().from(marketingDelivery)).toMatchObject([
+    { status: "skipped", reason: "marketing_permission_withdrawn" },
+  ]);
+  expect(salon.email.calls).toHaveLength(0);
+  expect(salon.next()).toBeNull();
+});
+
+test("approval expiration cancels a stale booking only when its window closes", async () => {
+  using salon = fixture();
+  await visit(salon);
+  const approvalExpiresAt = new Date(salon.now() + 60_000);
+  await salon.db.update(appointment).set({ approvalState: "pending", approvalExpiresAt });
+  expect(await salon.create().schedule()).toBe(approvalExpiresAt.getTime());
+  await salon.create().alarm();
+  expect(await salon.db.select().from(appointment)).toMatchObject([{ status: "booked" }]);
+  salon.fire();
+  await salon.create().alarm();
+  expect(await salon.db.select().from(appointment)).toMatchObject([{ status: "cancelled" }]);
 });

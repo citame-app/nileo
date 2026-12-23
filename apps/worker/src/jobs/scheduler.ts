@@ -16,6 +16,8 @@ export type Deadline = { key: string; at: number };
 export interface Job {
   next(lastSuccess: number | null): Deadline | null;
   run(due: Deadline): Promise<unknown>;
+  /** After exhausting one run's budget, wait until the next regular maintenance cycle. */
+  repeatAfterMs?: number;
 }
 
 type State = {
@@ -58,11 +60,21 @@ export function createScheduler(
     }
     if (!due) return null;
     if (state?.event_key !== due.key) return { name, ...due, attempts: 0 };
-    if (state.phase === "dead" || state.phase === "done") return null;
+    if (state.phase === "done") return null;
     if (state.phase === "running" && state.attempts > RETRY_MS.length) {
-      sql.exec("UPDATE _nileo_jobs SET phase='dead', lease=null, wake_at=null WHERE name=?", name);
+      state.phase = "dead";
+      state.wake_at = job.repeatAfterMs ? time + job.repeatAfterMs : null;
+      sql.exec(
+        "UPDATE _nileo_jobs SET phase='dead', lease=null, wake_at=? WHERE name=?",
+        state.wake_at,
+        name,
+      );
       console.error("salon job exhausted its lease retries", { name });
-      return null;
+    }
+    if (state.phase === "dead") {
+      return state.wake_at === null || !job.repeatAfterMs
+        ? null
+        : { name, key: due.key, at: Math.max(state.wake_at, due.at), attempts: 0 };
     }
     return {
       name,
@@ -127,8 +139,9 @@ export function createScheduler(
       if (!due.key) throw new Error("Unable to read job deadline");
       await job.run(due);
     } catch {
-      const delay = RETRY_MS[attempt - 1];
-      const phase = delay === undefined ? "dead" : "retry";
+      const retry = RETRY_MS[attempt - 1];
+      const delay = retry ?? job.repeatAfterMs;
+      const phase = retry === undefined ? "dead" : "retry";
       const failed = sql
         .exec(
           "UPDATE _nileo_jobs SET phase=?, wake_at=?, lease=null WHERE name=? AND lease=? RETURNING name",

@@ -216,3 +216,35 @@ test("repeated crashes exhaust the same durable attempt budget", async () => {
   expect(attempts).toBe(5);
   expect(salon.next()).toBeNull();
 });
+
+test("exhausted maintenance retries defer one interval and start a fresh run", async () => {
+  const salon = testStorage();
+  const interval = 86_400_000;
+  let calls = 0;
+  const jobs = {
+    sweep: {
+      repeatAfterMs: interval,
+      next: (last: number | null) => ({
+        key: String(last),
+        at: last === null ? 0 : last + interval,
+      }),
+      async run() {
+        calls++;
+        if (calls <= 5) throw Error("offline");
+      },
+    },
+  };
+  const create = () => createScheduler(salon.storage, jobs, salon.now);
+  await create().schedule();
+  for (let i = 0; i < 5; i++) {
+    salon.fire();
+    await create().alarm();
+  }
+  expect(salon.next()).toBe(salon.now() + interval);
+  await create().alarm();
+  expect(calls).toBe(5);
+  salon.fire();
+  await create().alarm();
+  expect(calls).toBe(6);
+  expect(salon.next()).toBe(salon.now() + interval);
+});

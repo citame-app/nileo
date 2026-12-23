@@ -1,9 +1,26 @@
+import { clientIdentities } from "../database/clients";
 import type { Deadline, JobStorage } from "./scheduler";
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
 const millis = (column: string) =>
   `case when typeof(${column})='text' then round(unixepoch(${column}, 'subsec')*1000) else ${column} end`;
+
+// The API checks consent again inside the claim. Filtering here keeps ineligible visits
+// asleep and lets the next batch advance even when many appointments share one deadline.
+const reviewDeadline = clientIdentities(`
+  select a.id, a.version, ${millis("a.ends_at")} + s.review_request_delay_hours*3600000 as due
+  from salon_settings s join appointment a on a.ends_at>=s.review_requests_since
+  join client_profile original on original.id=a.client_id and original.deleted_at is null
+  join client_profile p on p.id=client_root_id(original.id) and p.deleted_at is null
+  join "user" u on u.id=p.user_id and u.role='client' and u.email_verified
+  join marketing_consent c on c.client_id=p.id and c.channel='email' and c.enabled
+  where s.review_request_delay_hours>0 and a.status='completed' and a.deleted_at is null
+    and lower(trim(u.email))=lower(trim(p.email))
+    and not exists(select 1 from marketing_consent denied where denied.channel='email'
+      and not denied.enabled and denied.client_id in (select client_identity_ids(p.id)))
+    and not exists(select 1 from review r where r.appointment_id=a.id)
+    and not exists(select 1 from marketing_delivery m where m.review_appointment_id=a.id)`);
 
 type DueRow = { id: string | number; due: number | string; version?: number | string };
 const instant = (date: string | number) => (typeof date === "number" ? date : Date.parse(date));
@@ -138,19 +155,7 @@ export function salonDeadlines(
           now(),
         ),
       ),
-    reviews: (lastSuccess: number | null) =>
-      next(
-        `select a.id, a.version,
-        ${millis("a.ends_at")} + s.review_request_delay_hours*3600000 as due
-      from salon_settings s join appointment a on a.ends_at>=s.review_requests_since
-      where s.review_request_delay_hours>0 and a.status='completed' and a.deleted_at is null
-        and (due>? or ${millis("a.updated_at")}>? or ${millis("s.updated_at")}>?)
-        and not exists(select 1 from review r where r.appointment_id=a.id)
-        and not exists(select 1 from marketing_delivery m where m.review_appointment_id=a.id)`,
-        lastSuccess ?? 0,
-        lastSuccess ?? 0,
-        lastSuccess ?? 0,
-      ),
+    reviews: () => next(reviewDeadline),
     waitlist: () =>
       first(
         next("select id, expires_at as due from waitlist_offer where state='offered'"),

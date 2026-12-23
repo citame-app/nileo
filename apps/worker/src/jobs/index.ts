@@ -70,6 +70,7 @@ export interface SalonJobOptions {
 function periodic(interval: number, run: Job["run"]): Job {
   return {
     next: (last) => ({ key: String(last), at: last === null ? 0 : last + interval }),
+    repeatAfterMs: interval,
     run,
   };
 }
@@ -124,7 +125,7 @@ export function createSalonJobs(options: SalonJobOptions) {
     ),
     hookCleanup: queue(next.hookCleanup, () => cleanPaymentHooks(db, now())),
     calendars: queue(next.calendars, () => refreshDueCalendars({ ...chain, chain })),
-    centres: { next: next.centres, run: () => refreshCentres(chain) },
+    centres: { next: next.centres, run: () => refreshCentres(chain), repeatAfterMs: 3_600_000 },
     shipments: queue(next.shipments, () => deliverDueShipments(chain)),
     reversals: queue(next.reversals, () => settleChainPayments(chain)),
     cloud: queue(next.cloud, () => publishChanges(db, request)),
@@ -179,8 +180,8 @@ export function createSalonJobs(options: SalonJobOptions) {
         },
       }).runOnce(),
     );
-    if (reviewEmailEnabled(notifications))
-      jobs.reviews = { next: next.reviews, run: () => sendAutomaticReviewRequests(deps) };
+    if (email && reviewEmailEnabled(notifications))
+      jobs.reviews = queue(next.reviews, () => sendAutomaticReviewRequests(deps));
   }
   if (config.maintenance.enabled) {
     jobs.maintenance = periodic(config.maintenance.intervalHours * 3_600_000, () =>
@@ -192,6 +193,8 @@ export function createSalonJobs(options: SalonJobOptions) {
     jobs.billing = queue(next.billing, () => runMembershipBilling({ ...deps, gateway }));
 
   const { exchange, aeat, localSigning } = fiscal ?? {};
+  if (aeat && localSigning) throw new Error("Choose local signing or transmission");
+  if (aeat && typeof aeat.post !== "function") throw new Error("Missing AEAT mTLS transport");
   if (exchange || aeat?.config.mode === "production") {
     if (process.env.NILEO_SPFE === "pre")
       throw new Error("SPFE PRE requires an isolated test installation");
