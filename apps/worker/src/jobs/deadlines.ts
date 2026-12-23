@@ -1,13 +1,15 @@
+import { CLIENT_LAPSED_DAYS_DEFAULT } from "@sob/contracts";
 import { clientIdentities } from "../database/clients";
-import { watchEligibility } from "./eligibility";
+import { evaluatedBefore, visitDelay, visitTrigger, watchEligibility } from "./eligibility";
 import type { Deadline, JobStorage } from "./scheduler";
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
 // Alarms have millisecond resolution. SQLite rounds ISO microseconds to the nearest
 // millisecond, which can wake a queue before its inclusive SQL boundary.
+const floorMillis = (column: string) => `round(unixepoch(substr(${column},1,23), 'subsec')*1000)`;
 export const millis = (column: string) =>
-  `case when typeof(${column})='text' then round(unixepoch(substr(${column},1,23), 'subsec')*1000)
+  `case when typeof(${column})='text' then ${floorMillis(column)}
     + (length(${column})=27 and substr(${column},24,3)<>'000') else ${column} end`;
 
 // The API checks consent again inside the claim. Filtering here keeps ineligible visits
@@ -57,8 +59,10 @@ export function salonDeadlines(
     where remaining_points>0 and expires_at is not null`);
   sql.exec(`create index if not exists _nileo_hook_cleanup on payment_hook_delivery(created_at,id)
     where next_attempt_at is null`);
-  sql.exec(`create index if not exists _nileo_completed_updated on appointment(updated_at)
-    where status='completed' and deleted_at is null`);
+  sql.exec(`create index if not exists _nileo_booked_ends on appointment(ends_at)
+    where status='booked' and deleted_at is null`);
+  sql.exec(`create index if not exists _nileo_visit_starts on appointment(starts_at,status)
+    where deleted_at is null`);
   sql.exec(`create index if not exists _nileo_fiscal_pause on fiscal_delivery(next_attempt)
     where finished_at is not null`);
 
@@ -104,15 +108,60 @@ export function salonDeadlines(
     );
   }
 
+  const evaluated = "c.status='active' and c.evaluated_at>=c.scheduled_for";
+  const segment = "json_extract(c.audience,'$.filter.segment')";
+  const lapsedMinutes = `coalesce(json_extract(c.audience,'$.filter.lapsedDays'),${CLIENT_LAPSED_DAYS_DEFAULT})*1440`;
+  // Only the first crossing of each indexed time range can change the next alarm.
+  function crossing(
+    campaign: string,
+    appointment: string,
+    column: "starts_at" | "ends_at",
+    due: string,
+  ) {
+    return `select c.id,c.version,max(${millis("c.evaluated_at")}+60000,${due}) as due
+      from marketing_campaign c cross join appointment a
+      where ${evaluated} and (${campaign}) and a.id=(
+        select id from appointment where deleted_at is null and ${appointment}
+        order by ${column} limit 1)`;
+  }
+  const crossings = [
+    crossing(
+      `${visitTrigger} or json_extract(c.audience,'$.inactiveDays') is not null`,
+      `status='completed' and ends_at>${evaluatedBefore(visitDelay)}`,
+      "ends_at",
+      `${millis("a.ends_at")}+${visitDelay}*60000`,
+    ),
+    crossing(
+      "json_extract(c.audience,'$.noFutureAppointments')=1",
+      "status='booked' and ends_at>c.evaluated_at",
+      "ends_at",
+      millis("a.ends_at"),
+    ),
+    // A visit exactly on the lapsed cutoff still excludes the client.
+    crossing(
+      `${segment}='lapsed'`,
+      `status<>'cancelled' and starts_at>=${evaluatedBefore(lapsedMinutes)}`,
+      "starts_at",
+      `${floorMillis("a.starts_at")}+${lapsedMinutes}*60000+1`,
+    ),
+    crossing(
+      `${segment}='loyal'`,
+      "status='completed' and starts_at>c.evaluated_at",
+      "starts_at",
+      millis("a.starts_at"),
+    ),
+  ].join(" union all ");
+
   function automations() {
     const initial = next(`select id, scheduled_for as due, version from marketing_campaign
       where status='active' and scheduled_for is not null and evaluated_at is null`);
     const changed = next(`select c.id, c.version,
         max(${millis("c.evaluated_at")}+60000, ${millis("c.scheduled_for")}) as due
-      from _nileo_campaign_check d join marketing_campaign c on d.id=c.id
-      where c.status='active' and c.scheduled_for is not null and c.evaluated_at is not null`);
-    const daily = one(`select id, evaluated_at as due, version from marketing_campaign
-      where status='active' and trigger in ('birthday','annual') and evaluated_at is not null`);
+      from marketing_campaign c left join _nileo_campaign_check d on d.id=c.id
+      where c.status='active' and c.scheduled_for is not null and c.evaluated_at is not null
+        and (d.id is not null or c.scheduled_for>c.evaluated_at)`);
+    const daily = one(`select c.id, c.evaluated_at as due, c.version from marketing_campaign c
+      where ${evaluated} and (c.trigger in ('birthday','annual') or ${segment} in ('today','birthday'))`);
     let midnight: Deadline | null = null;
     if (daily) {
       const evaluated =
@@ -125,16 +174,7 @@ export function salonDeadlines(
         .startOfDay().epochMilliseconds;
       midnight = event(daily.id, Math.max(instant(daily.due) + MINUTE, tomorrow), daily.version);
     }
-    const visit = `select c.id, c.version,
-        max(${millis("c.evaluated_at")}+60000, ${millis("a.ends_at")}+c.delay_minutes*60000) as due
-      from marketing_campaign c cross join appointment a
-      where c.status='active' and c.trigger in ('first_visit','inactive') and c.evaluated_at is not null
-        and a.status='completed' and a.deleted_at is null`;
-    // Keep the updated-at and ends-at ranges separate so SQLite can seek in both indexes.
-    const visits = next(`${visit} and a.updated_at>c.evaluated_at union all
-      ${visit} and a.ends_at>strftime('%Y-%m-%dT%H:%M:%S',substr(c.evaluated_at,1,19),
-        '-'||c.delay_minutes||' minutes')||substr(c.evaluated_at,20)`);
-    return first(initial, changed, midnight, visits);
+    return first(initial, changed, midnight, next(crossings));
   }
 
   return {

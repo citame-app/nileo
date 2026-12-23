@@ -2,6 +2,13 @@ import type { JobStorage } from "./scheduler";
 
 type Sql = JobStorage["sql"];
 
+export const visitTrigger = "c.trigger in ('first_visit','inactive')";
+export const visitDelay = `max(case when ${visitTrigger} then c.delay_minutes else 0 end,
+  coalesce(json_extract(c.audience,'$.inactiveDays'),0)*1440)`;
+export const evaluatedBefore = (minutes: string) =>
+  `strftime('%Y-%m-%dT%H:%M:%S',substr(c.evaluated_at,1,19),
+    '-'||(${minutes})||' minutes')||substr(c.evaluated_at,20)`;
+
 // Keep eligibility rules in the API. Durable signals only tell the alarm when to
 // recheck open offers or already evaluated campaigns after a committed change.
 export function watchEligibility(sql: Sql) {
@@ -25,17 +32,28 @@ export function watchEligibility(sql: Sql) {
 
   sql.exec(`create table if not exists _nileo_campaign_check(
     id text primary key references marketing_campaign(id) on delete cascade)`);
-  // An import can contain consent recorded after today's evaluation. Seed once
-  // before installing the trigger, so subsequent cold starts stay asleep.
+  // Install the versioned trigger last, so an interrupted upgrade can be repeated.
+  const [installed] = sql
+    .exec(
+      "select 1 from sqlite_master where type='trigger' and name='_nileo_campaign_evaluated_v2'",
+    )
+    .toArray();
+  if (installed) return;
+  // Imports omit the pending checks. Recover already-due visits once and let
+  // future visits sleep until their actual deadline.
   sql.exec(`insert or ignore into _nileo_campaign_check(id)
-    select id from marketing_campaign where status='active' and evaluated_at is not null
-      and trigger in ('birthday','annual') and not exists(
-        select 1 from sqlite_master where type='trigger' and name='_nileo_campaign_evaluated')`);
-  sql.exec(`create trigger if not exists _nileo_campaign_evaluated after update of evaluated_at on marketing_campaign
-    begin delete from _nileo_campaign_check where id=new.id; end`);
+    select c.id from marketing_campaign c where c.status='active' and c.evaluated_at is not null
+      and (c.trigger in ('birthday','annual') or (${visitTrigger} and exists(
+        select 1 from appointment a where a.status='completed' and a.deleted_at is null
+          and a.ends_at<=${evaluatedBefore(visitDelay)})))`);
   const visitFilter = `(json_extract(audience,'$.noFutureAppointments')=1
     or json_extract(audience,'$.inactiveDays') is not null or json_extract(audience,'$.filter') is not null)`;
+  const completed = (row: "new" | "old") =>
+    `(${visitTrigger} and ${row}.status='completed' and ${row}.deleted_at is null
+      and ${row}.ends_at<=${evaluatedBefore(visitDelay)})`;
   const serviceFilter = "json_extract(audience,'$.filter.serviceId') is not null";
+  const giftFilter = "json_extract(audience,'$.filter.segment')='gift_card'";
+  const passFilter = "json_extract(audience,'$.filter.segment')='pass'";
   for (const [name, [change, filter]] of Object.entries({
     consent: ["insert on marketing_consent"],
     consent_change: ["update of enabled,client_id,channel on marketing_consent"],
@@ -47,27 +65,48 @@ export function watchEligibility(sql: Sql) {
       "update of name on client_profile",
       "json_extract(audience,'$.filter.search') is not null",
     ],
+    access: [
+      "update of booking_access on client_profile",
+      "json_extract(audience,'$.filter.segment')='blocked'",
+    ],
+    gift: ["insert on gift_card", giftFilter],
+    gift_change: [
+      "update of buyer_client_id,status,balance_cents,expires_at on gift_card",
+      giftFilter,
+    ],
+    gift_remove: ["delete on gift_card", giftFilter],
+    contract: ["insert on pass_contract", passFilter],
+    contract_change: ["update of client_id,status on pass_contract", passFilter],
+    contract_remove: ["delete on pass_contract", passFilter],
+    period: ["insert on pass_period", passFilter],
+    period_change: ["update of contract_id,status,ends_at on pass_period", passFilter],
+    period_remove: ["delete on pass_period", passFilter],
     zone: ["update of timezone on salon_settings"],
     campaign: [
-      "update of status,audience,channel,scheduled_for on marketing_campaign",
+      `update of status,audience,channel,scheduled_for,activated_at,trigger,delay_minutes,
+        birthday_lead_days,annual_rule,send_window on marketing_campaign`,
       "id=new.id",
     ],
-    visit: ["insert on appointment", visitFilter],
+    visit: ["insert on appointment", `${visitFilter} or ${completed("new")}`],
     visit_change: [
       "update of status,deleted_at,client_id,staff_id,visit_group_id,starts_at,ends_at on appointment",
-      visitFilter,
+      `${visitFilter} or ${completed("new")} or ${completed("old")}`,
     ],
-    visit_remove: ["delete on appointment", visitFilter],
+    visit_remove: ["delete on appointment", `${visitFilter} or ${completed("old")}`],
     service: ["insert on appointment_service", serviceFilter],
     service_change: ["update of service_id,appointment_id on appointment_service", serviceFilter],
     service_remove: ["delete on appointment_service", serviceFilter],
   })) {
-    sql.exec(`create trigger if not exists _nileo_campaign_${name} after ${change}
+    sql.exec(`drop trigger if exists _nileo_campaign_${name}`);
+    sql.exec(`create trigger _nileo_campaign_${name} after ${change}
       begin insert into _nileo_campaign_check(id)
-        select id from marketing_campaign where status='active' and evaluated_at is not null
-          ${filter ? "and " + filter : ""}
+        select id from marketing_campaign c where status='active' and evaluated_at is not null
+          ${filter ? `and (${filter})` : ""}
         on conflict(id) do nothing; end`);
   }
+  sql.exec("drop trigger if exists _nileo_campaign_evaluated");
+  sql.exec(`create trigger _nileo_campaign_evaluated_v2 after update of evaluated_at on marketing_campaign
+    begin delete from _nileo_campaign_check where id=new.id; end`);
 }
 
 export function finishOfferCheck(sql: Sql, key: string, released: number) {
