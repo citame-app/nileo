@@ -17,6 +17,7 @@ import { consume } from "../src/transfer/stream";
 
 const client = process.argv[2];
 assert(client === "desktop" || client === "web");
+const history = process.argv[3] === "--history";
 
 await withRehearsalPostgres(async (url) => {
   const root = await mkdtemp(join(tmpdir(), `nileo-${client}-`));
@@ -42,6 +43,12 @@ await withRehearsalPostgres(async (url) => {
       }
       if (client === "desktop")
         await source.client.unsafe(await Bun.file(new URL("desktop.sql", import.meta.url)).text());
+      if (history) {
+        const fixture = await Bun.file(new URL("history.sql", import.meta.url)).text();
+        await source.client.begin(async (tx) => {
+          await tx.unsafe(fixture);
+        });
+      }
       await source.client.unsafe("CREATE DATABASE synthetic_return");
     } finally {
       await source.close();
@@ -49,6 +56,13 @@ await withRehearsalPostgres(async (url) => {
     const before = await saveArchive(join(root, "origin.nileo"), key, (emit) =>
       exportPostgres(url, { salonId, generation: "before-worker" }, emit),
     );
+    if (history) {
+      assert.equal(before.manifest.counts.appointment, 20_000);
+      console.log("Historical export", {
+        rows: Object.values(before.manifest.counts).reduce((sum, count) => sum + count, 0),
+        bytes: Bun.file(join(root, "origin.nileo")).size,
+      });
+    }
     const run = Bun.spawn(["node", "test/clients.mjs", client], {
       cwd: join(import.meta.dir, ".."),
       env: {
@@ -91,6 +105,7 @@ await withRehearsalPostgres(async (url) => {
       const [row] = await target.client`SELECT COUNT(*)::int AS appointments FROM appointment`;
       assert(row);
       if (client === "desktop") assert(row.appointments > 0);
+      if (history) assert(row.appointments > 20_000);
       console.log(`Restored all ${client} changes to a new PostgreSQL instance`, {
         verifiedTables: Object.keys(check.manifest.counts).length,
         appointments: row.appointments,

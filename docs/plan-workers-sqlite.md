@@ -29,6 +29,8 @@ La base del salón contiene también el registro de sincronización, los recibos
 5. **Traslado**. El [operador](../apps/worker/src/transfer/README.md) verifica las 160 tablas de negocio de esta versión, las secuencias y la integridad del archivo. Los ensayos comprueban reanudación, rechazo de destinos ocupados y movimientos posteriores al cambio. Cambia la generación en cada restauración y aplica [ADR 0021](adr/0021-desktop-replica-recovery.md).
 6. **Prueba en Cloudflare**. El piloto temporal con esquema 1 incluyó dos centros aislados, autenticación, permisos cruzados, 16 reservas concurrentes para una plaza, venta y reintento, fotos, MCP, mantenimiento selectivo y exportación con retorno a PostgreSQL. Se retiraron el Worker y su espacio de nombres. El esquema 2 y los cambios posteriores se han probado localmente en workerd. Antes del primer centro real, repite el ensayo autorizado con el artefacto exacto que se vaya a publicar.
 
+7. **Historial grande**. El [ensayo local](../apps/worker/test/history.sql) partió de 128.061 filas, con 4.000 clientes y 20.000 citas. Pasaron 204 casos en Chromium. Dos casos exclusivos de escritorio se omitieron en móvil. Tras volver a PostgreSQL se verificaron las 160 tablas con 20.038 citas y el cursor 44.833. Estos datos permiten repetir la prueba con un historial conocido. El límite operativo de cada salón depende también de sus adjuntos y de los recursos de su cuenta.
+
 ## Plan de activación por centro
 
 | Etapa | Responsable | Evidencia necesaria para avanzar |

@@ -149,4 +149,6 @@ bun run --cwd apps/worker test:web
 
 Los tres últimos ensayos de datos necesitan Docker local, acceso a `/var/run/docker.sock` y la imagen `postgres:18-alpine` disponible. El escritorio requiere la cadena de herramientas de Rust de `apps/desktop`. La prueba web usa Chromium en vistas móvil y de escritorio. Ambos clientes trabajan sobre un salón trasladado y devuelven sus cambios a otra base PostgreSQL. La prueba contrasta las tablas y secuencias tras el retorno.
 
+Para repetir el ensayo de navegador con más historial, ejecuta `bun run --cwd apps/worker test:history` después de compilar el Worker e instalar Chromium. Genera 4.000 clientes y 20.000 citas sintéticas, prueba la web en ambos tamaños y comprueba la restauración en una base PostgreSQL nueva. Los tiempos locales dependen del equipo. Mide de nuevo en el entorno de destino con el volumen de cada salón.
+
 Consulta el [plan de adopción](plan-workers-sqlite.md) para decidir qué evidencia falta antes de activar un salón.
