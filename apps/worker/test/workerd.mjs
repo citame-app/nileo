@@ -6,6 +6,27 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { start, manifest, credentials } from "./runtime.mjs";
 
+test("an invalid initial salon setting cannot leave a partial installation", async (t) => {
+  const persist = await mkdtemp(join(tmpdir(), "nileo-settings-"));
+  t.after(() => rm(persist, { recursive: true, force: true }));
+  for (const patch of [{ SALON_NAME: "" }, { SALON_TIMEZONE: "" }, null]) {
+    const secrets = structuredClone(credentials);
+    Object.assign(secrets.madrid, patch);
+    const { mf, centre } = start({ persist, secrets });
+    try {
+      const a = centre("madrid");
+      assert.equal((await a.request("/api/ready")).status, patch ? 503 : 200);
+      assert.equal((await centre("sevilla").json("/api/salon")).name, "Nileo sevilla");
+      if (!patch) {
+        assert.equal((await a.json("/api/salon")).name, "Nileo madrid");
+        await a.login();
+      }
+    } finally {
+      await mf.dispose();
+    }
+  }
+});
+
 test("the public Worker preserves SSR, origin isolation and access controls", async (t) => {
   const { mf, centre } = start();
   t.after(() => mf.dispose());

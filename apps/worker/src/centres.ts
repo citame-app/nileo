@@ -1,4 +1,4 @@
-import { syncGenerationSchema } from "@sob/contracts";
+import { initialSalonSettingsSchema, syncGenerationSchema } from "@sob/contracts";
 import { z } from "zod";
 import { apiSettingNames, loadConfig } from "../../api/src/config";
 
@@ -83,7 +83,10 @@ export function centres(manifest: string): Centre[] {
   return values;
 }
 
-const variables = z.record(z.string().regex(/^[A-Z][A-Z_0-9]*$/), z.string());
+const variables = z.record(
+  z.string().regex(/^[A-Z][A-Z_0-9]*$/),
+  z.string().refine((value) => !value.includes("\0") && !/\p{Surrogate}/u.test(value)),
+);
 
 export function settings(env: CentreSecrets, selected: Centre) {
   const raw = env[`CENTRE_${selected.id.toUpperCase()}`];
@@ -150,5 +153,9 @@ export function appConfig(selected: Centre, values: Record<string, string>) {
   });
   if (config.http.maxRequestBodyBytes > 16 * 1024 * 1024)
     throw new Error("Request limit too large");
-  return config;
+  const initialSalon = initialSalonSettingsSchema.parse({
+    name: values.SALON_NAME ?? "Nileo",
+    timezone: values.SALON_TIMEZONE ?? "Europe/Madrid",
+  });
+  return { ...config, initialSalon };
 }

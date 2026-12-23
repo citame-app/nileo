@@ -43,6 +43,7 @@ test("the manifest determines the auth origin and sync generation", () => {
   expect(config.auth.baseURL).toBe(one.origin);
   expect(config.syncReplicaGeneration).toBe(one.generation);
   expect(config.notifications.workerEnabled).toBeTrue();
+  expect(config.initialSalon).toEqual({ name: "Nileo", timezone: "Europe/Madrid" });
   expect(() => appConfig(one, { ...values, BETTER_AUTH_SECRET_FILE: "key" })).toThrow();
 });
 
@@ -104,12 +105,28 @@ test("preflight checks secret JSON, byte limits, operator access and private ass
   const check = (bindings = env, config = deployment) => validateDeployment(bindings, config, ".");
   expect(await check()).toBe(1);
   await expect(check(env, { ...deployment, preview_urls: true })).rejects.toThrow();
+  for (const patch of [
+    { compatibility_flags: ["nodejs_compat"] },
+    { images: {} },
+    { migrations: [{ tag: "v1", new_classes: ["Salon"] }] },
+    {
+      durable_objects: {
+        bindings: [{ name: "SALONS", class_name: "Salon", script_name: "other" }],
+      },
+    },
+  ])
+    await expect(check(env, { ...deployment, ...patch })).rejects.toThrow();
   await expect(
     check(env, { ...deployment, assets: { ...deployment.assets, run_worker_first: false } }),
   ).rejects.toThrow();
   for (const option of [
     { OWNER_EMAIL: "owner@example.com" },
     { SALON_TIMEZONE: "Madrid" },
+    { SALON_TIMEZONE: "" },
+    { SALON_NAME: "" },
+    { SALON_NAME: "  " },
+    { SALON_NAME: "North\0West" },
+    { SALON_NAME: "a".repeat(121) },
     { SALON_NAME: "á".repeat(3000) },
     { NILEO_DECLARATION_PDF: "/_nileo/fiscal/other.pdf" },
     { NILEO_VERIFACTU: "test" },

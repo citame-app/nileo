@@ -342,6 +342,8 @@ const salonSettingsChanges = z.object({
 const hasChange = (value: object) => Object.values(value).some((field) => field !== undefined);
 const missingChange = { message: "Provide at least one change", path: ["name"] };
 
+export const initialSalonSettingsSchema = salonSettingsChanges.pick({ name: true, timezone: true });
+
 /** Legacy edits can change operational settings. Private profile writes require review. */
 export const updateSalonSettingsRequestSchema = salonSettingsChanges
   .partial()

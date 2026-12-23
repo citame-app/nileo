@@ -81,12 +81,10 @@ export async function initializeSalon(
     if (sql.exec("SELECT 1 FROM user LIMIT 1").toArray().length)
       throw new Error("Cannot provision an existing centre without an owner");
     const owner = ownerFromEnv(values);
-    const timezone = values.SALON_TIMEZONE ?? "Europe/Madrid";
-    new Intl.DateTimeFormat("en", { timeZone: timezone });
     await db.transaction(async (tx) => {
       await tx
         .insert(salonSettings)
-        .values({ id: 1, name: values.SALON_NAME ?? "Nileo", timezone })
+        .values({ id: 1, ...config.initialSalon })
         .onConflictDoNothing();
       await bootstrapOwner({ db: tx, auth }, owner);
     });

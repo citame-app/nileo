@@ -9,16 +9,31 @@ import { appConfig, centres, settings } from "../src/centres";
 import { checkSigningCredential, fiscalJobs } from "../src/fiscal";
 
 const deployment = z.object({
+  main: z.literal("dist/entry/worker.mjs"),
+  no_bundle: z.literal(true),
+  compatibility_date: z.iso.date().refine((date) => date >= "2026-12-01"),
+  compatibility_flags: z
+    .array(z.string())
+    .refine((flags) =>
+      ["nodejs_compat", "nodejs_compat_do_not_populate_process_env", "fetch_redirect_error"].every(
+        (flag) => flags.includes(flag),
+      ),
+    ),
+  images: z.object({ binding: z.literal("IMAGES") }),
   assets: z.object({
     directory: z.string(),
     binding: z.literal("ASSETS"),
     run_worker_first: z.literal(true),
+    html_handling: z.literal("none"),
   }),
   durable_objects: z.object({
     bindings: z
-      .array(z.object({ name: z.literal("SALONS"), class_name: z.literal("Salon") }))
+      .array(z.strictObject({ name: z.literal("SALONS"), class_name: z.literal("Salon") }))
       .length(1),
   }),
+  migrations: z
+    .array(z.object({ tag: z.string(), new_sqlite_classes: z.array(z.string()).optional() }))
+    .refine((steps) => steps.some((step) => step.new_sqlite_classes?.includes("Salon"))),
   mtls_certificates: z
     .array(z.object({ binding: z.string(), certificate_id: z.string().min(1) }))
     .default([]),
@@ -50,7 +65,6 @@ export async function validateDeployment(raw: unknown, config: unknown, director
     }
     appConfig(centre, values);
     parseWidgetOrigins(values.BOOKING_WIDGET_ORIGINS);
-    if (values.SALON_TIMEZONE) new Intl.DateTimeFormat("en", { timeZone: values.SALON_TIMEZONE });
     if (values.OWNER_PASSWORD !== undefined || values.OWNER_EMAIL !== undefined) {
       const owner = ownerFromEnv(values);
       if (owner.password.length < 8 || owner.password.length > 128)
