@@ -50,6 +50,9 @@ test("Drizzle round trips mixed defaults, arrays, JSON, UUID, UTC dates and byte
     ])
     .returning();
   expect(a).toMatchObject({ name: "Test", tags, contactDetails, createdAt: new Date(created) });
+  expect(
+    storage.sql.exec("select created_at from client_profile where name = 'Test'").raw(),
+  ).toEqual([["2026-03-30T00:15:00.012000Z"]]);
   expect(b).toMatchObject({ tags: [], contactDetails: {}, detailsVersion: 1 });
   expect(a!.id).toMatch(/^[a-f0-9-]{14}7/);
   const [updated] = await db
@@ -159,6 +162,15 @@ test("transaction-stable defaults link audit and receipt times across statements
     const [clock] = await tx.execute(sql`select now() as created_at`);
     expect(profile?.createdAt).toEqual(account?.createdAt);
     expect(clock?.created_at).toEqual(account?.createdAt);
+    const [times] = await tx.execute(sql`select created_at as stored, now() as current_time_utc,
+      clock_timestamp() as wall, now() + interval '1 day' as tomorrow from "user"`);
+    const precise = expect.stringMatching(/\.\d{6}Z$/);
+    expect(times).toEqual({
+      stored: precise,
+      current_time_utc: precise,
+      wall: precise,
+      tomorrow: precise,
+    });
   });
 });
 

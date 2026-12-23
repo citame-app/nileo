@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { asc, desc, lte, sql } from "drizzle-orm";
+import { loyaltyLot, reminder, waitlistEntry } from "../../../../packages/db/src/schema";
 import { sqliteStorage } from "./fixture.test-support";
 import { createWorkerDb } from "./index";
 
@@ -66,6 +67,127 @@ test("online offers accept legacy encoded JSON and require JSON booleans", async
   ).toEqual([{ id: 1 }, { id: 2 }]);
 });
 
+test("checkout ranges accept equivalent UTC and offset bounds and exclude the upper edge", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec(`
+    create table checkout(created_at text);
+    insert into checkout values ('2026-03-16T08:00:00.500000Z'), ('2026-03-16T08:01:00.000000Z');
+  `);
+  const db = createWorkerDb(storage, () => {});
+  const checkouts = (from: string, to: string) =>
+    db.execute(sql`select created_at as instant from checkout
+      where created_at >= ${from}::timestamptz and created_at < ${to}::timestamptz`);
+  const expected = [{ instant: "2026-03-16T08:00:00.500000Z" }];
+  expect(await checkouts("2026-03-16T08:00:00Z", "2026-03-16T08:01:00Z")).toEqual(expected);
+  expect(await checkouts("2026-03-16T09:00:00+01:00", "2026-03-16T09:01:00+01:00")).toEqual(
+    expected,
+  );
+  expect(await checkouts("2026-03-16T07:59:59Z", "2026-03-16T08:00:00Z")).toEqual([]);
+});
+
+test("payment boundaries preserve the first microseconds of a Madrid month", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec(`
+    create table checkout_payment(updated_at text);
+    insert into checkout_payment values ('2026-03-31T22:00:00.000900Z');
+  `);
+  const db = createWorkerDb(storage, () => {});
+  const start = "2026-03-31T22:00:00.000Z";
+  const end = "2026-04-01T00:00:00.000901+02:00";
+  expect(
+    await db.execute(sql`select ${start} as plain, ${end}::timestamptz as instant
+    from checkout_payment where updated_at >= ${start}::timestamptz and updated_at < ${end}::timestamptz`),
+  ).toEqual([{ plain: start, instant: "2026-03-31T22:00:00.000901Z" }]);
+});
+
+test("reminders with imported microseconds become due only after the millisecond boundary", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec(`
+    create table reminder(id text, scheduled_for text);
+    insert into reminder values ('later', '2026-03-30T00:15:00.012900Z');
+  `);
+  const db = createWorkerDb(storage, () => {});
+  const now = new Date("2026-03-30T00:15:00.012Z");
+  await db.execute(sql`insert into reminder values ('now', ${now})`);
+  const due = (at: Date) =>
+    db
+      .select({ id: reminder.id })
+      .from(reminder)
+      .where(lte(reminder.scheduledFor, at))
+      .orderBy(reminder.scheduledFor);
+  expect(await due(now)).toEqual([{ id: "now" }]);
+  expect(await due(new Date(+now + 1))).toEqual([{ id: "now" }, { id: "later" }]);
+});
+
+test("elapsed time and intervals retain microseconds across midnight", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec(`
+    create table staff_time_entry(started_at text, ended_at text);
+    insert into staff_time_entry values ('2026-03-31T23:59:00.001000Z', '2026-04-01T00:00:00.000900Z');
+  `);
+  const db = createWorkerDb(storage, () => {});
+  expect(
+    await db.execute(sql`select
+    floor(extract(epoch from ended_at - started_at) / 60) as minutes,
+    ended_at - interval '1 second' as shifted,
+    ended_at + make_interval(days => ${1}) as tomorrow
+    from staff_time_entry`),
+  ).toEqual([
+    {
+      minutes: 0,
+      shifted: "2026-03-31T23:59:59.000900Z",
+      tomorrow: "2026-04-02T00:00:00.000900Z",
+    },
+  ]);
+});
+
+test("UUID arrays canonicalize only UUID elements and match scalar UUIDs", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec(
+    "create table waitlist_entry(service_ids text, service_names text, updated_at text)",
+  );
+  const db = createWorkerDb(storage, () => {});
+  const id = "bbbbbbbb-1111-4333-8eee-ffffffffffab";
+  const name = id.toUpperCase();
+  await db.execute(sql`insert into waitlist_entry default values`);
+  const { serviceIds, serviceNames } = waitlistEntry;
+  expect(
+    await db
+      .update(waitlistEntry)
+      .set({ serviceIds: [name], serviceNames: [name] })
+      .returning({ serviceIds, serviceNames }),
+  ).toEqual([{ serviceIds: [id], serviceNames: [name] }]);
+  expect(
+    await db.execute(sql`select count(*) as n from waitlist_entry where ${id} = any(service_ids)`),
+  ).toEqual([{ n: 1 }]);
+  expect(
+    await db.execute(sql`select ${id} = any(${[name]}::uuid[]) as found,
+    array[${name}]::uuid[] as ids, array[${name}]::text[] as names`),
+  ).toEqual([{ found: 1, ids: JSON.stringify([id]), names: JSON.stringify([name]) }]);
+});
+
+test("reward lots spend expiring points first and respect explicit NULL ordering", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec(`
+    create table loyalty_lot(id text, expires_at text, created_at text);
+    insert into loyalty_lot values ('permanent', null, '1'), ('expires', '2026-04-01', '2');
+  `);
+  const db = createWorkerDb(storage, () => {});
+  const { id, expiresAt, createdAt } = loyaltyLot;
+  const first = (order: ReturnType<typeof asc>) =>
+    db.select({ id }).from(loyaltyLot).orderBy(order, asc(createdAt), asc(id)).limit(1);
+  expect(await first(asc(expiresAt))).toEqual([{ id: "expires" }]);
+  expect(await first(desc(expiresAt))).toEqual([{ id: "permanent" }]);
+  expect(await first(sql`${expiresAt} desc nulls last`)).toEqual([{ id: "expires" }]);
+  expect(await first(sql`${expiresAt} nulls first`)).toEqual([{ id: "permanent" }]);
+  expect(
+    await db.execute(sql`select id from (
+      select id, row_number() over (order by coalesce(expires_at, null) desc, id) as rank
+      from loyalty_lot
+    ) order by rank limit 1`),
+  ).toEqual([{ id: "permanent" }]);
+});
+
 test("calendar dates use each row's IANA offset, including a daylight saving transition", async () => {
   using storage = sqliteStorage();
   storage.db.exec(`
@@ -82,7 +204,7 @@ test("calendar dates use each row's IANA offset, including a daylight saving tra
   ).toEqual([{ hour: "01:00" }, { hour: "03:00" }]);
   await db.execute(sql`update appointment a set starts_at = a.starts_at - interval '14 days'`);
   expect(await db.execute(sql`select min(starts_at) as first from appointment`)).toEqual([
-    { first: "2026-03-15T00:30:00.000Z" },
+    { first: "2026-03-15T00:30:00.000000Z" },
   ]);
 });
 
@@ -167,6 +289,11 @@ test("stamp reviews hash ordered rows and batch voids roll back if one event con
   ).toEqual([{ n: 2 }]);
   expect(await db.execute(sql`select count(*) as n from stamp_card_event`)).toEqual([{ n: 1 }]);
   expect(await batch("new:")).toEqual([{ total: 2 }]);
+  expect(
+    await db.execute(
+      sql`select distinct voided_at as voided, updated_at as updated from stamp_card`,
+    ),
+  ).toEqual([{ voided: "2026-03-29T00:30:00.123000Z", updated: "2026-03-29T00:30:00.123000Z" }]);
   expect(await db.execute(sql`select count(*) as n from stamp_card_event`)).toEqual([{ n: 3 }]);
 });
 
@@ -189,5 +316,5 @@ test("fractional stock and nullable lease deadlines retain PostgreSQL semantics"
     await db.execute(
       sql`select greatest(locked_until, ${until}::timestamptz) as end from reminder`,
     ),
-  ).toEqual([{ end: until }]);
+  ).toEqual([{ end: "2026-03-29T00:30:00.123000Z" }]);
 });
