@@ -171,9 +171,10 @@ export function createSalonJobs(options: SalonJobOptions) {
         }).runOnce();
       });
     }
-    jobs.marketing = queue(next.marketing, () =>
-      createMarketingWorker({ ...worker(), providers }).runOnce(),
-    );
+    jobs.marketing = queue(next.marketing, ({ key }) => {
+      const [priorityCampaignId] = JSON.parse(key) as [string];
+      return createMarketingWorker({ ...worker(), providers, priorityCampaignId }).runOnce();
+    });
     jobs.push = queue(next.push, () =>
       createPushWorker({
         ...worker(),

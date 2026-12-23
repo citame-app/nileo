@@ -1,5 +1,5 @@
 import { appointment, type Database, marketingCampaign, marketingDelivery } from "@sob/db";
-import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { clientRoot } from "../../client-identity";
 import type { NotificationConfig } from "../../config";
 import { DomainError } from "../../errors";
@@ -21,6 +21,7 @@ export function createMarketingWorker(options: {
   providers: Providers;
   now?: () => Date;
   workerId?: string;
+  priorityCampaignId?: string;
   log?: (entry: Record<string, unknown>) => void;
 }): NotificationWorker {
   const { db, config, providers } = options;
@@ -56,7 +57,13 @@ export function createMarketingWorker(options: {
             ),
           ),
         )
-        .orderBy(asc(marketingCampaign.evaluatedAt), asc(marketingCampaign.id))
+        .orderBy(
+          ...(options.priorityCampaignId
+            ? [desc(eq(marketingCampaign.id, options.priorityCampaignId))]
+            : []),
+          asc(marketingCampaign.evaluatedAt),
+          asc(marketingCampaign.id),
+        )
         .limit(5)
         .for("update", { skipLocked: true });
       const timeZone = campaigns.some((campaign) => campaign.sendWindow)
