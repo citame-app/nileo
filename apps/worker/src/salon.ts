@@ -12,6 +12,7 @@ import { createLogger } from "../../api/src/observability/logger";
 import { appConfig, centres, type Bindings, type Centre } from "./centres";
 import type { Fetch } from "../../api/src/outbound";
 import { salonHub } from "./hub";
+import { salonMetrics } from "./metrics";
 import { sqliteState } from "./state";
 
 function serializeWhatsAppWrites(): WhatsAppWrites {
@@ -31,8 +32,6 @@ function serializeWhatsAppWrites(): WhatsAppWrites {
   };
 }
 
-// Keep the signed integration request intact. Only the configured peer's
-// chain endpoints can use a DO stub. External centres still go through DNS.
 function chainTransport(env: Bindings, self: Centre) {
   const peers = new Map(centres(env.NILEO_CENTRES).map((item) => [item.origin, item]));
   return (origin: string): Fetch | undefined => {
@@ -67,6 +66,7 @@ export async function initializeSalon(
   const deps = {
     db,
     config,
+    metrics: salonMetrics(ctx),
     whatsappWrites: serializeWhatsAppWrites(),
     chainLocal: chainTransport(env, centre),
     valkey: { state: sqliteState(ctx.storage.sql), hub },

@@ -10,7 +10,6 @@ const localOnly = new Set([
   "WORKER_HEALTH_PORT",
   "HTTP_IDLE_TIMEOUT_SECONDS",
   "SHUTDOWN_GRACE_MS",
-  "METRICS_TOKEN",
   "SMTP_URL",
 ]);
 const extra = new Set([
@@ -90,9 +89,13 @@ export function settings(env: CentreSecrets, selected: Centre) {
   const raw = env[`CENTRE_${selected.id.toUpperCase()}`];
   if (!raw) throw new Error("Missing centre settings");
   const values = variables.parse(JSON.parse(raw));
-  const privateKeys = [values.BETTER_AUTH_SECRET, values.TRANSFER_TOKEN].filter(Boolean);
+  const privateKeys = [
+    values.BETTER_AUTH_SECRET,
+    values.TRANSFER_TOKEN,
+    values.METRICS_TOKEN,
+  ].filter(Boolean);
   if (new Set(privateKeys).size !== privateKeys.length)
-    throw new Error("The operator must use a separate credential");
+    throw new Error("Operator credentials must be distinct");
   for (const other of centres(env.NILEO_CENTRES)) {
     if (other.id === selected.id) continue;
     const secret = env[`CENTRE_${other.id.toUpperCase()}`];
@@ -106,7 +109,8 @@ export function settings(env: CentreSecrets, selected: Centre) {
     }
     if (
       privateKeys.includes(peer?.BETTER_AUTH_SECRET) ||
-      privateKeys.includes(peer?.TRANSFER_TOKEN)
+      privateKeys.includes(peer?.TRANSFER_TOKEN) ||
+      privateKeys.includes(peer?.METRICS_TOKEN)
     )
       throw new Error("Each salon requires unique credentials");
   }
@@ -119,6 +123,7 @@ export function appConfig(selected: Centre, values: Record<string, string>) {
       throw new Error("Unsupported platform setting");
   }
   if (
+    (values.METRICS_TOKEN && /\s/.test(values.METRICS_TOKEN)) ||
     (values.PAYMENT_HOOKS_ALLOW_PRIVATE && values.PAYMENT_HOOKS_ALLOW_PRIVATE !== "false") ||
     (values.FCM_SERVICE_ACCOUNT && !values.FCM_SERVICE_ACCOUNT.trimStart().startsWith("{")) ||
     (values.APNS_KEY && !values.APNS_KEY.trimStart().startsWith("-----BEGIN")) ||

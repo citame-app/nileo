@@ -5,6 +5,7 @@ import { accountEmailQueueStats } from "../auth/outbox";
 import { processMetrics } from "../notifications/metrics";
 import { createHttpMetrics } from "./http";
 import { createRegistry, type Registry } from "./metrics";
+import { withTimeout } from "./ready";
 
 export interface AppMetrics {
   registry: Registry;
@@ -18,13 +19,7 @@ export interface AppMetrics {
   render(): Promise<string>;
 }
 
-const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> =>
-  Promise.race([
-    promise,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), ms)),
-  ]);
-
-export function createAppMetrics(): AppMetrics {
+export function createAppMetrics({ includeProcessMetrics = true } = {}): AppMetrics {
   const registry = createRegistry();
   return {
     registry,
@@ -46,7 +41,7 @@ export function createAppMetrics(): AppMetrics {
     ),
     async render() {
       const own = await registry.renderAsync();
-      return `${own}${processMetrics.toPrometheus()}`;
+      return includeProcessMetrics ? own + processMetrics.toPrometheus() : own;
     },
   };
 }
@@ -70,7 +65,7 @@ export function registerRuntimeGauges(
     },
   );
 
-  registry.gauge("sob_db_up", "1 when Postgres answered a trivial query.", [], async () => {
+  registry.gauge("sob_db_up", "1 when the database answered a trivial query.", [], async () => {
     try {
       await withTimeout(deps.db.execute(sql`select 1`), timeoutMs);
       return [{ labels: {}, value: 1 }];
@@ -78,6 +73,7 @@ export function registerRuntimeGauges(
       return [{ labels: {}, value: 0 }];
     }
   });
+  if ("state" in deps.valkey) return;
   registry.gauge(
     "sob_db_connections",
     "Server-side Postgres connections to this database, by state (all clients).",

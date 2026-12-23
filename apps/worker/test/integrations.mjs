@@ -344,3 +344,40 @@ test("WhatsApp signup allows incoming verification while serializing sender chan
     assert.equal((await edit).status, succeeds ? 409 : 200);
   }
 });
+
+test("scraping a salon requires its dedicated token and exposes no peer or process totals", async (t) => {
+  const secrets = structuredClone(credentials);
+  const key = crypto.randomUUID();
+  secrets.madrid.METRICS_TOKEN = key;
+  const { mf, centre } = start({ secrets });
+  t.after(() => mf.dispose());
+  const a = centre("madrid"),
+    b = centre("sevilla");
+  const metrics = "/_nileo/metrics";
+  const scrape = (client, token) =>
+    client.request(metrics, { headers: { authorization: "Bearer " + token } });
+  assert.equal((await a.request(metrics)).status, 404);
+  assert.equal((await scrape(a, secrets.madrid.TRANSFER_TOKEN)).status, 404);
+  assert.equal((await scrape(b, key)).status, 404);
+  assert.equal(
+    (await a.request("/api/metrics", { headers: { authorization: "Bearer " + key } })).status,
+    404,
+  );
+  assert.equal((await b.request("/api/staff")).status, 200);
+  assert.equal((await a.request("/api/salon")).status, 200);
+  const response = await scrape(a, key);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  const body = await response.text();
+  assert.match(body, /^sob_sqlite_database_bytes [1-9]\d*/m);
+  assert.match(body, /^sob_alarm_lag_seconds [\d.]+/m);
+  assert.match(body, /^sob_job_handlers\{phase="dead"\} 0/m);
+  assert.match(body, /^sob_sync_websockets 0/m);
+  assert.match(body, /^sob_db_up 1/m);
+  assert.match(body, /^sob_http_requests_total\{.*route="\/salon".*\} 1/m);
+  assert.doesNotMatch(
+    body,
+    /route="\/staff"|process_|pg_stat|sob_db_connections|sob_valkey|owner@example/,
+  );
+  assert.equal(body.includes(key), false);
+});

@@ -2,6 +2,7 @@ import renderer from "#nileo-ssr";
 import { createProxy } from "../../web/src/server/proxy";
 import { createWebServer } from "../../web/src/server/web-server";
 import { parseWidgetOrigins } from "../../web/src/server/widget-policy";
+import { bearerMatches } from "../../api/src/security";
 import { operatorAuthorized, transferPath } from "./operator";
 import { type Bindings, centres, settings } from "./centres";
 
@@ -50,7 +51,18 @@ export default {
       if (!centre) return notFound();
       const values = settings(env, centre);
       const operator = url.pathname === transferPath;
+      const metrics = url.pathname === "/_nileo/metrics";
       if (centre.mode === "maintenance" && !operator) return unavailable();
+      if (
+        metrics &&
+        (!values.METRICS_TOKEN ||
+          inbound.method !== "GET" ||
+          url.search ||
+          inbound.headers.has("upgrade") ||
+          (inbound.headers.get("origin") ?? centre.origin) !== centre.origin ||
+          !bearerMatches(inbound.headers.get("authorization") ?? undefined, values.METRICS_TOKEN))
+      )
+        return notFound();
       if (operator && !operatorAuthorized(inbound, centre, values.TRANSFER_TOKEN))
         return notFound();
       const ip = inbound.headers.get("cf-connecting-ip");
@@ -64,7 +76,7 @@ export default {
           const upstream = new URL(req.url);
           if (
             upstream.origin !== centre.origin ||
-            upstream.pathname === "/metrics" ||
+            (upstream.pathname === "/metrics" && !metrics) ||
             (!operator && upstream.pathname.startsWith("/_nileo/"))
           )
             return Promise.resolve(notFound());
@@ -85,6 +97,10 @@ export default {
         },
       };
       if (operator) return await api.fetch(request);
+      if (metrics)
+        return await api.fetch(
+          new Request(centre.origin + "/metrics", { headers: request.headers }),
+        );
       if (url.pathname.startsWith("/_nileo/")) return notFound();
       if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
         if (

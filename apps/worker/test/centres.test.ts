@@ -60,6 +60,8 @@ test("Worker settings reject unknown options, server credentials, private hooks 
     { FCM_SERVICE_ACCOUNT: "/etc/service" },
     { PAYMENT_HOOKS_ALLOW_PRIVATE: "1" },
     { HTTP_MAX_BODY_BYTES: "20000000" },
+    { METRICS_TOKEN: "short" },
+    { METRICS_TOKEN: " not-an-http-credential " },
   ];
   for (const option of options) expect(() => appConfig(one, { ...defaults, ...option })).toThrow();
 });
@@ -75,9 +77,14 @@ test("operator and application secrets must be independent across salons", () =>
   };
   expect(() => settings(env, one)).toThrow();
   expect(() => settings(env, two)).toThrow();
+  env.CENTRE_ZARAGOZA = JSON.stringify({ METRICS_TOKEN: B });
+  expect(() => settings(env, one)).toThrow();
+  expect(() => settings(env, two)).toThrow();
   env.CENTRE_ZARAGOZA = JSON.stringify({ BETTER_AUTH_SECRET: crypto.randomUUID() });
   expect(settings(env, one).BETTER_AUTH_SECRET).toBe(A);
   env.CENTRE_MADRID = JSON.stringify({ BETTER_AUTH_SECRET: B, TRANSFER_TOKEN: B });
+  expect(() => settings(env, one)).toThrow();
+  env.CENTRE_MADRID = JSON.stringify({ BETTER_AUTH_SECRET: A, METRICS_TOKEN: A });
   expect(() => settings(env, one)).toThrow();
   env.CENTRE_MADRID = "{";
   expect(() => settings(env, one)).toThrow();

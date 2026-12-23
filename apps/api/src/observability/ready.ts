@@ -11,24 +11,30 @@ export interface ReadyReport {
   checks: { database: CheckResult; valkey: CheckResult };
 }
 
-export async function probeReadiness(
-  run: () => Promise<unknown>,
-  timeoutMs = readinessTimeoutMs,
-): Promise<CheckResult> {
+export async function withTimeout<T>(result: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([
-      run(),
+    return await Promise.race([
+      result,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
       }),
     ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function probeReadiness(
+  run: () => Promise<unknown>,
+  timeoutMs = readinessTimeoutMs,
+): Promise<CheckResult> {
+  try {
+    await withTimeout(run(), timeoutMs);
     return "ok";
   } catch {
     // The reason is deliberately not returned: /ready may be reachable from outside.
     return "fail";
-  } finally {
-    clearTimeout(timer);
   }
 }
 
