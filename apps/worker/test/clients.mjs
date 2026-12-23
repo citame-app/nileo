@@ -57,6 +57,7 @@ const webSuites = [
   "admin-access",
   "admin-calendar",
   "admin-sections",
+  "app-authorization",
   "auth",
   "booking",
   "client-controls",

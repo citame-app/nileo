@@ -5,6 +5,7 @@
     "": {
       "name": "citame",
       "devDependencies": {
+        "@sob/contracts": "workspace:*",
         "turbo": "2.11.17",
         "typescript": "7.1.2",
       },
