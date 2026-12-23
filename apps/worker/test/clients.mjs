@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { execFile, spawn } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { captureMail } from "./mail.mjs";
 import { start, manifest as base, credentials } from "./runtime.mjs";
 
 const client = process.argv[2];
@@ -14,13 +15,14 @@ const secrets = structuredClone(credentials);
 Object.assign(secrets.madrid, {
   OWNER_PASSWORD: process.env.NILEO_TEST_PASSWORD,
   BETTER_AUTH_SECRET: process.env.NILEO_TEST_SECRET,
+  AUTH_REQUIRE_EMAIL_VERIFICATION: String(client === "web"),
   NOTIFY_EMAIL_PROVIDER: "resend",
   NOTIFY_EMAIL_FROM: "Nileo <mail@madrid.example>",
   RESEND_API_KEY: crypto.randomUUID(),
   RATE_LIMIT_GLOBAL_MAX: "5000",
   SYNC_PULL_RATE_LIMIT_NETWORK_MAX: "5000",
   SYNC_PULL_RATE_LIMIT_ACCOUNT_MAX: "5000",
-  RATE_LIMIT_AUTH_MAX: "120",
+  RATE_LIMIT_AUTH_MAX: "1000",
   SYNC_STREAM_RATE_LIMIT_MAX: "500",
   RATE_LIMIT_OAUTH_MAX: "360",
   PAYMENT_PROVIDER: "redsys",
@@ -31,6 +33,30 @@ Object.assign(secrets.madrid, {
   REDSYS_BIZUM_ENABLED: "true",
 });
 const owner = secrets.madrid;
+const webSuites = [
+  "account",
+  "account-security",
+  "accounting",
+  "admin-access",
+  "admin-calendar",
+  "admin-sections",
+  "auth",
+  "booking",
+  "client-controls",
+  "commerce",
+  "console",
+  "gift-cards",
+  "inventory",
+  "inventory-numbering",
+  "marketing-email-preview",
+  "notifications",
+  "oauth-consent",
+  "passes",
+  "preferences",
+  "staff-access",
+  "themes",
+  "whatsapp-navigation",
+];
 
 async function maintenance(callback) {
   const runtime = start({
@@ -66,6 +92,7 @@ await maintenance(async (run) => {
   const snapshot = await run("import-worker", join(root, "origin.nileo"));
   assert.equal((await run("release-worker", snapshot.id, snapshot.digest)).phase, "idle");
 });
+const mail = client === "web" ? await captureMail() : undefined;
 const active = start({
   persist,
   secrets,
@@ -73,8 +100,11 @@ const active = start({
   assets: client === "web",
   images: true,
   outboundService: async (req) => {
-    if (new URL(req.url).origin === "https://api.resend.com")
-      return Response.json({ id: crypto.randomUUID() });
+    if (req.method === "POST" && req.url === "https://api.resend.com/emails") {
+      const id = crypto.randomUUID();
+      mail?.receive(await req.json(), id);
+      return Response.json({ id });
+    }
     return new Response(null, { status: 502 });
   },
 });
@@ -88,9 +118,7 @@ try {
           [
             "node_modules/@playwright/test/cli.js",
             "test",
-            ...["commerce", "accounting", "inventory", "gift-cards", "passes"].map(
-              (name) => `e2e/${name}.spec.ts`,
-            ),
+            ...webSuites.map((name) => `e2e/${name}.spec.ts`),
             "--output=../worker/dist/web-results",
             "--retries=0",
             "--reporter=list",
@@ -102,6 +130,8 @@ try {
               HOME: process.env.HOME,
               PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
               E2E_BASE_URL: url,
+              E2E_MAILPIT_URL: mail.url,
+              E2E_AUTH_SECRET: owner.BETTER_AUTH_SECRET,
               E2E_OWNER_EMAIL: owner.OWNER_EMAIL,
               E2E_OWNER_PASSWORD: owner.OWNER_PASSWORD,
             },
@@ -149,6 +179,7 @@ try {
     0,
   );
 } finally {
+  mail?.close();
   await active.mf.dispose();
 }
 await maintenance(async (run) => {
