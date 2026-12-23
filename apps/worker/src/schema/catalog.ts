@@ -1,8 +1,4 @@
-import {
-  connectToNamedDatabase,
-  NO_DB_TIMEOUTS,
-  verifyMigrationLedger,
-} from "../../../../packages/db/src";
+import type { SQL } from "bun";
 
 export interface Column {
   table: string;
@@ -32,16 +28,9 @@ interface Index {
 }
 
 /** Read the applied catalog, including tables and constraints created only by SQL migrations. */
-export async function readCatalog(url: string) {
-  const { db, client, close } = await connectToNamedDatabase(url, {
-    ...NO_DB_TIMEOUTS,
-    poolMax: 1,
-    readOnly: true,
-  });
-  try {
-    const ledger = await verifyMigrationLedger(db);
-    await client`SET TIME ZONE 'UTC'`;
-    const columns = await client<Column[]>`
+export async function readCatalog(client: SQL) {
+  await client`SET TIME ZONE 'UTC'`;
+  const columns = await client<Column[]>`
       SELECT c.table_name AS "table", c.column_name AS name, c.udt_name AS type,
         c.is_nullable = 'NO' AS required, c.column_default AS "defaultSql",
         c.is_identity = 'YES' AS identity,
@@ -52,7 +41,7 @@ export async function readCatalog(url: string) {
       WHERE c.table_schema = 'public'
       ORDER BY c.table_name COLLATE "C", c.ordinal_position
     `;
-    const constraints = await client<Constraint[]>`
+  const constraints = await client<Constraint[]>`
       SELECT t.relname AS "table", c.conname AS name, c.contype::text AS kind,
         CASE WHEN c.contype = 'c' THEN pg_get_expr(c.conbin, c.conrelid, true)
           ELSE pg_get_constraintdef(c.oid, true) END AS expression
@@ -60,7 +49,7 @@ export async function readCatalog(url: string) {
       WHERE c.connamespace = 'public'::regnamespace AND c.contype IN ('c', 'f')
       ORDER BY t.relname COLLATE "C", c.conname COLLATE "C"
     `;
-    const indexes = await client<Index[]>`
+  const indexes = await client<Index[]>`
       SELECT t.relname AS "table", idx.relname AS name, i.indisprimary AS "primary",
         i.indisunique AS "unique", pg_get_expr(i.indpred, i.indrelid, true) AS predicate,
         ARRAY(SELECT pg_get_indexdef(i.indexrelid, pos, false) ||
@@ -73,15 +62,12 @@ export async function readCatalog(url: string) {
       WHERE t.relnamespace = 'public'::regnamespace AND NOT i.indisexclusion
       ORDER BY t.relname COLLATE "C", idx.relname COLLATE "C"
     `;
-    const exclusions = await client<{ name: string }[]>`
+  const exclusions = await client<{ name: string }[]>`
       SELECT conname AS name FROM pg_constraint
       WHERE connamespace = 'public'::regnamespace AND contype = 'x'
       ORDER BY conname COLLATE "C"
     `;
-    return { ledger, columns, constraints, indexes, exclusions };
-  } finally {
-    await close();
-  }
+  return { columns, constraints, indexes, exclusions };
 }
 
 export type Catalog = Awaited<ReturnType<typeof readCatalog>>;

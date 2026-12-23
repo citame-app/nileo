@@ -1,3 +1,5 @@
+import { upperExpression } from "./case-fold";
+
 /** The patterns used by PostgreSQL CHECKs, translated without a runtime REGEXP extension. */
 function pattern(column: string, regex: string): string {
   const chars = (allowed: string, min: number, max: number) =>
@@ -30,6 +32,12 @@ function microseconds(column: string) {
   return `(unixepoch(substr(${column}, 1, 19)) * 1000000 + CAST(${fraction} AS INTEGER))`;
 }
 
+// A GLOB with ten [0-9] classes exceeds workerd's 50-byte pattern limit.
+const maskedPrices = Array.from("123456789").reduce(
+  (sql, digit) => `replace(${sql}, '${digit}', '0')`,
+  "fixed_prices_cents",
+);
+
 /** Input is pg_get_expr(..., true) from the release catalog, never request SQL. */
 export function sqliteExpression(source: string): string {
   const result = source
@@ -42,6 +50,7 @@ export function sqliteExpression(source: string): string {
     .replace(/<> ALL \(ARRAY\[([^\]]+)\]\)/g, "NOT IN ($1)")
     .replace(/(\w+) ~ '([^']+)'/g, (_, column, regex) => pattern(column, regex))
     .replace("event_key ~~ 'chain-%'", "event_key GLOB 'chain-*'")
+    .replace("upper(sku)", upperExpression("sku"))
     .replaceAll("TRIM(BOTH FROM ", "trim(")
     .replaceAll("btrim(", "trim(")
     .replaceAll("char_length(", "length(")
@@ -64,16 +73,16 @@ export function sqliteExpression(source: string): string {
       `${microseconds("ended_at")} - ${microseconds("started_at")} <= 86400000000`,
     )
     .replace(/array_position\((\w+), NULL\) IS NULL/g, "instr(json($1), 'null') = 0")
-    .replace(/(\w+) = ANY \((\w+)\)/g, "instr(json($2), json_quote($1)) > 0")
+    .replace(
+      /(\w+) = ANY \((\w+)\)/g,
+      "CASE WHEN instr(json($2), json_quote($1)) > 0 THEN 1 WHEN instr(json($2), 'null') > 0 THEN NULL ELSE 0 END",
+    )
     // Valid JSON plus a list of unsigned integers with at most nine digits per element.
     .replace(
       "0 <= ALL (fixed_prices_cents)",
       "substr(json(fixed_prices_cents), 2, length(json(fixed_prices_cents)) - 2) NOT GLOB '*[^0-9,]*'",
     )
-    .replace(
-      "999999999 >= ALL (fixed_prices_cents)",
-      `fixed_prices_cents NOT GLOB '*${"[0-9]".repeat(10)}*'`,
-    )
+    .replace("999999999 >= ALL (fixed_prices_cents)", `instr(${maskedPrices}, '0000000000') = 0`)
     // Removing every allowed string from a nonempty array must leave only its brackets and commas.
     .replace(
       "events <@ ARRAY['payment.succeeded', 'payment.refunded']",

@@ -43,6 +43,11 @@ test("the release migrations, Drizzle and installed SQLite schema agree", () => 
   );
   expect(fields).toHaveLength(1712);
   expect(Object.keys(columnTypes)).toHaveLength(160);
+  const patterns = Array.from(
+    schemaDDL.join("\n").matchAll(/\bGLOB '([^']*)'/g),
+    (m) => m[1] ?? "",
+  );
+  expect(patterns.filter((pattern) => Buffer.byteLength(pattern) > 50)).toEqual([]);
   expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   expect(db.query("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
   expect(db.query("SELECT name FROM sqlite_schema WHERE type='trigger'").all()).toEqual([]);
@@ -266,6 +271,23 @@ test("JSON array membership, integer bounds, fingerprints and allowed webhook ev
       JSON.stringify([Bun.randomUUIDv7()]),
     ]),
   ).toThrow(/appointment_combination_staff_valid/);
+  const checkout = Bun.randomUUIDv7();
+  db.run(
+    "INSERT INTO checkout(id,subtotal_cents,total_cents,idempotency_key,request_hash) VALUES (?,100,100,'counter','hash')",
+    [checkout],
+  );
+  // PostgreSQL's ANY returns NULL when it finds only a NULL element, which passes a CHECK.
+  db.run(
+    `INSERT INTO terminal_charge(id,checkout_id,counter_method_id,amount_cents,idempotency_key,
+       request_hash,expires_at,visit_appointment_id,visit_checkout_ids)
+    SELECT ?, ?, m.id, 100, 'charge', 'hash', '2026-03-01T10:00:00Z', a.id, '[null]'
+    FROM appointment a, counter_payment_method m WHERE m.builtin='cash'`,
+    [Bun.randomUUIDv7(), checkout],
+  );
+  expect(() => db.run("UPDATE terminal_charge SET visit_checkout_ids='[]'")).toThrow(
+    /terminal_charge_visit_valid/,
+  );
+  db.run("UPDATE terminal_charge SET visit_checkout_ids=?", [JSON.stringify([checkout])]);
   db.run(
     `INSERT INTO payment_hook(id,name,url,secret,events)
     VALUES (?, 'Hook', 'https://example.test', 'sample', '["payment.succeeded", "payment.refunded"]')`,
@@ -301,6 +323,8 @@ test("decimal storage retains trailing zeros and compares bounds as numbers", ()
     VALUES (?, 'Bottle','ABC',450,'key','hash')`,
     [product],
   );
+  db.run("UPDATE retail_product SET sku='Ñ'");
+  expect(() => db.run("UPDATE retail_product SET sku='ñ'")).toThrow(/retail_product_sku_canonical/);
   db.run("INSERT INTO service(id,name,duration_minutes,price_cents) VALUES (?,'Cut',20,2000)", [
     service,
   ]);
