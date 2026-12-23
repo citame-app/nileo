@@ -1,10 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUIDv7 } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUIDv7, sign } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { start, manifest, credentials, setupCalendar } from "./runtime.mjs";
+import { obtainTokens } from "../../api/test/oauth.ts";
 
 test("an invalid initial salon setting cannot leave a partial installation", async (t) => {
   const persist = await mkdtemp(join(tmpdir(), "nileo-settings-"));
@@ -191,6 +192,120 @@ test("offline retries apply once, sockets carry only cursors and close on sign-o
   await a.json("/api/auth/sign-out", { method: "POST", body: {} });
   assert.equal((await a.request(product)).status, 401);
   assert.equal((await close).code, 1008);
+});
+
+async function desktopStream(t, ttl = 900) {
+  const secrets = structuredClone(credentials);
+  secrets.madrid.METRICS_TOKEN = randomUUIDv7();
+  secrets.madrid.OAUTH_ACCESS_TOKEN_TTL_SECONDS = String(ttl);
+  const { mf, centre } = start({ secrets });
+  t.after(() => mf.dispose());
+  const a = centre("madrid");
+  const cookie = await a.login();
+  const resource = a.origin + "/api/auth/desktop";
+  const { tokens } = await obtainTokens(
+    {
+      request: (path, init) =>
+        mf.dispatchFetch(a.origin + path, {
+          ...init,
+          headers: { ...init.headers, origin: a.origin },
+          redirect: "manual",
+        }),
+    },
+    {
+      clientId: "sob-desktop",
+      scope: "desktop:sign-in",
+      redirectUri: "http://127.0.0.1:63281/callback",
+      cookie,
+      resource,
+    },
+  );
+  const pair = generateKeyPairSync("ed25519");
+  const publicKey = pair.publicKey
+    .export({ type: "spki", format: "der" })
+    .subarray(-32)
+    .toString("base64url");
+  const { deviceId } = await a.json("/api/auth/desktop/link", {
+    method: "POST",
+    cookie: "",
+    headers: { authorization: "Bearer " + tokens.access_token },
+    body: { publicKey, label: "Recepción" },
+  });
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const nonce = randomBytes(32).toString("base64url");
+  const proof = Buffer.from(
+    ["citame-desktop-v1", resource, deviceId, "token", issuedAt, nonce].join("\n"),
+  );
+  const token = await a.json("/api/auth/desktop/token", {
+    method: "POST",
+    cookie: "",
+    body: {
+      deviceId,
+      issuedAt,
+      nonce,
+      signature: sign(null, proof, pair.privateKey).toString("base64url"),
+    },
+  });
+  const authorization = "Bearer " + token.access_token;
+  const open = (id = "madrid", headers = {}) =>
+    mf.dispatchFetch(centre(id).origin + "/api/sync/stream", {
+      headers: { accept: "text/event-stream", authorization, ...headers },
+    });
+  const sockets = async () => {
+    const r = await a.request("/_nileo/metrics", {
+      headers: { authorization: "Bearer " + secrets.madrid.METRICS_TOKEN },
+    });
+    assert.equal(r.status, 200);
+    return Number((await r.text()).match(/^sob_sync_websockets (\d+)$/m)[1]);
+  };
+  return { a, open, deviceId, sockets };
+}
+
+test("linked desktop SSE uses a hibernatable channel and closes when access is revoked", async (t) => {
+  const { a, open, deviceId, sockets } = await desktopStream(t);
+  assert.equal((await open("sevilla")).status, 401);
+  assert.equal((await open("madrid", { upgrade: "websocket" })).status, 403);
+  const stream = await open();
+  assert.equal(stream.status, 200);
+  assert.match(stream.headers.get("content-type"), /text\/event-stream/);
+  const reader = stream.body.getReader();
+  try {
+    const read = async () => {
+      const { value, done } = await reader.read();
+      assert.equal(done, false);
+      const message = new TextDecoder().decode(value);
+      assert.match(message, /event: change/);
+      return JSON.parse(message.match(/data: (.*)/)[1]);
+    };
+    const before = await read();
+    assert.equal(await sockets(), 1);
+    const pushed = await a.json("/api/sync/push", { method: "POST", body: stockUpdate() });
+    const after = await read();
+    assert.ok(after.seq > before.seq);
+    assert.deepEqual(after, { seq: pushed.results[0].appliedSeq, generation: "initial" });
+    assert.equal(
+      (await a.request("/api/me/desktop-devices/" + deviceId, { method: "DELETE" })).status,
+      204,
+    );
+    assert.equal((await reader.read()).done, true);
+    assert.equal((await open()).status, 401);
+  } finally {
+    await reader.cancel();
+  }
+});
+
+test("an idle linked desktop SSE closes when its token expires", async (t) => {
+  const { open } = await desktopStream(t, 5);
+  const stream = await open();
+  assert.equal(stream.status, 200);
+  const reader = stream.body.getReader();
+  try {
+    assert.equal((await reader.read()).done, false);
+    assert.equal((await reader.read()).done, true);
+    assert.equal((await open()).status, 401);
+  } finally {
+    await reader.cancel();
+  }
 });
 
 test("SSE preserves the existing desktop and mobile stream", async (t) => {
