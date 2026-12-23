@@ -12,7 +12,7 @@ import {
   PgUUID,
   type SelectedFieldsOrdered,
 } from "drizzle-orm/pg-core";
-import type { Statement, Value } from "./storage";
+import { constraintError, type Statement, type Value } from "./storage";
 import { timestamp } from "./time";
 
 export interface WorkerQuery extends QueryWithTypings {
@@ -81,6 +81,20 @@ export function arrayJson(value: string) {
   return JSON.stringify(JSON.parse(`[${items}]`));
 }
 
+export function checkText(value: string) {
+  if (value.includes("\0") || /[\ud800-\udfff]/u.test(value))
+    throw constraintError("22021", "Invalid PostgreSQL text encoding");
+}
+
+export function checkJsonText(value: string) {
+  if (!value.includes("\\u")) return;
+  // JSON.parse drops earlier duplicate keys. PostgreSQL checks every escape.
+  const decoded = value.replace(/\\\\|\\u([\da-fA-F]{4})/g, (escape, hex: string | undefined) =>
+    hex ? String.fromCharCode(parseInt(hex, 16)) : escape,
+  );
+  checkText(decoded);
+}
+
 export function bind(value: unknown, column?: PgColumn): Value {
   if (value === null || value instanceof ArrayBuffer) return value;
   if (ArrayBuffer.isView(value)) {
@@ -89,8 +103,10 @@ export function bind(value: unknown, column?: PgColumn): Value {
   if (value instanceof Date) return timestamp(value);
   switch (typeof value) {
     case "string":
+      checkText(value);
       if (is(column, PgArray))
         return arrayJson(is(column.baseColumn, PgUUID) ? value.toLowerCase() : value);
+      if (column?.getSQLType() === "jsonb") checkJsonText(value);
       if (is(column, PgTimestamp) || is(column, PgTimestampString)) return timestamp(value);
       if (is(column, PgTime) && /^\d\d:\d\d$/.test(value)) return `${value}:00`;
       if (is(column, PgUUID)) return value.toLowerCase();
@@ -105,8 +121,11 @@ export function bind(value: unknown, column?: PgColumn): Value {
       if (Number.isInteger(value) && !Number.isSafeInteger(value))
         throw new RangeError("Unsafe SQLite integer");
       return value;
-    case "object":
-      return JSON.stringify(value);
+    case "object": {
+      const json = JSON.stringify(value);
+      checkJsonText(json);
+      return json;
+    }
     default:
       throw new TypeError("Unsupported SQLite parameter");
   }

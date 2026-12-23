@@ -5,6 +5,7 @@ import { search } from "./search";
 import { nullOrdering, parameter, unsupported } from "./statement";
 import type { Value, WorkerSql } from "./storage";
 import { dates } from "./time";
+import { checkJsonText, checkText } from "./values";
 
 const jsonWrapper =
   /\(case when jsonb_typeof\(([\w".]+)\) = 'string'(?: and pg_input_is_valid\(\1 #>> '\{\}', 'jsonb'\))? then \(\1 #>> '\{\}'\)::jsonb else \1 end\)(?: @> '(\{"active":true,"showOnline":true\}|\{"promotionConfirmed":true\})'::jsonb)?/gi;
@@ -48,6 +49,7 @@ const patterns = new Set([
 ]);
 
 export function translate(source: string, params: Value[], sql: WorkerSql, now: string) {
+  checkText(source);
   const literals: string[] = [];
   let text = storedJson(source).replace(
     /'((?:''|[^'])*)'(::timestamptz\b|::uuid\[\])?|"(?:""|[^"])*"/gi,
@@ -62,6 +64,16 @@ export function translate(source: string, params: Value[], sql: WorkerSql, now: 
       return `\uE000${literals.push(quoted) - 1}\uE001`;
     },
   );
+  // SQLite treats CAST(... AS jsonb) as numeric and turns objects into 0.
+  text = text.replace(
+    /\bcast\s*\(\s*(\$\d+|\uE000\d+\uE001)(?:\s*::text)?\s+as\s+jsonb\s*\)/gi,
+    "$1::jsonb",
+  );
+  const jsonCast = /(?:\$(\d+)|\uE000(\d+)\uE001)(?:\s*::text)?(?:\s*\))?\s*::jsonb\b/gi;
+  for (const [, id, literal] of text.matchAll(jsonCast)) {
+    const value = id ? params[Number(id) - 1] : literals[Number(literal)];
+    if (typeof value === "string") checkJsonText(value);
+  }
   text = reports(text);
   text = arrays(text, params);
   text = dates(text, params, sql, now);
