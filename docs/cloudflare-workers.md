@@ -61,7 +61,7 @@ config="$PWD/apps/worker/wrangler.local.jsonc"
 cp -n apps/worker/wrangler.jsonc "$config"
 ```
 
-Conserva `main`, `no_bundle`, los indicadores de compatibilidad, `ASSETS` con `run_worker_first`, `IMAGES`, `SALONS` y el historial de `migrations`. Comprueba los enlaces mTLS y añade la declaración fiscal al directorio de recursos después de compilar si procede. Solo entonces genera el archivo de [secretos de Wrangler](https://developers.cloudflare.com/workers/configuration/secrets/).
+Conserva `main`, `no_bundle`, los indicadores de compatibilidad, `ASSETS` con `run_worker_first`, `IMAGES`, `SALONS` y el historial de `migrations`. Cada compilación limpia `apps/worker/dist/web/client` y `apps/worker/dist/web/server`. Conserva los originales de las declaraciones fiscales fuera de esos directorios. Comprueba los enlaces mTLS y copia las declaraciones vigentes después de compilar si procede. Solo entonces genera el archivo de [secretos de Wrangler](https://developers.cloudflare.com/workers/configuration/secrets/).
 
 ```sh
 secrets="$private/worker-secrets.json"

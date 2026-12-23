@@ -119,8 +119,18 @@ jobs:
         run: NILEO_SCHEMA_DATABASE_URL="$DATABASE_URL" bun run --cwd apps/worker schema:check
       - name: Run the shared API contracts on SQLite
         run: bun run --cwd apps/worker test:api
-      - name: Build, exercise the Worker with workerd and verify the upload offline
-        run: bun run cloudflare:check
+      - name: Verify clean Worker rebuilds, exercise workerd and check the upload offline
+        run: |
+          worker_manifest() {
+            (cd apps/worker/dist && find entry web -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+          }
+          bun run cloudflare:build
+          worker_manifest > "$RUNNER_TEMP/nileo-worker.sha256"
+          mkdir -p apps/worker/dist/web/client/_nileo/fiscal
+          touch apps/worker/dist/web/{client,server}/assets/obsolete.js
+          touch apps/worker/dist/web/client/_nileo/fiscal/obsolete.pdf
+          bun run cloudflare:check
+          worker_manifest | diff -u "$RUNNER_TEMP/nileo-worker.sha256" -
       - name: Rehearse a transfer with fiscal, payment and stock records
         run: bun run --cwd apps/worker transfer:rehearse
       - name: Test mobile and desktop web clients on workerd and verify the return to PostgreSQL

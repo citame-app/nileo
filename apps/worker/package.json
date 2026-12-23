@@ -10,7 +10,7 @@
     "format": "bun fmt --no-script --print-width=100 src test scripts",
     "test": "bun test --timeout 30000",
     "bundle": "bun scripts/bundle.ts",
-    "build:worker": "VITE_NILEO_SYNC=websocket bun run --cwd ../web build --outDir ../worker/dist/web && bun run bundle",
+    "build:worker": "VITE_NILEO_SYNC=websocket bun run --cwd ../web build --outDir ../worker/dist/web --emptyOutDir && bun run bundle",
     "test:desktop": "bun --no-env-file test/clients.ts desktop",
     "test:web": "bun --no-env-file test/clients.ts web",
     "test:history": "bun --no-env-file test/clients.ts web --history",
