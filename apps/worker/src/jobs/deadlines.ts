@@ -1,5 +1,6 @@
 import { CLIENT_LAPSED_DAYS_DEFAULT } from "@sob/contracts";
 import { clientIdentities } from "../database/clients";
+import { document } from "../database/document";
 import { evaluatedBefore, visitDelayMinutes, visitTrigger, watchEligibility } from "./eligibility";
 import type { Deadline, JobStorage } from "./scheduler";
 
@@ -235,7 +236,7 @@ export function salonDeadlines(
       const [settings] = sql
         .exec<{ timezone: string; online_booking_enabled: number }>(
           `select timezone,online_booking_enabled from salon_settings where exists(
-            select 1 from waitlist_policy where id=1 and json_extract(terms,'$.enabled')=1)`,
+            select 1 from waitlist_policy where id=1 and json_extract(${document("terms")},'$.enabled')=1)`,
         )
         .toArray();
       if (!settings) return offer;

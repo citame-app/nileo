@@ -2,6 +2,7 @@ import { RedisClient } from "bun";
 import { createAuth } from "../../api/src/auth/auth";
 import { bootstrapOwner } from "../../api/src/auth/accounts";
 import { loadConfig } from "../../api/src/config";
+import { updateEmailDelivery } from "../../api/src/notifications/email-delivery";
 import { strict as assert } from "node:assert";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -35,10 +36,14 @@ await withRehearsalPostgres(async (url, signal) => {
       const valkey = new RedisClient("redis://127.0.0.1:1");
       try {
         const auth = createAuth({ db: source.db, config, valkey, seedOAuthResources: false });
-        await bootstrapOwner(
+        const owner = await bootstrapOwner(
           { db: source.db, auth },
           { name: "Synthetic Owner", email: "owner@example.com", password },
         );
+        await updateEmailDelivery(source.db, config.notifications, owner.userId, {
+          revision: null,
+          settings: { provider: "inherit" },
+        });
       } finally {
         valkey.close();
       }

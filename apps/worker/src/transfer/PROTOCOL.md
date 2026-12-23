@@ -63,6 +63,8 @@ El archivo v1 admite instantes UTC con sufijo `Z` y hasta seis decimales. Ambos 
 
 Los UUID se exportan en minúsculas, también dentro de matrices de UUID. La conversión respeta el orden, los valores nulos y el contenido de las columnas de texto y JSON. Los decimales se conservan como texto, los booleanos como 0 o 1 y las matrices y JSON como texto JSON. Los binarios usan Base64 en tránsito y `ArrayBuffer` en el objeto. Se distingue `null` SQL del texto JSON `"null"`. Un entero que no pueda representarse exactamente en JavaScript detiene el traslado.
 
+Bun puede haber guardado un documento JSONB directamente o como cadena con el documento codificado. El traslado conserva la representación del origen. Al leer una columna tipada, el adaptador SQLite entrega a Drizzle el mismo valor que Bun. Las comprobaciones de remitente admiten esas dos representaciones y rechazan capas adicionales. Las consultas SQL que examinan un campo interno de JSONB deben contemplar ambas formas cuando el esquema las admite.
+
 La verificación rechaza el texto con UTF-8 inválido, `U+0000` o sustitutos Unicode aislados, incluso en claves y valores JSON anidados. En JSON, `"\\u0000"` representa seis caracteres válidos. Los adjuntos pueden contener cualquier byte.
 
 Los números JSON deben caber en `numeric` de PostgreSQL. Las matrices de enteros requieren escala cero tras aplicar el exponente. Un valor de `real` que desborde o se convierta en cero por falta de precisión detiene la transferencia. Consulta [cómo corregir datos incompatibles](README.md#corregir-datos-incompatibles).

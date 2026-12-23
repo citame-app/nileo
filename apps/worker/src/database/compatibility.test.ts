@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { asc, desc, lte, sql } from "drizzle-orm";
 import {
   clientProfile,
+  emailDelivery,
   loyaltyLot,
   reminder,
   waitlistEntry,
@@ -73,6 +74,24 @@ test("nested inventory and gift filters fold non-Latin names and preserve nulls"
       where label ilike ${`%${name}%`}`),
     ).toEqual([{ label: name }]);
   }
+});
+
+test("a restored Bun JSONB column reads like a PostgreSQL document without rewriting the row", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec("create table email_delivery(settings text)");
+  const db = createWorkerDb(storage, () => {});
+  const settings = { provider: "resend", fromName: "Salón", fromEmail: "mail@example.com" };
+  const direct = JSON.stringify(settings);
+  const encoded = JSON.stringify(direct);
+  storage.db.run("insert into email_delivery values (?), (?)", [direct, encoded]);
+  expect(await db.select({ settings: emailDelivery.settings }).from(emailDelivery)).toEqual([
+    { settings },
+    { settings },
+  ]);
+  expect(storage.db.query("select settings from email_delivery").values()).toEqual([
+    [direct],
+    [encoded],
+  ]);
 });
 
 test("online offers accept legacy encoded JSON and require JSON booleans", async () => {

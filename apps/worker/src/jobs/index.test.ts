@@ -336,6 +336,17 @@ test("imported microsecond deadlines wake on the first eligible millisecond", as
   expect(await salon.create().schedule()).toBe(salon.now() + 92);
 });
 
+test("an enabled waitlist imported from Bun schedules its first scan", async () => {
+  using salon = fixture();
+  await waiting(salon, "waiting");
+  await salon.db.update(salonSettings).set({ onlineBookingEnabled: true });
+  salon.sqlite.exec("update waitlist_policy set terms=json_quote(terms)");
+  expect(await salon.create().schedule()).toBe(salon.now());
+  expect(await salon.db.select().from(waitlistPolicy)).toMatchObject([
+    { terms: { enabled: true } },
+  ]);
+});
+
 test("a paused waitlist expires requests at local midnight without scanning open dates", async () => {
   using salon = fixture();
   await waiting(salon, "waiting");

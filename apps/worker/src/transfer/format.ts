@@ -62,7 +62,14 @@ export function object(value: unknown): Record<string, unknown> {
 
 export function checkWorkerSender(settings: unknown) {
   check(typeof settings === "string", "invalid_email_settings");
-  const parsed = emailDeliveryProviderSchema.safeParse(JSON.parse(settings));
+  let value: unknown;
+  try {
+    value = JSON.parse(settings);
+    if (typeof value === "string") value = JSON.parse(value);
+  } catch {
+    throw new TransferError("invalid_email_settings");
+  }
+  const parsed = emailDeliveryProviderSchema.safeParse(value);
   check(parsed.success, "invalid_email_settings");
   const { provider } = parsed.data;
   check(provider !== "smtp" && provider !== "gmail", "unsupported_email_provider");

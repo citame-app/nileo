@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { installSchema, previousSchema } from "../schema";
 import { archiveKey, readArchive, saveArchive } from "./archive";
 import {
+  checkWorkerSender,
   columns,
   type Frame,
   type Identity,
@@ -203,6 +204,21 @@ test("only one concurrent page advances the lock, abort removes staging and keep
   await importSqlite(target.call, stream(frames));
 });
 
+test("the sender check accepts Bun JSONB strings with exactly one encoded document", () => {
+  for (const settings of [
+    { provider: "inherit" },
+    { provider: "disabled" },
+    { provider: "resend", fromEmail: "mail@example.com", fromName: "Sender" },
+  ]) {
+    const stored = JSON.stringify(JSON.stringify(settings));
+    checkWorkerSender(stored);
+    expect(() => checkWorkerSender(JSON.stringify(stored))).toThrow("invalid_email_settings");
+  }
+  expect(() => checkWorkerSender(JSON.stringify("not an object"))).toThrow(
+    "invalid_email_settings",
+  );
+});
+
 test("the destination stays empty until the salon selects a supported email transport", async () => {
   const source = salon(from);
   const target = salon(to);
@@ -250,7 +266,9 @@ test("the CLI checks a worker-bound archive before connecting and preserves Post
   const source = salon(from);
   source.db.run("INSERT INTO email_delivery(revision, settings) VALUES (?, ?)", [
     crypto.randomUUID(),
-    JSON.stringify({ provider: "gmail", fromName: "Example", fromEmail: "mail@example.com" }),
+    JSON.stringify(
+      JSON.stringify({ provider: "gmail", fromName: "Example", fromEmail: "mail@example.com" }),
+    ),
   ]);
   const path = join(await temporary(), "snapshot.nileo");
   const rawKey = Buffer.alloc(32, 1).toString("base64");

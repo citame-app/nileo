@@ -1,4 +1,5 @@
-import { document, owners } from "./reservations";
+import { document } from "../database/document";
+import { owners } from "./reservations";
 import { check, instant, type Sql } from "./sql";
 
 const calendars = {

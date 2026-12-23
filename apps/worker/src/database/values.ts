@@ -187,8 +187,12 @@ function decode(
   if (selected) {
     const { field, path } = selected;
     if (is(field, PgBoolean)) return Boolean(value);
-    if (is(field, PgArray) && typeof value === "string") return JSON.parse(value);
-    if (is(field, PgColumn)) return value;
+    if (is(field, PgColumn)) {
+      // Match Bun.SQL's decoded value. Drizzle handles a second layer on legacy JSONB rows.
+      if (typeof value === "string" && (is(field, PgArray) || field.getSQLType() === "jsonb"))
+        return JSON.parse(value);
+      return value;
+    }
     const key = path.at(-1)!;
     if (typeof value === "number" && (expressionBooleans.has(key) || /^exists\s*\(/i.test(name)))
       return Boolean(value);

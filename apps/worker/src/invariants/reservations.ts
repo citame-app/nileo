@@ -1,3 +1,4 @@
+import { document } from "../database/document";
 import {
   changed,
   changedJson,
@@ -15,10 +16,6 @@ import {
 function shift(base: string, minutes: string) {
   return `(strftime('%Y-%m-%dT%H:%M:', substr(${base}, 1, 16) || ':00Z',
     printf('%+d minutes', ${minutes})) || substr(${base}, 18, 2) || '.' || ${microseconds(base)} || 'Z')`;
-}
-
-export function document(value: string) {
-  return `CASE WHEN json_type(${value}) = 'text' THEN json_extract(${value}, '$') ELSE ${value} END`;
 }
 
 export const owners = [
