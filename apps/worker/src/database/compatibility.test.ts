@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { asc, desc, lte, sql } from "drizzle-orm";
-import { loyaltyLot, reminder, waitlistEntry } from "../../../../packages/db/src/schema";
+import {
+  clientProfile,
+  loyaltyLot,
+  reminder,
+  waitlistEntry,
+} from "../../../../packages/db/src/schema";
+import { schemaDDL } from "../schema";
 import { sqliteStorage } from "./fixture.test-support";
 import { createWorkerDb } from "./index";
 
@@ -24,13 +30,13 @@ test("client identity filters include every linked predecessor and reject cycles
 
 test("long Unicode and phone searches keep escaped wildcards literal and normalize client groups", async () => {
   using storage = sqliteStorage();
-  storage.db.exec("create table client_profile(name text, phone text, tags text)");
+  storage.db.exec(schemaDDL.join(";\n"));
   const db = createWorkerDb(storage, () => {});
   const name = "ÀÁÂÃÄÅÆÇÈÉÊË".repeat(4) + "%_\\";
   const digits = "1234567890".repeat(6);
-  await db.execute(
-    sql`insert into client_profile values (${name}, ${`(+34) ${digits}`}, ${JSON.stringify([" ＦＯＯ ", " Équipe "])})`,
-  );
+  await db
+    .insert(clientProfile)
+    .values({ name, phone: `(+34) ${digits}`, tags: [" ＦＯＯ ", " Équipe "] });
   const like = `%${name.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
   expect(await db.execute(sql`select name from client_profile where name ilike ${like}`)).toEqual([
     { name },
@@ -43,6 +49,24 @@ test("long Unicode and phone searches keep escaped wildcards literal and normali
     await db.execute(sql`select lower(btrim(normalize(client_tag.name, NFKC))) as label from client_profile
     cross join lateral unnest(client_profile.tags) as client_tag(name) order by label`),
   ).toEqual([{ label: "foo" }, { label: "équipe" }]);
+});
+
+test("nested inventory and gift filters fold non-Latin names and preserve nulls", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec(schemaDDL.join(";\n"));
+  const db = createWorkerDb(storage, () => {});
+  await db.insert(clientProfile).values({ name: "  Жанна  ", email: "ЖАННА@example.invalid" });
+  expect(
+    await db.execute(sql`
+    select cp.name from client_profile cp
+    where exists (select 1 from client_profile entry where lower(entry.name) = lower(${"  ЖАННА  "})
+      and lower(btrim(entry.name)) = lower(trim(cp.name)))
+      and lower(${"жанна@example.invalid"}) = (select lower(c.email) from client_profile c where c.id = cp.id)
+  `),
+  ).toEqual([{ name: "  Жанна  " }]);
+  expect(
+    await db.execute(sql`select lower(trim(${" "})) as blank, lower(${null}) as missing`),
+  ).toEqual([{ blank: "", missing: null }]);
 });
 
 test("online offers accept legacy encoded JSON and require JSON booleans", async () => {
