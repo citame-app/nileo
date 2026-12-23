@@ -67,10 +67,20 @@ export function transferLocked(sql: Sql): boolean {
   return !!saved(sql);
 }
 
-function save(sql: Sql, session: Session) {
+function installTransferTable(sql: Sql) {
   sql.exec(
     "CREATE TABLE IF NOT EXISTS _nileo_transfer(id INTEGER PRIMARY KEY CHECK(id = 1), state TEXT NOT NULL)",
   );
+}
+
+/** Recheck the live lock by primary key without scanning sqlite_master on every request. */
+export function openTransferGuard(sql: Sql) {
+  installTransferTable(sql);
+  return () => !!first(sql, "SELECT 1 FROM _nileo_transfer WHERE id = 1");
+}
+
+function save(sql: Sql, session: Session) {
+  installTransferTable(sql);
   sql.exec(
     "INSERT OR REPLACE INTO _nileo_transfer(id, state) VALUES (1, ?)",
     JSON.stringify(session),

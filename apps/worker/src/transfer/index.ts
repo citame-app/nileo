@@ -1,2 +1,2 @@
 export { TransferError } from "./format";
-export { transfer, transferLocked, type Sql, type Storage } from "./sqlite";
+export { transfer, transferLocked, openTransferGuard, type Sql, type Storage } from "./sqlite";

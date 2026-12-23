@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { installSchema, previousSchema } from "../schema";
 import { archiveKey, readArchive, saveArchive } from "./archive";
 import { columns, type Frame, type Identity, type Manifest, type Page } from "./format";
-import { transfer, transferLocked } from "./index";
+import { openTransferGuard, transfer, transferLocked } from "./index";
 import { bunStorage, exportFile, importFile } from "./local";
 import { workerTransport } from "./operator";
 import { consume, exportSqlite, importSqlite, produce } from "./stream";
@@ -98,6 +98,8 @@ async function temporary() {
 test("a lost page acknowledgement can resume and a lost commit reply cannot duplicate effects", async () => {
   const { source, frames, manifest, seal } = await fixture();
   const target = salon(to);
+  const locked = openTransferGuard(target.sql);
+  expect(locked()).toBe(false);
   target.db.exec(
     `CREATE TRIGGER reject_replay BEFORE INSERT ON "user" BEGIN SELECT RAISE(ABORT,'replayed'); END`,
   );
@@ -116,6 +118,7 @@ test("a lost page acknowledgement can resume and a lost commit reply cannot dupl
     }, stream(frames)),
   ).rejects.toThrow("offline");
   expect(transferLocked(target.sql)).toBe(true);
+  expect(locked()).toBe(true);
   expect(await target.call({ op: "status" })).toMatchObject({ phase: "import", index: 1 });
   expect([...target.sql.exec("SELECT * FROM session")]).toHaveLength(0);
   await expect(target.call({ op: "finish", id, seal })).rejects.toThrow("incomplete_transfer");
@@ -136,7 +139,9 @@ test("a lost page acknowledgement can resume and a lost commit reply cannot dupl
     "unexpected_phase",
   );
   await expect(target.call({ op: "abort", id })).rejects.toThrow("unexpected_phase");
+  expect(locked()).toBe(true);
   await target.call({ op: "release", id, digest: seal.digest });
+  expect(locked()).toBe(false);
   await source.call({ op: "release", id });
   expect(transferLocked(target.sql)).toBe(false);
   expect(transferLocked(source.sql)).toBe(false);

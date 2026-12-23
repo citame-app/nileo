@@ -16,7 +16,7 @@ import { operatorRequest } from "./operator";
 import { initializeSalon } from "./salon";
 import { installSchema } from "./schema";
 import { installState, purgeExpired } from "./state";
-import { transferLocked } from "./transfer";
+import { openTransferGuard } from "./transfer";
 export { default } from "./edge";
 
 type Runtime = Awaited<ReturnType<typeof initializeSalon>> & {
@@ -31,6 +31,7 @@ const unavailable = () =>
 export class Salon extends DurableObject<Bindings> {
   readonly #centre;
   readonly #values;
+  readonly #transferLocked;
   #runtime?: Runtime;
   #requests = 0;
 
@@ -43,11 +44,12 @@ export class Salon extends DurableObject<Bindings> {
     this.#centre = selected;
     this.#values = settings(env, selected);
     const { storage } = ctx;
-    storage.transactionSync(() => {
+    this.#transferLocked = storage.transactionSync(() => {
       installSchema(storage.sql);
       installState(storage.sql);
-      if (selected.mode === "active" && !transferLocked(storage.sql))
-        installInvariants(storage.sql);
+      const locked = openTransferGuard(storage.sql);
+      if (selected.mode === "active" && !locked()) installInvariants(storage.sql);
+      return locked;
     });
   }
 
@@ -97,7 +99,7 @@ export class Salon extends DurableObject<Bindings> {
       return new Response(null, { status: 404 });
     if (this.#centre.mode === "maintenance")
       return operatorRequest(storage, request, this.#centre, this.#values.TRANSFER_TOKEN);
-    if (transferLocked(storage.sql)) return unavailable();
+    if (this.#transferLocked()) return unavailable();
     return fiscalPlatform.run(fiscalBindings(this.env, this.#centre, this.#values), async () => {
       const runtime = await this.#ready();
       if (!runtime) return unavailable();
@@ -124,7 +126,7 @@ export class Salon extends DurableObject<Bindings> {
 
   override async alarm() {
     const { sql } = this.ctx.storage;
-    if (this.#centre.mode !== "active" || transferLocked(sql)) return;
+    if (this.#centre.mode !== "active" || this.#transferLocked()) return;
     return fiscalPlatform.run(fiscalBindings(this.env, this.#centre, this.#values), async () => {
       const runtime = await this.#ready();
       if (!runtime) throw new Error("Salon unavailable");
