@@ -1,4 +1,5 @@
 import { schemaDDL, schemaDigest } from "./generated";
+import { upgradePilot } from "./upgrade";
 
 export { columnTypes, schemaDDL } from "./generated";
 export { lowerExpression } from "./case-fold";
@@ -28,14 +29,17 @@ export function installSchema(sql: Sql): void {
   const [installed] = sql.exec(
     'SELECT version, digest FROM "_nileo_schema" ORDER BY version DESC LIMIT 1',
   );
-  if (installed) {
-    if (installed.version !== schemaVersion || installed.digest !== schemaDigest) {
-      throw new Error(`Unsupported Nileo schema version or digest (version ${installed.version})`);
-    }
-    return;
+  if (installed?.version === schemaVersion && installed.digest === schemaDigest) return;
+  if (!installed) {
+    for (const statement of schemaDDL) sql.exec(statement);
+  } else if (
+    installed.version === previousSchema.version &&
+    installed.digest === previousSchema.digest
+  ) {
+    upgradePilot(sql);
+  } else {
+    throw new Error(`Unsupported Nileo schema version or digest (version ${installed.version})`);
   }
-
-  for (const statement of schemaDDL) sql.exec(statement);
   sql.exec(
     'INSERT INTO "_nileo_schema" (version, digest) VALUES (?, ?)',
     schemaVersion,
