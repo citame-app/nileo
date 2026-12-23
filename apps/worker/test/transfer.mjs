@@ -32,8 +32,14 @@ async function operator(runtime, generation, key) {
   };
 }
 
-test("maintenance fences normal clients and authenticates a transfer separately per centre", async (t) => {
-  const { mf, centre } = start({ centres: maintenance("initial") });
+test("maintenance fences clients but permits recovery despite a broken HTTP limit", async (t) => {
+  const { mf, centre } = start({
+    centres: maintenance("initial"),
+    secrets: {
+      madrid: { TRANSFER_TOKEN: credentials.madrid.TRANSFER_TOKEN, HTTP_MAX_BODY_BYTES: "bad" },
+      sevilla: credentials.sevilla,
+    },
+  });
   t.after(() => mf.dispose());
   const a = centre("madrid"),
     b = centre("sevilla");

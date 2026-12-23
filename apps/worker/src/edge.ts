@@ -4,7 +4,7 @@ import { createWebServer } from "../../web/src/server/web-server";
 import { parseWidgetOrigins } from "../../web/src/server/widget-policy";
 import { bearerMatches } from "../../api/src/security";
 import { operatorAuthorized, transferPath } from "./operator";
-import { type Bindings, centres, settings } from "./centres";
+import { type Bindings, centres, maxBodyBytes, settings } from "./centres";
 
 declare const NILEO_PUBLIC_FILES: string[];
 const publicFiles = new Set(NILEO_PUBLIC_FILES);
@@ -66,9 +66,9 @@ export default {
       if (operator && !operatorAuthorized(inbound, centre, values.TRANSFER_TOKEN))
         return notFound();
       const ip = inbound.headers.get("cf-connecting-ip");
-      const max = Number(values.HTTP_MAX_BODY_BYTES ?? 1048576);
-      if (!Number.isSafeInteger(max) || max <= 0 || max > 16 * 1024 * 1024) return unavailable();
-      const request = await boundedRequest(inbound, operator ? 16 * 1024 * 1024 : max);
+      const max = operator ? maxBodyBytes : Number(values.HTTP_MAX_BODY_BYTES ?? 1_048_576);
+      if (!Number.isSafeInteger(max) || max <= 0 || max > maxBodyBytes) return unavailable();
+      const request = await boundedRequest(inbound, max);
       if (!request) return new Response(null, { status: 413 });
       const api = {
         origin: centre.origin,

@@ -2,6 +2,8 @@ import { initialSalonSettingsSchema, syncGenerationSchema } from "@sob/contracts
 import { z } from "zod";
 import { apiSettingNames, loadConfig } from "../../api/src/config";
 
+export const maxBodyBytes = 16 * 1024 * 1024;
+
 const localOnly = new Set([
   "DATABASE_URL",
   "VALKEY_URL",
@@ -151,8 +153,7 @@ export function appConfig(selected: Centre, values: Record<string, string>) {
     NOTIFY_WORKER_ENABLED: "true",
     NOTIFY_EXTERNAL_WORKER_ENABLED: "false",
   });
-  if (config.http.maxRequestBodyBytes > 16 * 1024 * 1024)
-    throw new Error("Request limit too large");
+  if (config.http.maxRequestBodyBytes > maxBodyBytes) throw new Error("Request limit too large");
   const initialSalon = initialSalonSettingsSchema.parse({
     name: values.SALON_NAME ?? "Nileo",
     timezone: values.SALON_TIMEZONE ?? "Europe/Madrid",
