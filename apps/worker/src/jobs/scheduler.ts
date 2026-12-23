@@ -95,7 +95,15 @@ export function createScheduler(
     return Object.entries(jobs)
       .map(([name, job]) => candidate(name, job, states.get(name), time))
       .filter((entry) => entry !== null)
-      .sort((a, b) => a.at - b.at);
+      .sort((a, b) => {
+        if (a.at <= time && b.at <= time) {
+          // A large backlog must leave room for every other already-due handler.
+          const lastA = states.get(a.name)?.last_success ?? -1;
+          const lastB = states.get(b.name)?.last_success ?? -1;
+          if (lastA !== lastB) return lastA - lastB;
+        }
+        return a.at - b.at;
+      });
   }
 
   async function armRecovery() {

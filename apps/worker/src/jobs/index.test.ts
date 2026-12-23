@@ -9,6 +9,7 @@ import {
   cloudVisit,
   giftCard,
   integrationApiKey,
+  marketingCampaign,
   marketingConsent,
   marketingDelivery,
   paymentHook,
@@ -192,30 +193,34 @@ test("an interrupted non-idempotent dispatch is never sent twice", async () => {
   expect(salon.next()).toBeNull();
 });
 
-test("provider acceptance followed by a failed database acknowledgement never repeats account mail", async () => {
-  using salon = fixture();
-  const email = Object.assign(salon.email, { requiresDispatchMarker: true });
-  await enqueueAccountEmail(salon.db, config.notifications.signingSecret, letter, {
-    now: salon.options.now(),
-  });
-  email.beforeDeliver = () => {
-    salon.sqlite.exec(`CREATE TRIGGER lose_reply BEFORE UPDATE ON account_email_outbox
+test.each([true, false])(
+  "a lost acknowledgement suppresses duplicates when the next provider needs a marker (%s)",
+  async (requiresMarker) => {
+    using salon = fixture();
+    const email = Object.assign(salon.email, { requiresDispatchMarker: true });
+    await enqueueAccountEmail(salon.db, config.notifications.signingSecret, letter, {
+      now: salon.options.now(),
+    });
+    email.beforeDeliver = () => {
+      salon.sqlite.exec(`CREATE TRIGGER lose_reply BEFORE UPDATE ON account_email_outbox
       BEGIN SELECT RAISE(ABORT, 'process interrupted'); END`);
-  };
-  await salon.create().alarm();
-  expect(email.calls).toHaveLength(1);
-  expect(await salon.db.select().from(accountEmailOutbox)).toMatchObject([
-    { status: "processing" },
-  ]);
-  salon.sqlite.exec("DROP TRIGGER lose_reply");
-  salon.fire();
-  await salon.create().alarm();
-  expect(email.calls).toHaveLength(1);
-  expect(await salon.db.select().from(accountEmailOutbox)).toMatchObject([
-    { status: "failed", payload: "", attempts: 2 },
-  ]);
-  expect(salon.next()).toBeNull();
-});
+    };
+    await salon.create().alarm();
+    expect(email.calls).toHaveLength(1);
+    expect(await salon.db.select().from(accountEmailOutbox)).toMatchObject([
+      { status: "processing" },
+    ]);
+    salon.sqlite.exec("DROP TRIGGER lose_reply");
+    email.requiresDispatchMarker = requiresMarker;
+    salon.fire();
+    await salon.create().alarm();
+    expect(email.calls).toHaveLength(1);
+    expect(await salon.db.select().from(accountEmailOutbox)).toMatchObject([
+      { status: "failed", payload: "", attempts: 2 },
+    ]);
+    expect(salon.next()).toBeNull();
+  },
+);
 
 test("only explicit temporary rejections permit another non-idempotent account send", async () => {
   using salon = fixture();
@@ -517,4 +522,62 @@ test("approval expiration cancels a stale booking only when its window closes", 
   salon.fire();
   await salon.create().alarm();
   expect(await salon.db.select().from(appointment)).toMatchObject([{ status: "cancelled" }]);
+});
+
+test("an account backlog drains in capped batches across replacement workers", async () => {
+  using salon = fixture();
+  for (let i = 0; i < 12; i++)
+    await enqueueAccountEmail(
+      salon.db,
+      config.notifications.signingSecret,
+      { ...letter, idempotencyKey: String(i), to: `client-${i}@example.test` },
+      { now: salon.options.now() },
+    );
+  await salon.create().schedule();
+  for (const delivered of [5, 10, 12]) {
+    expect(salon.next()).toBe(salon.now());
+    salon.fire();
+    await salon.create().alarm();
+    expect(salon.email.delivered.size).toBe(delivered);
+  }
+  expect(salon.next()).toBeNull();
+  expect(salon.email.calls).toHaveLength(12);
+});
+
+test("first-visit campaigns wake at the configured delay and send once per appointment", async () => {
+  using salon = fixture();
+  const id = await visit(salon);
+  const now = salon.options.now();
+  const [booked] = await salon.db
+    .update(appointment)
+    .set({ status: "completed", updatedAt: now })
+    .returning();
+  await salon.db.insert(marketingConsent).values({
+    clientId: booked!.clientId,
+    channel: "email",
+    enabled: true,
+    source: "client",
+  });
+  await salon.db.insert(marketingCampaign).values({
+    name: "Welcome",
+    subject: "Thank you for visiting",
+    emailBody: "Hope to see you again soon",
+    channel: "email",
+    trigger: "first_visit",
+    status: "active",
+    delayMinutes: 60,
+    scheduledFor: now,
+    activatedAt: now,
+    evaluatedAt: now,
+    requestDigest: "welcome",
+  });
+  expect(await salon.create().schedule()).toBe(booked!.endsAt.getTime() + 3_600_000);
+  salon.fire();
+  await salon.create().alarm();
+  await salon.create().alarm();
+  expect(await salon.db.select().from(marketingDelivery)).toMatchObject([
+    { occurrence: `first:${id}`, status: "sent" },
+  ]);
+  expect(salon.email.calls).toHaveLength(1);
+  expect(salon.next()).toBeNull();
 });

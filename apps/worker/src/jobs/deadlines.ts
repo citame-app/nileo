@@ -38,6 +38,13 @@ export function salonDeadlines(
   now: () => number,
   policy: { warningDays: number; invoiceLimit: number; hookRetentionDays: number },
 ) {
+  sql.exec(`create index if not exists _nileo_loyalty_due on loyalty_lot(expires_at,id)
+    where remaining_points>0 and expires_at is not null`);
+  sql.exec(`create index if not exists _nileo_hook_cleanup on payment_hook_delivery(created_at,id)
+    where next_attempt_at is null`);
+  sql.exec(`create index if not exists _nileo_completed_updated on appointment(updated_at)
+    where status='completed' and deleted_at is null`);
+
   function one(query: string, ...args: (number | string | null)[]) {
     return sql
       .exec<DueRow>(`select * from (${query}) order by due, id limit 1`, ...args)
@@ -74,10 +81,12 @@ export function salonDeadlines(
         ? "and exists(select 1 from marketing_campaign c where c.id=campaign_id and c.status in ('scheduled','active'))"
         : "";
     const revision = table === "marketing_delivery" ? "status" : "attempts";
+    // SQLite needs the exact partial-index predicate to skip historical deliveries.
+    const active = "status in ('pending','processing')";
     const pending = next(`select id, ${due} as due, ${revision} as version from ${table}
-      where status='pending' ${filter}`);
+      where ${active} and status='pending' ${filter}`);
     const claimed = one(`select id, locked_until as due, ${revision} as version from ${table}
-      where status='processing' and locked_until is not null`);
+      where ${active} and status='processing' and locked_until is not null`);
     // The API reclaims only where locked_until is strictly earlier than the current time.
     return first(
       pending,
@@ -99,13 +108,14 @@ export function salonDeadlines(
         .startOfDay().epochMilliseconds;
       midnight = event(daily.id, Math.max(evaluated + MINUTE, tomorrow), daily.version);
     }
-    const visits = next(`select c.id, c.version,
+    const visit = `select c.id, c.version,
         max(${millis("c.evaluated_at")}+60000, ${millis("a.ends_at")}+c.delay_minutes*60000) as due
-      from marketing_campaign c join appointment a
+      from marketing_campaign c cross join appointment a
       where c.status='active' and c.trigger in ('first_visit','inactive') and c.evaluated_at is not null
-        and a.status='completed' and a.deleted_at is null
-        and (a.updated_at>c.evaluated_at or
-          ${millis("a.ends_at")}+c.delay_minutes*60000>${millis("c.evaluated_at")})`);
+        and a.status='completed' and a.deleted_at is null`;
+    // Keep the updated-at and ends-at ranges separate so SQLite can seek in both indexes.
+    const visits = next(`${visit} and a.updated_at>c.evaluated_at union all
+      ${visit} and a.ends_at>strftime('%Y-%m-%dT%H:%M:%fZ',c.evaluated_at,'-'||c.delay_minutes||' minutes')`);
     return first(initial, midnight, visits);
   }
 
@@ -175,17 +185,19 @@ export function salonDeadlines(
     reversals: () =>
       next(`select id, attempts as version, coalesce(${millis("last_attempt_at")}+
         case when status='pending' then 120001 when attempts<60 then 60001 else 3600001 end,0) as due
-      from chain_payment where status='reversing' or (status='pending' and last_attempt_at is not null)`),
+      from chain_payment where status in ('pending','reversing')
+        and (status='reversing' or last_attempt_at is not null)`),
     hooks: () =>
       next(`select d.id, d.attempts as version, d.next_attempt_at as due
       from payment_hook_delivery d join payment_hook h on h.id=d.hook_id
       where h.enabled and d.next_attempt_at is not null`),
-    hookCleanup: () =>
-      next(
-        `select id, ${millis("created_at")} + ? as due
-      from payment_hook_delivery where next_attempt_at is null`,
-        policy.hookRetentionDays * 86_400_000 + 1,
-      ),
+    hookCleanup: () => {
+      const row = one(`select id, created_at as due
+        from payment_hook_delivery where next_attempt_at is null`);
+      return row
+        ? event(row.id, instant(row.due) + policy.hookRetentionDays * 86_400_000 + 1)
+        : null;
+    },
     billing: () =>
       next(`select p.id, p.ends_at as due from pass_period p
       join pass_contract c on c.id=p.contract_id

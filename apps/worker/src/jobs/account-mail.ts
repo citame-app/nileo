@@ -12,13 +12,20 @@ export function accountProvider(
   provider: EmailProvider,
   workerId: string,
 ): EmailProvider {
-  if (!provider.requiresDispatchMarker) return provider;
   sql.exec(`CREATE TABLE IF NOT EXISTS _nileo_account_dispatch (
     id TEXT PRIMARY KEY REFERENCES account_email_outbox(id) ON DELETE CASCADE
   )`);
   return {
     async send(message) {
       const id = message.idempotencyKey.replace(/^account-email-/, "");
+      if (!provider.requiresDispatchMarker) {
+        // A previous provider may already have accepted this message before a restart.
+        const [dispatched] = sql
+          .exec("SELECT id FROM _nileo_account_dispatch WHERE id=?", id)
+          .toArray();
+        if (dispatched) throw new PermanentProviderError("delivery_unknown");
+        return provider.send(message);
+      }
       const marker = sql
         .exec(
           `INSERT INTO _nileo_account_dispatch(id)

@@ -248,3 +248,24 @@ test("exhausted maintenance retries defer one interval and start a fresh run", a
   expect(calls).toBe(6);
   expect(salon.next()).toBe(salon.now() + interval);
 });
+
+test("continuously overdue batches cannot starve the next handler across restarts", async () => {
+  const salon = testStorage();
+  const calls: number[] = [];
+  const jobs = Object.fromEntries(
+    Array.from({ length: 10 }, (_, id) => [
+      String(id),
+      {
+        next: () => ({ key: String(calls.length), at: id }),
+        async run() {
+          calls.push(id);
+        },
+      },
+    ]),
+  );
+  for (let i = 0; i < 2; i++) {
+    await createScheduler(salon.storage, jobs, salon.now).alarm();
+    salon.fire();
+  }
+  expect(new Set(calls).size).toBe(10);
+});
