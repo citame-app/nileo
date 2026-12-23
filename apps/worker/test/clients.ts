@@ -15,8 +15,11 @@ import type { Frame } from "../src/transfer/format";
 import { compareRows, withRehearsalPostgres } from "../src/transfer/rehearse";
 import { consume } from "../src/transfer/stream";
 
+const client = process.argv[2];
+assert(client === "desktop" || client === "web");
+
 await withRehearsalPostgres(async (url) => {
-  const root = await mkdtemp(join(tmpdir(), "nileo-desktop-"));
+  const root = await mkdtemp(join(tmpdir(), `nileo-${client}-`));
   const key = randomBytes(32);
   const password = randomBytes(24).toString("base64url");
   const secret = randomBytes(48).toString("base64url");
@@ -37,7 +40,8 @@ await withRehearsalPostgres(async (url) => {
       } finally {
         valkey.close();
       }
-      await source.client.unsafe(await Bun.file(new URL("desktop.sql", import.meta.url)).text());
+      if (client === "desktop")
+        await source.client.unsafe(await Bun.file(new URL("desktop.sql", import.meta.url)).text());
       await source.client.unsafe("CREATE DATABASE synthetic_return");
     } finally {
       await source.close();
@@ -45,10 +49,11 @@ await withRehearsalPostgres(async (url) => {
     const before = await saveArchive(join(root, "origin.nileo"), key, (emit) =>
       exportPostgres(url, { salonId, generation: "before-worker" }, emit),
     );
-    const run = Bun.spawn(["node", "test/desktop.mjs"], {
+    const run = Bun.spawn(["node", "test/clients.mjs", client], {
       cwd: join(import.meta.dir, ".."),
       env: {
         PATH: process.env.PATH,
+        PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
         HOME: process.env.HOME,
         RUSTUP_HOME: process.env.RUSTUP_HOME,
         CARGO_HOME: process.env.CARGO_HOME,
@@ -61,7 +66,7 @@ await withRehearsalPostgres(async (url) => {
       stdout: "inherit",
       stderr: "inherit",
     });
-    assert.equal(await run.exited, 0, "Desktop test failed");
+    assert.equal(await run.exited, 0, `${client} test failed`);
     const dest = new URL(url);
     dest.pathname = "/synthetic_return";
     const target = await connectToNamedDatabase(dest.href);
@@ -84,8 +89,9 @@ await withRehearsalPostgres(async (url) => {
       assert.deepEqual(check.manifest.sequences, after.manifest.sequences);
       await compareRows(exported, restored);
       const [row] = await target.client`SELECT COUNT(*)::int AS appointments FROM appointment`;
-      assert(row && row.appointments > 0);
-      console.log("Restored all desktop changes to a new PostgreSQL instance", {
+      assert(row);
+      if (client === "desktop") assert(row.appointments > 0);
+      console.log(`Restored all ${client} changes to a new PostgreSQL instance`, {
         verifiedTables: Object.keys(check.manifest.counts).length,
         appointments: row.appointments,
         cursor: after.manifest.cursor,

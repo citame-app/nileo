@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { start, manifest as base, credentials } from "./runtime.mjs";
 
-const generation = "worker-desktop";
+const client = process.argv[2];
+assert(client === "desktop" || client === "web");
+const generation = "worker-" + client;
 const manifest = base.map((c) => ({ ...c, generation }));
 const root = process.env.NILEO_TEST_ROOT;
 const persist = join(root, "state");
@@ -18,7 +20,8 @@ Object.assign(secrets.madrid, {
   RATE_LIMIT_GLOBAL_MAX: "5000",
   SYNC_PULL_RATE_LIMIT_NETWORK_MAX: "5000",
   SYNC_PULL_RATE_LIMIT_ACCOUNT_MAX: "5000",
-  RATE_LIMIT_AUTH_MAX: "90",
+  RATE_LIMIT_AUTH_MAX: "120",
+  SYNC_STREAM_RATE_LIMIT_MAX: "500",
   RATE_LIMIT_OAUTH_MAX: "360",
   PAYMENT_PROVIDER: "redsys",
   REDSYS_ENVIRONMENT: "test",
@@ -67,6 +70,7 @@ const active = start({
   persist,
   secrets,
   centres: manifest,
+  assets: client === "web",
   images: true,
   outboundService: async (req) => {
     if (new URL(req.url).origin === "https://api.resend.com")
@@ -77,38 +81,66 @@ const active = start({
 try {
   const url = await active.loopback("madrid");
   assert.equal((await fetch(url + "/api/ready")).status, 200);
-  const child = spawn(
-    "cargo",
-    [
-      "test",
-      "-p",
-      "sob-core",
-      "--test",
-      "headless_sync",
-      "--locked",
-      "--",
-      "--ignored",
-      "--test-threads=1",
-    ],
-    {
-      cwd: new URL("../../desktop/", import.meta.url),
-      env: {
-        ...process.env,
-        NILEO_TRANSFER_KEY: "",
-        SOB_TEST_API_URL: url,
-        SOB_TEST_REST_PREFIX: "/api",
-        SOB_TEST_MANAGED_REVIEW: "0198f5a0-7b1c-7000-8000-00000000a103",
-        SOB_TEST_REVIEW_APPOINTMENT: "0198f5a0-7b1c-7000-8000-00000000a102",
-        SOB_TEST_IMPORTED_WAITLIST: "0198f5a0-7b1c-7000-8000-00000000c001",
-        SOB_TEST_INVENTORY_PRODUCT: "0198f5a0-7b1c-7000-8000-00000000b001",
-        SOB_TEST_UNLINKED_ACCOUNT_EMAIL: "smoke-role-review@example.test",
-        SOB_TEST_EMAIL: owner.OWNER_EMAIL,
-        SOB_TEST_PASSWORD: owner.OWNER_PASSWORD,
-      },
-      stdio: "inherit",
-      timeout: 600000,
-    },
-  );
+  const child =
+    client === "web"
+      ? spawn(
+          process.execPath,
+          [
+            "node_modules/@playwright/test/cli.js",
+            "test",
+            ...["commerce", "accounting", "inventory", "gift-cards", "passes"].map(
+              (name) => `e2e/${name}.spec.ts`,
+            ),
+            "--output=../worker/dist/web-results",
+            "--retries=0",
+            "--reporter=list",
+          ],
+          {
+            cwd: new URL("../../web/", import.meta.url),
+            env: {
+              PATH: process.env.PATH,
+              HOME: process.env.HOME,
+              PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
+              E2E_BASE_URL: url,
+              E2E_OWNER_EMAIL: owner.OWNER_EMAIL,
+              E2E_OWNER_PASSWORD: owner.OWNER_PASSWORD,
+            },
+            stdio: "inherit",
+            timeout: 900000,
+          },
+        )
+      : spawn(
+          "cargo",
+          [
+            "test",
+            "-p",
+            "sob-core",
+            "--test",
+            "headless_sync",
+            "--locked",
+            "--",
+            "--ignored",
+            "--test-threads=1",
+          ],
+          {
+            cwd: new URL("../../desktop/", import.meta.url),
+            env: {
+              ...process.env,
+              NILEO_TRANSFER_KEY: "",
+              SOB_TEST_API_URL: url,
+              SOB_TEST_REST_PREFIX: "/api",
+              SOB_TEST_MANAGED_REVIEW: "0198f5a0-7b1c-7000-8000-00000000a103",
+              SOB_TEST_REVIEW_APPOINTMENT: "0198f5a0-7b1c-7000-8000-00000000a102",
+              SOB_TEST_IMPORTED_WAITLIST: "0198f5a0-7b1c-7000-8000-00000000c001",
+              SOB_TEST_INVENTORY_PRODUCT: "0198f5a0-7b1c-7000-8000-00000000b001",
+              SOB_TEST_UNLINKED_ACCOUNT_EMAIL: "smoke-role-review@example.test",
+              SOB_TEST_EMAIL: owner.OWNER_EMAIL,
+              SOB_TEST_PASSWORD: owner.OWNER_PASSWORD,
+            },
+            stdio: "inherit",
+            timeout: 600000,
+          },
+        );
   assert.equal(
     await new Promise((resolve, reject) => {
       child.once("error", reject);

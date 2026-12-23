@@ -133,6 +133,10 @@ jobs:
         run: bun run cloudflare:check
       - name: Rehearse a transfer with fiscal, payment and stock records
         run: bun run --cwd apps/worker transfer:rehearse
+      - name: Test mobile and desktop web clients on workerd and verify the return to PostgreSQL
+        run: |
+          (cd apps/web && bunx playwright install --with-deps chromium)
+          bun run --cwd apps/worker test:web
       - name: Install the pinned Rust toolchain
         working-directory: apps/desktop
         run: rustup show active-toolchain || rustup toolchain install

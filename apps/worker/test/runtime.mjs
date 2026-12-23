@@ -2,6 +2,7 @@ import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 const config = JSON.parse(await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
 const worker = await readFile(new URL("../" + config.main, import.meta.url), "utf8");
@@ -34,6 +35,7 @@ export function start({
   extraBindings = {},
   services = {},
   images = false,
+  assets = false,
   entry,
 } = {}) {
   const bindings = { ...extraBindings, NILEO_CENTRES: JSON.stringify(centres) };
@@ -58,17 +60,31 @@ export function start({
       resourcePersistencePath: persist,
       bindings,
       outboundService: outboundService ?? (async () => new Response(null, { status: 502 })),
-      serviceBindings: {
-        ASSETS: async (req) => {
-          if (new URL(req.url).pathname === "/favicon.svg")
-            return new Response(
-              await readFile(new URL("../dist/web/client/favicon.svg", import.meta.url)),
-              { headers: { "content-type": "image/svg+xml" } },
-            );
-          return new Response(null, { status: 404 });
-        },
-        ...services,
-      },
+      assets: assets
+        ? {
+            directory: fileURLToPath(new URL("../dist/web/client", import.meta.url)),
+            binding: config.assets.binding,
+            run_worker_first: config.assets.run_worker_first,
+            routerConfig: {
+              has_user_worker: true,
+              invoke_user_worker_ahead_of_assets: config.assets.run_worker_first,
+            },
+            assetConfig: { html_handling: config.assets.html_handling },
+          }
+        : undefined,
+      serviceBindings: assets
+        ? services
+        : {
+            ASSETS: async (req) => {
+              if (new URL(req.url).pathname === "/favicon.svg")
+                return new Response(
+                  await readFile(new URL("../dist/web/client/favicon.svg", import.meta.url)),
+                  { headers: { "content-type": "image/svg+xml" } },
+                );
+              return new Response(null, { status: 404 });
+            },
+            ...services,
+          },
     });
   const mf = new Miniflare(options());
   async function loopback(id) {
