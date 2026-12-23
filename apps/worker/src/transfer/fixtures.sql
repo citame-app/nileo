@@ -5,8 +5,8 @@ UPDATE working_hours SET end_time = '24:00:00' WHERE weekday = 1;
 INSERT INTO staff_portrait(staff_id,version,image) VALUES ('0198f5a0-7b1c-7000-8000-000000000201',uuidv7(),decode(repeat('ff000122',220000),'hex'));
 INSERT INTO client_profile(id,name,notes,tags,contact_details)
   VALUES ('0198f5a0-7b1c-7000-8000-00000000a001','José 🧪','new
-line',ARRAY['Ñ','"quoted"','literal,null','null','',NULL],
-'{"large":90071992547409931234,"nested":[null,false,"á"]}'::jsonb);
+line',ARRAY['Ñ','"quoted"','literal,null','null','',NULL,'\u0000','\ud800','🧪'],
+'{"large":90071992547409931234,"nested":[null,false,"á",{"🧪":"\\u0000","\\ud800":"\\udfff"}]}'::jsonb);
 INSERT INTO client_body_mark(id,client_id,kind,region,label,x,y,z)
   VALUES (uuidv7(),'0198f5a0-7b1c-7000-8000-00000000a001','other','arm','fixture',0.1234,-0.5,1.25);
 INSERT INTO service_combination(id,service_ids,idempotency_key,request_fingerprint,created_by,name,fixed_prices_cents,fixed_staff_ids)

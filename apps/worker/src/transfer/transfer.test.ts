@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installSchema, previousSchema } from "../schema";
 import { archiveKey, readArchive, saveArchive } from "./archive";
-import { columns, type Frame, type Identity, type Manifest, type Page } from "./format";
+import {
+  columns,
+  type Frame,
+  type Identity,
+  type Manifest,
+  type Page,
+  validateRows,
+} from "./format";
 import { openTransferGuard, transfer, transferLocked } from "./index";
 import { bunStorage, exportFile, importFile } from "./local";
 import { workerTransport } from "./operator";
@@ -282,6 +289,89 @@ test("count, digest, order and cursor checks reject corrupted streams", async ()
     "PRAGMA foreign_keys=OFF; INSERT INTO session(id,token,user_id,expires_at) VALUES('1','bad','absent','2030-01-01T00:00:00.000000Z'); PRAGMA foreign_keys=ON",
   );
   await expect(source.call({ op: "begin-export" })).rejects.toThrow("foreign_key_failure");
+});
+
+function verifyCell(table: string, field: string, value: string | number) {
+  const names = columns[table]!;
+  expect(names).toContain(field);
+  validateRows(table, [names.map((name) => (name === field ? value : null))]);
+}
+
+test("verification rejects PostgreSQL-incompatible text in columns, arrays and nested JSON", () => {
+  for (const invalid of ["\0", "\ud800", "\udfff", "a\ud800b\udfff"]) {
+    expect(() => verifyCell("user", "name", invalid)).toThrow("invalid_text");
+    expect(() => verifyCell("client_profile", "tags", JSON.stringify([invalid]))).toThrow(
+      "invalid_text",
+    );
+    for (const value of [invalid, { nested: [{ [invalid]: 1 }] }, [{ nested: [invalid] }]]) {
+      expect(() => verifyCell("sync_mutation", "result", JSON.stringify(value))).toThrow(
+        "invalid_text",
+      );
+    }
+  }
+  expect(() => verifyCell("sync_mutation", "result", '{"x":"\\u0000","x":false}')).toThrow(
+    "invalid_text",
+  );
+});
+
+test("a failed SQLite text export keeps the source locked and the original bytes intact", async () => {
+  const source = salon(from);
+  source.db.exec(
+    "INSERT INTO user(id,name,email) VALUES('u',CAST(X'EDA080' AS TEXT),'u@test.invalid')",
+  );
+  await expect(snapshot(source)).rejects.toThrow("invalid_text");
+  expect(transferLocked(source.sql)).toBe(true);
+  expect(source.db.query("SELECT hex(name) FROM user").values()).toEqual([["EDA080"]]);
+});
+
+test("escaped text, supplementary characters, JSON numbers and binary zeros survive a transfer", async () => {
+  const source = salon(from);
+  const name = "\uFEFF🧪 � \\u0000 \\ud800";
+  const tags = JSON.stringify([name, null]);
+  const details = '{"\\uD83E\\uDDEA":["\\\\u0000","\\\\ud800",90071992547409931234,1e500]}';
+  source.db.run("INSERT INTO client_profile(id,name,tags,contact_details) VALUES(?,?,?,?)", [
+    crypto.randomUUID(),
+    name,
+    tags,
+    details,
+  ]);
+  const id = crypto.randomUUID();
+  source.db.run("INSERT INTO staff_profile(id,display_name) VALUES(?,?)", [id, name]);
+  source.db.run("INSERT INTO staff_portrait(staff_id,image,version) VALUES(?,X'00FFEDA080',?)", [
+    id,
+    crypto.randomUUID(),
+  ]);
+  const target = salon(to);
+  const frames = await snapshot(source);
+  await importSqlite(target.call, stream(frames));
+  expect(target.db.query("SELECT name,tags,contact_details FROM client_profile").values()).toEqual([
+    [name, tags, details],
+  ]);
+  expect(target.db.query("SELECT hex(image) FROM staff_portrait").values()).toEqual([
+    ["00FFEDA080"],
+  ]);
+});
+
+test("wire values must fit PostgreSQL numeric and real columns without overflow or underflow", () => {
+  for (const value of [1e60, -1e-80]) {
+    expect(() => verifyCell("client_body_mark", "x", value)).toThrow("invalid_float");
+  }
+  for (const value of [0, -0.5, 1e-45, 3.4028235e38]) verifyCell("client_body_mark", "x", value);
+  for (const value of ["1".repeat(131073), "0." + "1".repeat(16384)]) {
+    expect(() => verifyCell("product_usage_carry", "carry", value)).toThrow("invalid_decimal");
+  }
+  for (const value of ["1e131072", "1e-16384", "10.0e-16383"]) {
+    expect(() => verifyCell("sync_mutation", "result", "[" + value + "]")).toThrow(
+      "invalid_decimal",
+    );
+  }
+  verifyCell("sync_mutation", "result", '["1e131072",1e131071,1e-16383]');
+  for (const value of ["[1.0]", "[1.000000000000000000001]", "[1e-500]"]) {
+    expect(() => verifyCell("service_combination", "fixed_prices_cents", value)).toThrow(
+      "unsafe_integer",
+    );
+  }
+  verifyCell("service_combination", "fixed_prices_cents", "[1,2,null,1.00e2]");
 });
 
 test("private archives and local databases reject replacement, tampering, truncation and the wrong key", async () => {
@@ -588,7 +678,7 @@ test("live alarm leases and claimed deliveries must drain before taking a snapsh
   await snapshot(source);
 });
 
-test("only known delivery refusals reach the operator from a remote conflict", async () => {
+test("only known transfer refusals reach the operator from a remote conflict", async () => {
   let error = "cloud_delivery_unresolved";
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -598,6 +688,8 @@ test("only known delivery refusals reach the operator from a remote conflict", a
   try {
     const remote = workerTransport(new URL("/_nileo/transfer", server.url).href, "synthetic", from);
     await expect(remote({ op: "begin-export" })).rejects.toThrow(error);
+    error = "invalid_text";
+    await expect(remote({ op: "read" })).rejects.toThrow(/^invalid_text$/);
     error = "cloud_delivery_unresolved private-token";
     await expect(remote({ op: "begin-export" })).rejects.toThrow(/^worker_http_409$/);
   } finally {
