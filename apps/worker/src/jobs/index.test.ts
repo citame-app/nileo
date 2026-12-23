@@ -366,7 +366,7 @@ test.each(["service", "assignment", "staff", "client"])(
   },
 );
 
-test.each(["consent", "profile"])(
+test.each(["consent", "profile", "name filter", "imported consent"])(
   "today's birthday campaign picks up a late %s change once and sleeps until midnight",
   async (change) => {
     using salon = fixture();
@@ -376,7 +376,7 @@ test.each(["consent", "profile"])(
       .values({
         name: "Marta",
         email: letter.to,
-        contactDetails: change === "consent" ? { birthday: { month: 3, day: 2 } } : {},
+        contactDetails: change === "profile" ? {} : { birthday: { month: 3, day: 2 } },
       })
       .returning();
     await salon.db.insert(marketingCampaign).values({
@@ -385,9 +385,19 @@ test.each(["consent", "profile"])(
       emailBody: "Have a wonderful day",
       channel: "email",
       trigger: "birthday",
+      audience:
+        change === "name filter"
+          ? {
+              tags: [],
+              inactiveDays: null,
+              noFutureAppointments: false,
+              filter: { search: "Maria" },
+            }
+          : undefined,
       birthdayLeadDays: 0,
       status: "active",
       scheduledFor: salon.options.now(),
+      evaluatedAt: change === "imported consent" ? salon.options.now() : null,
       requestDigest: "birthday",
     });
     const consent = () =>
@@ -397,19 +407,21 @@ test.each(["consent", "profile"])(
         enabled: true,
         source: "client",
       });
-    if (change === "profile") await consent();
+    if (change !== "consent") await consent();
     await salon.create().alarm();
     const midnight = Date.parse("2026-03-02T23:00:00Z");
-    expect(salon.next()).toBe(midnight);
+    const firstCheck = salon.now() + 60_000;
+    expect(salon.next()).toBe(change === "imported consent" ? firstCheck : midnight);
     expect(salon.email.calls).toHaveLength(0);
     await salon.db.update(clientProfile).set({ name: "Maria" });
-    expect(await salon.create().schedule()).toBe(midnight);
+    if (change === "profile" || change === "consent")
+      expect(await salon.create().schedule()).toBe(midnight);
     if (change === "consent") await consent();
-    else
+    if (change === "profile")
       await salon.db
         .update(clientProfile)
         .set({ contactDetails: { birthday: { month: 3, day: 2 } } });
-    expect(await salon.create().schedule()).toBe(salon.now() + 60_000);
+    expect(await salon.create().schedule()).toBe(firstCheck);
     salon.fire();
     await salon.create().alarm();
     expect(await salon.db.select().from(marketingDelivery)).toMatchObject([
