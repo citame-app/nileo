@@ -3,7 +3,7 @@ import type { JobStorage } from "./scheduler";
 type Sql = JobStorage["sql"];
 
 export const visitTrigger = "c.trigger in ('first_visit','inactive')";
-export const visitDelay = `max(case when ${visitTrigger} then c.delay_minutes else 0 end,
+export const visitDelayMinutes = `max(case when ${visitTrigger} then c.delay_minutes else 0 end,
   coalesce(json_extract(c.audience,'$.inactiveDays'),0)*1440)`;
 export const evaluatedBefore = (minutes: string) =>
   `strftime('%Y-%m-%dT%H:%M:%S',substr(c.evaluated_at,1,19),
@@ -31,26 +31,20 @@ export function watchEligibility(sql: Sql) {
   }
 
   sql.exec(`create table if not exists _nileo_campaign_check(
-    id text primary key references marketing_campaign(id) on delete cascade)`);
-  // Install the versioned trigger last, so an interrupted upgrade can be repeated.
+    id text primary key references marketing_campaign(id) on delete cascade,
+    pending integer not null default 1)`);
   const [installed] = sql
-    .exec(
-      "select 1 from sqlite_master where type='trigger' and name='_nileo_campaign_evaluated_v2'",
-    )
+    .exec("select 1 from sqlite_master where type='trigger' and name='_nileo_campaign_inserted'")
     .toArray();
   if (installed) return;
-  // Imports omit the pending checks. Recover already-due visits once and let
-  // future visits sleep until their actual deadline.
-  sql.exec(`insert or ignore into _nileo_campaign_check(id)
-    select c.id from marketing_campaign c where c.status='active' and c.evaluated_at is not null
-      and (c.trigger in ('birthday','annual') or (${visitTrigger} and exists(
-        select 1 from appointment a where a.status='completed' and a.deleted_at is null
-          and a.ends_at<=${evaluatedBefore(visitDelay)})))`);
+  const columns = sql.exec("pragma table_info(_nileo_campaign_check)").toArray();
+  if (!columns.some((column) => column.name === "pending"))
+    sql.exec("alter table _nileo_campaign_check add column pending integer not null default 1");
   const visitFilter = `(json_extract(audience,'$.noFutureAppointments')=1
     or json_extract(audience,'$.inactiveDays') is not null or json_extract(audience,'$.filter') is not null)`;
   const completed = (row: "new" | "old") =>
     `(${visitTrigger} and ${row}.status='completed' and ${row}.deleted_at is null
-      and ${row}.ends_at<=${evaluatedBefore(visitDelay)})`;
+      and ${row}.ends_at<=${evaluatedBefore(visitDelayMinutes)})`;
   const serviceFilter = "json_extract(audience,'$.filter.serviceId') is not null";
   const giftFilter = "json_extract(audience,'$.filter.segment')='gift_card'";
   const passFilter = "json_extract(audience,'$.filter.segment')='pass'";
@@ -102,11 +96,17 @@ export function watchEligibility(sql: Sql) {
       begin insert into _nileo_campaign_check(id)
         select id from marketing_campaign c where status='active' and evaluated_at is not null
           ${filter ? `and (${filter})` : ""}
-        on conflict(id) do nothing; end`);
+        on conflict(id) do update set pending=1 where pending=0; end`);
   }
   sql.exec("drop trigger if exists _nileo_campaign_evaluated");
-  sql.exec(`create trigger _nileo_campaign_evaluated_v2 after update of evaluated_at on marketing_campaign
-    begin delete from _nileo_campaign_check where id=new.id; end`);
+  sql.exec("drop trigger if exists _nileo_campaign_evaluated_v2");
+  sql.exec(`create trigger _nileo_campaign_evaluated after update of evaluated_at on marketing_campaign
+    begin insert into _nileo_campaign_check(id,pending) values(new.id,0)
+      on conflict(id) do update set pending=0; end`);
+  // Install last so an interrupted upgrade is safe to repeat.
+  sql.exec(`create trigger _nileo_campaign_inserted after insert on marketing_campaign
+    when new.evaluated_at is not null
+    begin insert into _nileo_campaign_check(id,pending) values(new.id,0); end`);
 }
 
 export function finishOfferCheck(sql: Sql, key: string, released: number) {

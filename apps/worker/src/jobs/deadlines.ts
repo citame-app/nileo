@@ -1,6 +1,6 @@
 import { CLIENT_LAPSED_DAYS_DEFAULT } from "@sob/contracts";
 import { clientIdentities } from "../database/clients";
-import { evaluatedBefore, visitDelay, visitTrigger, watchEligibility } from "./eligibility";
+import { evaluatedBefore, visitDelayMinutes, visitTrigger, watchEligibility } from "./eligibility";
 import type { Deadline, JobStorage } from "./scheduler";
 
 const HOUR = 3_600_000;
@@ -108,9 +108,14 @@ export function salonDeadlines(
     );
   }
 
-  const evaluated = "c.status='active' and c.evaluated_at>=c.scheduled_for";
+  const evaluatedCampaign = "c.status='active' and c.evaluated_at>=c.scheduled_for";
+  const calendarTrigger = "c.trigger in ('birthday','annual')";
   const segment = "json_extract(c.audience,'$.filter.segment')";
   const lapsedMinutes = `coalesce(json_extract(c.audience,'$.filter.lapsedDays'),${CLIENT_LAPSED_DAYS_DEFAULT})*1440`;
+  const visitCutoff = evaluatedBefore(visitDelayMinutes);
+  const dueVisit = `(${visitTrigger} and exists(
+    select 1 from appointment a where a.status='completed' and a.deleted_at is null
+      and a.ends_at<=${visitCutoff}))`;
   // Only the first crossing of each indexed time range can change the next alarm.
   function crossing(
     campaign: string,
@@ -120,16 +125,16 @@ export function salonDeadlines(
   ) {
     return `select c.id,c.version,max(${millis("c.evaluated_at")}+60000,${due}) as due
       from marketing_campaign c cross join appointment a
-      where ${evaluated} and (${campaign}) and a.id=(
+      where ${evaluatedCampaign} and (${campaign}) and a.id=(
         select id from appointment where deleted_at is null and ${appointment}
         order by ${column} limit 1)`;
   }
   const crossings = [
     crossing(
       `${visitTrigger} or json_extract(c.audience,'$.inactiveDays') is not null`,
-      `status='completed' and ends_at>${evaluatedBefore(visitDelay)}`,
+      `status='completed' and ends_at>${visitCutoff}`,
       "ends_at",
-      `${millis("a.ends_at")}+${visitDelay}*60000`,
+      `${millis("a.ends_at")}+${visitDelayMinutes}*60000`,
     ),
     crossing(
       "json_extract(c.audience,'$.noFutureAppointments')=1",
@@ -155,13 +160,16 @@ export function salonDeadlines(
   function automations() {
     const initial = next(`select id, scheduled_for as due, version from marketing_campaign
       where status='active' and scheduled_for is not null and evaluated_at is null`);
+    // Imports bypass triggers and omit private check rows. Recover due visits
+    // once, even when the target had already installed its triggers.
     const changed = next(`select c.id, c.version,
         max(${millis("c.evaluated_at")}+60000, ${millis("c.scheduled_for")}) as due
       from marketing_campaign c left join _nileo_campaign_check d on d.id=c.id
       where c.status='active' and c.scheduled_for is not null and c.evaluated_at is not null
-        and (d.id is not null or c.scheduled_for>c.evaluated_at)`);
+        and (d.pending=1 or c.scheduled_for>c.evaluated_at or
+          (d.id is null and (${calendarTrigger} or ${dueVisit})))`);
     const daily = one(`select c.id, c.evaluated_at as due, c.version from marketing_campaign c
-      where ${evaluated} and (c.trigger in ('birthday','annual') or ${segment} in ('today','birthday'))`);
+      where ${evaluatedCampaign} and (${calendarTrigger} or ${segment} in ('today','birthday'))`);
     let midnight: Deadline | null = null;
     if (daily) {
       const evaluated =
