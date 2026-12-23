@@ -36,11 +36,12 @@ import { sealHookSecret, verifyHook } from "../../../api/src/modules/commerce/ho
 import { fiscalPlatform } from "../../../api/src/modules/fiscal/context";
 import { deliveryConfig, sendFiscalRecord } from "../../../api/src/modules/fiscal/delivery";
 import { giftCode, giftCodeHash } from "../../../api/src/modules/gift-cards/code";
-import { FakeEmailProvider } from "../../../api/src/notifications/providers/fake";
+import { FakeEmailProvider, FakeSmsProvider } from "../../../api/src/notifications/providers/fake";
 import {
   TransientProviderError,
   UnknownDeliveryError,
 } from "../../../api/src/notifications/providers/types";
+import { appConfig } from "../centres";
 import { createWorkerDb } from "../database";
 import { sqliteStorage } from "../database/fixture.test-support";
 import { installSchema } from "../schema";
@@ -85,6 +86,7 @@ function fixture() {
     ...salon,
     db,
     email,
+    sms: new FakeSmsProvider(),
     options,
     create: () => createSalonJobs(options),
     sqlite: local.db,
@@ -500,6 +502,118 @@ async function completedVisit(salon: ReturnType<typeof fixture>, daysAgo: number
     .returning();
   return visit!;
 }
+
+const resend = { NOTIFY_EMAIL_PROVIDER: "resend", RESEND_API_KEY: "test-key" };
+const twilio = {
+  NOTIFY_SMS_PROVIDER: "twilio",
+  TWILIO_ACCOUNT_SID: "test-account",
+  TWILIO_AUTH_TOKEN: "test-token",
+  TWILIO_FROM: "+15550000001",
+};
+
+function marketingJobs(salon: ReturnType<typeof fixture>, channels: Record<string, string>) {
+  const config = appConfig(
+    { id: "test", mode: "active", generation: "initial", origin: "https://salon.example.test" },
+    {
+      BETTER_AUTH_SECRET: salon.options.config.auth.secret,
+      AUTH_REQUIRE_EMAIL_VERIFICATION: "false",
+      MAINTENANCE_ENABLED: "false",
+      ...channels,
+    },
+  );
+  return createSalonJobs({
+    ...salon.options,
+    config,
+    providers: {
+      email: config.notifications.email.provider === "none" ? null : salon.email,
+      sms: config.notifications.sms.provider === "none" ? null : salon.sms,
+    },
+  });
+}
+
+test.each([
+  ["email", "optimized"],
+  ["sms", "optimized"],
+  ["sms", "sms"],
+] as const)(
+  "enabling %s after a restart wakes today's %s birthday campaign once",
+  async (recipient, channel) => {
+    using salon = fixture();
+    await campaignClient(salon);
+    if (recipient === "sms") {
+      await salon.db.update(clientProfile).set({ phone: "+15550000002" });
+      await salon.db.update(marketingConsent).set({ channel: "sms" });
+    }
+    await salon.db.insert(marketingCampaign).values({
+      ...birthday,
+      channel,
+      smsBody: "Happy birthday",
+      scheduledFor: salon.options.now(),
+    });
+    const midnight = Date.parse("2026-03-02T23:00:00Z");
+    const initial = recipient === "email" ? twilio : resend;
+    await marketingJobs(salon, initial).alarm();
+    expect(await salon.db.select().from(marketingDelivery)).toHaveLength(0);
+    expect(await marketingJobs(salon, initial).schedule()).toBe(midnight);
+    const both = { ...resend, ...twilio };
+    expect(await marketingJobs(salon, both).schedule()).toBe(salon.now() + 60_000);
+    salon.fire();
+    await marketingJobs(salon, both).alarm();
+    expect(await salon.db.select().from(marketingDelivery)).toMatchObject([
+      { occurrence: "birthday:2026", channel: recipient, status: "sent" },
+    ]);
+    expect(salon[recipient].calls).toHaveLength(1);
+    const rotated = { ...both, RESEND_API_KEY: "new-key", TWILIO_AUTH_TOKEN: "new-token" };
+    expect(await marketingJobs(salon, rotated).schedule()).toBe(midnight);
+  },
+);
+
+test("re-enabling email recovers an inactive client after a channel outage", async () => {
+  using salon = fixture();
+  const visit = await completedVisit(salon, 61);
+  const scheduledFor = new Date(salon.now() + 120_000);
+  await salon.db.insert(marketingCampaign).values({
+    ...birthday,
+    trigger: "inactive",
+    audience: { ...everyone, inactiveDays: 60 },
+    scheduledFor,
+    activatedAt: scheduledFor,
+  });
+  expect(await marketingJobs(salon, resend).schedule()).toBe(scheduledFor.getTime());
+  salon.fire();
+  await marketingJobs(salon, {}).alarm();
+  expect(await salon.db.select().from(marketingDelivery)).toHaveLength(0);
+  expect(salon.next()).toBeNull();
+  salon.advance(61_000);
+  expect(await marketingJobs(salon, resend).schedule()).toBe(salon.now());
+  salon.fire();
+  await marketingJobs(salon, resend).alarm();
+  expect(await salon.db.select().from(marketingDelivery)).toMatchObject([
+    { occurrence: `inactive:${visit.id}`, channel: "email", status: "sent" },
+  ]);
+  expect(salon.email.calls).toHaveLength(1);
+  expect(await marketingJobs(salon, resend).schedule()).toBeNull();
+  expect(await marketingJobs(salon, { ...resend, ...twilio }).schedule()).toBeNull();
+});
+
+test("an upgrade rechecks previously evaluated campaigns once without a channel history", async () => {
+  using salon = fixture();
+  await campaignClient(salon);
+  salonDeadlines(salon.storage.sql, {
+    warningDays: 30,
+    invoiceLimit: 40_000,
+    hookRetentionDays: 30,
+  });
+  const now = salon.options.now();
+  await salon.db
+    .insert(marketingCampaign)
+    .values({ ...birthday, scheduledFor: now, evaluatedAt: now });
+  expect(await marketingJobs(salon, resend).schedule()).toBe(salon.now() + 60_000);
+  salon.fire();
+  await marketingJobs(salon, resend).alarm();
+  expect(salon.email.calls).toHaveLength(1);
+  expect(await marketingJobs(salon, resend).schedule()).toBe(Date.parse("2026-03-02T23:00:00Z"));
+});
 
 test.each([
   ["first_visit", "fresh"],
