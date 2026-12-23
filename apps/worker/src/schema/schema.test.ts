@@ -108,8 +108,8 @@ test("UTC defaults, enum and boolean constraints, foreign key actions and blobs"
   expect(row).toMatchObject({
     active: 1,
     access_preset: "professional",
-    capacity_effective_at: "1970-01-01T00:00:00.000Z",
-    created_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
+    capacity_effective_at: "1970-01-01T00:00:00.000000Z",
+    created_at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}000Z$/),
   });
   expect(() => db.run("UPDATE staff_profile SET active=2")).toThrow(/CHECK/);
   expect(() => db.run("UPDATE staff_profile SET access_preset='other'")).toThrow(/CHECK/);
@@ -233,6 +233,57 @@ test("Latin name matching and uniqueness agree without rewriting display names",
     WHERE kind='brand' AND parent_id IS NULL AND ${lowerExpression("name")} = ${lowerExpression("?")}`);
   expect(lookup.all(folded)).toEqual([{ name }]);
   expect(lookup.all("arbol nandu")).toEqual([]);
+});
+
+test("nested name searches preserve PostgreSQL lowercase, empty strings and NULL", () => {
+  const fold = db.query(`SELECT ${lowerExpression("?")} AS value`);
+  expect(fold.get(null)).toEqual({ value: null });
+  expect(fold.get("")).toEqual({ value: "" });
+  expect(fold.get("КРЕМ TŌNICO ΣΣ İ 𐐀 🧴")).toEqual({ value: "крем tōnico σσ i 𐐨 🧴" });
+  db.run("INSERT INTO inventory_classification(kind,name) VALUES ('brand','КРЕМ')");
+  const lookup = db.query(`SELECT EXISTS (
+    SELECT 1 FROM inventory_classification entry WHERE
+      ${lowerExpression("entry.name")} = ${lowerExpression("trim(?)")}
+  ) AS found`);
+  expect(lookup.get(" крем ")).toEqual({ found: 1 });
+});
+
+test("Unicode classification keys follow the parent and kind on insert and update", () => {
+  const add = db.query(
+    "INSERT INTO inventory_classification(id,kind,name,parent_id) VALUES (?,?,?,?)",
+  );
+  add.run("a", "category", "КРЕМ", null);
+  add.run("b", "category", "B", null);
+  add.run("c", "brand", "крем", null);
+  expect(() => add.run("d", "category", "крем", null)).toThrow(
+    /inventory_classification_root_name/,
+  );
+  add.run("e", "category", "TŌNICO", "a");
+  add.run("f", "category", "tōnico", "b");
+  expect(() => db.run("UPDATE inventory_classification SET parent_id='a' WHERE id='f'")).toThrow(
+    /inventory_classification_child_name/,
+  );
+  db.run("DELETE FROM inventory_classification WHERE id='e'");
+  db.run("UPDATE inventory_classification SET parent_id='a' WHERE id='f'");
+  expect(() => add.run("g", "category", "TŌNICO", "a")).toThrow(
+    /inventory_classification_child_name/,
+  );
+});
+
+test("warehouse renames and reactivating a resource enforce Unicode uniqueness", () => {
+  db.run("INSERT INTO inventory_warehouse(id,name) VALUES ('a','TŌNICO'),('b','Other')");
+  expect(() => db.run("UPDATE inventory_warehouse SET name='tōnico' WHERE id='b'")).toThrow(
+    /inventory_warehouse_name_unique/,
+  );
+  db.run("UPDATE inventory_warehouse SET name='New' WHERE id='a'");
+  db.run("UPDATE inventory_warehouse SET name='tōnico' WHERE id='b'");
+  db.run(`INSERT INTO resource_pool(id,name,kind,capacity,active,idempotency_key,request_hash)
+    VALUES ('a','КРЕМ','room',1,1,'r1','hash'),('b','крем','room',1,0,'r2','hash')`);
+  expect(() => db.run("UPDATE resource_pool SET active=1 WHERE id='b'")).toThrow(
+    /resource_pool_active_name_unique/,
+  );
+  db.run("UPDATE resource_pool SET active=0 WHERE id='a'");
+  db.run("UPDATE resource_pool SET active=1 WHERE id='b'");
 });
 
 test("JSON array membership, integer bounds, fingerprints and allowed webhook events", () => {
