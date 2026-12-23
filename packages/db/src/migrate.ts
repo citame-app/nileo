@@ -95,6 +95,17 @@ const MERGED_CATALOG_PRESENTATION = originLedger[0]?.timestamp;
 const CATEGORY_COLUMN = 'ALTER TABLE "service" ADD COLUMN "category" text;';
 const WHATSAPP_ENUM = 1794952499559;
 const WHATSAPP_ENUM_ADDITION = `ALTER TYPE "public"."notification_channel" ADD VALUE 'whatsapp';`;
+const COUNTER_METHODS = 1797600000000;
+const VISIT_TERMINAL = 1798800004000;
+
+// 0176 checks the label introduced in 0160. PostgreSQL requires a commit before
+// using it on an existing type. Preserve the enum order from 0150 and 0160.
+async function preparePaymentMethods(db: Pick<Database, "execute">) {
+  await db.execute(sql`ALTER TYPE "public"."payment_method" ADD VALUE IF NOT EXISTS 'chain'`);
+  await db.execute(
+    sql`ALTER TYPE "public"."payment_method" ADD VALUE IF NOT EXISTS 'external_other'`,
+  );
+}
 
 function recordMigration(
   db: Pick<Database, "execute">,
@@ -189,11 +200,12 @@ export async function runMigrations(
       if (online)
         throw new Error("Merging the upstream migration history requires a maintenance upgrade.");
       const alreadyApplied = new Set(legacy.map(({ timestamp }) => timestamp));
-      // Commit only the enum value before the atomic legacy replay. Older code can still run
-      // if replay fails, and a retry can reuse the value while the old journal remains intact.
+      // Only additive enum values are committed before the atomic legacy replay.
       await migrationDb.execute(
         sql`ALTER TYPE "public"."notification_channel" ADD VALUE IF NOT EXISTS 'whatsapp'`,
       );
+      if (expected.some((migration) => migration.folderMillis === VISIT_TERMINAL))
+        await preparePaymentMethods(migrationDb);
       await migrationDb.transaction(async (tx) => {
         for (const migration of expected.slice(COMMON_MIGRATION_COUNT)) {
           const hasUpstreamEntry = alreadyApplied.has(migration.folderMillis);
@@ -246,6 +258,12 @@ export async function runMigrations(
         }
       });
     }
+    if (
+      latestTimestamp > 0 &&
+      latestTimestamp < COUNTER_METHODS &&
+      expected.some((migration) => migration.folderMillis === VISIT_TERMINAL)
+    )
+      await preparePaymentMethods(migrationDb);
     await migrate(migrationDb, { migrationsFolder });
     assertLedger(expected, await readAppliedLedger(migrationDb), "required");
   } finally {
