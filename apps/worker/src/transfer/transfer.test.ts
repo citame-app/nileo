@@ -256,7 +256,7 @@ test("count, digest, order and cursor checks reject corrupted streams", async ()
   await expect(consume(stream([changed, ...frames.slice(1)]))).rejects.toThrow("digest_mismatch");
   const source = salon(from);
   source.db.exec(
-    "PRAGMA foreign_keys=OFF; INSERT INTO session(id,token,user_id,expires_at) VALUES('1','bad','absent','2030-01-01T00:00:00.000Z'); PRAGMA foreign_keys=ON",
+    "PRAGMA foreign_keys=OFF; INSERT INTO session(id,token,user_id,expires_at) VALUES('1','bad','absent','2030-01-01T00:00:00.000000Z'); PRAGMA foreign_keys=ON",
   );
   await expect(source.call({ op: "begin-export" })).rejects.toThrow("foreign_key_failure");
 });
@@ -335,7 +335,7 @@ test("SQLite exports fixed-width instants with the same precision as PostgreSQL"
   expect(page.rows[0]![columns.session!.indexOf("token")]).toBe("2030-01-01T00:00:00.123000Z");
 });
 
-test.each(["", ".1", ".123", ".0009", ".123456"])(
+test.each(["", ".1", ".12", ".123", ".0009", ".12345", ".123456"])(
   "v1 timestamps with fraction '%s' are padded only after checking the original digest",
   async (fraction) => {
     const { frames } = await fixture();
@@ -351,10 +351,32 @@ test.each(["", ".1", ".123", ".0009", ".123456"])(
       }
       return target.call(request);
     }, stream(archive));
-    expect(restored.seal).toEqual(archive.at(-1)!);
+    expect(archive.at(-1)).toEqual(restored.seal);
     expect(target.db.query("SELECT expires_at FROM session").values()).toEqual(expected);
   },
 );
+
+test("resuming pages staged by an older worker publishes uniform timestamps without replay", async () => {
+  const { frames } = await fixture();
+  const target = salon(to);
+  const old = "2030-01-01T00:00:00.123Z";
+  const archive = await replaceValue(frames, "session", "expires_at", old);
+  await expect(
+    importSqlite(async (request) => {
+      if (request.op === "finish") throw new Error("offline");
+      return target.call(request);
+    }, stream(archive)),
+  ).rejects.toThrow("offline");
+  target.db.query("UPDATE _nileo_transfer_rows_session SET expires_at=?").run(old);
+  const restored = await importSqlite(async (request) => {
+    expect(request.op).not.toBe("write");
+    return target.call(request);
+  }, stream(archive));
+  expect(archive.at(-1)).toEqual(restored.seal);
+  expect(target.db.query("SELECT expires_at FROM session").values()).toEqual([
+    ["2030-01-01T00:00:00.123000Z"],
+  ]);
+});
 
 function visit() {
   const source = salon(from);
@@ -366,7 +388,7 @@ function visit() {
     INSERT INTO client_profile(id,name) VALUES ('01900000-0000-7000-8000-000000000003','Test');
     INSERT INTO appointment(id,staff_id,client_id,starts_at,ends_at,version)
       SELECT '01900000-0000-7000-8000-000000000004',s.id,c.id,
-        '2030-01-01T00:00:00.000Z','2030-01-01T01:00:00.000Z',4 FROM staff_profile s,client_profile c;
+        '2030-01-01T00:00:00.000000Z','2030-01-01T01:00:00.000000Z',4 FROM staff_profile s,client_profile c;
     INSERT INTO cloud_client(subject,client_id) SELECT 'test',id FROM client_profile;
     INSERT INTO cloud_visit(appointment_id,key_id,subject)
       SELECT a.id,k.id,'test' FROM appointment a,integration_api_key k;
@@ -406,6 +428,23 @@ test("a Cloud callback keeps its retry budget until the same version is acknowle
   expect(JSON.stringify(await snapshot(source))).not.toContain("_nileo_cloud_retry");
 });
 
+test("resuming an older export cannot bypass the delivery checks or discard its lock", async () => {
+  const source = retryingVisit();
+  const { manifest } = await exportSqlite(visit().call, from, async () => {});
+  const id = manifest.id;
+  source.db.exec("CREATE TABLE _nileo_transfer(id INTEGER PRIMARY KEY,state TEXT NOT NULL)");
+  source.db
+    .query("INSERT INTO _nileo_transfer VALUES (1,?)")
+    .run(JSON.stringify({ phase: "export", manifest, identity: from }));
+  await expect(source.call({ op: "begin-export" })).rejects.toThrow("cloud_delivery_unresolved");
+  await expect(source.call({ op: "read", id, table: "cloud_visit", after: null })).rejects.toThrow(
+    "cloud_delivery_unresolved",
+  );
+  expect(transferLocked(source.sql)).toBe(true);
+  await source.call({ op: "release", id });
+  expect(transferLocked(source.sql)).toBe(false);
+});
+
 test("permanently revoking a Cloud link retires its outstanding callbacks", async () => {
   const source = retryingVisit();
   source.db.exec("UPDATE integration_api_key SET revoked_at='2030-01-01T00:00:00.000000Z'");
@@ -423,7 +462,7 @@ test("Cloud retries follow the total version of a visit and expire when its part
       SELECT id,client_id,'owner','synthetic' FROM appointment;
     INSERT INTO appointment(id,staff_id,client_id,starts_at,ends_at,version)
       SELECT '01900000-0000-7000-8000-000000000005',staff_id,client_id,
-        '2030-01-01T01:00:00.000Z','2030-01-01T02:00:00.000Z',2 FROM appointment;
+        '2030-01-01T01:00:00.000000Z','2030-01-01T02:00:00.000000Z',2 FROM appointment;
     INSERT INTO appointment_visit_part(visit_id,position,appointment_id)
       SELECT v.id,a.id<>v.id,a.id FROM appointment_visit v,appointment a;
     UPDATE _nileo_cloud_retry SET version=6;
@@ -436,7 +475,7 @@ test("Cloud retries follow the total version of a visit and expire when its part
 const mail = `
   INSERT INTO account_email_outbox(id,idempotency_key,throttle_key,payload,expires_at,scheduled_for)
     VALUES ('01900000-0000-7000-8000-000000000001','synthetic','test','private',
-      '2030-01-02T00:00:00.000Z','2030-01-01T00:00:00.000Z');
+      '2030-01-02T00:00:00.000000Z','2030-01-01T00:00:00.000000Z');
 `;
 
 test("a non-idempotent email dispatch blocks only while it could be sent again", async () => {
@@ -461,7 +500,7 @@ test("a non-idempotent email dispatch blocks only while it could be sent again",
 test("processing outbox rows cannot move even after a lease expires, but unclaimed work can", async () => {
   const source = salon(from);
   source.db.exec(`${mail}
-    UPDATE account_email_outbox SET status='processing',locked_by='test',locked_until='2020-01-01T00:00:00.000Z';
+    UPDATE account_email_outbox SET status='processing',locked_by='test',locked_until='2020-01-01T00:00:00.000000Z';
   `);
   await blocked(source, "delivery_in_progress");
   source.db.exec(
@@ -477,14 +516,18 @@ test("processing outbox rows cannot move even after a lease expires, but unclaim
   await importSqlite(target.call, stream(frames));
 });
 
-test("a pending WhatsApp send must be reconciled before transfer", async () => {
+test("a pending reminder with a dispatch marker must be reconciled before transfer", async () => {
   const source = visit();
   source.db.exec(`
     INSERT INTO reminder(id,appointment_id,kind,channel,appointment_version,scheduled_for,whatsapp_dispatch_at)
       SELECT id,id,'confirmation','whatsapp',version,starts_at,starts_at FROM appointment;
   `);
   await blocked(source, "delivery_in_progress");
-  source.db.exec("UPDATE reminder SET status='failed',last_error='whatsapp_delivery_unknown'");
+  source.db.exec(
+    "UPDATE reminder SET channel='email',whatsapp_dispatch_at=NULL,last_error='delivery_unknown'",
+  );
+  await blocked(source, "delivery_in_progress");
+  source.db.exec("UPDATE reminder SET status='failed'");
   await snapshot(source);
 });
 

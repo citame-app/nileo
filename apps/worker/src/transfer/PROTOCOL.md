@@ -36,6 +36,12 @@ Cada solicitud lleva `op`. Las operaciones posteriores al inicio, salvo `status`
 
 El [cliente de transporte](stream.ts) calcula y verifica las huellas en los dos sentidos. Valida el índice y la huella del último punto de control al reanudar. [El procedimiento del operador](README.md) describe la recuperación de cada fase.
 
+## Entregas pendientes
+
+El origen comprueba las entregas antes de emitir el manifiesto. En SQLite también comprueba las exportaciones abiertas por una versión anterior. El rechazo conserva los bloqueos previos. Cada destino comprueba las colas públicas antes de confirmar la restauración.
+
+El Worker devuelve HTTP 409 con `cloud_delivery_unresolved`, `account_delivery_unresolved` o `delivery_in_progress`. Los dos primeros protegen las marcas privadas que omite el archivo. El tercero identifica una reserva en curso o un recordatorio pendiente cuyo envío ya empezó. Los trabajos pendientes sin reserva ni marca siguen siendo transferibles. Consulta el [procedimiento de conciliación](README.md#conciliar-envíos-antes-de-repetir-el-traslado).
+
 ## Estructura del archivo
 
 Los enteros binarios usan el orden de bytes de red. La cabecera consta de los siete bytes ASCII de `NILEO1\n` y 16 bytes aleatorios. Cada registro lleva un tamaño de 32 bits seguido de un IV aleatorio de 12 bytes, el texto cifrado y una etiqueta de 16 bytes. El tamaño excluye sus propios cuatro bytes. AES-256-GCM autentica como datos adicionales la cabecera y el índice del registro de 64 bits, empezando en cero.
@@ -50,7 +56,9 @@ La huella inicial es SHA-256 del JSON del manifiesto canónico. Cada página cal
 
 ## Tipos y consistencia
 
-Los instantes usan UTC con sufijo `Z` y hasta seis decimales. Las fechas usan `YYYY-MM-DD` y las horas `HH:mm:ss`, incluido el cierre a las `24:00:00`. Las fracciones de segundo en una hora local se rechazan. Los UUID y decimales se conservan como texto, los booleanos como 0 o 1 y las matrices y JSON como texto JSON. Los binarios usan Base64 en tránsito y `ArrayBuffer` en el objeto. Se distingue `null` SQL del texto JSON `"null"`. Un entero que no pueda representarse exactamente en JavaScript detiene el traslado.
+El archivo v1 admite instantes UTC con sufijo `Z` y hasta seis decimales. Ambos motores exportan `.123000Z` como `.123Z` y conservan `.123001Z` sin redondear. Tras verificar la huella de cada página, SQLite completa los instantes con ceros hasta seis decimales en las tablas temporales. Al publicar también completa las páginas guardadas por una versión anterior. Las fechas usan `YYYY-MM-DD` y las horas `HH:mm:ss`, incluido el cierre a las `24:00:00`. Se rechazan las fracciones de segundo en una hora local.
+
+Los UUID se exportan en minúsculas, también dentro de matrices de UUID. La conversión respeta el orden, los valores nulos y el contenido de las columnas de texto y JSON. Los decimales se conservan como texto, los booleanos como 0 o 1 y las matrices y JSON como texto JSON. Los binarios usan Base64 en tránsito y `ArrayBuffer` en el objeto. Se distingue `null` SQL del texto JSON `"null"`. Un entero que no pueda representarse exactamente en JavaScript detiene el traslado.
 
 PostgreSQL bloquea las tablas antes de establecer la instantánea repetible. Al restaurar, suspende los disparadores de usuario, difiere las claves foráneas dentro de la transacción y vuelve a comprobarlas antes de restaurar su configuración. Reinicia las secuencias con `ALTER SEQUENCE ... RESTART`. SQLite prepara las filas en tablas privadas. En la publicación, conserva y reinstala los disparadores locales, difiere las relaciones, comprueba `foreign_key_check` y valida recuentos, cursor y contadores antes de confirmar.
 

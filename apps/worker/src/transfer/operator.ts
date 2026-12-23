@@ -65,6 +65,16 @@ export function workerTransport(endpoint: string, token: string, identity: Ident
         generation: identity.generation,
       }),
     });
+    if (response.status === 409) {
+      const body = await response.json().catch(() => null);
+      const code = body && typeof body === "object" && "error" in body ? body.error : undefined;
+      if (
+        code === "cloud_delivery_unresolved" ||
+        code === "account_delivery_unresolved" ||
+        code === "delivery_in_progress"
+      )
+        throw new TransferError(code);
+    }
     check(response.status === 200, `worker_http_${response.status}`);
     check(
       response.headers.get("content-type")?.startsWith("application/json"),

@@ -70,6 +70,10 @@ export function encodedSize(value: unknown) {
   return encoder.encode(JSON.stringify(value)).byteLength;
 }
 
+export function archiveTimestamp(value: string) {
+  return value.replace(/(\.\d{3})000Z$/, "$1Z");
+}
+
 export async function hash(value: unknown) {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify(value)));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");

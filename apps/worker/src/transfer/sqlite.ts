@@ -1,8 +1,10 @@
 import { columnTypes, schemaVersion } from "../schema";
 import { canExportGeneration, restoredGeneration } from "../generation";
 import { schemaDigest } from "../schema/generated";
+import { checkWorkerDeliveries } from "./deliveries";
 import {
   acceptPage,
+  archiveTimestamp,
   check,
   checkDestination,
   checkEmpty,
@@ -41,7 +43,9 @@ export interface Storage {
 type Session = {
   identity: Identity;
   manifest: Manifest;
-} & ({ phase: "export" } | { phase: "import" | "ready"; progress: Progress });
+} & (
+  { phase: "export"; deliveriesChecked?: true } | { phase: "import" | "ready"; progress: Progress }
+);
 
 function first(sql: Sql, query: string, ...params: Value[]) {
   const [row] = sql.exec(query, ...params);
@@ -102,6 +106,7 @@ function checkSchema(sql: Sql) {
 
 function inventory(sql: Sql): Inventory {
   check(!first(sql, "PRAGMA foreign_key_check"), "foreign_key_failure");
+  checkWorkerDeliveries(sql);
   const counts: Counts = {};
   const counters: Counts = {};
   let cursor = 0;
@@ -146,12 +151,32 @@ function base64(value: ArrayBuffer | Uint8Array) {
   return btoa(raw);
 }
 
+function archiveValue(type: string, value: unknown) {
+  if (value instanceof ArrayBuffer || value instanceof Uint8Array) return base64(value);
+  if (typeof value !== "string") return value;
+  if (type === "timestamptz") return archiveTimestamp(value);
+  if (type === "uuid") return value.toLowerCase();
+  if (type === "_uuid") {
+    const ids: unknown = JSON.parse(value);
+    check(Array.isArray(ids), "invalid_array");
+    return JSON.stringify(
+      ids.map((id) => {
+        if (id === null) return null;
+        check(typeof id === "string", "invalid_uuid");
+        return id.toLowerCase();
+      }),
+    );
+  }
+  return value;
+}
+
 function readPage(sql: Sql, session: Session, request: Record<string, unknown>) {
   const { table, after } = request;
   check(
     session.phase === "export" && typeof table === "string" && tables.includes(table),
     "unexpected_table",
   );
+  if (!session.deliveriesChecked) checkWorkerDeliveries(sql);
   check(
     after === null || (typeof after === "number" && Number.isSafeInteger(after)),
     "invalid_cursor",
@@ -164,10 +189,7 @@ function readPage(sql: Sql, session: Session, request: Record<string, unknown>) 
   let end = after;
   let bytes = 2;
   for (const record of sql.exec(query, ...(after === null ? [] : [after]))) {
-    const row = names.map((name) => {
-      const value = record[name];
-      return value instanceof ArrayBuffer || value instanceof Uint8Array ? base64(value) : value;
-    });
+    const row = names.map((name) => archiveValue(columnTypes[table]![name]!, record[name]));
     bytes += encodedSize(row) + 1;
     if (bytes > pageBytes && rows.length) break;
     check(
@@ -185,12 +207,20 @@ function staging(table: string) {
   return quote(`_nileo_transfer_rows_${table}`);
 }
 
+function storageColumn(table: string, name: string, input: string) {
+  if (columnTypes[table]![name] !== "timestamptz") return input;
+  return `CASE WHEN length(${input}) < 27 THEN
+    substr(${input},1,19) || '.' || substr(rtrim(substr(${input},21),'Z') || '000000',1,6) || 'Z'
+    ELSE ${input} END`;
+}
+
 function stage(sql: Sql, table: string, rows: Value[][], firstPage: boolean) {
   const names = columns[table]!;
   const fields = names.map(quote).join(",");
   if (firstPage)
     sql.exec(`CREATE TABLE ${staging(table)} AS SELECT ${fields} FROM ${quote(table)} WHERE 0`);
-  const query = `INSERT INTO ${staging(table)} (${fields}) VALUES (${names.map(() => "?").join(",")})`;
+  const values = names.map((name, i) => storageColumn(table, name, `?${i + 1}`));
+  const query = `INSERT INTO ${staging(table)} (${fields}) VALUES (${values.join(",")})`;
   for (const row of rows) {
     sql.exec(
       query,
@@ -230,8 +260,10 @@ function publish(sql: Sql, m: Manifest) {
   sql.exec("DELETE FROM counter_payment_method");
   for (const table of tables) {
     if (!m.counts[table]) continue;
-    const fields = columns[table]!.map(quote).join(",");
-    sql.exec(`INSERT INTO ${quote(table)} (${fields}) SELECT ${fields} FROM ${staging(table)}`);
+    const names = columns[table]!;
+    const fields = names.map(quote).join(",");
+    const values = names.map((name) => storageColumn(table, name, quote(name))).join(",");
+    sql.exec(`INSERT INTO ${quote(table)} (${fields}) SELECT ${values} FROM ${staging(table)}`);
     sql.exec(`DROP TABLE ${staging(table)}`);
   }
   restoreSequences(sql, m.sequences);
@@ -285,12 +317,16 @@ async function dispatch(storage: Storage, identity: Identity, request: Record<st
             active.identity.generation === identity.generation,
           "transfer_busy",
         );
+        if (!active.deliveriesChecked) {
+          checkWorkerDeliveries(sql);
+          save(sql, { ...active, deliveriesChecked: true });
+        }
         return manifest(active.manifest);
       }
       checkSchema(sql);
       check(canExportGeneration(sql, identity.generation), "identity_changed");
       const m = createManifest(identity, "sqlite", inventory(sql));
-      save(sql, { phase: "export", manifest: m, identity });
+      save(sql, { phase: "export", manifest: m, identity, deliveriesChecked: true });
       return m;
     });
   }

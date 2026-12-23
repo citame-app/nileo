@@ -19,7 +19,7 @@ El ensayo necesita Docker local en `/var/run/docker.sock` y la imagen `postgres:
 2. Ensaya con el tamaño real previsto. Reserva espacio para las tablas temporales y definitivas, sus índices y el diario. La publicación SQLite usa una sola transacción. Si el centro supera los [límites de almacenamiento, CPU o tamaño de fila de Durable Objects](https://developers.cloudflare.com/durable-objects/platform/limits/), detén el traslado.
 3. Reúne por separado las claves de cifrado y firma, los certificados, las credenciales de proveedores, la configuración de autenticación y los archivos externos a la base. Conserva el origen público y las claves de sesión si procede. Si cambian las claves o las cookies, planifica que los usuarios vuelvan a iniciar sesión.
 4. Sincroniza los escritorios disponibles y anota los cambios pendientes. Cierra las escrituras del origen. Detén tareas, alarmas y envíos en ambos extremos. Drena las peticiones en curso y garantiza que los webhooks entrantes se puedan repetir.
-5. Registra el último cursor, las últimas facturas y sus huellas, la numeración de documentos, las citas, el inventario, los cobros y los trabajos pendientes. Revisa con el responsable del centro cualquier envío de resultado incierto antes de reanudarlo.
+5. Registra el último cursor, las últimas facturas y sus huellas, la numeración de documentos, las citas, el inventario, los cobros y los trabajos pendientes. Si el resultado de un envío es incierto, [concilia los envíos](#conciliar-envíos-antes-de-repetir-el-traslado) con el responsable del centro.
 
 ## Configurar la sesión del operador
 
@@ -103,6 +103,34 @@ Ejecuta `status-worker` con las variables del Worker afectado. Usa el identifica
 | `idle`   | No hay un bloqueo activo. Comprueba qué extremo acepta escrituras antes de cambiar el enrutamiento.                                                                                         |
 
 Si falla una importación PostgreSQL, la transacción revierte también las secuencias, las restricciones y los disparadores. Si se perdió la conexión durante la confirmación, comprueba los datos antes de repetir. La herramienta rechaza un destino ocupado. Si no puedes demostrar la conciliación, conserva el mantenimiento y restaura en otra base vacía.
+
+## Conciliar envíos antes de repetir el traslado
+
+Mantén cerrado el destino. Conserva el origen, su generación y sus marcas de envío. No borres las tablas `_nileo_*` ni restablezcas los intentos.
+
+En Workers, ejecuta `status-worker`. Si el rechazo ocurre al iniciar una exportación, el origen sigue en `idle`. Si retomas una exportación anterior, el bloqueo `export` sigue vigente. Usa `release-worker "$id"` solo si cancelas ese cambio y el destino sigue sin escrituras. Si falla la publicación en fase `import`, descarta las tablas temporales con `abort-worker "$id"`. En PostgreSQL la transacción se revierte.
+
+Restringe el acceso al origen al personal autorizado. Comprueba el resultado con el proveedor antes de reanudar los procesos. Usa los identificadores de entrega en un canal privado. No registres credenciales, direcciones ni contenido de mensajes.
+
+### `cloud_delivery_unresolved`
+
+El Worker carece de confirmación para la versión actual de una visita. Contrasta el identificador de visita y la versión con el receptor. Si admite repeticiones de ese par sin duplicar efectos, deja que el Worker original use solo los intentos restantes.
+
+Tras cinco intentos, esa versión queda detenida. Si el centro mantiene el vínculo, aplaza el traslado hasta que se confirme la entrega o un cambio real sustituya esa versión. No modifiques una cita para forzar el traslado.
+
+Si el centro decide retirar el vínculo, concilia primero las reservas con Cloud. El propietario puede revocar la clave correspondiente en **Integraciones**. La revocación es permanente y afecta a todo el vínculo.
+
+### `account_delivery_unresolved`
+
+El proveedor pudo aceptar un correo antes de que el Worker guardara la respuesta. Comprueba el envío con el identificador `account-email-<id>`. Conserva la marca de despacho. Deja que el Worker original, con su configuración de correo, termine la reserva o recupere el trabajo al vencer el plazo. La marca impide volver a enviarlo. Espera un estado terminal antes de continuar. El estado local `failed` también puede significar que falta la confirmación.
+
+### `delivery_in_progress`
+
+Espera a que termine el proceso de origen que reservó el trabajo. Comprueba las alarmas, el correo, los recordatorios, las campañas, las notificaciones push y los envíos de existencias. Un plazo vencido no acredita el resultado. Si se perdió la respuesta, confirma con el proveedor si aceptó el envío antes de permitir otro intento. Si no puedes determinarlo, conserva el origen y aplaza el cambio.
+
+### Repetir la exportación
+
+Vuelve a detener y drenar los procesos del origen. Repite la exportación en una ruta nueva y ejecuta `verify` antes de importar. Un archivo anterior a estas comprobaciones no contiene las marcas privadas de Cloud y correo. Si no puedes acreditar su estado al tomar la copia, vuelve a exportar desde el origen conservado.
 
 ## Ensayar con un archivo SQLite local
 

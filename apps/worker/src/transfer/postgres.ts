@@ -8,7 +8,9 @@ import {
 } from "@sob/db";
 import { columnTypes } from "../schema";
 import { sourceLedgerSha256 } from "../schema/generated";
+import { deliveryInProgress } from "./deliveries";
 import {
+  archiveTimestamp,
   check,
   checkDestination,
   checkEmpty,
@@ -102,6 +104,7 @@ async function database(
 }
 
 async function inventory(tx: TransactionSQL): Promise<Inventory> {
+  check(!(await tx.unsafe(deliveryInProgress)).length, "delivery_in_progress");
   const counts: Counts = {};
   const counters: Counts = {};
   const totals = await tx.unsafe<{ t: string; n: string }[]>(
@@ -167,7 +170,7 @@ async function* readTable(tx: TransactionSQL, table: string) {
         const type = columnTypes[table]![name];
         if (value === null) return null;
         if (type === "int8" || type === "float4") return Number(value);
-        if (type === "timestamptz") return String(value).replace(/(\.\d{3})000Z$/, "$1Z");
+        if (type === "timestamptz") return archiveTimestamp(String(value));
         return value;
       });
       const length = encodedSize(row) + 1;

@@ -146,21 +146,28 @@ async function rehearse(url: string) {
   const target = await connectToNamedDatabase(targetUrl.href);
   try {
     await runMigrations(target.db);
-    const broken: Frame[] = [];
-    await produce(
-      { ...original.manifest, cursor: original.manifest.cursor - 1 },
-      async function* (table) {
-        for (const frame of input)
-          if (frame.kind === "page" && frame.table === table) yield frame.rows;
-      },
-      async (f) => {
-        broken.push(f);
-      },
-    );
-    await assert.rejects(
-      importPostgres(targetUrl.href, returned, stream(broken)),
-      /invalid_cursor/,
-    );
+    for (const code of ["invalid_cursor", "delivery_in_progress"]) {
+      const broken: Frame[] = [];
+      const manifest = { ...original.manifest };
+      if (code === "invalid_cursor") manifest.cursor--;
+      await produce(
+        manifest,
+        async function* (table) {
+          for (const frame of input) {
+            if (frame.kind !== "page" || frame.table !== table) continue;
+            if (code === "delivery_in_progress" && table === "account_email_outbox") {
+              const rows = structuredClone(frame.rows);
+              rows[0]![columns[table]!.indexOf("status")] = "processing";
+              yield rows;
+            } else yield frame.rows;
+          }
+        },
+        async (f) => {
+          broken.push(f);
+        },
+      );
+      await assert.rejects(importPostgres(targetUrl.href, returned, stream(broken)), { code });
+    }
     const [rollback] = await target.client`
       SELECT (SELECT count(*)::int FROM appointment) AS appointments,
         (SELECT count(*)::int FROM counter_payment_method) AS defaults,
