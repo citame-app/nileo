@@ -38,6 +38,7 @@ export function salonHub(ctx: DurableObjectState, generation: string): SyncHub {
   }
   return {
     checkHeadOnHeartbeat: true,
+    active,
     async subscribe(listener, onShutdown) {
       listeners.set(listener, onShutdown);
       return () => {

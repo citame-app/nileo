@@ -130,5 +130,6 @@ export type StreamAccess = { session: string } | { device: LinkedDeviceAccess };
 export type SyncHub = ReturnType<typeof createSyncHub> & {
   /** Hubs without a shared background poll recover missed events on each SSE heartbeat. */
   checkHeadOnHeartbeat?: boolean;
+  active?: (access: StreamAccess) => boolean;
   upgrade?: (access: StreamAccess) => Response;
 };

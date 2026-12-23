@@ -294,6 +294,41 @@ test("linked desktop SSE uses a hibernatable channel and closes when access is r
   }
 });
 
+test("linked desktop SSE keeps active readers through bursts of concurrent changes", async (t) => {
+  const { a, open, sockets } = await desktopStream(t);
+  const readers = await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      const stream = await open();
+      assert.equal(stream.status, 200);
+      return stream.body.getReader();
+    }),
+  );
+  async function catchUp(reader, target) {
+    let text = "";
+    while (!text.includes(`id: ${target}\n`)) {
+      const { value, done } = await reader.read();
+      assert.equal(done, false, "an active desktop lost its event stream");
+      text += new TextDecoder().decode(value);
+    }
+  }
+  try {
+    for (const reader of readers) assert.equal((await reader.read()).done, false);
+    for (let round = 0; round < 5; round++) {
+      const pushes = await Promise.all(
+        readers.map((_, i) =>
+          a.json("/api/sync/push", { method: "POST", body: stockUpdate(`Laca ${round}-${i}`) }),
+        ),
+      );
+      const head = Math.max(...pushes.map(({ results }) => results[0].appliedSeq));
+      assert.ok(Number.isSafeInteger(head));
+      await Promise.all(readers.map((reader) => catchUp(reader, head)));
+      assert.equal(await sockets(), readers.length);
+    }
+  } finally {
+    await Promise.all(readers.map((reader) => reader.cancel()));
+  }
+});
+
 test("linked desktop SSE handles idle time, new changes and client disconnect", async (t) => {
   const { a, open, sockets } = await desktopStream(t);
   const stream = await open();
@@ -331,7 +366,7 @@ test("an idle linked desktop SSE closes when its token expires", async (t) => {
   }
 });
 
-test("SSE preserves the existing desktop and mobile stream", async (t) => {
+test("SSE preserves the fallback stream and stops sending cursors after sign-out", async (t) => {
   const { mf, centre } = start();
   t.after(() => mf.dispose());
   const a = centre("madrid");
@@ -356,6 +391,11 @@ test("SSE preserves the existing desktop and mobile stream", async (t) => {
     const after = await read();
     assert.ok(after.seq > before.seq);
     assert.equal(after.generation, "initial");
+    await a.json("/api/auth/sign-out", { method: "POST", body: {} });
+    const another = centre("madrid");
+    await another.login();
+    await another.json("/api/sync/push", { method: "POST", body: stockUpdate("Esmalte") });
+    assert.equal((await reader.read()).done, true);
   } finally {
     await reader.cancel();
   }
