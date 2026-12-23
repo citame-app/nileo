@@ -1,8 +1,7 @@
-import { DEFAULT_THEME_ID } from "@sob/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
-import { ThemePicker } from "~/features/account/appearance";
+import { AccountThemePicker } from "~/features/account/appearance";
 import { ProfileForm } from "~/features/account/profile-form";
 import { UnsavedGuard } from "~/features/admin/unsaved-guard";
 import { FamilyManager } from "~/features/family/family";
@@ -39,17 +38,7 @@ function ProfilePage() {
         }}
       />
       <div id="appearance" className="account-profile-block">
-        <ThemePicker
-          themeId={session.themeId ?? DEFAULT_THEME_ID}
-          onChange={(themeId) => {
-            queryClient.setQueryData(bootstrapQuery.queryKey, (previous) =>
-              previous?.session
-                ? { ...previous, session: { ...previous.session, themeId } }
-                : previous,
-            );
-            void router.invalidate();
-          }}
-        />
+        <AccountThemePicker themeId={session.themeId} />
       </div>
       {session.user.role !== "client" && (
         <DesktopDevices key={session.user.id} userId={session.user.id} />

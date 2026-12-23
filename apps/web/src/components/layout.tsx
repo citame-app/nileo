@@ -1,6 +1,8 @@
 import { Popover } from "@base-ui/react/popover";
 import { type MeResponse, permissionsFor } from "@sob/contracts";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { AccountThemePicker } from "~/features/account/appearance";
 import { CalendarInbox } from "~/features/admin/calendar/inbox";
 import { GlobalSearch } from "~/features/admin/global-search";
 import { useAuth } from "~/features/auth/use-auth";
@@ -13,6 +15,7 @@ import type { Theme } from "~/lib/theme";
 import { LocaleSwitch, ThemeToggle } from "./shell";
 import { buttonClasses } from "./ui/button";
 import { BellIcon, UserIcon } from "./ui/icons";
+import { Sheet } from "./ui/sheet";
 
 export function SkipLink() {
   const { t } = useI18n();
@@ -54,6 +57,7 @@ export function Header({
 }) {
   const { t } = useI18n();
   const auth = useAuth();
+  const [themeOpen, setThemeOpen] = useState(false);
   const staff = session && session.user.role !== "client";
   const customer = !adminOnly && session?.user.role === "client" && Boolean(session.clientId);
   const rewards = useStampNoticeCount(
@@ -98,7 +102,14 @@ export function Header({
                     {salonName}
                   </Link>
                   <LocaleSwitch locale={locale} onChange={onLocaleChange} />
-                  {!adminOnly && (
+                  {adminOnly ? (
+                    <Popover.Close
+                      className="min-h-11 text-left text-sm hover:underline"
+                      onClick={() => setThemeOpen(true)}
+                    >
+                      {t("appearance.title")}
+                    </Popover.Close>
+                  ) : (
                     <Link to="/account/profile" hash="appearance" className="text-sm">
                       {t("appearance.title")}
                     </Link>
@@ -121,6 +132,16 @@ export function Header({
             </Popover.Portal>
           </Popover.Root>
         </div>
+        {adminOnly && staff && (
+          <Sheet
+            open={themeOpen}
+            onOpenChange={setThemeOpen}
+            title={t("appearance.title")}
+            size="lg"
+          >
+            <AccountThemePicker key={session.user.id} themeId={session.themeId} inSheet />
+          </Sheet>
+        )}
       </>
     );
   return (

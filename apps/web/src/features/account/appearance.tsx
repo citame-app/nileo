@@ -1,9 +1,11 @@
-import { THEMES, type ThemeDefinition, type ThemePalette } from "@sob/contracts";
-import { useMutation } from "@tanstack/react-query";
+import { DEFAULT_THEME_ID, THEMES, type ThemeDefinition, type ThemePalette } from "@sob/contracts";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
 import { FONT_STACKS } from "~/lib/skin";
+import { bootstrapQuery } from "~/server/request";
 
 /**
  * A miniature of the app in one palette: the side rail, a card with a title, a line of text and
@@ -76,10 +78,37 @@ function columns(grid: HTMLElement | null): number {
   return Math.max(1, template ? template.split(" ").filter(Boolean).length : 1);
 }
 
+export function AccountThemePicker({
+  themeId,
+  inSheet = false,
+}: {
+  themeId?: string | null;
+  inSheet?: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  return (
+    <ThemePicker
+      themeId={themeId ?? DEFAULT_THEME_ID}
+      inSheet={inSheet}
+      onChange={(next) => {
+        queryClient.setQueryData(bootstrapQuery.queryKey, (previous) =>
+          previous?.session
+            ? { ...previous, session: { ...previous.session, themeId: next } }
+            : previous,
+        );
+        void router.invalidate();
+      }}
+    />
+  );
+}
+
 export function ThemePicker({
   themeId,
   onChange,
+  inSheet = false,
 }: {
+  inSheet?: boolean;
   themeId: string;
   onChange: (themeId: string) => void;
 }) {
@@ -126,7 +155,7 @@ export function ThemePicker({
 
   return (
     <section className="space-y-3" aria-labelledby="theme-picker-title">
-      <h2 id="theme-picker-title" className="text-heading">
+      <h2 id="theme-picker-title" className={inSheet ? "sr-only" : "text-heading"}>
         {t("appearance.title")}
       </h2>
       <p className="text-sm text-muted">{t("appearance.lead")}</p>

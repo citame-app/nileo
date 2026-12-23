@@ -40,3 +40,26 @@ test("a customer session can leave without entering the dashboard", async ({ pag
   await expect(signOut).toHaveCount(0);
   await expect(page.getByLabel("Email")).toBeVisible();
 });
+
+test("staff can change their theme without leaving the calendar", async ({ page }) => {
+  await signInThroughUi(page, fixture.ownerEmail);
+  const account = page.getByRole("button", { name: "Account and preferences" });
+  const picker = page.getByRole("dialog", { name: "Theme" });
+  const openTheme = async () => {
+    await account.click();
+    await page.getByRole("button", { name: "Theme", exact: true }).click();
+    await expect(picker).toBeVisible();
+  };
+  await openTheme();
+  await picker.getByRole("radio", { name: "Midnight" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-skin", "medianoche");
+  await expect(page).toHaveURL(/\/admin\/calendar/);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-skin", "medianoche");
+  await openTheme();
+  await expect(picker.getByRole("radio", { name: "Midnight" })).toBeChecked();
+  await picker.getByRole("radio", { name: "Nileo" }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-skin");
+  await page.keyboard.press("Escape");
+  await expect(picker).not.toBeVisible();
+});
