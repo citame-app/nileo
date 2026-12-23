@@ -18,6 +18,25 @@ export function salonMetrics(ctx: DurableObjectState) {
     return sample(at === null ? 0 : Math.max(0, Date.now() - at) / 1000);
   });
   registry.gauge(
+    "sob_next_alarm_timestamp_seconds",
+    "Unix time of the next scheduled alarm, or zero when none is set.",
+    [],
+    async () => sample(((await storage.getAlarm()) ?? 0) / 1000),
+  );
+  registry.gauge(
+    "sob_reminders_due",
+    "Pending or processing reminders whose scheduled time has arrived.",
+    [],
+    () => {
+      const [row] = storage.sql.exec<{ n: number }>(
+        `SELECT count(*) AS n FROM reminder
+         WHERE status IN ('pending','processing') AND scheduled_for <= ?`,
+        new Date().toISOString().replace("Z", "000Z"),
+      );
+      return sample(row!.n);
+    },
+  );
+  registry.gauge(
     "sob_job_handlers",
     "Scheduled handlers by last recorded phase.",
     ["phase"],

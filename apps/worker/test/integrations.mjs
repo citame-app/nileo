@@ -563,6 +563,8 @@ test("scraping a salon requires its dedicated token and exposes no peer or proce
   const body = await response.text();
   assert.match(body, /^sob_sqlite_database_bytes [1-9]\d*/m);
   assert.match(body, /^sob_alarm_lag_seconds [\d.]+/m);
+  assert.match(body, /^sob_next_alarm_timestamp_seconds [\d.]+$/m);
+  assert.match(body, /^sob_reminders_due 0$/m);
   assert.match(body, /^sob_job_handlers\{phase="dead"\} 0/m);
   assert.match(body, /^sob_sync_websockets 0/m);
   assert.match(body, /^sob_db_up 1/m);
