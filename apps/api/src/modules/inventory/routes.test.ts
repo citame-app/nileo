@@ -17,7 +17,7 @@ import {
   supplierSchema,
   warehouseStockSchema,
 } from "@sob/contracts";
-import { auditLog, retailProduct } from "@sob/db";
+import { auditLog, retailProduct, stockMovement } from "@sob/db";
 import { eq, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { type Actor, actor, json, seedFixtures, setupApiTest } from "../../../test/helpers";
@@ -1176,6 +1176,7 @@ test("inventory reports and downloads use all filtered rows with exact values an
     Array.from({ length: 500 }, (_, index) => ({
       name: "Shared name across export batches",
       sku: `BATCH-${index}`,
+      updatedAt: sql`${"2026-07-03T12:00:00." + (123001 + index) + "Z"}::timestamptz`,
       category: "Hair",
       priceCents: 0,
       idempotencyKey: crypto.randomUUID(),
@@ -1221,11 +1222,8 @@ test("inventory reports and downloads use all filtered rows with exact values an
   expect((await call(client, `${productsPath}/export${filters}`)).status).toBe(403);
 
   await t.db.execute(sql`
-    update retail_product
-    set updated_at = '2026-07-03T12:00:00.123001Z'::timestamptz
-      + (case when sku like 'BATCH-%' then substring(sku from 7)::int else 500 end)
-        * interval '1 microsecond'
-    where category = 'Hair'
+    update retail_product set updated_at = '2026-07-03T12:00:00.123501Z'
+    where category = 'Hair' and sku not like 'BATCH-%'
   `);
   const sorted = "?category=Hair&sort=updated_desc&pageSize=2";
   const first = productListSchema.parse(await (await call(owner, productsPath + sorted)).json());
@@ -1259,16 +1257,18 @@ test("inventory reports and downloads use all filtered rows with exact values an
 
 test("movement CSV keeps microsecond cursors, matches both filters and hides restricted costs", async () => {
   const item = await product();
-  await t.db.execute(sql`
-    insert into stock_movement (
-      id, product_id, quantity_delta, kind, reason, unit_cost_cents,
-      idempotency_key, request_hash, created_at
-    )
-    select gen_random_uuid(), ${item.id}::uuid, -1, 'consume', '=2+2 inventory test', 321,
-      'export-test-' || seq, 'synthetic-export-test',
-      '2026-03-09T12:00:00Z'::timestamptz + seq * interval '1 microsecond'
-    from generate_series(1, 501) as batch(seq)
-  `);
+  await t.db.insert(stockMovement).values(
+    Array.from({ length: 501 }, (_, index) => ({
+      productId: item.id,
+      quantityDelta: -1,
+      kind: "consume",
+      reason: "=2+2 inventory test",
+      unitCostCents: 321,
+      idempotencyKey: `export-test-${index + 1}`,
+      requestHash: "synthetic-export-test",
+      createdAt: sql`${"2026-03-09T12:00:00." + String(index + 1).padStart(6, "0") + "Z"}::timestamptz`,
+    })),
+  );
   const common = "/admin/inventory/movements";
   const filters = "?kind=consume&search=inventory%20test&pageSize=1&page=2";
   const list = await call(owner, common + filters);
