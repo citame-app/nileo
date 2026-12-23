@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Appointment, Resource, WaitlistEntry } from "@sob/contracts";
-import { appointment, appointmentService, resourceReservation } from "@sob/db";
+import { appointment, appointmentService, pgErrorCode, resourceReservation } from "@sob/db";
 import { eq, sql } from "drizzle-orm";
 import {
   type Actor,
@@ -11,7 +11,9 @@ import {
   seedFixtures,
   setupApiTest,
 } from "../../../test/helpers";
+import { lockScheduling } from "../../tx";
 import { runWaitlist } from "../waitlist/matching";
+import { applyUnitPlan } from "./reservations";
 
 let t: Awaited<ReturnType<typeof setupApiTest>>;
 let f: Fixtures;
@@ -120,6 +122,22 @@ test("a service change and a capacity reduction repack every future room reserva
       .orderBy(resourceReservation.id);
   const initial = await units();
   expect(initial).toHaveLength(1800);
+  const swaps = initial
+    .filter(({ unit }) => unit < 2)
+    .map(({ id, unit }) => ({ id, unitIndex: 1 - unit }))
+    .sort((a, b) => a.unitIndex - b.unitIndex);
+  const exchange = (plan: typeof swaps) =>
+    t.db.transaction(async (tx) => {
+      await lockScheduling(tx);
+      await tx.execute(sql`set constraints all immediate`);
+      await applyUnitPlan(tx, plan);
+    });
+  expect(await exchange(swaps.slice(1)).catch(pgErrorCode)).toBe("23P01");
+  expect(await units()).toEqual(initial);
+  await exchange(swaps);
+  expect(await units()).toEqual(
+    initial.map(({ id, unit }) => ({ id, unit: unit < 2 ? 1 - unit : unit })),
+  );
   await t.db
     .update(resourceReservation)
     .set({ unitIndex: sql`${resourceReservation.unitIndex} + 2` })
