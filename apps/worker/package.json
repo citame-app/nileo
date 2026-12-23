@@ -16,7 +16,10 @@
     "test:worker": "node --test --test-timeout=60000 test/workerd.mjs test/transfer.mjs test/fiscal.mjs test/integrations.mjs",
     "schema:check": "bun --no-env-file src/schema/generate.ts --check",
     "transfer:rehearse": "bun --no-env-file src/transfer/rehearse.ts",
-    "dry-run": "WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --outdir ./dist/preview"
+    "dry-run": "WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --outdir ./dist/preview",
+    "config:check": "bun --no-env-file scripts/check-config.ts",
+    "local:init": "bun --no-env-file scripts/local.ts",
+    "local:serve": "WRANGLER_SEND_METRICS=false wrangler dev --local --ip 127.0.0.1 --port 8787"
   },
   "dependencies": {
     "@sob/api": "workspace:*",

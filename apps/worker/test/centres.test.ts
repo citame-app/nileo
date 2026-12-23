@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { centres, appConfig } from "../src/centres";
+import { centres, appConfig, settings } from "../src/centres";
+import { validateDeployment } from "../scripts/check-config";
 
 const one = {
   id: "madrid",
@@ -43,4 +44,78 @@ test("the manifest determines the auth origin and sync generation", () => {
   expect(config.syncReplicaGeneration).toBe(one.generation);
   expect(config.notifications.workerEnabled).toBeTrue();
   expect(() => appConfig(one, { ...values, BETTER_AUTH_SECRET_FILE: "key" })).toThrow();
+});
+
+test("Worker settings reject unknown options, server credentials, private hooks and invalid fiscal modes", () => {
+  const defaults = { BETTER_AUTH_SECRET: "a".repeat(48), AUTH_REQUIRE_EMAIL_VERIFICATION: "false" };
+  const options: Record<string, string>[] = [
+    { DATABASE_URL: "postgres://disabled" },
+    { VALKEY_URL: "" },
+    { NILEO_LOCAL_SIGNNG: "true" },
+    { NILEO_LOCAL_SIGNING: "yes" },
+    { NILEO_SPFE: "production" },
+    { NILEO_SIMPLIFIED_LIMIT_EUR: "1000" },
+    { NOTIFY_EMAIL_PROVIDER: "smtp", SMTP_URL: "smtp://localhost" },
+    { APNS_KEY: "/etc/key" },
+    { FCM_SERVICE_ACCOUNT: "/etc/service" },
+    { PAYMENT_HOOKS_ALLOW_PRIVATE: "1" },
+    { HTTP_MAX_BODY_BYTES: "20000000" },
+  ];
+  for (const option of options) expect(() => appConfig(one, { ...defaults, ...option })).toThrow();
+});
+
+test("operator and application secrets must be independent across salons", () => {
+  const two = { ...one, id: "zaragoza", origin: "https://zaragoza.example" };
+  const A = crypto.randomUUID(),
+    B = crypto.randomUUID();
+  const env = {
+    NILEO_CENTRES: JSON.stringify([one, two]),
+    CENTRE_MADRID: JSON.stringify({ BETTER_AUTH_SECRET: A, TRANSFER_TOKEN: B }),
+    CENTRE_ZARAGOZA: JSON.stringify({ TRANSFER_TOKEN: A }),
+  };
+  expect(() => settings(env, one)).toThrow();
+  expect(() => settings(env, two)).toThrow();
+  env.CENTRE_ZARAGOZA = JSON.stringify({ BETTER_AUTH_SECRET: crypto.randomUUID() });
+  expect(settings(env, one).BETTER_AUTH_SECRET).toBe(A);
+  env.CENTRE_MADRID = JSON.stringify({ BETTER_AUTH_SECRET: B, TRANSFER_TOKEN: B });
+  expect(() => settings(env, one)).toThrow();
+  env.CENTRE_MADRID = "{";
+  expect(() => settings(env, one)).toThrow();
+  expect(settings(env, two).BETTER_AUTH_SECRET).toBeDefined();
+});
+
+test("preflight checks secret JSON, byte limits, operator access and private assets offline", async () => {
+  const deployment = await Bun.file(new URL("../wrangler.jsonc", import.meta.url)).json();
+  const secret = {
+    BETTER_AUTH_SECRET: crypto.randomUUID(),
+    AUTH_REQUIRE_EMAIL_VERIFICATION: "false",
+  };
+  const env = {
+    NILEO_CENTRES: JSON.stringify([one]),
+    CENTRE_MADRID: JSON.stringify(secret),
+  };
+  const check = (bindings = env, config = deployment) => validateDeployment(bindings, config, ".");
+  expect(await check()).toBe(1);
+  await expect(check(env, { ...deployment, preview_urls: true })).rejects.toThrow();
+  await expect(
+    check(env, { ...deployment, assets: { ...deployment.assets, run_worker_first: false } }),
+  ).rejects.toThrow();
+  for (const option of [
+    { OWNER_EMAIL: "owner@example.com" },
+    { SALON_TIMEZONE: "Madrid" },
+    { SALON_NAME: "á".repeat(3000) },
+    { NILEO_DECLARATION_PDF: "/_nileo/fiscal/other.pdf" },
+    { NILEO_VERIFACTU: "test" },
+  ])
+    await expect(
+      check({ ...env, CENTRE_MADRID: JSON.stringify({ ...secret, ...option }) }),
+    ).rejects.toThrow();
+  const idle = { ...env, NILEO_CENTRES: JSON.stringify([{ ...one, mode: "maintenance" }]) };
+  await expect(check(idle)).rejects.toThrow();
+  expect(
+    await check({
+      ...idle,
+      CENTRE_MADRID: JSON.stringify({ TRANSFER_TOKEN: crypto.randomUUID() }),
+    }),
+  ).toBe(1);
 });

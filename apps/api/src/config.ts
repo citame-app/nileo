@@ -182,6 +182,8 @@ const envSchema = z.object({
   NOTIFY_PUBLIC_URL: z.union([z.url(), z.literal("").transform(() => undefined)]).optional(),
 });
 
+export const apiSettingNames: ReadonlySet<string> = new Set(Object.keys(envSchema.shape));
+
 export interface RateLimitRule {
   max: number;
   windowSeconds: number;

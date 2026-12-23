@@ -253,7 +253,9 @@ export async function createCampaign(db: Database, input: CampaignCreate, p: Pri
     if (!previous) return;
     if (previous.createdBy !== p.userId || previous.requestDigest !== digest)
       throw new DomainError("invalid_state", "Campaign request already used");
-    return (await campaignViews(connection, [previous], includeEmailLayout, includeHeaderImage))[0]!;
+    return (
+      await campaignViews(connection, [previous], includeEmailLayout, includeHeaderImage)
+    )[0]!;
   }
   // A retry must still return its receipt if the image provider is unavailable.
   if (fields.emailLayout?.headerImage) {

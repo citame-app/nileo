@@ -1,6 +1,50 @@
 import { syncGenerationSchema } from "@sob/contracts";
 import { z } from "zod";
-import { loadConfig } from "../../api/src/config";
+import { apiSettingNames, loadConfig } from "../../api/src/config";
+
+const localOnly = new Set([
+  "DATABASE_URL",
+  "VALKEY_URL",
+  "VALKEY_KEY_PREFIX",
+  "PORT",
+  "WORKER_HEALTH_PORT",
+  "HTTP_IDLE_TIMEOUT_SECONDS",
+  "SHUTDOWN_GRACE_MS",
+  "METRICS_TOKEN",
+  "SMTP_URL",
+]);
+const extra = new Set([
+  "OWNER_EMAIL",
+  "OWNER_PASSWORD",
+  "OWNER_NAME",
+  "SALON_NAME",
+  "SALON_TIMEZONE",
+  "BOOKING_WIDGET_ORIGINS",
+  "TRANSFER_TOKEN",
+  "FCM_SERVICE_ACCOUNT",
+  "APNS_KEY",
+  "APNS_KEY_ID",
+  "APNS_TEAM_ID",
+  "APNS_BUNDLE_ID",
+  "APNS_ENVIRONMENT",
+  "NILEO_VERIFACTU",
+  "NILEO_LOCAL_SIGNING",
+  "NILEO_FISCAL_ISSUER",
+  "NILEO_FISCAL_ISSUER_NAME",
+  "NILEO_FISCAL_VERSION",
+  "NILEO_INSTALLATION",
+  "NILEO_VENDOR_NAME",
+  "NILEO_VENDOR_NIF",
+  "NILEO_SIMPLIFIED_LIMIT_EUR",
+  "NILEO_DECLARATION_PDF",
+  "NILEO_DECLARATION_SHA256",
+  "NILEO_B2B_URL",
+  "NILEO_B2B_INBOX",
+  "NILEO_B2B_TOKEN",
+  "NILEO_SPFE",
+  "NILEO_SPFE_NIF",
+  "NILEO_SPFE_CERT_TYPE",
+]);
 
 const centre = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9_]{0,47}$/),
@@ -17,15 +61,17 @@ const centre = z.strictObject({
 });
 
 export type Centre = z.infer<typeof centre>;
-export interface Bindings {
-  SALONS: DurableObjectNamespace;
+export interface CentreSecrets {
   NILEO_CENTRES: string;
+  [key: `FISCAL_SIGNING_${string}`]: string | undefined;
+  [key: `CENTRE_${string}`]: string | undefined;
+}
+export interface Bindings extends CentreSecrets {
+  SALONS: DurableObjectNamespace;
   ASSETS: Fetcher;
   IMAGES?: ImagesBinding;
   [key: `AEAT_${string}`]: Fetcher | undefined;
   [key: `SPFE_${string}`]: Fetcher | undefined;
-  [key: `FISCAL_SIGNING_${string}`]: string | undefined;
-  [key: `CENTRE_${string}`]: string | undefined;
 }
 
 export function centres(manifest: string): Centre[] {
@@ -38,21 +84,53 @@ export function centres(manifest: string): Centre[] {
   return values;
 }
 
-export function settings(env: Bindings, selected: Centre) {
+const variables = z.record(z.string().regex(/^[A-Z][A-Z_0-9]*$/), z.string());
+
+export function settings(env: CentreSecrets, selected: Centre) {
   const raw = env[`CENTRE_${selected.id.toUpperCase()}`];
   if (!raw) throw new Error("Missing centre settings");
-  return z.record(z.string().regex(/^[A-Z][A-Z_0-9]*$/), z.string()).parse(JSON.parse(raw));
+  const values = variables.parse(JSON.parse(raw));
+  const privateKeys = [values.BETTER_AUTH_SECRET, values.TRANSFER_TOKEN].filter(Boolean);
+  if (new Set(privateKeys).size !== privateKeys.length)
+    throw new Error("The operator must use a separate credential");
+  for (const other of centres(env.NILEO_CENTRES)) {
+    if (other.id === selected.id) continue;
+    const secret = env[`CENTRE_${other.id.toUpperCase()}`];
+    if (!secret) continue;
+    let peer;
+    try {
+      peer = JSON.parse(secret);
+    } catch {
+      // Broken JSON disables the affected salon only.
+      continue;
+    }
+    if (
+      privateKeys.includes(peer?.BETTER_AUTH_SECRET) ||
+      privateKeys.includes(peer?.TRANSFER_TOKEN)
+    )
+      throw new Error("Each salon requires unique credentials");
+  }
+  return values;
 }
 
 export function appConfig(selected: Centre, values: Record<string, string>) {
+  for (const key of Object.keys(values)) {
+    if (localOnly.has(key) || (!apiSettingNames.has(key) && !extra.has(key)))
+      throw new Error("Unsupported platform setting");
+  }
   if (
-    Object.keys(values).some((key) => key.endsWith("_FILE")) ||
-    values.DATABASE_URL ||
-    values.VALKEY_URL ||
-    values.PAYMENT_HOOKS_ALLOW_PRIVATE === "true"
+    (values.PAYMENT_HOOKS_ALLOW_PRIVATE && values.PAYMENT_HOOKS_ALLOW_PRIVATE !== "false") ||
+    (values.FCM_SERVICE_ACCOUNT && !values.FCM_SERVICE_ACCOUNT.trimStart().startsWith("{")) ||
+    (values.APNS_KEY && !values.APNS_KEY.trimStart().startsWith("-----BEGIN")) ||
+    (values.NILEO_SPFE !== undefined && !["off", "pre"].includes(values.NILEO_SPFE)) ||
+    (values.NILEO_LOCAL_SIGNING !== undefined &&
+      !["false", "true"].includes(values.NILEO_LOCAL_SIGNING)) ||
+    (values.NILEO_SIMPLIFIED_LIMIT_EUR !== undefined &&
+      !["400", "3000"].includes(values.NILEO_SIMPLIFIED_LIMIT_EUR)) ||
+    values.NOTIFY_EMAIL_PROVIDER === "smtp"
   )
     throw new Error("Unsupported platform setting");
-  return loadConfig({
+  const config = loadConfig({
     ...values,
     NODE_ENV: "production",
     BETTER_AUTH_URL: selected.origin,
@@ -65,4 +143,7 @@ export function appConfig(selected: Centre, values: Record<string, string>) {
     NOTIFY_WORKER_ENABLED: "true",
     NOTIFY_EXTERNAL_WORKER_ENABLED: "false",
   });
+  if (config.http.maxRequestBodyBytes > 16 * 1024 * 1024)
+    throw new Error("Request limit too large");
+  return config;
 }

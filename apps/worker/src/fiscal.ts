@@ -41,15 +41,6 @@ export function fiscalJobs(): NonNullable<SalonJobOptions["fiscal"]> {
   const platform = fiscalPlatform.getStore();
   if (!platform) throw new Error("Missing salon context");
   const e = platform.variables;
-  for (const key of [
-    "NILEO_AEAT_CERT",
-    "NILEO_AEAT_KEY",
-    "NILEO_SPFE_CERT",
-    "NILEO_SPFE_KEY",
-    "NILEO_CERTIFICATE_DIR",
-    "NILEO_CERTIFICATE_KEY_DIR",
-  ])
-    if (e[key]) throw new Error("This deployment uses fiscal bindings");
   const config = deliveryConfig();
   const local = localConfig();
   if (config && !platform.aeat) throw new Error("Missing AEAT mTLS binding");
