@@ -170,7 +170,7 @@ export function fiscalAdminRoutes(app: AppDeps) {
       return c.json(await exchange(deps.db, m, "out"));
     })
     .post("/b2b/send/:id", async (c) => {
-      const { requestId } = parseOrThrow(z.object({ requestId: z.uuid() }), await readJson(c));
+      const { requestId } = parseOrThrow(z.object({ requestId: idSchema }), await readJson(c));
       const xml = await fiscalUbl(deps, c.get("principal"), id(c.req.param("id")));
       return c.json(
         await exchange(
