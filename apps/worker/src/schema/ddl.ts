@@ -1,8 +1,8 @@
 import type { Catalog, Column } from "./catalog";
-import { lowerExpression } from "./case-fold";
+import { nameIndexDDL, nameIndexNames, nameTable } from "./name-indexes";
 import { sqliteExpression } from "./expressions";
 
-const now = "(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
+const now = "(strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))";
 const milliseconds = "CAST(round(unixepoch('subsec') * 1000) AS INTEGER)";
 const uuidV7 = `(lower(printf('%08x-%04x-7%03x-%04x-%s', ${milliseconds} >> 16, ${milliseconds} & 65535, random() & 4095, 32768 | (random() & 16383), hex(randomblob(6)))))`;
 const uuidV4 =
@@ -23,7 +23,7 @@ function defaultValue({ defaultSql, type, labels }: Column) {
   if (defaultSql === "gen_random_uuid()") return uuidV4;
   if (defaultSql === "nextval('fiscal_b2b_seq_seq'::regclass)") return;
   if (defaultSql === "'1970-01-01 00:00:00+00'::timestamp with time zone") {
-    return "'1970-01-01T00:00:00.000Z'";
+    return "'1970-01-01T00:00:00.000000Z'";
   }
   if (defaultSql === "true" || defaultSql === "false") return defaultSql === "true" ? "1" : "0";
   if (/^-?\d+$/.test(defaultSql)) return defaultSql;
@@ -100,7 +100,7 @@ function columnDDL(column: Column, primary: boolean) {
 function indexTerm(term: string) {
   const match = /^"?(\w+)"?( DESC)?$/.exec(term);
   if (match?.[1]) return identifier(match[1]) + (match[2] ?? "");
-  if (term === "lower(name)") return lowerExpression("name");
+  if (term === "lower(name)") return term;
   throw new Error(`Unmapped PostgreSQL index term ${term}`);
 }
 
@@ -133,12 +133,22 @@ export function buildDDL(catalog: Catalog) {
       `CREATE TABLE IF NOT EXISTS ${identifier(table)} (\n  ${definitions.join(",\n  ")}\n) STRICT`,
     );
   }
+  const mapping = Object.fromEntries(catalog.lowercase.map(({ code, mapped }) => [code, mapped]));
+  statements.push(
+    "CREATE TABLE IF NOT EXISTS _nileo_lower(code INTEGER PRIMARY KEY, mapped TEXT NOT NULL) STRICT",
+    `INSERT OR IGNORE INTO _nileo_lower SELECT key, value FROM json_each(${literal(JSON.stringify(mapping))})`,
+    ...nameIndexDDL(),
+  );
   for (const i of indexes) {
     if (i.primary) continue;
     if (!i.supported) throw new Error(`Unsupported index ${i.name}`);
     const where = i.predicate ? ` WHERE ${sqliteExpression(i.predicate)}` : "";
+    const folded = i.terms.includes("lower(name)");
+    if (folded !== nameIndexNames.includes(i.name))
+      throw new Error(`Unmapped name index ${i.name}`);
+    const table = folded ? nameTable(i.table) : i.table;
     statements.push(
-      `CREATE ${i.unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS ${identifier(i.name)} ON ${identifier(i.table)} (${i.terms.map(indexTerm).join(", ")})${where}`,
+      `CREATE ${i.unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS ${identifier(i.name)} ON ${identifier(table)} (${i.terms.map(indexTerm).join(", ")})${where}`,
     );
   }
   // Migration 0160 seeds exactly these rows. Never copy application data into a Worker bundle.

@@ -5,6 +5,7 @@ import { CasingCache } from "drizzle-orm/casing";
 import { getTableConfig, PgDialect, PgTable } from "drizzle-orm/pg-core";
 import * as schema from "../../../../packages/db/src/schema";
 import type { Catalog } from "./catalog";
+import { nameTable } from "./name-indexes";
 
 type ColumnTypes = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
@@ -45,10 +46,12 @@ function foreignKeys(db: Database, table: string) {
 
 function indexes(db: Database, table: string) {
   return db
-    .query<{ name: string; unique: number; partial: number }, [string]>(
-      `SELECT name, "unique", partial FROM pragma_index_list(?) WHERE origin = 'c' ORDER BY name`,
+    .query<{ name: string; unique: number; partial: number }, [string, string]>(
+      `SELECT name, "unique", partial FROM pragma_index_list(?) WHERE origin = 'c'
+       UNION ALL SELECT name, "unique", partial FROM pragma_index_list(?) WHERE origin = 'c'
+       ORDER BY name`,
     )
-    .all(table);
+    .all(table, nameTable(table));
 }
 
 const pg = new PgDialect({ casing: "snake_case" });
@@ -60,7 +63,7 @@ function assertDefault(db: Database, key: string, value: string | null, expected
   if (is(expected, SQL)) {
     const source = pg.sqlToQuery(expected).sql;
     if (source === "now()") {
-      assert.match(String(actual), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/, key);
+      assert.match(String(actual), /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}000Z$/, key);
       return;
     }
     if (source === "gen_random_uuid()") {
@@ -71,7 +74,7 @@ function assertDefault(db: Database, key: string, value: string | null, expected
       );
       return;
     }
-    if (source === "'epoch'::timestamptz") expected = "1970-01-01T00:00:00.000Z";
+    if (source === "'epoch'::timestamptz") expected = "1970-01-01T00:00:00.000000Z";
     else if (source === "'{}'::text[]" || source === "'{}'::uuid[]") expected = [];
     else if (source.endsWith("'::jsonb")) expected = JSON.parse(source.slice(1, -8));
     else if (source === "0") expected = 0;

@@ -67,7 +67,15 @@ export async function readCatalog(client: SQL) {
       WHERE connamespace = 'public'::regnamespace AND contype = 'x'
       ORDER BY conname COLLATE "C"
     `;
-  return { columns, constraints, indexes, exclusions };
+  // Use the release database's own simple lowercase mappings. Surrogates are
+  // not Unicode scalar values and cannot be passed to chr().
+  const lowercase = await client<{ code: number; mapped: string }[]>`
+    SELECT code, lower(chr(code)) AS mapped FROM (
+      SELECT generate_series(128, 55295) AS code
+      UNION ALL SELECT generate_series(57344, 1114111)
+    ) AS characters WHERE lower(chr(code)) <> chr(code) ORDER BY code
+  `;
+  return { columns, constraints, indexes, exclusions, lowercase };
 }
 
 export type Catalog = Awaited<ReturnType<typeof readCatalog>>;

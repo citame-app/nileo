@@ -5,7 +5,14 @@ import { getReleaseMigrationLedger } from "../../../../packages/db/src/migrate";
 import { lowerExpression } from "./case-fold";
 import { verifyDrizzle } from "./coverage";
 import { schemaDigest, sourceLedgerSha256 } from "./generated";
-import { columnTypes, installSchema, schemaDDL, schemaVersion, type Sql } from "./index";
+import {
+  columnTypes,
+  installSchema,
+  rebuildNameIndexes,
+  schemaDDL,
+  schemaVersion,
+  type Sql,
+} from "./index";
 
 let db: Database;
 const sql: Sql = {
@@ -50,7 +57,13 @@ test("the release migrations, Drizzle and installed SQLite schema agree", () => 
   expect(patterns.filter((pattern) => Buffer.byteLength(pattern) > 50)).toEqual([]);
   expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   expect(db.query("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
-  expect(db.query("SELECT name FROM sqlite_schema WHERE type='trigger'").all()).toEqual([]);
+  expect(
+    db
+      .query(
+        "SELECT name FROM sqlite_schema WHERE type='trigger' AND name NOT GLOB '_nileo_fold_*'",
+      )
+      .all(),
+  ).toEqual([]);
   db.run("DROP INDEX reminder_due_idx");
   expect(() => verifyDrizzle(db, columnTypes)).toThrow(/reminder_due_idx/);
 });
@@ -284,6 +297,56 @@ test("warehouse renames and reactivating a resource enforce Unicode uniqueness",
   );
   db.run("UPDATE resource_pool SET active=0 WHERE id='a'");
   db.run("UPDATE resource_pool SET active=1 WHERE id='b'");
+});
+
+test("SQLite conflict modes cannot detach a name from its owner", () => {
+  db.run("INSERT INTO inventory_warehouse(id,name) VALUES ('a','КРЕМ'),('b','TŌNICO')");
+  for (const mode of ["IGNORE", "REPLACE"]) {
+    expect(() =>
+      db.run(`INSERT OR ${mode} INTO inventory_warehouse(id,name) VALUES ('c','крем')`),
+    ).toThrow(/inventory_warehouse_name_unique/);
+    expect(() =>
+      db.run(`UPDATE OR ${mode} inventory_warehouse SET name='крем' WHERE id='b'`),
+    ).toThrow(/inventory_warehouse_name_unique/);
+  }
+  expect(db.query("SELECT name FROM inventory_warehouse ORDER BY id").all()).toEqual([
+    { name: "КРЕМ" },
+    { name: "TŌNICO" },
+  ]);
+});
+
+test("rebuilding after a trigger-free restore rejects duplicates and rolls back the import", () => {
+  const restore = db.transaction((duplicate: boolean) => {
+    const triggers = db
+      .query<{ name: string; sql: string }, []>(
+        "SELECT name, sql FROM sqlite_schema WHERE type='trigger'",
+      )
+      .all();
+    for (const { name } of triggers) db.run(`DROP TRIGGER "${name}"`);
+    db.run("INSERT INTO inventory_classification(kind,name) VALUES ('brand','КРЕМ')");
+    db.run("INSERT INTO inventory_warehouse(id,name) VALUES ('a','TŌNICO')");
+    if (duplicate) db.run("INSERT INTO inventory_warehouse(id,name) VALUES ('b','tōnico')");
+    db.run(`INSERT INTO resource_pool(id,name,kind,capacity,idempotency_key,request_hash)
+      VALUES ('a','КРЕМ','room',1,'r1','hash')`);
+    rebuildNameIndexes(sql);
+    for (const trigger of triggers) db.run(trigger.sql);
+  });
+  expect(() => restore(true)).toThrow(/inventory_warehouse_name_unique/);
+  expect(db.query("SELECT name FROM inventory_classification").all()).toEqual([]);
+  restore(false);
+  rebuildNameIndexes(sql);
+  expect(() =>
+    db.run("INSERT INTO inventory_classification(kind,name) VALUES ('brand','крем')"),
+  ).toThrow(/inventory_classification_root_name/);
+  expect(() => db.run("INSERT INTO inventory_warehouse(id,name) VALUES ('b','tōnico')")).toThrow(
+    /inventory_warehouse_name_unique/,
+  );
+  expect(() =>
+    db.run(`INSERT INTO resource_pool(id,name,kind,capacity,idempotency_key,request_hash)
+    VALUES ('b','крем','room',1,'r2','hash')`),
+  ).toThrow(/resource_pool_active_name_unique/);
+  expect(db.query("SELECT name FROM inventory_classification").all()).toEqual([{ name: "КРЕМ" }]);
+  expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
 });
 
 test("JSON array membership, integer bounds, fingerprints and allowed webhook events", () => {

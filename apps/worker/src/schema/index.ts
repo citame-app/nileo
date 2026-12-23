@@ -1,6 +1,8 @@
 import { schemaDDL, schemaDigest } from "./generated";
 
 export { columnTypes, schemaDDL } from "./generated";
+export { lowerExpression } from "./case-fold";
+export { nameIndexNames, rebuildNameIndexes } from "./name-indexes";
 
 export interface Sql {
   exec(
@@ -9,7 +11,11 @@ export interface Sql {
   ): Iterable<Record<string, unknown>>;
 }
 
-export const schemaVersion = 1;
+export const previousSchema = {
+  version: 1,
+  digest: "5118e93f69e090ec7c29193edeb76df7baafc4c5e27a7e88ccae54ece47db4d8",
+} as const;
+export const schemaVersion = 2;
 
 /** Call inside storage.transactionSync before enabling the business triggers. */
 export function installSchema(sql: Sql): void {
@@ -17,7 +23,7 @@ export function installSchema(sql: Sql): void {
   sql.exec(`CREATE TABLE IF NOT EXISTS "_nileo_schema" (
     version INTEGER PRIMARY KEY,
     digest TEXT NOT NULL,
-    installed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    installed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000Z', 'now'))
   ) STRICT`);
   const [installed] = sql.exec(
     'SELECT version, digest FROM "_nileo_schema" ORDER BY version DESC LIMIT 1',

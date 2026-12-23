@@ -1,15 +1,25 @@
-// workerd lower() covers ASCII. Keep room under SQLite's depth limit of 100 for enclosing queries.
+// The SKU CHECK uses only scalar functions, as required by SQLite.
 const upper = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞĀĂĄĆČĎĐĒĖĘĚĞĢİĶŁŃŇŐŒŘŚŞŠŢŤŮŰŸŹŻŽȘȚẞ";
 const prefix = "replace(".repeat(upper.length);
 export const lowerPairs = Array.from(upper, (c) => [c, c === "İ" ? "i" : c.toLowerCase()] as const);
-const lowerSuffix = lowerPairs.map(([from, to]) => `, '${from}', '${to}')`).join("");
-const upperSuffix = Array.from(upper, (c) =>
-  c === "İ" ? ", 'ı', 'I')" : `, '${c.toLowerCase()}', '${c}')`,
-).join("");
+const upperSuffix = lowerPairs
+  .map(([from, to]) => (from === "İ" ? ", 'ı', 'I')" : `, '${to}', '${from}')`))
+  .join("");
 
-/** Use the same SQL for name indexes and their lookups. Pass SQL with bound values. */
+// SQLite lower() handles ASCII. Look up only the remaining code points, keeping
+// the expression depth independent of the alphabet and the input length.
 export function lowerExpression(expression: string): string {
-  return `${prefix}lower(${expression})${lowerSuffix}`;
+  return `(SELECT CASE WHEN term GLOB '*[^ -~]*' THEN (
+    WITH RECURSIVE folded(tail, value) AS (
+      SELECT term, ''
+      UNION ALL
+      SELECT substr(tail, 2), value || coalesce(
+        CASE WHEN unicode(tail) > 127 THEN
+          (SELECT mapped FROM _nileo_lower WHERE code = unicode(tail)) END,
+        substr(tail, 1, 1))
+      FROM folded WHERE tail <> ''
+    ) SELECT value FROM folded WHERE tail = ''
+  ) ELSE term END FROM (SELECT lower(${expression}) AS term))`;
 }
 
 export function upperExpression(expression: string): string {

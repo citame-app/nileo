@@ -2,6 +2,7 @@ import type { SQL } from "bun";
 import type { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import type { Catalog, Column } from "./catalog";
+import { lowerExpression } from "./case-fold";
 import { sqliteExpression } from "./expressions";
 
 const first = "01900000-0000-7000-8000-000000000001";
@@ -117,6 +118,10 @@ function bind(column: Column, value: Value) {
 
 /** Exercise the compiled predicates on typed PostgreSQL records without reading application rows. */
 export async function verifyExpressions(pg: SQL, db: Database, catalog: Catalog) {
+  const lowercase = db.query(
+    `SELECT code, ${lowerExpression("char(code)")} AS mapped FROM _nileo_lower ORDER BY code`,
+  );
+  assert.deepEqual(lowercase.all(), [...catalog.lowercase], "PostgreSQL lowercase mappings");
   const cases = [
     ...catalog.constraints.filter((c) => c.kind === "c").map((c) => ({ ...c, predicate: false })),
     ...catalog.indexes.flatMap((i) =>
