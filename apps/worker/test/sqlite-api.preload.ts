@@ -33,7 +33,11 @@ function fixture() {
         const values = rows.map((row) =>
           Object.fromEntries(columnNames.map((name, i) => [name, row[i]])),
         );
-        return Object.assign(values, { columnNames, raw: () => rows });
+        return Object.assign(values, {
+          columnNames,
+          raw: () => rows,
+          toArray: () => values.slice(),
+        });
       } finally {
         statement.finalize();
       }
