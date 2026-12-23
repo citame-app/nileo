@@ -179,6 +179,50 @@ test("dynamic MCP clients can obtain tokens only for their own salon", async (t)
   assert.equal(other.res.status, 401);
 });
 
+test("truncated files are rejected once without stalling later offline edits", async (t) => {
+  const { mf, centre } = start({ images: true });
+  t.after(() => mf.dispose());
+  const a = centre("madrid");
+  await a.login();
+  const { id } = await a.json(
+    "/api/admin/inventory/products",
+    {
+      method: "POST",
+      body: { name: "Gel", priceCents: 500, idempotencyKey: crypto.randomUUID() },
+    },
+    201,
+  );
+  const png = await readFile(new URL("../dist/web/client/icon-192.png", import.meta.url));
+  const bad = [
+    Buffer.from([255, 216, 255, 1, 1, 1, 0, 0, 0, 127, 0, 0, 5]),
+    png.subarray(0, png.length / 2),
+    Buffer.from("524946460e0000005745425056503820020000000101", "hex"),
+  ];
+  const mutations = bad.map((input) => ({
+    mutationId: randomUUIDv7(),
+    createdAt: new Date().toISOString(),
+    kind: "product.photo",
+    payload: { id, version: null, imageBase64: input.toString("base64") },
+  }));
+  mutations.push({
+    mutationId: randomUUIDv7(),
+    createdAt: new Date().toISOString(),
+    kind: "product.create",
+    payload: { id: randomUUIDv7(), name: "Champú", priceCents: 1200, openingStock: 2 },
+  });
+  const push = () =>
+    a.json("/api/sync/push", { method: "POST", body: { deviceId: "desk", mutations } });
+  for (const replayed of [false, true]) {
+    const { results } = await push();
+    assert.deepEqual(
+      results.map((r) => r.status),
+      ["rejected", "rejected", "rejected", "applied"],
+    );
+    assert.ok(results.slice(0, 3).every((r) => r.reason === "invalid"));
+    assert.ok(results.every((r) => r.replayed === replayed));
+  }
+});
+
 test("an Images outage leaves the upload retryable under the original mutation ID", async (t) => {
   const persist = await mkdtemp(join(tmpdir(), "nileo-images-"));
   let runtime = start({

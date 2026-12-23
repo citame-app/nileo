@@ -3,29 +3,44 @@ import { CLIENT_PHOTO_INPUT_MAX_BYTES, CLIENT_PHOTO_STORED_MAX_BYTES } from "@so
 import { DomainError } from "../../api/src/errors";
 import type { Bindings } from "./centres";
 
-// Images.info reports only dimensions and format. The decoders can otherwise flatten
-// an animated image and accept a mutation that the self-hosted API would reject.
+// Images.info omits frame counts. Truncated files and binding failures can both return 9523.
 function stillRaster(input: Buffer) {
-  if (input[0] === 255 && input[1] === 216 && input[2] === 255) return true;
+  if (input[0] === 255 && input[1] === 216 && input[2] === 255) {
+    const scan = input.lastIndexOf(Buffer.from([0xff, 0xda]));
+    return scan >= 2 && input.lastIndexOf(Buffer.from([0xff, 0xd9])) > scan + 8;
+  }
   if (input.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+    let data = false;
     for (let i = 8; i + 12 <= input.length; i += 12 + input.readUInt32BE(i)) {
+      const length = input.readUInt32BE(i);
+      if (i + 12 + length > input.length) return false;
       const type = input.toString("latin1", i + 4, i + 8);
+      if (i === 8 && (type !== "IHDR" || length !== 13)) return false;
       if (type === "acTL") return false;
-      if (type === "IDAT") return true;
+      if (type === "IDAT" && length) data = true;
+      if (type === "IEND") return data && length === 0;
     }
     return false;
   }
   if (input.toString("latin1", 0, 4) !== "RIFF" || input.toString("latin1", 8, 12) !== "WEBP")
     return false;
-  for (let i = 12; i + 8 <= input.length;) {
+  const end = input.readUInt32LE(4) + 8;
+  if (end > input.length) return false;
+  let frame = false;
+  for (let i = 12; i < end;) {
+    if (i + 8 > end) return false;
     const type = input.toString("latin1", i, i + 4);
     const length = input.readUInt32LE(i + 4);
-    if (i + 8 + length > input.length) return false;
-    if (type === "ANIM" || type === "ANMF" || (type === "VP8X" && input[i + 8]! & 2)) return false;
-    if (type === "VP8 " || type === "VP8L") return true;
+    if (i + 8 + length + (length & 1) > end) return false;
+    if (type === "ANIM" || type === "ANMF") return false;
+    if (type === "VP8X" && (length !== 10 || input[i + 8]! & 2)) return false;
+    if (type === "VP8 " || type === "VP8L") {
+      if (frame || length < (type === "VP8 " ? 10 : 5)) return false;
+      frame = true;
+    }
     i += 8 + length + (length & 1);
   }
-  return false;
+  return frame;
 }
 
 function invalidImage() {
