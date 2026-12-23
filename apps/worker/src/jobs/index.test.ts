@@ -366,6 +366,26 @@ test.each(["service", "assignment", "staff", "client"])(
   },
 );
 
+test("an evaluation just before local midnight cannot skip tomorrow's birthday run", async () => {
+  using salon = fixture();
+  await salon.db.insert(salonSettings).values({ name: "Nileo", timezone: "Europe/Madrid" });
+  const jobs = salon.create();
+  await salon.db.insert(marketingCampaign).values({
+    name: "Birthday",
+    subject: "Birthday",
+    emailBody: "Congratulations",
+    trigger: "birthday",
+    channel: "email",
+    status: "active",
+    scheduledFor: salon.options.now(),
+    requestDigest: "midnight",
+  });
+  salon.sqlite.exec("update marketing_campaign set evaluated_at='2026-03-02T22:59:59.999900Z'");
+  const midnight = Date.parse("2026-03-02T23:00:00Z");
+  salon.advance(midnight - salon.now());
+  expect(await jobs.schedule()).toBe(midnight + 60_000);
+});
+
 test.each(["consent", "profile", "name filter", "imported consent"])(
   "today's birthday campaign picks up a late %s change once and sleeps until midnight",
   async (change) => {
