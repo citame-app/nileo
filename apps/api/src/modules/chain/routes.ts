@@ -33,6 +33,7 @@ export function chainDeps({
   db,
   config,
   chainFetch,
+  chainLocal,
   chainLookup,
   now = () => new Date(),
 }: AppDeps): ChainDeps {
@@ -42,6 +43,7 @@ export function chainDeps({
     now,
     ownOrigin: config.auth.baseURL,
     fetch: chainFetch,
+    local: chainLocal,
     lookup: chainLookup,
   };
 }

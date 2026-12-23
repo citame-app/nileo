@@ -1,10 +1,8 @@
 // workerd lower() covers ASCII. Keep room under SQLite's depth limit of 100 for enclosing queries.
 const upper = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞĀĂĄĆČĎĐĒĖĘĚĞĢİĶŁŃŇŐŒŘŚŞŠŢŤŮŰŸŹŻŽȘȚẞ";
 const prefix = "replace(".repeat(upper.length);
-const lowerSuffix = Array.from(
-  upper,
-  (c) => `, '${c}', '${c === "İ" ? "i" : c.toLowerCase()}')`,
-).join("");
+export const lowerPairs = Array.from(upper, (c) => [c, c === "İ" ? "i" : c.toLowerCase()] as const);
+const lowerSuffix = lowerPairs.map(([from, to]) => `, '${from}', '${to}')`).join("");
 const upperSuffix = Array.from(upper, (c) =>
   c === "İ" ? ", 'ı', 'I')" : `, '${c.toLowerCase()}', '${c}')`,
 ).join("");

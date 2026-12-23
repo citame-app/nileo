@@ -123,6 +123,8 @@ export interface AppDeps {
   calendarLookup?: (host: string) => Promise<string[]>;
   /** Reads of the other centres of the chain. */
   chainFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** A direct transport for another configured installation on the same host platform. */
+  chainLocal?: (origin: string) => AppDeps["chainFetch"];
   /** Host name resolution used to keep chain reads on public addresses. */
   chainLookup?: (host: string) => Promise<string[]>;
   /** Requests to payment hooks and connected terminals. */

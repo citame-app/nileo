@@ -1,4 +1,4 @@
-import { lowerExpression } from "../schema/case-fold";
+import { lowerExpression, lowerPairs } from "../schema/case-fold";
 import { parameter, unsupported } from "./statement";
 import type { Value, WorkerSql } from "./storage";
 
@@ -30,6 +30,14 @@ function foldForSearch(expression: string, pattern: string, params: Value[]) {
       ascii,
     );
   }
+  return recursiveFold(ascii, pairs, params);
+}
+
+function recursiveFold(
+  ascii: string,
+  pairs: readonly (readonly [string, string])[],
+  params: Value[],
+) {
   const data = parameter(params, JSON.stringify(pairs));
   return `(with recursive folded(term, step) as (
     select ${ascii}, 0 union all
@@ -75,9 +83,13 @@ export function search(source: string, params: Value[], sql: WorkerSql) {
       /\bregexp_replace\(((?:coalesce\()?[\w".]+(?:, ?''\))?), ?'\[\^0-9\]', ?'', ?'g'\)/gi,
       (_, field) => digits(field),
     )
-    .replace(/\blower\(((?:btrim|trim)\([\w".$]+\)|[\w".$]+)\)/gi, (_, field) =>
-      lowerExpression(field),
-    )
+    .replace(/\blower\(((?:btrim|trim)\([\w".$]+\)|[\w".$]+)\)/gi, (_, field) => {
+      if (!/^trim\(/i.test(field)) return lowerExpression(field);
+      // Reading reviews nests two trimmed e-mail comparisons in identity
+      // subqueries. Inline folding there exceeds workerd's depth of 100.
+      const ascii = `lower(${field})`;
+      return `(case when ${field} glob '*[^ -~]*' then ${recursiveFold(ascii, lowerPairs, params)} else ${ascii} end)`;
+    })
     .replace(
       /\blower\((?:normalize\(btrim\(([\w".]+)\), ?NFKC\)|btrim\(normalize\(([\w".]+), ?NFKC\)\))\)/gi,
       (_, before, after) => {

@@ -7,6 +7,7 @@ import { expirePendingApprovals } from "../../../api/src/modules/appointments/ap
 import { expireBookingHolds } from "../../../api/src/modules/booking-protection/value";
 import { refreshDueCalendars } from "../../../api/src/modules/calendar-import/service";
 import { settleChainPayments } from "../../../api/src/modules/chain/redeem";
+import type { ChainDeps } from "../../../api/src/modules/chain/remote";
 import { refreshCentres } from "../../../api/src/modules/chain/service";
 import { deliverDueShipments } from "../../../api/src/modules/chain/stock";
 import {
@@ -58,6 +59,7 @@ export interface SalonJobOptions {
   now?: () => Date;
   fetch?: typeof fetch;
   lookup?: Lookup;
+  chainLocal?: ChainDeps["local"];
   fiscal?: {
     exchange?: { url?: string; inbox?: string; token: string };
     aeat?: {
@@ -107,6 +109,7 @@ export function createSalonJobs(options: SalonJobOptions) {
     now,
     secret: config.auth.secret,
     ownOrigin: config.auth.baseURL,
+    local: options.chainLocal,
     fetch: request,
     lookup,
   };
