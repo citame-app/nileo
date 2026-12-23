@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { centres, appConfig, settings } from "../src/centres";
 import { validateDeployment } from "../scripts/check-config";
 
@@ -8,6 +11,49 @@ const one = {
   mode: "active" as const,
   generation: "initial",
 };
+
+test("pack only publishes a validated private secrets file and never overwrites it", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nileo-config-"));
+  const source = join(dir, "centres.json");
+  const target = join(dir, "secrets.json");
+  const example = await Bun.file(new URL("../examples/centres.json", import.meta.url)).json();
+  const values = example.CENTRE_MADRID;
+  const run = (...args: string[]) => {
+    const result = Bun.spawnSync(
+      [process.execPath, "--no-env-file", "scripts/check-config.ts", ...args],
+      {
+        cwd: join(import.meta.dir, ".."),
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    expect(result.stdout.toString() + result.stderr.toString()).not.toContain(
+      values.OWNER_PASSWORD,
+    );
+    return result.exitCode;
+  };
+  try {
+    values.OWNER_PASSWORD = crypto.randomUUID();
+    await writeFile(source, JSON.stringify(example), { mode: 0o600 });
+    expect(run("--pack", source, target)).toBe(1);
+    expect(await Bun.file(target).exists()).toBeFalse();
+    values.BETTER_AUTH_SECRET = crypto.randomUUID();
+    values.RESEND_API_KEY = crypto.randomUUID();
+    await writeFile(source, JSON.stringify(example));
+    expect(run("--pack", source, target)).toBe(0);
+    expect((await stat(target)).mode & 0o077).toBe(0);
+    const packed = await Bun.file(target).json();
+    expect(JSON.parse(packed.NILEO_CENTRES)).toEqual(example.NILEO_CENTRES);
+    expect(JSON.parse(packed.CENTRE_MADRID)).toEqual(values);
+    expect(run(target)).toBe(0);
+    values.SALON_NAME = "Otro";
+    await writeFile(source, JSON.stringify(example));
+    expect(run("--pack", source, target)).toBe(1);
+    expect(await Bun.file(target).json()).toEqual(packed);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("only canonical HTTPS origins and loopback are accepted", () => {
   for (const origin of [

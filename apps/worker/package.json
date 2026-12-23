@@ -19,6 +19,7 @@
     "transfer:rehearse": "bun --no-env-file src/transfer/rehearse.ts",
     "dry-run": "WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --outdir ./dist/preview",
     "config:check": "bun --no-env-file scripts/check-config.ts",
+    "config:pack": "bun --no-env-file scripts/check-config.ts --pack",
     "cost:estimate": "bun --no-env-file scripts/cost.ts",
     "usage:measure": "node scripts/measure.mjs",
     "local:init": "bun --no-env-file scripts/local.ts",

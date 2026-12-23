@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { z } from "zod";
 import { ownerFromEnv } from "../../api/src/auth/accounts";
@@ -102,24 +102,39 @@ export async function validateDeployment(raw: unknown, config: unknown, director
   return definitions.length;
 }
 
+function flatten(source: unknown) {
+  const entries = Object.entries(z.record(z.string(), z.unknown()).parse(source));
+  return Object.fromEntries(
+    entries.map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)]),
+  );
+}
+
 if (import.meta.main) {
-  const [file, config = "wrangler.jsonc"] = process.argv.slice(2);
-  if (!file) {
-    console.error("Usage: check-config.ts <secrets.json> [wrangler.jsonc]");
+  const args = process.argv.slice(2);
+  const pack = args[0] === "--pack";
+  if (pack) args.shift();
+  const file = args.shift();
+  const target = pack ? args.shift() : undefined;
+  const config = args.shift() ?? "wrangler.jsonc";
+  if (!file || (pack && !target) || args.length) {
+    console.error("Usage: check-config.ts [--pack <centres.json>] <secrets.json> [wrangler.jsonc]");
     process.exitCode = 2;
   } else {
     try {
       const info = await stat(file);
       if (!info.isFile() || (info.mode & 0o077) !== 0) throw new Error("Private file required");
+      const input = await Bun.file(file).json();
+      const env = pack ? flatten(input) : input;
       const count = await validateDeployment(
-        await Bun.file(file).json(),
+        env,
         await Bun.file(config).json(),
         dirname(resolve(config)),
       );
+      if (target) await writeFile(target, JSON.stringify(env) + "\n", { flag: "wx", mode: 0o600 });
       console.log("Validated salon configurations:", count);
     } catch {
       console.error(
-        "Invalid Worker configuration. Check private file permissions, JSON, unique secrets and fiscal bindings.",
+        "Check private input permissions, JSON, unique secrets, fiscal bindings and unused output path.",
       );
       process.exitCode = 1;
     }

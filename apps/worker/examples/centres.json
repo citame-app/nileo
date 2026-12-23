@@ -1,0 +1,20 @@
+{
+  "NILEO_CENTRES": [
+    {
+      "id": "madrid",
+      "origin": "https://madrid.example.com",
+      "mode": "active",
+      "generation": "initial"
+    }
+  ],
+  "CENTRE_MADRID": {
+    "SALON_NAME": "Salón Madrid",
+    "SALON_TIMEZONE": "Europe/Madrid",
+    "OWNER_EMAIL": "owner@example.com",
+    "OWNER_PASSWORD": "",
+    "BETTER_AUTH_SECRET": "",
+    "NOTIFY_EMAIL_PROVIDER": "resend",
+    "NOTIFY_EMAIL_FROM": "Salón Madrid <reservas@example.com>",
+    "RESEND_API_KEY": ""
+  }
+}
