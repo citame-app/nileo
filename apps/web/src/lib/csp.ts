@@ -18,7 +18,17 @@ export function isWhatsAppSettingsPath(pathname: string): boolean {
   return pathname === "/admin/whatsapp" || pathname === "/admin/whatsapp/";
 }
 
-export function buildCsp({ nonce, https }: { nonce: string; https: boolean }): string {
+export function buildCsp({
+  nonce,
+  https,
+  socketOrigin,
+}: {
+  nonce: string;
+  https: boolean;
+  socketOrigin?: string;
+}): string {
+  // Some browsers do not include WebSocket connections in connect-src 'self'.
+  const socket = socketOrigin ? new URL(socketOrigin).origin.replace(/^http/, "ws") : null;
   const directives = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}'`,
@@ -27,7 +37,7 @@ export function buildCsp({ nonce, https }: { nonce: string; https: boolean }): s
     // Instagram post previews shown while importing them into the portfolio.
     "img-src 'self' data: https://*.cdninstagram.com https://*.fbcdn.net",
     "font-src 'self'",
-    "connect-src 'self'",
+    socket ? `connect-src 'self' ${socket}` : "connect-src 'self'",
     "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",

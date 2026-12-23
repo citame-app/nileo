@@ -17,6 +17,7 @@ import { api } from "~/lib/api/instance";
 import { formatTime, localDateOf } from "~/lib/format";
 import { waitlistQueryKey } from "~/lib/waitlist-queries";
 import { isLocalCalendarCreation, isLocalCalendarWrite } from "./appointment-writes";
+import { openLiveSource } from "./live-source";
 import { connectCalendarLive } from "./live-connection";
 import { liveQueryKeys } from "./live-queries";
 
@@ -135,7 +136,7 @@ export function CalendarLiveProvider({
     }
     let closed = false;
     const close = connectCalendarLive({
-      open: () => new EventSource("/api/sync/stream"),
+      open: openLiveSource,
       networkTarget: window,
       pull: (since, signal) => api().sync.pull(since, signal),
       onConnection: setLive,
