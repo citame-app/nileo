@@ -96,6 +96,7 @@ test.each(["\0", "\ud800", "\udfff"])(
     const secret = "private-value" + invalid;
     const audit = { action: "write", entity: "client" };
     const json = JSON.stringify({ nested: [{ [secret]: true }] });
+    const duplicate = `{"name":${JSON.stringify(secret)},"name":"ok"}`;
     const writes = [
       db.insert(clientProfile).values([{ name: "valid" }, { name: secret }]),
       db.insert(clientProfile).values({ name: "test", tags: ["first", secret] }),
@@ -105,6 +106,9 @@ test.each(["\0", "\ud800", "\udfff"])(
       db.execute(sql`insert into audit_log(entity) values (${secret})`),
       db.execute(sql`insert into audit_log(metadata) values (${json}::jsonb)`),
       db.execute(sql`insert into audit_log(metadata) values (${json}::text::jsonb)`),
+      db.execute(sql`insert into audit_log(metadata) values ((${json}::text)::jsonb)`),
+      db.execute(sql`insert into audit_log(metadata) values (cast(${json} as jsonb))`),
+      db.execute(sql`insert into audit_log(metadata) values (${duplicate}::jsonb)`),
     ];
     for (const write of writes) {
       const error = await write.catch((cause: unknown) => cause);
@@ -150,6 +154,12 @@ test("valid surrogate pairs and literal backslash escapes round trip unchanged",
   const json = '{"name":"\\uD83D\\uDC87","note":"\\\\u0000"}';
   expect(await db.execute(sql`select ${json}::text::jsonb as payload`)).toEqual([
     { payload: { name: "\ud83d\udc87", note: "\\u0000" } },
+  ]);
+  expect(await db.execute(sql`select cast(${json} as jsonb) as payload`)).toEqual([
+    { payload: { name: "\ud83d\udc87", note: "\\u0000" } },
+  ]);
+  expect(await db.execute(sql`select cast('{"name":"L''Hôpital"}' as jsonb) as payload`)).toEqual([
+    { payload: { name: "L'Hôpital" } },
   ]);
   const note = '{"text":"\\u0000"}';
   expect(await db.execute(sql`select ${note} as note, '$1::jsonb' as label`)).toEqual([
