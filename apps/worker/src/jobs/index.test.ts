@@ -2,6 +2,7 @@ import { expect, setSystemTime, test } from "bun:test";
 import {
   accountEmailOutbox,
   appointment,
+  benefitPlan,
   checkout,
   checkoutPayment,
   clientProfile,
@@ -12,6 +13,8 @@ import {
   marketingCampaign,
   marketingConsent,
   marketingDelivery,
+  passContract,
+  passPeriod,
   paymentHook,
   paymentHookDelivery,
   reminder,
@@ -40,7 +43,10 @@ import {
 } from "../../../api/src/notifications/providers/types";
 import { createWorkerDb } from "../database";
 import { sqliteStorage } from "../database/fixture.test-support";
-import { schemaDDL } from "../schema";
+import { installSchema } from "../schema";
+import { transfer } from "../transfer";
+import { bunStorage } from "../transfer/local";
+import { exportSqlite, importSqlite } from "../transfer/stream";
 import { salonDeadlines } from "./deadlines";
 import { createSalonJobs } from "./index";
 import { testStorage } from "./test-storage";
@@ -63,7 +69,8 @@ const letter = {
 
 function fixture() {
   const local = sqliteStorage();
-  local.db.exec(schemaDDL.join(";\n"));
+  const storage = bunStorage(local.db);
+  storage.transactionSync(() => installSchema(storage.sql));
   const salon = testStorage(undefined, local.db);
   const db = createWorkerDb(local, () => {});
   const email = new FakeEmailProvider();
@@ -81,6 +88,8 @@ function fixture() {
     options,
     create: () => createSalonJobs(options),
     sqlite: local.db,
+    transfer: (generation: string) => (request: unknown) =>
+      transfer(storage, { salonId: "test", generation }, request),
     [Symbol.dispose]: () => local[Symbol.dispose](),
   };
 }
@@ -470,6 +479,250 @@ const birthday = {
   status: "active",
   requestDigest: "birthday",
 } as const;
+
+const day = 86_400_000;
+const everyone = { tags: [], inactiveDays: null, noFutureAppointments: false };
+
+async function completedVisit(salon: ReturnType<typeof fixture>, daysAgo: number) {
+  const clientId = await campaignClient(salon);
+  const [staff] = await salon.db.insert(staffProfile).values({ displayName: "Ana" }).returning();
+  const endsAt = new Date(salon.now() - daysAgo * day);
+  const [visit] = await salon.db
+    .insert(appointment)
+    .values({
+      clientId,
+      staffId: staff!.id,
+      status: "completed",
+      startsAt: new Date(endsAt.getTime() - 3_600_000),
+      endsAt,
+      updatedAt: endsAt,
+    })
+    .returning();
+  return visit!;
+}
+
+test.each(["first_visit", "inactive"] as const)(
+  "restored %s campaigns recover consent granted after the last evaluation exactly once",
+  async (trigger) => {
+    using source = fixture();
+    const visit = await completedVisit(source, 1);
+    await source.db.update(marketingConsent).set({ enabled: false });
+    const scheduledFor = new Date(source.now() - 2 * day);
+    await source.db.insert(marketingCampaign).values({
+      ...birthday,
+      trigger,
+      scheduledFor,
+      activatedAt: scheduledFor,
+      delayMinutes: 60,
+    });
+    await source.create().alarm();
+    expect(source.email.calls).toHaveLength(0);
+    await source.db.update(marketingConsent).set({ enabled: true });
+    expect(await source.create().schedule()).toBe(source.now() + 60_000);
+    using target = fixture();
+    const frames: unknown[] = [];
+    const { manifest, seal } = await exportSqlite(
+      source.transfer("initial"),
+      { salonId: "test", generation: "initial" },
+      async (frame) => {
+        frames.push(frame);
+      },
+    );
+    const restore = target.transfer("restored");
+    await importSqlite(
+      restore,
+      (async function* () {
+        yield* frames;
+      })(),
+    );
+    await restore({ op: "release", id: manifest.id, digest: seal.digest });
+    target.advance(300_000);
+    expect(await target.create().schedule()).toBe(target.now());
+    target.fire();
+    await target.create().alarm();
+    expect(await target.db.select().from(marketingDelivery)).toMatchObject([
+      {
+        occurrence: `${trigger === "first_visit" ? "first" : trigger}:${visit.id}`,
+        status: "sent",
+      },
+    ]);
+    expect(await target.create().schedule()).toBeNull();
+    expect(target.email.calls).toHaveLength(1);
+  },
+);
+
+test.each(["sale", "balance", "expiry", "contract", "period", "renewal", "blocked"])(
+  "birthday recipients are rechecked before midnight after a change to %s",
+  async (change) => {
+    using salon = fixture();
+    const clientId = await campaignClient(salon);
+    const now = salon.options.now();
+    const yesterday = new Date(salon.now() - day);
+    const gift = {
+      buyerClientId: clientId,
+      amountCents: 1000,
+      balanceCents: change === "balance" ? 0 : 1000,
+      expiresAt: change === "expiry" ? yesterday : null,
+      status: "active",
+      codeHash: "synthetic",
+      codeLast4: "1234",
+      codeNonce: "fixture",
+      idempotencyKey: "gift",
+      requestHash: "gift",
+    } as const;
+    if (change === "balance" || change === "expiry") await salon.db.insert(giftCard).values(gift);
+    const pass = ["contract", "period", "renewal"].includes(change);
+    const contractId = crypto.randomUUID();
+    const period = {
+      contractId,
+      index: 1,
+      status: "active",
+      priceCents: 1000,
+      endsAt: change === "renewal" ? yesterday : null,
+    };
+    if (pass) {
+      const terms = {
+        name: "Pack",
+        kind: "package",
+        includedUses: 2,
+        serviceIds: [crypto.randomUUID()],
+        priceCents: 1000,
+        taxBasisPoints: 0,
+        discountBasisPoints: 0,
+        requestHash: "pass",
+        idempotencyKey: "pass",
+      };
+      const [plan] = await salon.db.insert(benefitPlan).values(terms).returning();
+      await salon.db.insert(passContract).values({
+        ...terms,
+        id: contractId,
+        planId: plan!.id,
+        clientId,
+        status: change === "contract" ? "pending" : "active",
+        timezone: "Europe/Madrid",
+      });
+      if (change !== "period") await salon.db.insert(passPeriod).values(period);
+    }
+    const segment = pass ? "pass" : change === "blocked" ? "blocked" : "gift_card";
+    await salon.db.insert(marketingCampaign).values({
+      ...birthday,
+      audience: { ...everyone, filter: { segment } },
+      scheduledFor: now,
+    });
+    await salon.create().alarm();
+    const midnight = Date.parse("2026-03-02T23:00:00Z");
+    expect(await salon.create().schedule()).toBe(midnight);
+    expect(salon.email.calls).toHaveLength(0);
+    if (change === "sale") await salon.db.insert(giftCard).values(gift);
+    if (change === "balance") await salon.db.update(giftCard).set({ balanceCents: 1000 });
+    if (change === "expiry") await salon.db.update(giftCard).set({ expiresAt: null });
+    if (change === "contract") await salon.db.update(passContract).set({ status: "active" });
+    if (change === "period") await salon.db.insert(passPeriod).values(period);
+    if (change === "renewal") await salon.db.update(passPeriod).set({ endsAt: null });
+    if (change === "blocked")
+      await salon.db.update(clientProfile).set({ bookingAccess: "blocked" });
+    expect(await salon.create().schedule()).toBe(salon.now() + 60_000);
+    salon.fire();
+    await salon.create().alarm();
+    expect(salon.email.calls).toHaveLength(1);
+    expect(await salon.create().schedule()).toBe(midnight);
+  },
+);
+
+test("upgrading existing campaign triggers watches rule edits without rechecking on every boot", async () => {
+  using salon = fixture();
+  await campaignClient(salon);
+  salon.sqlite
+    .exec(`create trigger _nileo_campaign_campaign after update of status,audience,channel,scheduled_for
+    on marketing_campaign begin select 1; end`);
+  await salon.db.insert(marketingCampaign).values({
+    ...birthday,
+    birthdayLeadDays: 1,
+    scheduledFor: salon.options.now(),
+  });
+  await salon.create().alarm();
+  const midnight = Date.parse("2026-03-02T23:00:00Z");
+  expect(await salon.create().schedule()).toBe(midnight);
+  await salon.db.update(marketingCampaign).set({ birthdayLeadDays: 0 });
+  expect(await salon.create().schedule()).toBe(salon.now() + 60_000);
+  salon.fire();
+  await salon.create().alarm();
+  expect(salon.email.calls).toHaveLength(1);
+  expect(await salon.create().schedule()).toBe(midnight);
+});
+
+test.each([
+  ["inactive days", { inactiveDays: 60, noFutureAppointments: true }, day],
+  ["default lapsed window", { filter: { segment: "lapsed" } }, day - 3_600_000 + 1],
+  [
+    "custom lapsed window",
+    { filter: { segment: "lapsed", lapsedDays: 61 } },
+    2 * day - 3_600_000 + 1,
+  ],
+  ["end of a booking", { noFutureAppointments: true }, 7_200_000],
+  ["local date", { filter: { segment: "today" } }, 11 * 3_600_000],
+  ["birthday window", { filter: { segment: "birthday" } }, 11 * 3_600_000],
+] as const)(
+  "campaigns wake at the %s boundary without another salon write",
+  async (rule, filter, delay) => {
+    using salon = fixture();
+    const visit = await completedVisit(salon, 59);
+    if (rule === "end of a booking" || rule === "local date") {
+      const tomorrow = rule === "local date" ? day : 0;
+      await salon.db.insert(appointment).values({
+        clientId: visit.clientId,
+        staffId: visit.staffId,
+        startsAt: new Date(salon.now() + tomorrow + 3_600_000),
+        endsAt: new Date(salon.now() + tomorrow + 7_200_000),
+      });
+    }
+    if (rule === "birthday window")
+      await salon.db
+        .update(clientProfile)
+        .set({ contactDetails: { birthday: { month: 3, day: 9 } } });
+    await salon.db.insert(marketingCampaign).values({
+      ...birthday,
+      trigger: "inactive",
+      delayMinutes: 0,
+      scheduledFor: salon.options.now(),
+      audience: { ...everyone, ...filter },
+    });
+    await salon.create().alarm();
+    expect(salon.email.calls).toHaveLength(0);
+    expect(await salon.create().schedule()).toBe(salon.now() + delay);
+    salon.fire();
+    await salon.create().alarm();
+    expect(salon.email.calls).toHaveLength(1);
+    expect(salon.next() ?? Infinity).toBeGreaterThan(salon.now() + 60_000);
+  },
+);
+
+test("a loyal audience includes the third completed visit when its start time arrives", async () => {
+  using salon = fixture();
+  const first = await completedVisit(salon, 2);
+  const now = salon.options.now();
+  await salon.db.insert(appointment).values(
+    [-day, 3_600_000].map((offset) => ({
+      clientId: first.clientId,
+      staffId: first.staffId,
+      startsAt: new Date(salon.now() + offset),
+      endsAt: new Date(salon.now() + offset + 1_800_000),
+      status: "completed" as const,
+      updatedAt: now,
+    })),
+  );
+  await salon.db.insert(marketingCampaign).values({
+    ...birthday,
+    scheduledFor: now,
+    audience: { ...everyone, filter: { segment: "loyal" } },
+  });
+  await salon.create().alarm();
+  expect(salon.email.calls).toHaveLength(0);
+  expect(await salon.create().schedule()).toBe(salon.now() + 3_600_000);
+  salon.fire();
+  await salon.create().alarm();
+  expect(salon.email.calls).toHaveLength(1);
+});
 
 test("the campaign that wakes the salon is evaluated ahead of older batches", async () => {
   using salon = fixture();
