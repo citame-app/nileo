@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Appointment, Resource, WaitlistEntry } from "@sob/contracts";
-import { resourceReservation } from "@sob/db";
-import { eq } from "drizzle-orm";
+import { appointment, appointmentService, resourceReservation } from "@sob/db";
+import { eq, sql } from "drizzle-orm";
 import {
   type Actor,
   actor,
@@ -83,6 +83,59 @@ test("resource create retries are stable and neither changed payloads nor case v
   expect(await (await call(owner, "/admin/resources")).json()).toMatchObject({
     resources: [{ id: created.id }],
   });
+});
+test("a service change and a capacity reduction repack every future room reservation", async () => {
+  const room = await pool(20);
+  const hour = (i: number) => new Date(NOW.getTime() + i * 3_600_000);
+  const visits = await t.db
+    .insert(appointment)
+    .values(
+      Array.from({ length: 100 }, (_, i) => ({
+        staffId: f.anaId,
+        clientId: f.clientId,
+        startsAt: hour(i + 1),
+        endsAt: hour(i + 2),
+      })),
+    )
+    .returning({ id: appointment.id });
+  await t.db.insert(appointmentService).values(
+    visits.map(({ id }) => ({
+      appointmentId: id,
+      serviceId: f.haircutId,
+      position: 0,
+      name: "Haircut",
+      durationMinutes: 45,
+      bufferMinutes: 15,
+      priceCents: 10000,
+      currency: "ARS",
+    })),
+  );
+  const upgrade = await requirement(room.id, 18);
+  expect(upgrade.status, await upgrade.clone().text()).toBe(200);
+  const units = () =>
+    t.db
+      .select({ id: resourceReservation.id, unit: resourceReservation.unitIndex })
+      .from(resourceReservation)
+      .where(eq(resourceReservation.resourceId, room.id))
+      .orderBy(resourceReservation.id);
+  const initial = await units();
+  expect(initial).toHaveLength(1800);
+  await t.db
+    .update(resourceReservation)
+    .set({ unitIndex: sql`${resourceReservation.unitIndex} + 2` })
+    .where(eq(resourceReservation.resourceId, room.id));
+  const shrink = await call(owner, `/admin/resources/${room.id}`, "PUT", {
+    name: room.name,
+    kind: room.kind,
+    capacity: 19,
+    active: true,
+    version: room.version,
+  });
+  expect(shrink.status, await shrink.clone().text()).toBe(200);
+  expect(await units()).toEqual(initial);
+  const replace = await requirement(room.id, 1, 2);
+  expect(replace.status, await replace.clone().text()).toBe(200);
+  expect(await units()).toHaveLength(visits.length);
 });
 test("a conflicting move rolls back its time and units, and requirement changes preserve a visit already in progress", async () => {
   const room = await pool(2);

@@ -93,6 +93,32 @@ test("parallel capacity defaults to one and concurrent callers cannot exceed an 
   expect((await capacity(1, 2)).status).toBe(200);
   expect((await book(f.haircutId)).status).toBe(409);
 });
+test("reducing staff capacity repacks all windows of a large future calendar", async () => {
+  expect((await capacity(2)).status).toBe(200);
+  const workWindows = Array.from({ length: 18 }, (_, i) => ({
+    offsetMinutes: i * 5,
+    endOffsetMinutes: i === 17 ? 90 : i * 5 + 4,
+  }));
+  const slot = (i: number) => new Date(Date.parse(MONDAY_0900) + i * 90 * 60_000);
+  await t.db.insert(appointment).values(
+    Array.from({ length: 85 }, (_, i) => ({
+      staffId: f.anaId,
+      clientId: f.clientId,
+      startsAt: slot(i),
+      endsAt: slot(i + 1),
+      workWindows,
+    })),
+  );
+  await t.db
+    .update(staffReservation)
+    .set({ unitIndex: 1 })
+    .where(eq(staffReservation.staffId, f.anaId));
+  const shrink = await capacity(1, 2);
+  expect(shrink.status, await shrink.clone().text()).toBe(200);
+  const windows = await t.db.select({ unit: staffReservation.unitIndex }).from(staffReservation);
+  expect(windows).toHaveLength(1530);
+  expect(windows.every(({ unit }) => unit === 0)).toBe(true);
+});
 test("catalog edits do not remove the old processing gap and moving a visit retains its frozen work plan", async () => {
   await configure();
   const response = await book(f.colorId);
