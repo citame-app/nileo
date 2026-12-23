@@ -5,7 +5,7 @@ import {
   type EmailDeliverySettings,
   emailDeliveryProviderSchema,
 } from "@sob/contracts";
-import { type Database, emailDelivery } from "@sob/db";
+import { uuidv7, type Database, emailDelivery } from "@sob/db";
 import { eq, sql } from "drizzle-orm";
 import { recordAudit } from "../audit";
 import type { NotificationConfig } from "../config";
@@ -115,7 +115,7 @@ export async function updateEmailDelivery(
     } else if (input.secret)
       throw new DomainError("validation_error", "This mode uses no credential");
     const change = {
-      revision: Bun.randomUUIDv7(),
+      revision: uuidv7(),
       settings,
       encryptedSecret,
       updatedAt: new Date(),

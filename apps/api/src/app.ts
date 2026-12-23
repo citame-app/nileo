@@ -1,12 +1,11 @@
 import type { CalendarResponse, HealthResponse } from "@sob/contracts";
 import { type Database, pgErrorCode, user } from "@sob/db";
-import type { RedisClient } from "bun";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createAuth } from "./auth/auth";
 import { type AppEnv, requireAuth } from "./auth/principal";
-import { valkeySecondaryStorage } from "./auth/secondary-storage";
+import { type StateBackend, temporaryState } from "./auth/secondary-storage";
 import { verifyExistingOAuthSigningKey } from "./auth/signing-readiness";
 import type { AppConfig } from "./config";
 import { DomainError } from "./errors";
@@ -135,7 +134,7 @@ export interface AppDeps {
   /** Disables manual provider tests in an isolated local instance. */
   disableProviderTests?: boolean;
   db: Database;
-  valkey: RedisClient;
+  valkey: StateBackend;
   config: AppConfig;
   /** Epoch-ms clock for rate limit windows. */
   rateLimitNow?: () => number;
@@ -185,14 +184,16 @@ const consultationAuthWrites = new Set([
   "/api/auth/app/revoke",
 ]);
 
-export function createApp(input: AppDeps): App {
+export function createApp(input: AppDeps, initializedAuth?: ReturnType<typeof createAuth>): App {
   const metrics = input.metrics ?? createAppMetrics();
   const logger = input.logger ?? rootLogger;
   const deps: AppDeps = { ...input, metrics, logger };
   const consultation = Boolean(deps.booksyConsultation || deps.booksyNativePreview);
   registerRuntimeGauges(metrics, deps, { timeoutMs: input.readyTimeoutMs });
   const app = new Hono() as App;
-  const auth = createAuth({ ...deps, emailProvider: consultation ? null : deps.emailProvider });
+  const auth =
+    initializedAuth ??
+    createAuth({ ...deps, emailProvider: consultation ? null : deps.emailProvider });
   const verifyDesktop = createTokenVerifier({
     auth,
     db: deps.db,
@@ -221,15 +222,18 @@ export function createApp(input: AppDeps): App {
   });
   const authenticated = requireAuth(auth, deps.db, desktop.verifier, appDevices.verifier);
   const limiter = createRateLimiter({
-    storage: valkeySecondaryStorage(deps.valkey, deps.config.valkeyKeyPrefix),
+    storage: temporaryState(deps.valkey, deps.config.valkeyKeyPrefix),
     now: deps.rateLimitNow,
   });
   const { trustProxy, rateLimit: limits } = deps.config;
-  const hub = createSyncHub({
-    valkey: deps.valkey,
-    keyPrefix: deps.config.valkeyKeyPrefix,
-    readHead: () => headSeq(deps.db),
-  });
+  const hub =
+    "hub" in deps.valkey
+      ? deps.valkey.hub
+      : createSyncHub({
+          valkey: deps.valkey,
+          keyPrefix: deps.config.valkeyKeyPrefix,
+          readHead: () => headSeq(deps.db),
+        });
   let draining = false;
   const readinessInstance = crypto.randomUUID();
   app.drain = () => {

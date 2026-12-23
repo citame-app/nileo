@@ -58,6 +58,13 @@ export function syncRoutes(
       })
       // Server-sent events: a nudge carries only the head seq; the client then calls /sync/pull.
       .get("/stream", streamLimit, (c) => {
+        if (c.req.header("upgrade")?.toLowerCase() === "websocket") {
+          if (!hub.upgrade) return c.body(null, 426);
+          const session = c.get("browserSessionId");
+          if (!session || c.req.header("origin") !== new URL(config.auth.baseURL).origin)
+            throw new DomainError("forbidden", "A same-origin browser session is required");
+          return hub.upgrade(session);
+        }
         c.header("X-Accel-Buffering", "no");
         const bearer = c.req.header("authorization");
         const response = streamSSE(c, async (stream) => {

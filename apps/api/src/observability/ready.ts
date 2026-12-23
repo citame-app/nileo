@@ -1,5 +1,5 @@
 import type { Database } from "@sob/db";
-import type { RedisClient } from "bun";
+import { type StateBackend, pingState } from "../auth/secondary-storage";
 import { sql } from "drizzle-orm";
 
 const readinessTimeoutMs = 2000;
@@ -34,12 +34,12 @@ export async function probeReadiness(
 
 /** Readiness: can this instance serve traffic right now? Liveness (`/health`) never asks. */
 export async function checkReady(
-  deps: { db: Database; valkey: RedisClient },
+  deps: { db: Database; valkey: StateBackend },
   timeoutMs = readinessTimeoutMs,
 ): Promise<ReadyReport> {
   const [database, valkey] = await Promise.all([
     probeReadiness(() => deps.db.execute(sql`select 1`), timeoutMs),
-    probeReadiness(() => deps.valkey.send("PING", []), timeoutMs),
+    probeReadiness(() => pingState(deps.valkey), timeoutMs),
   ]);
   return {
     status: database === "ok" && valkey === "ok" ? "ready" : "unavailable",

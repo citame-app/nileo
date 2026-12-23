@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { type Database, verification } from "@sob/db";
+import { uuidv7, type Database, verification } from "@sob/db";
 import type { RedisClient } from "bun";
+import type { SyncHub } from "../modules/sync/hub";
 import { and, eq, gt } from "drizzle-orm";
 
 /** Shape Better Auth expects for `secondaryStorage` (1.7). Values are JSON strings. */
@@ -10,6 +11,21 @@ export interface ValkeySecondaryStorage {
   increment(key: string, ttl: number): Promise<number>;
   set(key: string, value: string, ttl?: number): Promise<void>;
   delete(key: string): Promise<void>;
+}
+
+export interface TemporaryState extends ValkeySecondaryStorage {
+  claim(key: string, ttl: number): Promise<boolean>;
+  ping(): Promise<unknown>;
+}
+
+export type StateBackend = RedisClient | { state: TemporaryState; hub: SyncHub };
+
+export function temporaryState(backend: StateBackend, prefix: string): TemporaryState {
+  return "state" in backend ? backend.state : valkeySecondaryStorage(backend, prefix);
+}
+
+export function pingState(backend: StateBackend) {
+  return "state" in backend ? backend.state.ping() : backend.send("PING", []);
 }
 
 const INVITATION_PREFIX = "sob-staff-invite-";
@@ -27,7 +43,7 @@ export async function createStaffInvitation(
     INVITATION_PREFIX +
     Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64url");
   await tx.insert(verification).values({
-    id: Bun.randomUUIDv7(),
+    id: uuidv7(),
     identifier: invitationIdentifier(token),
     value: userId,
     expiresAt,
@@ -86,12 +102,13 @@ return count
  * Valkey-backed `secondaryStorage` for Better Auth, using Bun's built-in Redis client.
  * `prefix` namespaces every key so environments (and test runs) can share one server.
  */
-export function valkeySecondaryStorage(
-  client: RedisClient,
-  prefix: string,
-): ValkeySecondaryStorage {
+export function valkeySecondaryStorage(client: RedisClient, prefix: string): TemporaryState {
   const k = (key: string) => `${prefix}${key}`;
   return {
+    ping: () => client.send("PING", []),
+    async claim(key, ttl) {
+      return (await client.send("SET", [k(key), "1", "NX", "EX", String(ttl)])) === "OK";
+    },
     get: (key) => client.get(k(key)),
     getAndDelete: (key) => client.getdel(k(key)),
     async increment(key, ttl) {

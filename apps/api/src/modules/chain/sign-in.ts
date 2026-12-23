@@ -3,6 +3,7 @@ import { chainSignInTicketSchema } from "@sob/contracts";
 import { user } from "@sob/db";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
+import { temporaryState } from "../../auth/secondary-storage";
 import type { AppDeps } from "../../app";
 import { recordAudit } from "../../audit";
 import { DomainError } from "../../errors";
@@ -16,8 +17,8 @@ const TICKET_SECONDS = 60;
 
 type Deps = Pick<AppDeps, "db" | "valkey" | "config">;
 
-const ticketKey = (deps: Deps, ticket: string) =>
-  `${deps.config.valkeyKeyPrefix}:chain-enter:${createHash("sha256").update(ticket).digest("hex")}`;
+const ticketKey = (ticket: string) =>
+  `:chain-enter:${createHash("sha256").update(ticket).digest("hex")}`;
 
 async function ownerByEmail(deps: Deps, email: string) {
   const [row] = await deps.db
@@ -31,7 +32,11 @@ export async function issueSignInTicket(deps: Deps, email: string, keyId: string
   const owner = await ownerByEmail(deps, email);
   if (!owner) throw new DomainError("not_found", "No owner account with this email in this centre");
   const ticket = randomBytes(32).toString("base64url");
-  await deps.valkey.send("SET", [ticketKey(deps, ticket), owner.id, "EX", String(TICKET_SECONDS)]);
+  await temporaryState(deps.valkey, deps.config.valkeyKeyPrefix).set(
+    ticketKey(ticket),
+    owner.id,
+    TICKET_SECONDS,
+  );
   await recordAudit(deps.db, {
     actorUserId: null,
     action: "chain.sign_in_issued",
@@ -53,7 +58,9 @@ export function chainEnterRoutes(
     const body = await c.req.formData().catch(() => null);
     const ticket = chainSignInTicketSchema.shape.ticket.safeParse(body?.get("ticket"));
     if (!ticket.success) return c.redirect("/sign-in", 303);
-    const userId = await deps.valkey.send("GETDEL", [ticketKey(deps, ticket.data)]);
+    const userId = await temporaryState(deps.valkey, deps.config.valkeyKeyPrefix).getAndDelete(
+      ticketKey(ticket.data),
+    );
     if (typeof userId !== "string") return c.redirect("/sign-in", 303);
     const [owner] = await deps.db
       .select({ id: user.id })

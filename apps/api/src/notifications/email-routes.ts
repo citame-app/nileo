@@ -1,3 +1,4 @@
+import { uuidv7 } from "@sob/db";
 import {
   emailDeliveryInputSchema,
   emailDeliverySettingsSchema,
@@ -48,7 +49,7 @@ export function emailDeliveryRoutes(
           subject: "Nileo · Prueba de correo / Email test",
           text: "Nileo ha podido enviar un correo con esta configuración. Nileo could send email with these settings.",
           html: "<p>Nileo ha podido enviar un correo con esta configuración.</p><p>Nileo could send email with these settings.</p>",
-          idempotencyKey: Bun.randomUUIDv7(),
+          idempotencyKey: uuidv7(),
         });
       } catch {
         throw new DomainError(

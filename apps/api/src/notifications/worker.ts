@@ -1,4 +1,5 @@
 import {
+  uuidv7,
   appointment,
   appointmentService,
   clientProfile,
@@ -197,7 +198,7 @@ async function contactChanged(
 export function createNotificationWorker(options: WorkerOptions): NotificationWorker {
   const { db, config, providers } = options;
   const clock = options.now ?? (() => new Date());
-  const workerId = options.workerId ?? `${process.pid}-${Bun.randomUUIDv7().slice(-8)}`;
+  const workerId = options.workerId ?? `${process.pid}-${uuidv7().slice(-8)}`;
   const random = options.random ?? Math.random;
   const metrics = options.metrics ?? processMetrics;
   const log =

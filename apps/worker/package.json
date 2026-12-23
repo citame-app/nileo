@@ -1,0 +1,29 @@
+{
+  "name": "@sob/worker",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "bun --bun tsc --noEmit",
+    "lint": "bun lint --no-script src test scripts && bun fmt --no-script --print-width=100 --check src test scripts",
+    "format": "bun fmt --no-script --print-width=100 src test scripts",
+    "test": "bun test --timeout 30000",
+    "bundle": "bun scripts/bundle.ts"
+  },
+  "dependencies": {
+    "@sob/api": "workspace:*",
+    "@sob/contracts": "workspace:*",
+    "@sob/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@sob/config": "workspace:*",
+    "@types/bun": "1.5.0",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261217.1",
+    "wrangler": "4.177.0"
+  }
+}

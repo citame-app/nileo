@@ -1,5 +1,6 @@
 import type { CreatePaymentHook, PaymentHook, UpdatePaymentHook } from "@sob/contracts";
 import {
+  uuidv7,
   checkout,
   checkoutLine,
   checkoutPayment,
@@ -171,7 +172,7 @@ export async function testPaymentHook(deps: HookDeps, id: string, principal: Pri
     await sendHook(
       deps,
       { url: row.url, sealedSecret: row.secret },
-      { id: Bun.randomUUIDv7(), type: "ping", createdAt: new Date(), data: {} },
+      { id: uuidv7(), type: "ping", createdAt: new Date(), data: {} },
       TIMEOUT_MS,
     ),
   );

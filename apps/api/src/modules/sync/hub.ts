@@ -125,4 +125,6 @@ export function createSyncHub(options: {
   };
 }
 
-export type SyncHub = ReturnType<typeof createSyncHub>;
+export type SyncHub = ReturnType<typeof createSyncHub> & {
+  upgrade?: (sessionId: string) => Response;
+};

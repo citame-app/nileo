@@ -5,7 +5,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
+    ".": {
+      "workerd": "./src/workerd.ts",
+      "default": "./src/index.ts"
+    },
     "./testing": "./src/testing.ts",
     "./seed": "./src/seed.ts"
   },
@@ -19,7 +22,8 @@
     "db:seed": "bun src/scripts/seed.ts"
   },
   "dependencies": {
-    "drizzle-orm": "0.45.4"
+    "drizzle-orm": "0.45.4",
+    "uuid": "14.0.3"
   },
   "devDependencies": {
     "@sob/config": "workspace:*",

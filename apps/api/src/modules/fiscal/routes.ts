@@ -19,6 +19,7 @@ import {
   updateFiscalSettingsSchema,
 } from "@sob/contracts";
 import { Hono } from "hono";
+import { temporaryState } from "../../auth/secondary-storage";
 import type { AppDeps } from "../../app";
 import type { AppEnv } from "../../auth/principal";
 import { parseOrThrow, readJson } from "../../http";
@@ -49,8 +50,8 @@ const noStore = async (
 /** Mounted at `/admin/fiscal`. */
 export function fiscalAdminRoutes(app: AppDeps) {
   const deps = fiscalDeps(app);
+  const tickets = temporaryState(app.valkey, app.config.valkeyKeyPrefix);
   const transferKey = (userId: string, ticket: string) =>
-    app.config.valkeyKeyPrefix +
     "fiscal-transfer:" +
     createHash("sha256")
       .update(JSON.stringify([app.config.auth.baseURL, userId, ticket]))
@@ -75,17 +76,12 @@ export function fiscalAdminRoutes(app: AppDeps) {
       );
       const fingerprint = (await certificateInfo())?.fingerprint ?? null;
       if (ticket) {
-        const value = await app.valkey.send("GETDEL", [transferKey(owner.userId, ticket)]);
+        const value = await tickets.getAndDelete(transferKey(owner.userId, ticket));
         if (value !== JSON.stringify(fingerprint)) return c.body(null, 410);
         return c.json({ fingerprint });
       }
       const token = randomBytes(32).toString("base64url");
-      await app.valkey.send("SET", [
-        transferKey(owner.userId, token),
-        JSON.stringify(fingerprint),
-        "EX",
-        "300",
-      ]);
+      await tickets.set(transferKey(owner.userId, token), JSON.stringify(fingerprint), 300);
       return c.json({ ticket: token, seconds: 300 });
     })
     .get("/certificate", async (c) => {

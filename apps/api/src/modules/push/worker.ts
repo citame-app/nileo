@@ -1,5 +1,5 @@
 import { permissionsFor } from "@sob/contracts";
-import { type Database, desktopDevice, pushDevice, pushJob, pushPreference } from "@sob/db";
+import { uuidv7, type Database, desktopDevice, pushDevice, pushJob, pushPreference } from "@sob/db";
 import { and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { loadPrincipal } from "../../auth/principal";
 import type { NotificationConfig } from "../../config";
@@ -77,7 +77,7 @@ export function createPushWorker(options: {
   const clock = options.now ?? (() => new Date());
   const senders =
     options.senders ?? createPushSenders(config.push, options.transports, options.now);
-  const workerId = options.workerId ?? `push-${Bun.randomUUIDv7()}`;
+  const workerId = options.workerId ?? `push-${uuidv7()}`;
   const log =
     options.log ?? ((entry: Record<string, unknown>) => console.log(JSON.stringify(entry)));
   const leaseEnd = () => new Date(clock().getTime() + config.visibilityTimeoutSeconds * 1000);

@@ -1,6 +1,6 @@
 import { APP_CLIENT_ID, APP_DEVICE_TOKEN_PREFIX, APP_SIGN_IN_SCOPE } from "@sob/contracts";
 import type { Database } from "@sob/db";
-import type { RedisClient } from "bun";
+import { type StateBackend } from "../auth/secondary-storage";
 import type { AppConfig } from "../config";
 import type { TokenVerifier } from "../mcp/verify";
 import { appResource } from "./app";
@@ -32,7 +32,7 @@ export const appDeviceClient = (config: AppConfig): NativeDeviceClient => ({
  */
 export function createAppDevices(deps: {
   db: Database;
-  valkey: RedisClient;
+  valkey: StateBackend;
   config: AppConfig;
   oauth: TokenVerifier;
 }) {

@@ -6,7 +6,7 @@ import {
   DESKTOP_SIGN_IN_SCOPE,
   MCP_SCOPES,
 } from "@sob/contracts";
-import { type Database, oauthClient, oauthClientResource, oauthResource } from "@sob/db";
+import { uuidv7, type Database, oauthClient, oauthClientResource, oauthResource } from "@sob/db";
 import type { AppConfig } from "../config";
 import { appResource } from "./app";
 import { desktopResource } from "./desktop";
@@ -29,7 +29,7 @@ export async function ensureOAuthSeeds(db: Database, config: AppConfig): Promise
   await db
     .insert(oauthResource)
     .values({
-      id: Bun.randomUUIDv7(),
+      id: uuidv7(),
       identifier: config.oauth.mcpResource,
       name: "Nileo MCP server",
       allowedScopes: [...MCP_SCOPES],
@@ -82,7 +82,7 @@ async function seedNativeClient(
   await db
     .insert(oauthResource)
     .values({
-      id: Bun.randomUUIDv7(),
+      id: uuidv7(),
       identifier: resource,
       name: client.resourceName,
       allowedScopes: scopes,
@@ -96,7 +96,7 @@ async function seedNativeClient(
   await db
     .insert(oauthClient)
     .values({
-      id: Bun.randomUUIDv7(),
+      id: uuidv7(),
       clientId: client.clientId,
       name: client.name,
       redirectUris: client.redirectUris,
@@ -118,7 +118,7 @@ async function seedNativeClient(
   await db
     .insert(oauthClientResource)
     .values({
-      id: Bun.randomUUIDv7(),
+      id: uuidv7(),
       clientId: client.clientId,
       resourceId: resource,
       createdAt: now,

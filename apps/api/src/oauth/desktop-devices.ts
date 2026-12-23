@@ -15,7 +15,7 @@ import {
   permissionsFor,
 } from "@sob/contracts";
 import { type Database, desktopDevice, oauthClient, oauthConsent, session } from "@sob/db";
-import type { RedisClient } from "bun";
+import { type StateBackend, temporaryState } from "../auth/secondary-storage";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { Hono } from "hono";
 import { jwtVerify, SignJWT } from "jose";
@@ -225,12 +225,13 @@ export function createDeviceAuthority({
   client,
 }: {
   db: Database;
-  valkey: RedisClient;
+  valkey: StateBackend;
   config: AppConfig;
   oauth: TokenVerifier;
   client: NativeDeviceClient;
 }) {
   const { resource, kind, expiresIn } = client;
+  const state = temporaryState(valkey, config.valkeyKeyPrefix);
   const secret = createHmac("sha256", config.auth.secret).update(client.secretLabel).digest();
   const bearerToken = new RegExp(
     `^Bearer\\s+${client.tokenPrefix.replace(".", "\\.")}(\\S+)$`,
@@ -287,14 +288,11 @@ export function createDeviceAuthority({
     )
       throw new DomainError("unauthorized", "Invalid device proof");
     // Consume a signed nonce once across API replicas, for the entire proof validity window.
-    const used = await valkey.send("SET", [
-      `${config.valkeyKeyPrefix}:${kind}-proof:${device.id}:${input.nonce}`,
-      "1",
-      "NX",
-      "EX",
-      String(proofWindowSeconds * 2 + 1),
-    ]);
-    if (used !== "OK") throw new DomainError("unauthorized", "Invalid device proof");
+    const claimed = await state.claim(
+      `:${kind}-proof:${device.id}:${input.nonce}`,
+      proofWindowSeconds * 2 + 1,
+    );
+    if (!claimed) throw new DomainError("unauthorized", "Invalid device proof");
     return device;
   }
 
@@ -430,7 +428,7 @@ export function createDesktopDevices({
   browserSession,
 }: {
   db: Database;
-  valkey: RedisClient;
+  valkey: StateBackend;
   config: AppConfig;
   oauth: TokenVerifier;
   currentBrowserSession: (headers: Headers) => Promise<string | undefined>;
@@ -458,8 +456,9 @@ export function createDesktopDevices({
     return isStaff(principal) ? principal : null;
   }
 
+  const tickets = temporaryState(valkey, config.valkeyKeyPrefix);
   const browserTicketKey = (origin: string, ticket: string) =>
-    `${config.valkeyKeyPrefix}:desktop-browser:${createHash("sha256").update(origin).update(":").update(ticket).digest("hex")}`;
+    `:desktop-browser:${createHash("sha256").update(origin).update(":").update(ticket).digest("hex")}`;
 
   const routes = new Hono()
     .use("*", async (c, next) => {
@@ -497,12 +496,7 @@ export function createDesktopDevices({
       if (!principal || !(await browserPath(db, saved, principal)))
         throw new DomainError("forbidden", "Access denied");
       const ticket = randomBytes(32).toString("base64url");
-      await valkey.send("SET", [
-        browserTicketKey(input.origin, ticket),
-        JSON.stringify(saved),
-        "EX",
-        "60",
-      ]);
+      await tickets.set(browserTicketKey(input.origin, ticket), JSON.stringify(saved), 60);
       return c.json({ ticket });
     })
     .post("/browser", async (c) => {
@@ -516,7 +510,7 @@ export function createDesktopDevices({
       const body = await c.req.formData().catch(() => null);
       const ticket = handoffTicket.safeParse(body?.get("ticket"));
       if (!ticket.success) throw new DomainError("unauthorized", "Invalid browser handoff");
-      const serialized = await valkey.send("GETDEL", [browserTicketKey(origin.data, ticket.data)]);
+      const serialized = await tickets.getAndDelete(browserTicketKey(origin.data, ticket.data));
       if (typeof serialized !== "string")
         throw new DomainError("unauthorized", "Expired browser handoff");
       const saved = savedBrowserTicket.parse(JSON.parse(serialized));

@@ -1,5 +1,5 @@
 import type { Database } from "@sob/db";
-import type { RedisClient } from "bun";
+import { type StateBackend, pingState } from "../auth/secondary-storage";
 import { sql } from "drizzle-orm";
 import { accountEmailQueueStats } from "../auth/outbox";
 import { processMetrics } from "../notifications/metrics";
@@ -54,7 +54,7 @@ export function createAppMetrics(): AppMetrics {
 /** Sampled at scrape time so a dead dependency shows up as `up 0` instead of a stale number. */
 export function registerRuntimeGauges(
   metrics: AppMetrics,
-  deps: { db: Database; valkey: RedisClient },
+  deps: { db: Database; valkey: StateBackend },
   options: { timeoutMs?: number } = {},
 ) {
   const timeoutMs = options.timeoutMs ?? 2000;
@@ -104,7 +104,7 @@ export function registerRuntimeGauges(
   );
   registry.gauge("sob_valkey_up", "1 when Valkey answered PING.", [], async () => {
     try {
-      await withTimeout(deps.valkey.send("PING", []), timeoutMs);
+      await withTimeout(pingState(deps.valkey), timeoutMs);
       return [{ labels: {}, value: 1 }];
     } catch {
       return [{ labels: {}, value: 0 }];

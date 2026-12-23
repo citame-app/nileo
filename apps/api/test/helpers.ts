@@ -221,7 +221,7 @@ export async function countOverlaps(db: Database): Promise<number> {
     join appointment b
       on a.staff_id = b.staff_id and a.id < b.id
      and a.status <> 'cancelled' and b.status <> 'cancelled'
-     and tstzrange(a.starts_at, a.ends_at, '[)') && tstzrange(b.starts_at, b.ends_at, '[)')
+     and a.starts_at < b.ends_at and b.starts_at < a.ends_at
   `);
   return rows[0]?.n ?? -1;
 }

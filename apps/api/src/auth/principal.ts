@@ -55,6 +55,7 @@ export type AppEnv = {
   Variables: {
     principal: Principal;
     desktopRequest?: boolean;
+    browserSessionId?: string;
     /** Authenticated with a Nileo app device token (ADR 0033). */
     appRequest?: boolean;
     mcpAuditSource?: McpAuditSource;
@@ -358,6 +359,7 @@ export function requireAuth(
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     const principal = session ? await loadPrincipal(db, session.user.id) : null;
     if (!principal) throw new DomainError("unauthorized", "Authentication required");
+    c.set("browserSessionId", session?.session.id);
     c.set("principal", await actingPrincipal(db, c, principal));
     await next();
   };
