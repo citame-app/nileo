@@ -27,7 +27,12 @@ export async function consentFor(db: Connection, clientId: string) {
   const rows = await db
     .select({
       channel: marketingConsent.channel,
-      enabled: commercialPermissionSql(marketingConsent.clientId, marketingConsent.channel),
+      // Drizzle omits table names in a single-table projection. Unqualified
+      // columns here bind to the inner consent row instead of the recipient.
+      enabled: commercialPermissionSql(
+        sql`${root.id}::uuid`,
+        sql`${marketingConsent}.${sql.identifier(marketingConsent.channel.name)}`,
+      ),
       version: marketingConsent.version,
       source: marketingConsent.source,
       updatedAt: marketingConsent.updatedAt,
