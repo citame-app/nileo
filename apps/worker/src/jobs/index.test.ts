@@ -325,6 +325,81 @@ test("imported microsecond deadlines wake on the first eligible millisecond", as
   expect(await salon.create().schedule()).toBe(salon.now() + 92);
 });
 
+test("a paused waitlist expires requests at local midnight without scanning open dates", async () => {
+  using salon = fixture();
+  await waiting(salon, "waiting");
+  await salon.db.update(salonSettings).set({ onlineBookingEnabled: false });
+  const midnight = Date.parse("2026-03-04T23:00:00Z");
+  expect(await salon.create().schedule()).toBe(midnight);
+  salon.advance(midnight - salon.now() - 1);
+  await salon.create().alarm();
+  expect(salon.next()).toBe(midnight);
+  expect(await salon.db.select().from(waitlistEntry)).toMatchObject([
+    { state: "waiting", lastScannedAt: null },
+  ]);
+  salon.fire();
+  await salon.create().alarm();
+  expect(await salon.db.select().from(waitlistEntry)).toMatchObject([{ state: "expired" }]);
+  expect(salon.next()).toBeNull();
+});
+
+test("a paused waitlist drains more than one expired batch without backoff", async () => {
+  using salon = fixture();
+  await waiting(salon, "waiting");
+  await salon.db.update(salonSettings).set({ onlineBookingEnabled: false });
+  const [entry] = await salon.db.select().from(waitlistEntry);
+  await salon.db.insert(waitlistEntry).values(
+    Array.from({ length: 20 }, (_, i) => ({
+      ...entry!,
+      id: crypto.randomUUID(),
+      selectionHash: `request-${i}`,
+      idempotencyKey: `request-${i}`,
+    })),
+  );
+  const midnight = Date.parse("2026-03-04T23:00:00Z");
+  expect(await salon.create().schedule()).toBe(midnight);
+  for (const remaining of [1, 0]) {
+    salon.fire();
+    await salon.create().alarm();
+    const entries = await salon.db.select().from(waitlistEntry);
+    expect(entries.filter((row) => row.state === "waiting")).toHaveLength(remaining);
+    expect(salon.next()).toBe(remaining ? midnight : null);
+  }
+});
+
+test("paused expiry respects policy and not-before times across a clock change", async () => {
+  using salon = fixture();
+  await waiting(salon, "waiting");
+  await salon.db.update(salonSettings).set({ onlineBookingEnabled: false });
+  const deferred = new Date("2026-03-30T06:00:00Z");
+  await salon.db.update(waitlistEntry).set({ toDate: "2026-03-28", notBefore: deferred });
+  const [entry] = await salon.db.select().from(waitlistEntry);
+  await salon.db.insert(waitlistEntry).values({
+    ...entry!,
+    id: crypto.randomUUID(),
+    toDate: "2026-03-29",
+    notBefore: salon.options.now(),
+    selectionHash: "late",
+    idempotencyKey: "late",
+  });
+  const policy = (enabled: boolean) =>
+    salon.db.update(waitlistPolicy).set({ terms: { enabled, offerMinutes: 30 } });
+  await policy(false);
+  expect(await salon.create().schedule()).toBeNull();
+  await policy(true);
+  expect(await salon.create().schedule()).toBe(Date.parse("2026-03-29T22:00:00Z"));
+  salon.fire();
+  await salon.create().alarm();
+  expect(salon.next()).toBe(deferred.getTime());
+  salon.fire();
+  await salon.create().alarm();
+  expect((await salon.db.select().from(waitlistEntry)).map((row) => row.state)).toEqual([
+    "expired",
+    "expired",
+  ]);
+  expect(salon.next()).toBeNull();
+});
+
 test("reopening online booking wakes a waitlist after an extended pause", async () => {
   using salon = fixture();
   await waiting(salon, "waiting");
