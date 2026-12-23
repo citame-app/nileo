@@ -9,6 +9,27 @@ afterEach(() => {
   globalThis.fetch = fetchBefore;
 });
 
+test.each([false, undefined])(
+  "the provider list respects server SMTP availability (%s)",
+  async (smtpAvailable) => {
+    globalThis.fetch = mock(async () =>
+      Response.json({
+        revision: null,
+        settings: { provider: "inherit" },
+        hasSecret: false,
+        serverEmailEnabled: true,
+        smtpAvailable,
+      }),
+    ) as unknown as typeof fetch;
+    renderApp(<EmailDelivery email="owner@example.com" />);
+    const select = await screen.findByLabelText("Email provider");
+    expect(select).toHaveTextContent("Resend");
+    for (const name of ["Gmail / Google Workspace", "SMTP"]) {
+      expect(select.textContent?.includes(name)).toBe(smtpAvailable !== false);
+    }
+  },
+);
+
 test("a live refresh replaces clean settings and preserves a draft until explicit reload", async () => {
   const initialRevision = "01965683-0000-7000-8000-000000000001";
   let live = {

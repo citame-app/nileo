@@ -154,6 +154,7 @@ export function appConfig(selected: Centre, values: Record<string, string>) {
     NOTIFY_EXTERNAL_WORKER_ENABLED: "false",
   });
   if (config.http.maxRequestBodyBytes > maxBodyBytes) throw new Error("Request limit too large");
+  config.notifications.email.smtpAvailable = false;
   const initialSalon = initialSalonSettingsSchema.parse({
     name: values.SALON_NAME ?? "Nileo",
     timezone: values.SALON_TIMEZONE ?? "Europe/Madrid",

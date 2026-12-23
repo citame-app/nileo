@@ -47,6 +47,7 @@ export const emailDeliverySettingsSchema = z.strictObject({
   revision: idSchema.nullable(),
   settings: emailDeliveryProviderSchema,
   serverEmailEnabled: z.boolean(),
+  smtpAvailable: z.boolean().optional(),
   hasSecret: z.boolean(),
 });
 export type EmailDeliverySettings = z.infer<typeof emailDeliverySettingsSchema>;

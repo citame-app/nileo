@@ -33,6 +33,7 @@ function view(row: Row | undefined, config: NotificationConfig): EmailDeliverySe
     revision: row?.revision ?? null,
     settings: settingsFor(row),
     serverEmailEnabled: config.email.provider !== "none",
+    ...(config.email.smtpAvailable === false ? { smtpAvailable: false } : {}),
     hasSecret: Boolean(row?.encryptedSecret),
   };
 }
@@ -85,6 +86,11 @@ export async function updateEmailDelivery(
   input: EmailDeliveryInput,
 ) {
   const { settings } = input;
+  if (
+    config.email.smtpAvailable === false &&
+    (settings.provider === "gmail" || settings.provider === "smtp")
+  )
+    throw new DomainError("validation_error", "SMTP is unavailable on this server");
   if (settings.provider === "smtp") {
     try {
       await resolvePublicSmtp(settings.host);
@@ -150,6 +156,8 @@ export async function resolveNotificationEmail(
   const settings = settingsFor(row);
   if (settings.provider === "inherit") return fallback;
   if (settings.provider === "disabled") return null;
+  if (config.email.smtpAvailable === false && settings.provider !== "resend")
+    throw new DomainError("validation_error", "SMTP is unavailable on this server");
   return {
     requiresDispatchMarker: settings.provider !== "resend",
     async send(message) {

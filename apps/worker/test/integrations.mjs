@@ -415,6 +415,35 @@ test("WhatsApp signup allows incoming verification while serializing sender chan
   }
 });
 
+test("the salon can select Resend but cannot enable an SMTP sender in Workers", async (t) => {
+  const { mf, centre } = start();
+  t.after(() => mf.dispose());
+  const a = centre("madrid");
+  await a.login();
+  const path = "/api/admin/email-delivery";
+  assert.equal((await a.json(path)).smtpAvailable, false);
+  const save = (settings, secret, status) =>
+    a.json(path, { method: "PUT", body: { settings, secret, revision: null } }, status);
+  const from = { fromName: "Salon", fromEmail: "mail@example.com" };
+  await save({ ...from, provider: "gmail" }, "abcdefghijklmnop", 400);
+  await save(
+    {
+      ...from,
+      provider: "smtp",
+      host: "smtp.example.com",
+      port: 587,
+      encryption: "starttls",
+      username: "test",
+    },
+    "password",
+    400,
+  );
+  const result = await save({ ...from, provider: "resend" }, "re_synthetic", 200);
+  assert.equal(result.settings.provider, "resend");
+  assert.equal(result.smtpAvailable, false);
+  assert.equal(result.hasSecret, true);
+});
+
 test("delivery statistics only count the current salon even on the same isolate", async (t) => {
   const secrets = structuredClone(credentials);
   const pem = (key) => key.privateKey.export({ type: "pkcs8", format: "pem" });

@@ -203,6 +203,7 @@ export interface NotificationConfig {
   externalWorkerEnabled?: boolean;
   email: {
     provider: "none" | "smtp" | "resend";
+    smtpAvailable?: boolean;
     smtpUrl?: string;
     resendApiKey?: string;
     from: string;
