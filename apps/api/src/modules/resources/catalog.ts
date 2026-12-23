@@ -245,7 +245,9 @@ export async function setServiceResources(
         "validation_error",
         "A zero-time add-on cannot reserve a room or equipment",
       );
-    const ids = input.requirements.map((r) => r.resourceId);
+    const ids = input.requirements.map((r) => r.resourceId.toLowerCase());
+    if (new Set(ids).size !== ids.length)
+      throw new DomainError("validation_error", "Each resource may be required only once");
     const alternative =
       (input.selectionMode ??
         (await requirementsView(tx, id, row.resourceVersion)).selectionMode) === "one_of";
@@ -253,7 +255,7 @@ export async function setServiceResources(
       ? await tx.select().from(resourcePool).where(inArray(resourcePool.id, ids))
       : [];
     for (const requirement of input.requirements) {
-      const pool = pools.find((r) => r.id === requirement.resourceId);
+      const pool = pools.find((r) => r.id === requirement.resourceId.toLowerCase());
       if (!pool) throw new DomainError("not_found", "Required resource not found");
       if (!pool.active)
         throw new DomainError("validation_error", "Choose active resources for this service");
@@ -274,7 +276,7 @@ export async function setServiceResources(
       .update(service)
       .set({ resourceVersion: row.resourceVersion + 1 })
       .where(eq(service.id, id));
-    const affected = await reconfigureScheduledResources(tx, id, now);
+    const affected = await reconfigureScheduledResources(tx, row.id, now);
     await recordAudit(tx, {
       actorUserId: p.userId,
       action: "service.resources_updated",

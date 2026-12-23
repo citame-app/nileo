@@ -164,6 +164,22 @@ test("commissions round a retained half-cent up even after a partial refund", as
   expect(payout.status).toBe(201);
   expect((await statement()).outstandingCents).toBe(0);
 });
+test("staff UUID spelling cannot change the commission statement or the payout balance", async () => {
+  await policy();
+  const checkout = await sale();
+  await settle(checkout.id, 9500);
+  const path = `/admin/accounting/staff/${staff.staffId!.toUpperCase()}`;
+  const read = async () => (await call(owner, path + "/statement")).json();
+  expect(await read()).toMatchObject({
+    earnedCents: 2250,
+    outstandingCents: 2250,
+    accruals: [expect.objectContaining({ adjustedCents: 2250 })],
+  });
+  const payout = { amountCents: 2250, reference: "Staff statement", idempotencyKey: key() };
+  expect((await call(owner, path + "/payouts", "POST", payout)).status).toBe(201);
+  expect(await read()).toMatchObject({ paidCents: 2250, outstandingCents: 0 });
+  expect((await statement()).outstandingCents).toBe(0);
+});
 test("payout records are idempotent and later refunds carry a negative balance forward", async () => {
   await policy();
   const checkout = await sale({ discountCents: 0, tipCents: 0 });

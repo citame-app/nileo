@@ -333,6 +333,12 @@ test("ranks clients by net recorded collections in the salon period and staff sc
     lowStockProducts: 1,
   });
   const filtered = await summary(owner, `${RANGE}&staffId=${f.anaId}&businessOverview=1`);
+  const upper = await summary(
+    owner,
+    `${RANGE}&staffId=${f.anaId.toUpperCase()}&businessOverview=1`,
+  );
+  expect(upper.businessOverview).toEqual(filtered.businessOverview);
+  expect(upper.totals).toEqual(filtered.totals);
   expect(filtered.businessOverview).toMatchObject({
     netCollectedCents: 36000,
     lowStockProducts: 1,

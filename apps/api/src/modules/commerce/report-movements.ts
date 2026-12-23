@@ -19,7 +19,7 @@ export const netMovement = sql`sum(case when refund then -amount else amount end
  */
 export function checkoutReportScope(staffId?: string, clientId?: string) {
   const staff = staffId
-    ? sql`and (c.staff_id = ${staffId} or exists (select 1 from checkout_line scope_line where scope_line.checkout_id = c.id and scope_line.staff_id = ${staffId}))`
+    ? sql`and (c.staff_id = ${staffId}::uuid or exists (select 1 from checkout_line scope_line where scope_line.checkout_id = c.id and scope_line.staff_id = ${staffId}::uuid))`
     : sql``;
   const client = clientId
     ? sql`and c.client_id in (select client_identity_ids(${clientId}::uuid))`

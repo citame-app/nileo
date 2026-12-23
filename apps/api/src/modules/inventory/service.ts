@@ -187,7 +187,7 @@ function classificationFilter(kind: "category" | "brand", id: string) {
       isNull(linked),
       sql`exists (
       select 1 from ${inventoryClassification} as entry
-      where entry.id = ${id} and entry.kind = ${kind} and entry.parent_id is null
+      where entry.id = ${id}::uuid and entry.kind = ${kind} and entry.parent_id is null
       and lower(entry.name) = lower(btrim(${label}))
     )`,
     ),

@@ -51,9 +51,9 @@ export function appointmentDepositStatus({
 
 async function funds(db: Connection, checkoutId: string) {
   const [r] = await db.execute<{ paid: string; refunded: string; held: string }>(sql`select
-    (select coalesce(sum(p.amount_cents),0) from checkout_payment p where p.checkout_id=${checkoutId} and p.status in ('succeeded','reconciliation'))::text as paid,
-    (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=${checkoutId} and r.status='succeeded')::text as refunded,
-    (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=${checkoutId} and r.status in ('requested','dispatched','reconciliation'))::text as held`);
+    (select coalesce(sum(p.amount_cents),0) from checkout_payment p where p.checkout_id=${checkoutId}::uuid and p.status in ('succeeded','reconciliation'))::text as paid,
+    (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=${checkoutId}::uuid and r.status='succeeded')::text as refunded,
+    (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=${checkoutId}::uuid and r.status in ('requested','dispatched','reconciliation'))::text as held`);
   return {
     paid: Number(r?.paid ?? 0),
     refunded: Number(r?.refunded ?? 0),

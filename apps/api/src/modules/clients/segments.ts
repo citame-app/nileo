@@ -103,10 +103,10 @@ function bookingSql(filter: ClientFilter, context: FilterContext): SQL | undefin
         context.timeZone,
       )}`,
     );
-  if (staffId) conditions.push(sql`a.staff_id = ${staffId}`);
+  if (staffId) conditions.push(sql`a.staff_id = ${staffId}::uuid`);
   if (serviceId)
     conditions.push(
-      sql`exists(select 1 from appointment_service s where s.appointment_id = a.id and s.service_id = ${serviceId})`,
+      sql`exists(select 1 from appointment_service s where s.appointment_id = a.id and s.service_id = ${serviceId}::uuid)`,
     );
   return sql`exists(select 1 from ${clientAppointments} and ${sql.join(conditions, sql` and `)})`;
 }

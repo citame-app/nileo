@@ -78,7 +78,7 @@ export async function reportReceivables(
     start = end.add({ days: 1 });
   }
   const toAt = new Date(to.add({ days: 1 }).toZonedDateTime(timezone).epochMilliseconds);
-  const staff = query.staffId ? sql`and f.staff_id = ${query.staffId}` : sql``;
+  const staff = query.staffId ? sql`and f.staff_id = ${query.staffId}::uuid` : sql``;
   const fees = await db.execute<{
     id: string;
     appointment_id: string;

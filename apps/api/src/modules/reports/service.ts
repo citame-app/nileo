@@ -71,7 +71,7 @@ export async function reportDateScope(db: Database | Tx, query: ReportQuery) {
   const toAt = new Date(
     Temporal.PlainDate.from(query.to).add({ days: 1 }).toZonedDateTime(timezone).epochMilliseconds,
   ).toISOString();
-  const onlyStaff = query.staffId ? sql`and a.staff_id = ${query.staffId}` : sql``;
+  const onlyStaff = query.staffId ? sql`and a.staff_id = ${query.staffId}::uuid` : sql``;
   return { timezone, fromAt, toAt, onlyStaff };
 }
 

@@ -201,7 +201,7 @@ const kindOrder: ReportFiscalDocumentKind[] = ["F1", "F2", "R1", "R5", "receipt"
 /** Tips on receipts settled in the period, credited to the receipt's professional. */
 export async function reportTips(db: Database, query: ReportQuery): Promise<ReportTips> {
   const { fromAt, toAt } = await reportDateScope(db, query);
-  const staff = query.staffId ? sql`and c.staff_id = ${query.staffId}` : sql``;
+  const staff = query.staffId ? sql`and c.staff_id = ${query.staffId}::uuid` : sql``;
   const rows = await db.execute<{
     staff_id: string | null;
     display_name: string | null;

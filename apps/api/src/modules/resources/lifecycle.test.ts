@@ -86,6 +86,20 @@ test("resource create retries are stable and neither changed payloads nor case v
     resources: [{ id: created.id }],
   });
 });
+test("updating service requirements by upper-case UUID still reserves the booked room", async () => {
+  const room = await pool();
+  const booking = await book(f.anaId);
+  const reply = await call(owner, `/admin/services/${f.haircutId.toUpperCase()}/resources`, "PUT", {
+    version: 1,
+    requirements: [{ resourceId: room.id.toUpperCase(), quantity: 1 }],
+  });
+  expect(reply.status).toBe(200);
+  const rows = await t.db
+    .select()
+    .from(resourceReservation)
+    .where(eq(resourceReservation.appointmentId, booking.id));
+  expect(rows).toMatchObject([{ resourceId: room.id, active: true }]);
+});
 test("a service change and a capacity reduction repack every future room reservation", async () => {
   const room = await pool(20);
   const hour = (i: number) => new Date(NOW.getTime() + i * 3_600_000);
