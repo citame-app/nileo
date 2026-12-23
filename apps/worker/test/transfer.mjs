@@ -118,6 +118,12 @@ test("the release CLI restores a locked live salon to fresh storage", async (t) 
   } finally {
     await target.mf.dispose();
   }
+  const stale = start({ persist: dest });
+  try {
+    assert.equal((await stale.centre("madrid").request("/api/ready")).status, 503);
+  } finally {
+    await stale.mf.dispose();
+  }
   const restored = start({ centres: manifest.map((c) => ({ ...c, generation })), persist: dest });
   try {
     const a = restored.centre("madrid");
@@ -126,5 +132,11 @@ test("the release CLI restores a locked live salon to fresh storage", async (t) 
     assert.equal((await a.json("/api/sync/pull?since=0")).generation, generation);
   } finally {
     await restored.mf.dispose();
+  }
+  const downgrade = start({ persist: dest });
+  try {
+    assert.equal((await downgrade.centre("madrid").request("/api/ready")).status, 503);
+  } finally {
+    await downgrade.mf.dispose();
   }
 });

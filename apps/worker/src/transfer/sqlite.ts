@@ -1,4 +1,5 @@
 import { columnTypes, schemaVersion } from "../schema";
+import { canExportGeneration, restoredGeneration } from "../generation";
 import { schemaDigest } from "../schema/generated";
 import {
   acceptPage,
@@ -287,6 +288,7 @@ async function dispatch(storage: Storage, identity: Identity, request: Record<st
         return manifest(active.manifest);
       }
       checkSchema(sql);
+      check(canExportGeneration(sql, identity.generation), "identity_changed");
       const m = createManifest(identity, "sqlite", inventory(sql));
       save(sql, { phase: "export", manifest: m, identity });
       return m;
@@ -337,6 +339,7 @@ async function dispatch(storage: Storage, identity: Identity, request: Record<st
       verifySeal(session.progress, request.seal);
       if (session.phase === "ready") return status(session);
       publish(sql, manifest(session.manifest));
+      restoredGeneration(sql, session.manifest.generation, identity.generation);
       const ready: Session = { ...session, phase: "ready" };
       save(sql, ready);
       return status(ready);
