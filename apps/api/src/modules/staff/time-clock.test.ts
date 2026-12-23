@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { auditLog, staffProfile } from "@sob/db";
-import { eq } from "drizzle-orm";
+import { auditLog, staffProfile, staffTimeEntry } from "@sob/db";
+import { eq, sql } from "drizzle-orm";
 import {
   type Actor,
   actor,
@@ -46,6 +46,43 @@ beforeEach(async () => {
 });
 
 const period = "from=2026-03-01&to=2026-03-07";
+const importedPeriod = "from=2026-03-16&to=2026-03-16";
+
+async function importShortEntry() {
+  const id = crypto.randomUUID();
+  await t.db.insert(staffTimeEntry).values({
+    id,
+    staffId: f.anaId,
+    startedAt: sql`${"2026-03-16T08:00:00.000900Z"}::timestamptz`,
+    endedAt: sql`${"2026-03-16T08:01:00.000000Z"}::timestamptz`,
+    source: "web",
+  });
+  return id;
+}
+
+test("imported entries just under one minute match the totals", async () => {
+  const id = await importShortEntry();
+  const list = await call(owner, `/admin/time-clock/entries?${importedPeriod}`);
+  expect(await list.json()).toMatchObject({
+    entries: [{ id, minutes: 0 }],
+    totals: [{ staffId: f.anaId, minutes: 0 }],
+  });
+});
+
+test("CSV exports an imported entry with microseconds exactly once", async () => {
+  const id = await importShortEntry();
+  const csv = await call(owner, `/admin/time-clock/entries/export?${importedPeriod}`);
+  expect(csv.status).toBe(200);
+  const decoder = new TextDecoder();
+  let text = "";
+  for await (const chunk of csv.body!) {
+    text += decoder.decode(chunk, { stream: true });
+    if (text.indexOf(id) !== text.lastIndexOf(id)) break;
+  }
+  expect(text.trim().split("\r\n").slice(1)).toEqual([
+    `"Ana","2026-03-16 05:00","2026-03-16 05:01","0","web","","","${id}"`,
+  ]);
+});
 
 test("a professional clocks in and out and sees today's time and own entries", async () => {
   const idle = await call(ana, "/admin/time-clock");
