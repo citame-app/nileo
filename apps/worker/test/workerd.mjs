@@ -1,0 +1,347 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUIDv7 } from "node:crypto";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { start, manifest, credentials } from "./runtime.mjs";
+
+test("the public Worker preserves SSR, origin isolation and access controls", async (t) => {
+  const { mf, centre } = start();
+  t.after(() => mf.dispose());
+  const a = centre("madrid"),
+    b = centre("sevilla");
+  assert.equal((await mf.dispatchFetch("https://unknown.example/api/health")).status, 404);
+  assert.equal((await a.request("/api/metrics")).status, 404);
+  assert.equal((await a.request("/api/_nileo/transfer")).status, 404);
+  assert.equal((await b.request("/_nileo/transfer", { method: "POST", body: {} })).status, 404);
+  assert.equal((await a.json("/api/ready")).status, "ready");
+  assert.equal((await b.json("/api/salon")).name, "Nileo sevilla");
+  assert.equal(
+    (await a.json("/api/salon", { headers: { "x-forwarded-host": "sevilla.example" } })).name,
+    "Nileo madrid",
+  );
+  for (const path of [
+    "/api/staff",
+    "/api/services",
+    "/api/reviews",
+    "/api/flash-offers",
+    "/api/gift-offers",
+  ])
+    await a.json(path);
+  await Promise.all(
+    [a, b].map(async (salon) => {
+      const root = await salon.request("/");
+      assert.equal(root.status, 200);
+      const policy = root.headers.get("content-security-policy");
+      assert.match(policy, /script-src/);
+      assert.match(policy, /upgrade-insecure-requests/);
+      assert.ok(policy.includes("wss://" + new URL(salon.origin).host));
+      const html = await root.text();
+      assert.ok(html.includes(salon.secret.SALON_NAME));
+      const other = salon === a ? b : a;
+      assert.ok(!html.includes(other.secret.SALON_NAME));
+      assert.ok(!html.includes(other.origin));
+    }),
+  );
+  assert.equal((await a.request("/favicon.svg")).headers.get("content-type"), "image/svg+xml");
+  const cookie = await a.login();
+  assert.equal((await a.json("/api/me")).user.role, "owner");
+  assert.equal((await b.request("/api/me", { cookie })).status, 401);
+  assert.equal((await b.request("/sync/pull?since=0", { cookie })).status, 401);
+  assert.equal(
+    (
+      await a.request("/api/admin/staff-accounts", {
+        method: "POST",
+        headers: { origin: b.origin },
+        body: {},
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await a.request("/api/admin/clients", {
+        method: "POST",
+        body: { notes: "x".repeat(1048576) },
+      })
+    ).status,
+    413,
+  );
+  assert.equal(
+    (await a.request("/api/sync/stream", { headers: { origin: b.origin, upgrade: "websocket" } }))
+      .status,
+    403,
+  );
+});
+
+test("one calendar vacancy cannot be sold twice", async (t) => {
+  const { mf, centre } = start();
+  t.after(() => mf.dispose());
+  const a = centre("madrid");
+  await a.login();
+  const staff = await a.json(
+    "/api/admin/staff-accounts",
+    {
+      method: "POST",
+      body: {
+        email: "staff@example.com",
+        name: "Ana",
+        password: a.secret.OWNER_PASSWORD,
+      },
+    },
+    201,
+  );
+  const staffId = staff.staffId;
+  assert.ok(staffId);
+  const service = await a.json(
+    "/api/admin/services",
+    {
+      method: "POST",
+      body: {
+        name: "Corte",
+        durationMinutes: 30,
+        bufferMinutes: 0,
+        priceCents: 2500,
+        staffIds: [staffId],
+      },
+    },
+    201,
+  );
+  const date = new Date(Date.now() + 7 * 86400000);
+  date.setUTCDate(date.getUTCDate() + ((8 - date.getUTCDay()) % 7));
+  date.setUTCHours(10, 0, 0, 0);
+  const day = date.toISOString().slice(0, 10);
+  await a.json(`/api/admin/staff/${staffId}/working-hours`, {
+    method: "PUT",
+    body: {
+      hours: [{ weekday: date.getUTCDay(), startTime: "08:00", endTime: "19:00" }],
+    },
+  });
+  const availability = `/api/availability?date=${day}&staffId=${staffId}&serviceIds=${service.id}`;
+  const startsAt = date.toISOString();
+  assert.ok((await a.json(availability)).slots.some((s) => s.startsAt === startsAt));
+  const book = async () => {
+    const r = await a.request("/api/appointments", {
+      method: "POST",
+      body: {
+        staffId,
+        startsAt,
+        serviceIds: [service.id],
+        client: { name: "Ada", email: "ada@example.com" },
+      },
+    });
+    return { status: r.status, body: await r.json() };
+  };
+  const attempts = await Promise.all(Array.from({ length: 100 }, book));
+  const accepted = attempts.filter((r) => r.status === 201);
+  assert.equal(accepted.length, 1);
+  for (const response of attempts.filter((r) => r.status !== 201)) {
+    assert.equal(response.status, 409);
+    assert.equal(response.body.error.code, "slot_taken");
+  }
+  const created = accepted[0].body;
+  assert.ok(!(await a.json(availability)).slots.some((s) => s.startsAt === startsAt));
+  const pull = await a.json("/api/sync/pull?since=0");
+  assert.equal(pull.generation, "initial");
+  assert.ok(pull.changes.some((c) => c.entity === "appointment" && c.id === created.id));
+  const cancelled = await a.json("/api/appointments/" + created.id, {
+    method: "PATCH",
+    body: { version: 1, status: "cancelled" },
+  });
+  assert.equal(cancelled.status, "cancelled");
+  assert.ok((await a.json(availability)).slots.some((s) => s.startsAt === startsAt));
+});
+
+function nextEvent(socket, type) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Missing WebSocket " + type)), 35000);
+    socket.addEventListener(
+      type,
+      (event) => {
+        clearTimeout(timer);
+        resolve(event);
+      },
+      { once: true },
+    );
+  });
+}
+
+function stockUpdate(name = "Laca", id = randomUUIDv7()) {
+  return {
+    deviceId: "test-device",
+    mutations: [
+      {
+        mutationId: randomUUIDv7(),
+        kind: "product.create",
+        createdAt: new Date().toISOString(),
+        payload: { id, name, priceCents: 1290, costCents: 450, openingStock: 7 },
+      },
+    ],
+  };
+}
+
+test("offline retries apply once, sockets carry only cursors and close on sign-out", async (t) => {
+  const { mf, centre } = start();
+  t.after(() => mf.dispose());
+  const a = centre("madrid"),
+    b = centre("sevilla");
+  const path = "/api/sync/stream";
+  const request = { headers: { upgrade: "websocket" } };
+  assert.equal((await a.request(path, request)).status, 401);
+  const cookie = await a.login();
+  assert.equal((await b.request(path, { ...request, cookie })).status, 401);
+  const response = await a.request(path, request);
+  assert.equal(response.status, 101);
+  const socket = response.webSocket;
+  const first = nextEvent(socket, "message");
+  socket.accept();
+  const head = JSON.parse((await first).data);
+  assert.equal(head.generation, "initial");
+  const body = stockUpdate();
+  const id = body.mutations[0].payload.id;
+  const push = () => a.json("/api/sync/push", { method: "POST", body });
+  const nudge = nextEvent(socket, "message");
+  const replies = await Promise.all([push(), push()]);
+  const results = replies.map((reply) => reply.results[0]);
+  assert.ok(results.every((r) => r.status === "applied"));
+  assert.equal(results.filter((r) => r.replayed).length, 1);
+  assert.equal(results[0].appliedSeq, results[1].appliedSeq);
+  const hint = JSON.parse((await nudge).data);
+  assert.ok(hint.seq > head.seq);
+  assert.deepEqual(hint, { seq: results[0].appliedSeq, generation: "initial" });
+  const product = "/api/admin/inventory/products/" + id;
+  assert.equal((await a.json(product)).stockOnHand, 7);
+  await b.login();
+  assert.equal((await b.request(product)).status, 404);
+  await b.json("/api/sync/push", { method: "POST", body: stockUpdate("Esmalte", id) });
+  assert.equal((await b.json(product)).name, "Esmalte");
+  assert.equal((await a.json(product)).name, "Laca");
+  const close = nextEvent(socket, "close");
+  await a.json("/api/auth/sign-out", { method: "POST", body: {} });
+  assert.equal((await a.request(product)).status, 401);
+  assert.equal((await close).code, 1008);
+});
+
+test("SSE preserves the existing desktop and mobile stream", async (t) => {
+  const { mf, centre } = start();
+  t.after(() => mf.dispose());
+  const a = centre("madrid");
+  await a.login();
+  const stream = await a.request("/api/sync/stream");
+  assert.equal(stream.status, 200);
+  assert.match(stream.headers.get("content-type"), /text\/event-stream/);
+  const reader = stream.body.getReader();
+  try {
+    async function read() {
+      let text = "";
+      while (!text.includes("\n\n")) {
+        const { value, done } = await reader.read();
+        assert.equal(done, false);
+        text += new TextDecoder().decode(value);
+      }
+      assert.match(text, /event: change/);
+      return JSON.parse(text.match(/data: (.*)/)[1]);
+    }
+    const before = await read();
+    await a.json("/api/sync/push", { method: "POST", body: stockUpdate() });
+    const after = await read();
+    assert.ok(after.seq > before.seq);
+    assert.equal(after.generation, "initial");
+  } finally {
+    await reader.cancel();
+  }
+});
+
+test("sessions and receipts survive cold starts, stale replicas are fenced", async (t) => {
+  const persist = await mkdtemp(join(tmpdir(), "nileo-salon-"));
+  t.after(() => rm(persist, { recursive: true, force: true }));
+  const body = stockUpdate();
+  const id = body.mutations[0].payload.id;
+  const path = "/api/admin/inventory/products/" + id;
+  let cookie;
+  const first = start({ persist });
+  try {
+    const a = first.centre("madrid");
+    cookie = await a.login();
+    assert.equal(
+      (await a.json("/api/sync/push", { method: "POST", body })).results[0].replayed,
+      false,
+    );
+  } finally {
+    await first.mf.dispose();
+  }
+  const secrets = structuredClone(credentials);
+  delete secrets.madrid.OWNER_PASSWORD;
+  delete secrets.madrid.OWNER_EMAIL;
+  const second = start({ persist, secrets });
+  try {
+    const a = second.centre("madrid");
+    assert.equal((await a.json(path, { cookie })).stockOnHand, 7);
+    assert.equal(
+      (await a.json("/api/sync/push", { method: "POST", body, cookie })).results[0].replayed,
+      true,
+    );
+  } finally {
+    await second.mf.dispose();
+  }
+  const centres = manifest.map((item) => ({ ...item, generation: "restored-2026" }));
+  const third = start({ persist, secrets, centres });
+  try {
+    const a = third.centre("madrid");
+    const result = await a.json("/api/sync/push", { method: "POST", cookie, body }, 409);
+    assert.equal(result.error.code, "sync_generation_changed");
+    assert.equal((await a.json("/api/sync/pull?since=0", { cookie })).generation, "restored-2026");
+  } finally {
+    await third.mf.dispose();
+  }
+});
+
+test("the salon alarm delivers client verification using only its own mail credentials", async (t) => {
+  const secrets = structuredClone(credentials);
+  Object.assign(secrets.madrid, {
+    NOTIFY_EMAIL_PROVIDER: "resend",
+    NOTIFY_EMAIL_FROM: "Nileo <mail@madrid.example>",
+    RESEND_API_KEY: crypto.randomUUID(),
+    AUTH_REQUIRE_EMAIL_VERIFICATION: "true",
+  });
+  const calls = [];
+  const sent = Promise.withResolvers();
+  const { mf, centre } = start({
+    secrets,
+    outboundService: async (request) => {
+      const args = {
+        url: request.url,
+        method: request.method,
+        headers: request.headers,
+        body: await request.json(),
+      };
+      calls.push(args);
+      sent.resolve(args);
+      return Response.json({ id: crypto.randomUUID() });
+    },
+  });
+  t.after(() => mf.dispose());
+  const a = centre("madrid");
+  const email = "salon-client@example.com";
+  const signup = await a.request("/api/auth/sign-up/email", {
+    method: "POST",
+    body: {
+      email,
+      password: crypto.randomUUID(),
+      name: "Client",
+      callbackURL: "/account",
+    },
+  });
+  assert.equal(signup.status, 200);
+  assert.ok(!signup.headers.getSetCookie().some((line) => line.includes("session_token=")));
+  const request = await sent.promise;
+  assert.equal(request.url, "https://api.resend.com/emails");
+  assert.equal(request.method, "POST");
+  assert.ok(request.headers.get("authorization") === "Bearer " + secrets.madrid.RESEND_API_KEY);
+  assert.match(request.headers.get("idempotency-key"), /^account-email-/);
+  assert.deepEqual(request.body.to, [email]);
+  assert.match(request.body.text, /https:\/\/madrid\.example\/api\/auth\/verify-email\?token=/);
+  assert.ok(!request.body.text.includes("sevilla.example"));
+  assert.equal(calls.length, 1);
+});
