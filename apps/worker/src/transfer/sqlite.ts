@@ -9,6 +9,7 @@ import {
   checkDestination,
   checkEmpty,
   checkInventory,
+  checkWorkerSender,
   columns,
   createManifest,
   decodeUtf8,
@@ -268,6 +269,8 @@ function restoreSequences(sql: Sql, counters: Counts) {
 function publish(sql: Sql, m: Manifest) {
   checkSchema(sql);
   checkFresh(sql);
+  if (m.counts.email_delivery)
+    checkWorkerSender(first(sql, `SELECT settings FROM ${staging("email_delivery")}`)?.settings);
   const triggers = [
     ...sql.exec(
       "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY rowid",

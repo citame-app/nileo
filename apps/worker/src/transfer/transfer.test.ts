@@ -203,6 +203,77 @@ test("only one concurrent page advances the lock, abort removes staging and keep
   await importSqlite(target.call, stream(frames));
 });
 
+test("the destination stays empty until the salon selects a supported email transport", async () => {
+  const source = salon(from);
+  const target = salon(to);
+  const fromEmail = "mail@example.com";
+  const sender = { fromEmail, fromName: "Sender" };
+  for (const settings of [
+    {
+      ...sender,
+      provider: "smtp",
+      host: "smtp.example.com",
+      username: "test",
+      encryption: "tls",
+      port: 465,
+    },
+    { ...sender, provider: "gmail" },
+    { ...sender, provider: "resend" },
+    { provider: "inherit" },
+    { provider: "disabled" },
+  ]) {
+    source.db.run("INSERT OR REPLACE INTO email_delivery(revision,settings) VALUES (?,?)", [
+      crypto.randomUUID(),
+      JSON.stringify(settings),
+    ]);
+    const frames = await snapshot(source);
+    const { provider } = settings;
+    if (provider === "smtp" || provider === "gmail") {
+      await expect(importSqlite(target.call, stream(frames))).rejects.toThrow(
+        "unsupported_email_provider",
+      );
+      expect([...target.sql.exec("SELECT * FROM email_delivery")]).toHaveLength(0);
+      const [m] = frames;
+      if (m?.kind !== "manifest") throw new Error("Missing test manifest");
+      expect(await target.call({ op: "status" })).toMatchObject({ phase: "import", id: m.id });
+      await target.call({ op: "abort", id: m.id });
+      expect(transferLocked(target.sql)).toBeFalse();
+    } else {
+      const destination = salon(to);
+      await importSqlite(destination.call, stream(frames));
+      expect([...destination.sql.exec("SELECT * FROM email_delivery")]).toHaveLength(1);
+    }
+  }
+});
+
+test("the CLI checks a worker-bound archive before connecting and preserves PostgreSQL recovery", async () => {
+  const source = salon(from);
+  source.db.run("INSERT INTO email_delivery(revision, settings) VALUES (?, ?)", [
+    crypto.randomUUID(),
+    JSON.stringify({ provider: "gmail", fromName: "Example", fromEmail: "mail@example.com" }),
+  ]);
+  const path = join(await temporary(), "snapshot.nileo");
+  const rawKey = Buffer.alloc(32, 1).toString("base64");
+  await saveArchive(path, archiveKey(rawKey), (emit) => exportSqlite(source.call, from, emit));
+  const run = (command: string) =>
+    Bun.spawnSync(
+      [process.execPath, "--no-env-file", join(import.meta.dir, "operator.ts"), command, path],
+      {
+        env: {
+          NILEO_TRANSFER_KEY: rawKey,
+          NILEO_TRANSFER_SALON_ID: to.salonId,
+          NILEO_TRANSFER_GENERATION: to.generation,
+        },
+      },
+    );
+  expect(run("verify").exitCode).toBe(0);
+  for (const command of ["verify-worker", "import-worker", "import-sqlite"]) {
+    const result = run(command);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.toString().trim()).toBe("unsupported_email_provider");
+  }
+});
+
 test("foreign key failure rolls back publication and reinstates the installed triggers", async () => {
   const { frames, manifest } = await fixture();
   const target = salon(to);

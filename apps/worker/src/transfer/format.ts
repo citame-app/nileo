@@ -1,3 +1,4 @@
+import { emailDeliveryProviderSchema } from "@sob/contracts";
 import { columnTypes, schemaVersion } from "../schema";
 import { schemaDigest, sourceLedgerSha256 } from "../schema/generated";
 
@@ -57,6 +58,14 @@ export function check(ok: unknown, code = "invalid_transfer"): asserts ok {
 export function object(value: unknown): Record<string, unknown> {
   check(value && typeof value === "object" && !Array.isArray(value));
   return value as Record<string, unknown>;
+}
+
+export function checkWorkerSender(settings: unknown) {
+  check(typeof settings === "string", "invalid_email_settings");
+  const parsed = emailDeliveryProviderSchema.safeParse(JSON.parse(settings));
+  check(parsed.success, "invalid_email_settings");
+  const { provider } = parsed.data;
+  check(provider !== "smtp" && provider !== "gmail", "unsupported_email_provider");
 }
 
 export function integer(value: unknown): value is number {

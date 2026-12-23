@@ -2,11 +2,14 @@ import { archiveKey, readArchive, saveArchive, verifiedArchive } from "./archive
 import {
   check,
   checkDestination,
+  checkWorkerSender,
+  columns,
   decodeUtf8,
   object,
   TransferError,
   validateIdentity,
   type Identity,
+  type Frame,
 } from "./format";
 import { exportFile, importFile } from "./local";
 import { exportPostgres, importPostgres } from "./postgres";
@@ -73,6 +76,8 @@ export function workerTransport(endpoint: string, token: string, identity: Ident
         code === "cloud_delivery_unresolved" ||
         code === "account_delivery_unresolved" ||
         code === "delivery_in_progress" ||
+        code === "unsupported_email_provider" ||
+        code === "invalid_email_settings" ||
         code === "invalid_text" ||
         code === "invalid_decimal" ||
         code === "invalid_float" ||
@@ -102,11 +107,21 @@ function report({ manifest: m, seal }: Snapshot) {
   };
 }
 
+async function workerPreflight(frame: Frame) {
+  if (frame.kind === "page" && frame.table === "email_delivery") {
+    const index = columns[frame.table]!.indexOf("settings");
+    for (const row of frame.rows) checkWorkerSender(row[index]);
+  }
+}
+
 async function main(args: string[]) {
   const [command, arg, digest] = args;
   const key = () => archiveKey(required("KEY"));
-  if (command === "verify" && arg && args.length === 2) {
-    const snapshot = await consume(readArchive(arg, key()));
+  if ((command === "verify" || command === "verify-worker") && arg && args.length === 2) {
+    const snapshot = await consume(
+      readArchive(arg, key()),
+      command === "verify-worker" ? workerPreflight : undefined,
+    );
     const { salonId, createdAt, schemaVersion, schemaHash, ledgerHash, counts, sequences } =
       snapshot.manifest;
     return {
@@ -165,7 +180,10 @@ async function main(args: string[]) {
     "invalid_arguments",
   );
   const secret = key();
-  const expected = await consume(readArchive(arg, secret));
+  const expected = await consume(
+    readArchive(arg, secret),
+    command === "import-postgres" ? undefined : workerPreflight,
+  );
   checkDestination(expected.manifest, identity);
   const input = verifiedArchive(arg, secret, expected);
   const result =
