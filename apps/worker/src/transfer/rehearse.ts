@@ -211,7 +211,9 @@ async function rehearse(url: string) {
   }
 }
 
-export async function withRehearsalPostgres(run: (url: string) => Promise<void>) {
+export async function withRehearsalPostgres(
+  run: (url: string, signal: AbortSignal) => Promise<void>,
+) {
   for (const name of Object.keys(process.env)) {
     if (/^(DATABASE_URL|PG|POSTGRES|NILEO_TRANSFER_)/.test(name)) delete process.env[name];
   }
@@ -233,6 +235,17 @@ export async function withRehearsalPostgres(run: (url: string) => Promise<void>)
     password,
   );
   assert.match(container, /^[a-f0-9]{64}$/);
+  const cancellation = new AbortController();
+  const remove = () => docker(["rm", "--force", container]);
+  function interrupt(code: number) {
+    if (cancellation.signal.aborted) return;
+    cancellation.abort(code);
+    remove();
+  }
+  const onInterrupt = () => interrupt(130);
+  const onTerminate = () => interrupt(143);
+  process.on("SIGINT", onInterrupt);
+  process.on("SIGTERM", onTerminate);
   try {
     const port = docker(["port", container, "5432/tcp"]).match(/^127\.0\.0\.1:(\d+)$/)?.[1];
     assert(port);
@@ -260,9 +273,15 @@ export async function withRehearsalPostgres(run: (url: string) => Promise<void>)
     } finally {
       await admin.close();
     }
-    await run(`postgres://fixture_owner:${ownerPassword}@127.0.0.1:${port}/synthetic_source`);
+    await run(
+      `postgres://fixture_owner:${ownerPassword}@127.0.0.1:${port}/synthetic_source`,
+      cancellation.signal,
+    );
   } finally {
-    docker(["rm", "--force", container]);
+    process.off("SIGINT", onInterrupt);
+    process.off("SIGTERM", onTerminate);
+    if (cancellation.signal.aborted) process.exit(cancellation.signal.reason);
+    remove();
   }
 }
 

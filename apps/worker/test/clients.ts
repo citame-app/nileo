@@ -19,7 +19,7 @@ const client = process.argv[2];
 assert(client === "desktop" || client === "web");
 const history = process.argv[3] === "--history";
 
-await withRehearsalPostgres(async (url) => {
+await withRehearsalPostgres(async (url, signal) => {
   const root = await mkdtemp(join(tmpdir(), `nileo-${client}-`));
   const key = randomBytes(32);
   const password = randomBytes(24).toString("base64url");
@@ -63,7 +63,9 @@ await withRehearsalPostgres(async (url) => {
         bytes: Bun.file(join(root, "origin.nileo")).size,
       });
     }
+    signal.throwIfAborted();
     const run = Bun.spawn(["node", "test/clients.mjs", client], {
+      detached: true,
       cwd: join(import.meta.dir, ".."),
       env: {
         PATH: process.env.PATH,
@@ -80,7 +82,21 @@ await withRehearsalPostgres(async (url) => {
       stdout: "inherit",
       stderr: "inherit",
     });
-    assert.equal(await run.exited, 0, `${client} test failed`);
+    // The test runner launches Playwright or Cargo in this private process group.
+    const stop = () => {
+      if (run.pid <= 1) return;
+      try {
+        process.kill(-run.pid, "SIGTERM");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+    };
+    signal.addEventListener("abort", stop);
+    try {
+      assert.equal(await run.exited, 0, `${client} test failed`);
+    } finally {
+      signal.removeEventListener("abort", stop);
+    }
     const dest = new URL(url);
     dest.pathname = "/synthetic_return";
     const target = await connectToNamedDatabase(dest.href);
