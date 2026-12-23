@@ -254,6 +254,8 @@ export function createApp(input: AppDeps, initializedAuth?: ReturnType<typeof cr
   app.onError((error, c) => {
     if (error instanceof DomainError) return respondError(c, error);
     const sqlstate = pgErrorCode(error);
+    if (sqlstate === "22021" || sqlstate === "22P05")
+      return c.json(errorBody("validation_error", "Request contains unsupported text"), 400);
     if (sqlstate && BUSY_SQLSTATES.has(sqlstate)) {
       // The transaction rolled back before it changed anything: tell the caller to try again.
       logger.warn("database busy", { sqlstate, err: error });

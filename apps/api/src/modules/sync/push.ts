@@ -10,6 +10,7 @@ import { type Database, syncMutation } from "@sob/db";
 import { eq, sql } from "drizzle-orm";
 import type { Principal } from "../../auth/principal";
 import { requirePermission } from "../../auth/policy";
+import { validJsonText } from "../../http";
 import { normalizeClientPhoto } from "../clients/photo-image";
 import { rootLogger } from "../../observability/logger";
 import { resolveOperator } from "../desk/service";
@@ -112,7 +113,7 @@ async function processOne(
   ctx: ApplyContext & { db: Database },
   principal: Principal,
   deviceId: string,
-  raw: { mutationId: string; operatorStaffId?: unknown },
+  raw: { mutationId: string; kind?: unknown },
   parsed: ReturnType<typeof syncMutationSchema.safeParse>,
   previousAppointmentEditRejected: boolean,
 ): Promise<SyncMutationResult> {
@@ -122,11 +123,11 @@ async function processOne(
   const existing = await readStored(db, id);
   if (existing) return toResult(existing, principal, requestHash, true);
 
-  const kind = parsed.success
-    ? parsed.data.kind
-    : String((raw as { kind?: unknown }).kind ?? "unknown");
+  const kind = typeof raw.kind === "string" && validJsonText(raw.kind) ? raw.kind : "unknown";
   const entry = { mutationId: id, deviceId, userId: principal.userId, kind };
-  const normalizePhoto = parsed.success ? await preparePhoto(principal, parsed.data) : undefined;
+  const validText = validJsonText(raw);
+  const normalizePhoto =
+    validText && parsed.success ? await preparePhoto(principal, parsed.data) : undefined;
 
   const created = await db.transaction(async (tx) => {
     await tx.execute(
@@ -134,18 +135,20 @@ async function processOne(
     );
     if (await readStored(tx, id)) return false;
 
-    if (!parsed.success || previousAppointmentEditRejected) {
-      const result = parsed.success
-        ? {
-            reason: "conflict",
-            message: "Review this edit after an earlier appointment change was rejected",
-          }
-        : {
-            reason: "invalid",
-            message: parsed.error.issues
-              .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
-              .join("; "),
-          };
+    if (!validText || !parsed.success || previousAppointmentEditRejected) {
+      const result = !validText
+        ? { reason: "invalid", message: "Mutation contains unsupported text" }
+        : parsed.success
+          ? {
+              reason: "conflict",
+              message: "Review this edit after an earlier appointment change was rejected",
+            }
+          : {
+              reason: "invalid",
+              message: parsed.error.issues
+                .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+                .join("; "),
+            };
       await tx.insert(syncMutation).values({ ...entry, status: "rejected", result });
       return true;
     }

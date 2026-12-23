@@ -5,7 +5,7 @@ import type { AppDeps } from "../../app";
 import { requireRole } from "../../auth/policy";
 import type { AppEnv } from "../../auth/principal";
 import { DomainError } from "../../errors";
-import { parseOrThrow, readJson } from "../../http";
+import { parseOrThrow, readJsonBatch, validJsonText } from "../../http";
 import { BearerError, type TokenVerifier } from "../../mcp/verify";
 import { isDesktopDeviceBearer } from "../../oauth/desktop-devices";
 import type { SyncHub } from "./hub";
@@ -33,7 +33,9 @@ export function syncRoutes(
         await next();
       })
       .post("/push", async (c) => {
-        const request = parseOrThrow(syncPushRequestSchema, await readJson(c));
+        const request = parseOrThrow(syncPushRequestSchema, await readJsonBatch(c));
+        if (!validJsonText(request.deviceId))
+          throw new DomainError("validation_error", "Invalid device ID");
         if ((request.generation ?? initialSyncGeneration) !== generation) {
           throw new DomainError(
             "sync_generation_changed",

@@ -1305,6 +1305,27 @@ describe("clients and last-writer-wins", () => {
   const clientRow = async (id: string) =>
     (await t.db.select().from(clientProfile).where(eq(clientProfile.id, id)))[0];
 
+  test("unsupported Unicode rejects only its mutation and preserves an escaped literal on replay", async () => {
+    const invalid = uuid(),
+      valid = uuid();
+    const notes = "Entrada\\u0000Salida\n🧴";
+    const edits = [
+      mutation("client.create", { id: invalid, name: "One", notes: "Entrada\0Salida" }),
+      { mutationId: mid(), kind: "client.\0create", payload: {} },
+      mutation("client.create", { id: valid, name: "Two", notes }),
+    ];
+    for (const replayed of [false, true]) {
+      const { body } = await push(t, owner, edits);
+      expect(body.results).toMatchObject([
+        { status: "rejected", reason: "invalid", replayed },
+        { status: "rejected", reason: "invalid", replayed },
+        { status: "applied", replayed },
+      ]);
+    }
+    expect(await clientRow(invalid)).toBeUndefined();
+    expect((await clientRow(valid))?.notes).toBe(notes);
+  });
+
   test("create then edit notes", async () => {
     const id = uuid();
     const { body } = await push(t, ana, [

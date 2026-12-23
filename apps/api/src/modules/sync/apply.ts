@@ -98,6 +98,9 @@ export function rejectionReason(
     return reason ? { reason, message: error.message } : null;
   }
   switch (pgErrorCode(error)) {
+    case "22021":
+    case "22P05":
+      return { reason: "invalid", message: "Mutation contains unsupported text" };
     case EXCLUSION_VIOLATION:
       return { reason: "slot_taken", message: "The selected time slot is no longer available" };
     case UNIQUE_VIOLATION:

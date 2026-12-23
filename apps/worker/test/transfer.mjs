@@ -71,11 +71,17 @@ test("the release CLI restores a locked live salon to fresh storage", async (t) 
   try {
     const a = live.centre("madrid");
     await a.login();
-    await a.json("/api/sync/push", {
+    const batch = await a.json("/api/sync/push", {
       method: "POST",
       body: {
         deviceId: "backup-test",
         mutations: [
+          {
+            mutationId: randomUUIDv7(),
+            createdAt: new Date().toISOString(),
+            kind: "client.create",
+            payload: { id: randomUUIDv7(), name: "One", notes: "Entrada\0Salida" },
+          },
           {
             mutationId: randomUUIDv7(),
             createdAt: new Date().toISOString(),
@@ -85,6 +91,11 @@ test("the release CLI restores a locked live salon to fresh storage", async (t) 
         ],
       },
     });
+    assert.deepEqual(
+      batch.results.map((r) => r.status),
+      ["rejected", "applied"],
+    );
+    assert.equal(batch.results[0].reason, "invalid");
     assert.equal((await a.json(product)).stockOnHand, 8);
   } finally {
     await live.mf.dispose();
