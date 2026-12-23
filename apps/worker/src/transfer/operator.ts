@@ -2,6 +2,7 @@ import { archiveKey, readArchive, saveArchive, verifiedArchive } from "./archive
 import {
   check,
   checkDestination,
+  decodeUtf8,
   object,
   TransferError,
   validateIdentity,
@@ -71,7 +72,11 @@ export function workerTransport(endpoint: string, token: string, identity: Ident
       if (
         code === "cloud_delivery_unresolved" ||
         code === "account_delivery_unresolved" ||
-        code === "delivery_in_progress"
+        code === "delivery_in_progress" ||
+        code === "invalid_text" ||
+        code === "invalid_decimal" ||
+        code === "invalid_float" ||
+        code === "unsafe_integer"
       )
         throw new TransferError(code);
     }
@@ -80,7 +85,7 @@ export function workerTransport(endpoint: string, token: string, identity: Ident
       response.headers.get("content-type")?.startsWith("application/json"),
       "invalid_worker_response",
     );
-    return response.json();
+    return JSON.parse(decodeUtf8(await response.arrayBuffer())) as unknown;
   };
 }
 

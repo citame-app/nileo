@@ -104,6 +104,16 @@ Ejecuta `status-worker` con las variables del Worker afectado. Usa el identifica
 
 Si falla una importación PostgreSQL, la transacción revierte también las secuencias, las restricciones y los disparadores. Si se perdió la conexión durante la confirmación, comprueba los datos antes de repetir. La herramienta rechaza un destino ocupado. Si no puedes demostrar la conciliación, conserva el mantenimiento y restaura en otra base vacía.
 
+## Corregir datos incompatibles
+
+Si aparece `invalid_text`, el texto contiene UTF-8 inválido, un carácter nulo o un sustituto Unicode aislado. Revisa también las claves y los valores del JSON y los elementos de las matrices. El texto literal `\u0000` y los bytes cero de los adjuntos son válidos.
+
+1. Mantén cerrado el destino y conserva una copia protegida del origen antes de corregir nada. Si falla `verify`, no edites el archivo ni lo importes.
+2. Si el origen es un Worker, consulta `status-worker`. Si sigue en `export` y el destino no ha recibido escrituras, limita el acceso al personal que hará la corrección y cancela el traslado con `release-worker "$id"`.
+3. En una copia aislada, identifica la tabla, la fila y el campo afectados. Para localizar nombres con un carácter nulo en SQLite, usa `SELECT id FROM client_profile WHERE instr(name, char(0)) > 0`. Examina el JSON decodificado en privado. No vuelques contenido ni credenciales en registros.
+4. Contrasta cada valor con el registro original. Ante `invalid_decimal`, `invalid_float` o `unsafe_integer`, comprueba la cifra exacta. Confirma la corrección con el responsable del centro y corrige el campo en la aplicación. No redondees cifras, sustituyas caracteres en bloque ni omitas filas.
+5. Si el dato es inmutable o no puedes reconstruirlo, conserva el origen y aplaza el traslado. En otro caso, vuelve a cerrar las escrituras, drena las tareas y genera un archivo nuevo. Ejecuta `verify` y concilia los recuentos antes de importar.
+
 ## Conciliar envíos antes de repetir el traslado
 
 Mantén cerrado el destino. Conserva el origen, su generación y sus marcas de envío. No borres las tablas `_nileo_*` ni restablezcas los intentos.

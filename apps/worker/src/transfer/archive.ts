@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { link, open, unlink, type FileHandle } from "node:fs/promises";
-import { check, pageBytes, TransferError } from "./format";
+import { check, decodeUtf8, pageBytes, TransferError } from "./format";
 import { consume, type Sink, type Snapshot } from "./stream";
 
 const magic = Buffer.from("NILEO1\n");
@@ -49,7 +49,7 @@ export async function* readArchive(path: string, key: Buffer): AsyncGenerator<un
       decipher.setAuthTag(frame.subarray(-16));
       const bytes = Buffer.concat([decipher.update(frame.subarray(12, -16)), decipher.final()]);
       offset += size + 4;
-      yield JSON.parse(bytes.toString("utf8")) as unknown;
+      yield JSON.parse(decodeUtf8(bytes)) as unknown;
     }
     check((await file.stat()).size === offset, "changed_archive");
   } catch (error) {

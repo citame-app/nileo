@@ -39,6 +39,7 @@ export const sequenceNames = sequences.map(([table, column]) => `${table}_${colu
 export const pageRows = 256;
 export const pageBytes = 8 * 1024 * 1024;
 const encoder = new TextEncoder();
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const generation = /^[A-Za-z0-9_-]{1,100}$/;
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
@@ -68,6 +69,14 @@ export function quote(name: string) {
 
 export function encodedSize(value: unknown) {
   return encoder.encode(JSON.stringify(value)).byteLength;
+}
+
+export function decodeUtf8(bytes: ArrayBuffer | Uint8Array) {
+  try {
+    return decoder.decode(bytes);
+  } catch {
+    throw new TransferError("invalid_text");
+  }
 }
 
 export function archiveTimestamp(value: string) {
@@ -198,14 +207,47 @@ export function checkEmpty(actual: Inventory, seeds: Record<string, unknown>[]) 
   }
 }
 
+function validateUnicode(value: string) {
+  check(!value.includes("\0") && !/\p{Surrogate}/u.test(value), "invalid_text");
+}
+
+function validateDecimal(value: string, type: "numeric" | "jsonb" | "_int4") {
+  const parts = /^-?(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(value);
+  check(parts && (type !== "numeric" || !parts[3]), "invalid_decimal");
+  const whole = parts[1]!;
+  const fraction = parts[2] ?? "";
+  const exponent = Number(parts[3] ?? 0);
+  const first = (whole + fraction).search(/[1-9]/);
+  const scale = fraction.length - exponent;
+  // PostgreSQL uses numeric for JSON numbers too, including the original scale.
+  check(
+    exponent <= 1_073_741_823 &&
+      scale <= 16_383 &&
+      (first < 0 || whole.length - first + exponent <= 131_072),
+    "invalid_decimal",
+  );
+  if (type === "_int4") check(scale <= 0, "unsafe_integer");
+}
+
+function validateJsonScalars(value: string, type: "jsonb" | "_int4") {
+  // JSON.parse has checked syntax. Inspect the original tokens before duplicate
+  // keys or a conversion to double can hide values PostgreSQL rejects.
+  const tokens = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  for (const [token] of value.matchAll(tokens)) {
+    if (token.startsWith('"')) {
+      if (token.includes("\\u")) validateUnicode(JSON.parse(token));
+    } else validateDecimal(token, type);
+  }
+}
+
 function validateText(type: string, value: string) {
-  check(!value.includes("\0"), "invalid_text");
+  validateUnicode(value);
   switch (type) {
     case "uuid":
       check(uuid.test(value), "invalid_uuid");
       break;
     case "numeric":
-      check(/^-?\d+(?:\.\d+)?$/.test(value), "invalid_decimal");
+      validateDecimal(value, type);
       break;
     case "timestamptz": {
       const ms = value.slice(0, 19) + "." + value.slice(20, -1).padEnd(3, "0").slice(0, 3) + "Z";
@@ -245,6 +287,7 @@ function validateText(type: string, value: string) {
         check(Array.isArray(parsed), "invalid_array");
         for (const item of parsed) validateValue(type.slice(1), item);
       }
+      if (type === "jsonb" || type === "_int4") validateJsonScalars(value, type);
     }
   }
 }
@@ -252,7 +295,11 @@ function validateText(type: string, value: string) {
 function validateValue(type: string, v: unknown): asserts v is Value {
   if (v === null) return;
   if (type === "bool") return check(v === 0 || v === 1, "invalid_boolean");
-  if (type === "float4") return check(typeof v === "number" && Number.isFinite(v), "invalid_float");
+  if (type === "float4") {
+    check(typeof v === "number", "invalid_float");
+    const stored = Math.fround(v);
+    return check(Number.isFinite(stored) && (v === 0 || stored !== 0), "invalid_float");
+  }
   if (type === "int2" || type === "int4" || type === "int8") {
     const max = type === "int2" ? 32767 : type === "int4" ? 2147483647 : Number.MAX_SAFE_INTEGER;
     return check(

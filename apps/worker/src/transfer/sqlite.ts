@@ -11,6 +11,7 @@ import {
   checkInventory,
   columns,
   createManifest,
+  decodeUtf8,
   encodedSize,
   integer,
   manifest,
@@ -162,7 +163,10 @@ function base64(value: ArrayBuffer | Uint8Array) {
 }
 
 function archiveValue(type: string, value: unknown) {
-  if (value instanceof ArrayBuffer || value instanceof Uint8Array) return base64(value);
+  if (value instanceof ArrayBuffer || value instanceof Uint8Array) {
+    if (type === "bytea") return base64(value);
+    value = decodeUtf8(value);
+  }
   if (typeof value !== "string") return value;
   if (type === "timestamptz") return archiveTimestamp(value);
   if (type === "uuid") return value.toLowerCase();
@@ -193,7 +197,12 @@ function readPage(sql: Sql, session: Session, request: Record<string, unknown>) 
   );
   const names = columns[table]!;
   const limit = names.some((name) => columnTypes[table]![name] === "bytea") ? 1 : pageRows;
-  const query = `SELECT rowid AS _nileo_rowid, ${names.map(quote).join(",")} FROM ${quote(table)}
+  // Read SQLite text as bytes before the driver can replace malformed UTF-8.
+  const fields = names.map((name) => {
+    const field = quote(name);
+    return `CASE WHEN typeof(${field})='text' THEN CAST(${field} AS BLOB) ELSE ${field} END AS ${field}`;
+  });
+  const query = `SELECT rowid AS _nileo_rowid, ${fields.join(",")} FROM ${quote(table)}
     ${after === null ? "" : "WHERE rowid > ?"} ORDER BY rowid LIMIT ${limit}`;
   const rows: unknown[][] = [];
   let end = after;

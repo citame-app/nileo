@@ -60,6 +60,10 @@ El archivo v1 admite instantes UTC con sufijo `Z` y hasta seis decimales. Ambos 
 
 Los UUID se exportan en minúsculas, también dentro de matrices de UUID. La conversión respeta el orden, los valores nulos y el contenido de las columnas de texto y JSON. Los decimales se conservan como texto, los booleanos como 0 o 1 y las matrices y JSON como texto JSON. Los binarios usan Base64 en tránsito y `ArrayBuffer` en el objeto. Se distingue `null` SQL del texto JSON `"null"`. Un entero que no pueda representarse exactamente en JavaScript detiene el traslado.
 
+La verificación rechaza el texto con UTF-8 inválido, `U+0000` o sustitutos Unicode aislados, incluso en claves y valores JSON anidados. En JSON, `"\\u0000"` representa seis caracteres válidos. Los adjuntos pueden contener cualquier byte.
+
+Los números JSON deben caber en `numeric` de PostgreSQL. Las matrices de enteros requieren escala cero tras aplicar el exponente. Un valor de `real` que desborde o se convierta en cero por falta de precisión detiene la transferencia. Consulta [cómo corregir datos incompatibles](README.md#corregir-datos-incompatibles).
+
 PostgreSQL bloquea las tablas antes de establecer la instantánea repetible. Al restaurar, suspende los disparadores de usuario, difiere las claves foráneas dentro de la transacción y vuelve a comprobarlas antes de restaurar su configuración. Reinicia las secuencias con `ALTER SEQUENCE ... RESTART`. SQLite prepara las filas en tablas privadas. En la publicación, conserva y reinstala los disparadores locales, difiere las relaciones, comprueba `foreign_key_check` y valida recuentos, cursor y contadores antes de confirmar.
 
 El cursor es el máximo de `sync_change.seq`. El último número asignado puede ser mayor por transacciones canceladas o adelantos manuales. La importación conserva ambos valores. El destino necesita una generación nueva, distinta de la original y de `initial`. La aplicación debe servir esa misma generación al reabrir.
