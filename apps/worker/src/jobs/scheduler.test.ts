@@ -217,6 +217,49 @@ test("repeated crashes exhaust the same durable attempt budget", async () => {
   expect(salon.next()).toBeNull();
 });
 
+test("opting a previously exhausted job into recovery wakes its pending record", async () => {
+  const salon = testStorage();
+  let delivered = 0;
+  const next = () => ({ key: "pending", at: 0 });
+  const previous = createScheduler(
+    salon.storage,
+    {
+      invoice: {
+        next,
+        async run() {
+          throw Error("offline");
+        },
+      },
+    },
+    salon.now,
+  );
+  await previous.schedule();
+  for (let i = 0; i < 5; i++) {
+    salon.fire();
+    await previous.alarm();
+  }
+  expect(salon.next()).toBeNull();
+  const current = createScheduler(
+    salon.storage,
+    {
+      invoice: {
+        next,
+        repeatAfterMs: 3_600_000,
+        async run() {
+          delivered++;
+        },
+      },
+    },
+    salon.now,
+  );
+  expect(await current.schedule()).toBe(salon.now());
+  salon.fire();
+  await current.alarm();
+  await current.alarm();
+  expect(delivered).toBe(1);
+  expect(salon.next()).toBeNull();
+});
+
 test("exhausted maintenance retries defer one interval and start a fresh run", async () => {
   const salon = testStorage();
   const interval = 86_400_000;

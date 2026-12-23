@@ -345,92 +345,130 @@ test("reopening online booking wakes a waitlist after an extended pause", async 
   expect(salon.next()).toBeNull();
 });
 
-test("an invalidated waitlist offer is withdrawn before expiry even while paused", async () => {
-  using salon = fixture();
-  await waiting(salon, "offered");
-  await salon.db.update(salonSettings).set({ onlineBookingEnabled: false });
-  await salon.create().alarm();
-  expect(salon.next()).toBe(salon.now() + 1_800_000);
-  await salon.db.update(service).set({ active: false });
-  expect(await salon.create().schedule()).toBe(salon.now());
-  salon.fire();
-  await salon.create().alarm();
-  expect(await salon.db.select().from(waitlistOffer)).toMatchObject([{ state: "cancelled" }]);
-  expect(await salon.db.select().from(waitlistEntry)).toMatchObject([{ state: "unavailable" }]);
-  expect(salon.next()).toBeNull();
-});
+test.each(["service", "assignment", "staff", "client"])(
+  "a paused waitlist withdraws an invalid offer after a %s change",
+  async (change) => {
+    using salon = fixture();
+    await waiting(salon, "offered");
+    await salon.db.update(salonSettings).set({ onlineBookingEnabled: false });
+    await salon.create().alarm();
+    expect(salon.next()).toBe(salon.now() + 1_800_000);
+    if (change === "service") await salon.db.update(service).set({ active: false });
+    if (change === "assignment") await salon.db.delete(serviceStaff);
+    if (change === "staff") await salon.db.update(staffProfile).set({ active: false });
+    if (change === "client") await salon.db.update(clientProfile).set({ bookingAccess: "blocked" });
+    expect(await salon.create().schedule()).toBe(salon.now());
+    salon.fire();
+    await salon.create().alarm();
+    expect(await salon.db.select().from(waitlistOffer)).toMatchObject([{ state: "cancelled" }]);
+    expect(await salon.db.select().from(waitlistEntry)).toMatchObject([{ state: "unavailable" }]);
+    expect(salon.next()).toBeNull();
+  },
+);
 
-test("today's birthday campaign picks up late consent once and sleeps until midnight", async () => {
-  using salon = fixture();
-  await salon.db.insert(salonSettings).values({ name: "Nileo", timezone: "Europe/Madrid" });
-  const [client] = await salon.db
-    .insert(clientProfile)
-    .values({
-      name: "Marta",
-      email: letter.to,
-      contactDetails: { birthday: { month: 3, day: 2 } },
-    })
-    .returning();
-  await salon.db.insert(marketingCampaign).values({
-    name: "Birthday",
-    subject: "Happy birthday",
-    emailBody: "Have a wonderful day",
-    channel: "email",
-    trigger: "birthday",
-    birthdayLeadDays: 0,
+test.each(["consent", "profile"])(
+  "today's birthday campaign picks up a late %s change once and sleeps until midnight",
+  async (change) => {
+    using salon = fixture();
+    await salon.db.insert(salonSettings).values({ name: "Nileo", timezone: "Europe/Madrid" });
+    const [client] = await salon.db
+      .insert(clientProfile)
+      .values({
+        name: "Marta",
+        email: letter.to,
+        contactDetails: change === "consent" ? { birthday: { month: 3, day: 2 } } : {},
+      })
+      .returning();
+    await salon.db.insert(marketingCampaign).values({
+      name: "Birthday",
+      subject: "Happy birthday",
+      emailBody: "Have a wonderful day",
+      channel: "email",
+      trigger: "birthday",
+      birthdayLeadDays: 0,
+      status: "active",
+      scheduledFor: salon.options.now(),
+      requestDigest: "birthday",
+    });
+    const consent = () =>
+      salon.db.insert(marketingConsent).values({
+        clientId: client!.id,
+        channel: "email",
+        enabled: true,
+        source: "client",
+      });
+    if (change === "profile") await consent();
+    await salon.create().alarm();
+    const midnight = Date.parse("2026-03-02T23:00:00Z");
+    expect(salon.next()).toBe(midnight);
+    expect(salon.email.calls).toHaveLength(0);
+    await salon.db.update(clientProfile).set({ name: "Maria" });
+    expect(await salon.create().schedule()).toBe(midnight);
+    if (change === "consent") await consent();
+    else
+      await salon.db
+        .update(clientProfile)
+        .set({ contactDetails: { birthday: { month: 3, day: 2 } } });
+    expect(await salon.create().schedule()).toBe(salon.now() + 60_000);
+    salon.fire();
+    await salon.create().alarm();
+    expect(await salon.db.select().from(marketingDelivery)).toMatchObject([
+      { occurrence: "birthday:2026", status: "sent" },
+    ]);
+    expect(salon.next()).toBe(midnight);
+    await salon.db.update(marketingConsent).set({ enabled: false });
+    await salon.db.update(marketingConsent).set({ enabled: true });
+    await salon.create().schedule();
+    salon.fire();
+    await salon.create().alarm();
+    expect(salon.email.calls).toHaveLength(1);
+    expect(salon.next()).toBe(midnight);
+  },
+);
+
+async function addGift(salon: ReturnType<typeof fixture>, secret: string, to: string) {
+  const id = crypto.randomUUID();
+  const code = giftCode(secret, id, "nonce");
+  await salon.db.insert(giftCard).values({
+    id,
+    codeNonce: "nonce",
+    codeHash: giftCodeHash(code),
+    codeLast4: code.slice(-4),
+    amountCents: 2000,
+    balanceCents: 2000,
+    idempotencyKey: id,
+    requestHash: id,
     status: "active",
-    scheduledFor: salon.options.now(),
-    requestDigest: "birthday",
+    recipientName: "Marta",
+    recipientEmail: to,
+    createdAt: salon.options.now(),
   });
+  return id;
+}
+
+test("restoring a gift key wakes an unchanged card exactly once", async () => {
+  using salon = fixture();
+  const secret = "prior-key-for-local-gift-delivery";
+  const id = await addGift(salon, secret, letter.to);
   await salon.create().alarm();
-  const midnight = Date.parse("2026-03-02T23:00:00Z");
-  expect(salon.next()).toBe(midnight);
+  expect(salon.next()).toBeNull();
   expect(salon.email.calls).toHaveLength(0);
-  await salon.db.insert(marketingConsent).values({
-    clientId: client!.id,
-    channel: "email",
-    enabled: true,
-    source: "client",
-  });
-  expect(await salon.create().schedule()).toBe(salon.now() + 60_000);
+  const create = () =>
+    createSalonJobs({ ...salon.options, config: { ...config, auth: { ...config.auth, secret } } });
+  expect(await create().schedule()).toBe(salon.now());
   salon.fire();
-  await salon.create().alarm();
-  expect(await salon.db.select().from(marketingDelivery)).toMatchObject([
-    { occurrence: "birthday:2026", status: "sent" },
-  ]);
-  expect(salon.next()).toBe(midnight);
-  await salon.db.update(marketingConsent).set({ enabled: false });
-  await salon.db.update(marketingConsent).set({ enabled: true });
-  await salon.create().schedule();
-  salon.fire();
-  await salon.create().alarm();
+  await create().alarm();
+  await create().alarm();
+  await create().alarm();
   expect(salon.email.calls).toHaveLength(1);
-  expect(salon.next()).toBe(midnight);
+  expect(salon.email.calls[0]?.text).toContain(giftCode(secret, id, "nonce"));
+  expect(salon.next()).toBeNull();
 });
 
 test("a full batch of gifts from a rotated key cannot block later gifts or a reissue", async () => {
   using salon = fixture();
-  const add = async (secret: string, to: string) => {
-    const id = crypto.randomUUID();
-    const code = giftCode(secret, id, "nonce");
-    await salon.db.insert(giftCard).values({
-      id,
-      codeNonce: "nonce",
-      codeHash: giftCodeHash(code),
-      codeLast4: code.slice(-4),
-      amountCents: 2000,
-      balanceCents: 2000,
-      idempotencyKey: id,
-      requestHash: id,
-      status: "active",
-      recipientName: "Marta",
-      recipientEmail: to,
-      createdAt: salon.options.now(),
-    });
-    return id;
-  };
-  const first = await add("old", "first@example.test");
-  for (let i = 1; i < 50; i++) await add("old", "other@example.test");
+  const first = await addGift(salon, "old", "first@example.test");
+  for (let i = 1; i < 50; i++) await addGift(salon, "old", "other@example.test");
   await salon.create().schedule();
   for (let i = 0; i < 5 && salon.next() !== null; i++) {
     salon.fire();
@@ -438,7 +476,7 @@ test("a full batch of gifts from a rotated key cannot block later gifts or a rei
   }
   expect(salon.next()).toBeNull();
   salon.advance(1_000);
-  await add(config.auth.secret, letter.to);
+  await addGift(salon, config.auth.secret, letter.to);
   expect(await salon.create().schedule()).toBe(salon.now());
   for (let i = 0; i < 2; i++) {
     salon.fire();
@@ -460,19 +498,60 @@ test("a full batch of gifts from a rotated key cannot block later gifts or a rei
   expect(salon.next()).toBeNull();
 });
 
+function outbound(salon: ReturnType<typeof fixture>, seq: number, ref: string, state = "invoice") {
+  const id = crypto.randomUUID();
+  salon.sqlite
+    .query(
+      "insert into fiscal_b2b(seq,message_id,reference,direction,state,payload) values(?,?,?,'out',?,?)",
+    )
+    .run(seq, id, ref, state, JSON.stringify({ id, body: { state } }));
+  return id;
+}
+
+test("ten failed B2B references cannot starve the next invoice or resend a receipt", async () => {
+  using salon = fixture();
+  const acknowledged = outbound(salon, 1, "already sent");
+  salon.sqlite
+    .query("insert into fiscal_b2b_receipt(message_id,receipt) values(?,'saved')")
+    .run(acknowledged);
+  const failed = Array.from({ length: 10 }, (_, i) => outbound(salon, i + 2, "blocked-" + i));
+  const ready = outbound(salon, 12, "ready");
+  const sent: string[] = [];
+  const request = Object.assign(
+    async (_url: unknown, init?: RequestInit) => {
+      const { id } = JSON.parse(String(init?.body));
+      sent.push(id);
+      if (id === failed[0]) throw Error("offline");
+      if (id === failed[1]) return Response.json({ id: acknowledged, receipt: "wrong invoice" });
+      if (id !== ready) return new Response(null, { status: 503 });
+      return Response.json({ id, receipt: "accepted" });
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const create = () =>
+    createSalonJobs({
+      ...salon.options,
+      fetch: request,
+      fiscal: { exchange: { url: "https://exchange.example.test", token: "test" } },
+    });
+  await create().alarm();
+  expect(salon.next()).toBe(salon.now());
+  salon.fire();
+  await create().alarm();
+  await create().alarm();
+  expect(sent).toHaveLength(11);
+  expect(sent).toContain(ready);
+  expect(sent).not.toContain(acknowledged);
+  expect(
+    salon.sqlite.query("select receipt from fiscal_b2b_receipt order by receipt").all(),
+  ).toEqual([{ receipt: "accepted" }, { receipt: "saved" }]);
+  expect(salon.next()).toBe(salon.now() + 15_000);
+});
+
 test("an unacknowledged B2B invoice only blocks its own reference across restarts", async () => {
   using salon = fixture();
-  const insert = (seq: number, ref: string, state = "invoice") => {
-    const id = crypto.randomUUID();
-    salon.sqlite
-      .query(
-        "insert into fiscal_b2b(seq,message_id,reference,direction,state,payload) values(?,?,?,'out',?,?)",
-      )
-      .run(seq, id, ref, state, JSON.stringify({ id, body: { state } }));
-    return id;
-  };
-  const first = insert(1, "A");
-  const later = insert(2, "A", "paid");
+  const first = outbound(salon, 1, "A");
+  const later = outbound(salon, 2, "A", "paid");
   const attempts: string[] = [];
   const keys: (string | null)[] = [];
   let unavailable = true;
@@ -499,7 +578,7 @@ test("an unacknowledged B2B invoice only blocks its own reference across restart
     await create().alarm();
   }
   expect(attempts).toEqual(Array(5).fill(first));
-  const other = insert(3, "B");
+  const other = outbound(salon, 3, "B");
   expect(await create().schedule()).toBe(salon.now());
   salon.fire();
   await create().alarm();
