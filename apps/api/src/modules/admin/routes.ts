@@ -3,6 +3,7 @@ import {
   changeRoleRequestSchema,
   createStaffAccountRequestSchema,
   idSchema,
+  ownerCalendarInputSchema,
   reviewedStaffRoleInputSchema,
   reviewedUnlinkedRoleInputSchema,
   unlinkedAccountLookupSchema,
@@ -10,7 +11,12 @@ import {
 import { Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { AppDeps } from "../../app";
-import { assignRole, lookupUnlinkedAccount, provisionStaffAccount } from "../../auth/accounts";
+import {
+  createOwnerCalendar,
+  assignRole,
+  lookupUnlinkedAccount,
+  provisionStaffAccount,
+} from "../../auth/accounts";
 import type { Auth } from "../../auth/auth";
 import { requireRole } from "../../auth/policy";
 import type { AppEnv } from "../../auth/principal";
@@ -31,6 +37,10 @@ export function adminRoutes(deps: AppDeps, auth: Auth) {
       // router mounted under /admin.
       .use("/staff-accounts", ownerOnly)
       .use("/users/*", ownerOnly)
+      .post("/accounts/my-calendar", ownerOnly, async (c) => {
+        const { displayName } = parseOrThrow(ownerCalendarInputSchema, await readJson(c));
+        return c.json(await createOwnerCalendar(db, c.get("principal").userId, displayName), 201);
+      })
       .post("/accounts/lookup", ownerOnly, async (c) => {
         const { email } = parseOrThrow(unlinkedAccountLookupSchema, await readJson(c));
         c.header("Cache-Control", "private, no-store");

@@ -4,7 +4,13 @@ Current implementation serves one location: there is no multi-centre mode, no Sa
 
 ## Payment providers
 
-`PAYMENT_PROVIDER` chooses the provider for new online payments:
+The owner can open **Settings → Integrations → Payment gateways** to configure Stripe, Redsys or Addon Payments. Start with test credentials. Copy the notification URL to the provider and check the credentials. Stripe checks read access to Checkout Sessions. Redsys and Addon check the format locally. Complete a sandbox payment and confirm that the signed notification settles the order before enabling live payments. Live activation requires explicit confirmation.
+
+Saving a selection takes effect immediately on this installation. Disabling new online payments retains credentials for refunds and pending notifications. Each provider has one credential set. Settle pending orders before replacing it or changing environments. Automatic Redsys renewals remain server-managed and continue independently. When recurring billing is enabled, replace Redsys keys on the server.
+
+Dashboard credentials override that provider's environment variables. They are encrypted using a key derived from `BETTER_AUTH_SECRET`. Back up this secret separately from the database. Rotation requires re-encrypting saved settings before changing the secret. Unreadable settings block payment operations.
+
+Until the first dashboard change, `PAYMENT_PROVIDER` selects the provider for new online payments.
 
 | Provider | Value | Card | Bizum | Automatic membership renewal | Notification URL |
 | --- | --- | --- | --- | --- | --- |

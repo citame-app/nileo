@@ -42,6 +42,7 @@ export * from "./oauth";
 export * from "./pass";
 export * from "./pass-ledger";
 export * from "./payment-hooks";
+export * from "./payment-settings";
 export * from "./peak-prices";
 export * from "./portfolio";
 export * from "./push";

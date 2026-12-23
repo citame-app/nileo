@@ -65,6 +65,8 @@ const sections = {
   ],
   integrations: [
     "integrations.title",
+    "gateways.title",
+    "gateways.lead",
     "integrations.lead",
     "integrations.rest",
     "integrations.mcp",

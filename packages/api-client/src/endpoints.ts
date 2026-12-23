@@ -73,10 +73,15 @@ import {
   listStaffResponseSchema,
   listTimeOffResponseSchema,
   meResponseSchema,
+  ownerCalendarResponseSchema,
   notificationPreferencesSchema,
   oauthConnectionsSchema,
   optOutPreviewSchema,
   ownerSalonSettingsSchema,
+  type PaymentGatewayCredentials,
+  type PaymentGatewayUpdate,
+  paymentGatewayCheckSchema,
+  paymentGatewaySettingsSchema,
   type PeakPricePolicy,
   type ProfileMediaWrite,
   peakPricePolicySchema,
@@ -206,6 +211,8 @@ export interface AvailabilityParams {
  * and owners name exactly one of them (the API refuses both or neither with 400).
  */
 type CreateBooking = CreateAppointmentRequest;
+
+const paymentGatewaysPath = "/admin/settings/payment-gateways";
 
 /** Every call the web app makes, typed from the shared contracts and validated at runtime. */
 export function createEndpoints(client: ApiClient) {
@@ -404,6 +411,8 @@ export function createEndpoints(client: ApiClient) {
         client.post(`/appointments/${id}/approval`, decision, appointmentSchema),
     },
     admin: {
+      createMyCalendar: (displayName: string) =>
+        client.post("/admin/accounts/my-calendar", { displayName }, ownerCalendarResponseSchema),
       lookupUnlinkedAccount: (email: string) =>
         client.post("/admin/accounts/lookup", { email }, unlinkedAccountReviewSchema),
       setUnlinkedAccountRole: (input: ReviewedUnlinkedRoleInput) =>
@@ -588,6 +597,14 @@ export function createEndpoints(client: ApiClient) {
       receivablesReport: (query: { from: string; to: string; staffId?: string }) =>
         client.get("/admin/reports/receivables", reportReceivablesSchema, { query }),
       clientsAtRisk: () => client.get("/admin/reports/clients-at-risk", reportClientsAtRiskSchema),
+      paymentGateways: {
+        get: (signal?: AbortSignal) =>
+          client.get(paymentGatewaysPath, paymentGatewaySettingsSchema, { signal }),
+        check: (credentials: PaymentGatewayCredentials) =>
+          client.post(`${paymentGatewaysPath}/check`, credentials, paymentGatewayCheckSchema),
+        save: (input: PaymentGatewayUpdate) =>
+          client.put(paymentGatewaysPath, input, paymentGatewaySettingsSchema),
+      },
       settings: {
         get: () => client.get("/admin/settings", ownerSalonSettingsSchema),
         reviewed: () => client.get("/admin/settings/desktop", desktopSalonSettingsSchema),

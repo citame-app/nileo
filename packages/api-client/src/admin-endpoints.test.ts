@@ -124,3 +124,29 @@ describe("admin endpoints", () => {
     expect((await api.clients.remove(ID)).deleted).toBe(true);
   });
 });
+
+test("owner gateway settings use GET and PUT, and credential checks post to their own route", async () => {
+  const path = "/api/admin/settings/payment-gateways";
+  const settings = { revision: 0, active: "none" as const, providers: [] };
+  const { api, calls } = setup(settings);
+  const controller = new AbortController();
+  expect(await api.paymentGateways.get(controller.signal)).toEqual(settings);
+  expect(calls[0]?.url).toBe(path);
+  expect(calls[0]?.init.method).toBe("GET");
+  const credentials = {
+    provider: "stripe",
+    secretKey: "sk_test_12345678",
+    webhookSecret: "whsec_1234567890123456",
+  } as const;
+  const input = { revision: 0, active: "stripe", credentials } as const;
+  expect(await api.paymentGateways.save(input)).toEqual(settings);
+  expect(calls[1]?.url).toBe(path);
+  expect(calls[1]?.init.method).toBe("PUT");
+  expect(calls[1]?.init.body).toBe(JSON.stringify(input));
+  const result = { provider: "stripe", environment: "test", verification: "remote" } as const;
+  const check = setup(result);
+  expect(await check.api.paymentGateways.check(credentials)).toEqual(result);
+  expect(check.calls[0]?.url).toBe(path + "/check");
+  expect(check.calls[0]?.init.method).toBe("POST");
+  expect(check.calls[0]?.init.body).toBe(JSON.stringify(credentials));
+});

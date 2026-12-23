@@ -63,3 +63,47 @@ test("staff can change their theme without leaving the calendar", async ({ page 
   await page.keyboard.press("Escape");
   await expect(picker).not.toBeVisible();
 });
+
+test("staff can open a direct link to the theme picker", async ({ page }) => {
+  await signInThroughUi(page, fixture.ownerEmail);
+  await expect(page).toHaveURL(/\/admin\/calendar/);
+  await page.goto("/admin/calendar?panel=theme");
+  const picker = page.getByRole("dialog", { name: "Theme" });
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(picker).not.toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/calendar$/);
+});
+
+test("owner can check merchant credentials without activating online payments", async ({
+  page,
+}) => {
+  await signInThroughUi(page, fixture.ownerEmail);
+  await expect(page).toHaveURL(/\/admin\/calendar/);
+  await page.goto("/admin/settings?section=integrations");
+  await expect(page.getByRole("heading", { name: "Payment gateways" })).toBeVisible();
+  await page.getByRole("button", { name: "Set up Addon Payments" }).click();
+  await page.getByLabel("Merchant ID", { exact: true }).fill("testmerchant");
+  await page.getByLabel("Shared secret", { exact: true }).fill("testsecret");
+  await page.getByRole("button", { name: "Check credentials" }).click();
+  await expect(page.getByText(/Format checked/)).toBeVisible();
+});
+
+test("an owner can join the team without changing roles", async ({ page }) => {
+  await signInThroughUi(page, fixture.ownerEmail);
+  await expect(page).toHaveURL(/\/admin\/calendar/);
+  await page.goto("/admin/staff");
+  const before = await (await page.request.get("/api/me")).json();
+  if (before.staffId) {
+    await expect(page.getByRole("button", { name: "Create my calendar" })).toHaveCount(0);
+    await expect(page.getByText("Test owner", { exact: true }).first()).toBeVisible();
+    return;
+  }
+  await page.getByRole("button", { name: "Create my calendar" }).click({ timeout: 5000 });
+  await page.getByLabel("My calendar name").fill("Test owner");
+  await page.getByRole("button", { name: "Join the team" }).click();
+  await expect(page).toHaveURL(/member=/);
+  const me = await (await page.request.get("/api/me")).json();
+  expect(me.user.role).toBe("owner");
+  expect(me.staffId).toBeTruthy();
+});

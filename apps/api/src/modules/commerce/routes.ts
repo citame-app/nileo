@@ -39,6 +39,7 @@ import type { AppEnv, Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
 import { errorBody, parseOrThrow, readJson } from "../../http";
 import { cloudPaymentOrder } from "../../integrations/cloud-payments";
+import type { PaymentGateways } from "../../payments/registry";
 import { recurringSettings } from "../../payments/recurring-settings";
 import { InvalidBankNotificationError, isPaymentProvider } from "../../payments/types";
 import {
@@ -98,9 +99,10 @@ const operator = createMiddleware<AppEnv>(async (c, next) => {
 });
 const checkoutId = (value: string) => parseOrThrow(idSchema, value);
 
-function hostedContinuation(deps: AppDeps, gateway: ReturnType<typeof gatewayFor>) {
-  return new Hono<AppEnv>().post("/:id/payments/:paymentId/continue", async (c) =>
-    c.json(
+function hostedContinuation(deps: AppDeps) {
+  return new Hono<AppEnv>().post("/:id/payments/:paymentId/continue", async (c) => {
+    const gateway = await gatewayFor(deps);
+    return c.json(
       await resumeHostedPayment(
         deps.db,
         checkoutId(c.req.param("id")),
@@ -112,19 +114,28 @@ function hostedContinuation(deps: AppDeps, gateway: ReturnType<typeof gatewayFor
       ),
       200,
       { "Cache-Control": "private, no-store" },
-    ),
-  );
+    );
+  });
 }
 
 /** `onEmailQueued` wakes the account mail worker after a receipt email is queued. */
 export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = () => {}) {
-  const gateway = gatewayFor(deps);
-  const withActions = (receipt: Awaited<ReturnType<typeof getCheckout>>, principal: Principal) => {
+  const withActions = (
+    receipt: Awaited<ReturnType<typeof getCheckout>>,
+    principal: Principal,
+    gateways: PaymentGateways,
+  ) => {
+    const gateway = gateways.active;
     const permissions = permissionsFor(principal.role, principal.accessPreset);
     return {
       ...receipt,
       canRefund: permissions.refunds,
-      canDispatchBankRefunds: permissions.refunds && gateway !== null,
+      canDispatchBankRefunds:
+        permissions.refunds &&
+        (gateway !== null ||
+          receipt.payments.some(
+            (payment) => payment.order && gateways.get(payment.provider ?? "redsys") !== null,
+          )),
       ...checkoutBankTenders(deps, gateway),
       ...(permissions.refunds ? { refundReviewGeneration: deps.config.syncReplicaGeneration } : {}),
       ...(permissions.writeInventory && receipt.fulfilledAt
@@ -136,7 +147,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
     .use("*", operator)
     .route("/", paymentHookRoutes(deps))
     .route("/checkouts", checkoutRewardRoutes(deps))
-    .route("/checkouts", hostedContinuation(deps, gateway))
+    .route("/checkouts", hostedContinuation(deps))
     .get("/catalog-price", async (c) => {
       const kind = c.req.query("kind");
       if (kind !== "service" && kind !== "product")
@@ -237,7 +248,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
       ),
     )
     .get("/capabilities", async (c) => {
-      const settings = await getSalonSettings(deps.db);
+      const [settings, gateway] = await Promise.all([getSalonSettings(deps.db), gatewayFor(deps)]);
       return c.json({
         permissions: permissionsFor(c.get("principal").role, c.get("principal").accessPreset),
         provider: gateway?.provider ?? "none",
@@ -292,13 +303,14 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
     .post("/cancellation-fees/:id/checkout", async (c) => {
       const principal = c.get("principal");
       const { idempotencyKey } = parseOrThrow(cancellationFeeChargeSchema, await readJson(c));
+      const gateways = await gatewaysFor(deps);
       const charged = await chargeCancellationFee(
         deps.db,
         checkoutId(c.req.param("id")),
         idempotencyKey,
         principal,
       );
-      return c.json(withActions(charged.receipt, principal), charged.created ? 201 : 200);
+      return c.json(withActions(charged.receipt, principal, gateways), charged.created ? 201 : 200);
     })
     .post("/cancellation-fees/:id/waive", async (c) =>
       c.json(
@@ -323,6 +335,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
     )
     .post("/visits/:appointmentId/checkouts", async (c) => {
       const principal = c.get("principal");
+      const gateways = await gatewaysFor(deps);
       const visit = await prepareVisitCheckouts(
         deps.db,
         checkoutId(c.req.param("appointmentId")),
@@ -334,7 +347,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
           ...visit,
           appointments: visit.appointments.map((item) => ({
             ...item,
-            receipt: item.receipt && withActions(item.receipt, principal),
+            receipt: item.receipt && withActions(item.receipt, principal, gateways),
           })),
         },
         200,
@@ -356,45 +369,49 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
     )
     .post("/checkouts", async (c) => {
       const principal = c.get("principal");
+      const gateways = await gatewaysFor(deps);
       const receipt = await createCheckout(
         deps.db,
         parseOrThrow(createCheckoutSchema, await readJson(c)),
         principal,
       );
-      return c.json(withActions(receipt, principal), 201);
+      return c.json(withActions(receipt, principal, gateways), 201);
     })
     .get("/checkouts/:id", async (c) => {
       const principal = c.get("principal");
+      const gateways = await gatewaysFor(deps);
       const receipt = await getCheckout(
         deps.db,
         checkoutId(c.req.param("id")),
         principal,
         deps.now?.() ?? new Date(),
       );
-      return c.json(withActions(receipt, principal));
+      return c.json(withActions(receipt, principal, gateways));
     })
     .post("/checkouts/:id/void", async (c) =>
       c.json(await voidCheckout(deps.db, checkoutId(c.req.param("id")), c.get("principal"))),
     )
     .post("/checkouts/:id/revise", async (c) => {
       const principal = c.get("principal");
+      const gateways = await gatewaysFor(deps);
       const receipt = await reviseCheckout(
         deps.db,
         checkoutId(c.req.param("id")),
         parseOrThrow(reviseCheckoutSchema, await readJson(c)),
         principal,
       );
-      return c.json(withActions(receipt, principal), 201);
+      return c.json(withActions(receipt, principal, gateways), 201);
     })
     .put("/checkouts/:id/attribution", async (c) => {
       const principal = c.get("principal");
+      const gateways = await gatewaysFor(deps);
       const receipt = await reassignCheckoutLines(
         deps.db,
         checkoutId(c.req.param("id")),
         parseOrThrow(checkoutAttributionSchema, await readJson(c)),
         principal,
       );
-      return c.json(withActions(receipt, principal));
+      return c.json(withActions(receipt, principal, gateways));
     })
     .get("/checkouts/:id/email", async (c) =>
       c.json(
@@ -416,6 +433,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
     })
     .put("/checkouts/:id/prices", async (c) => {
       const principal = c.get("principal");
+      const gateways = await gatewaysFor(deps);
       const receipt = await finalizeCheckoutPrices(
         deps.db,
         checkoutId(c.req.param("id")),
@@ -423,7 +441,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
         principal,
         deps.now?.() ?? new Date(),
       );
-      return c.json(withActions(receipt, principal));
+      return c.json(withActions(receipt, principal, gateways));
     })
     .post("/checkouts/:id/payments", async (c) => {
       const input = parseOrThrow(startPaymentSchema, await readJson(c));
@@ -438,6 +456,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
           "Review the receipt on the restored server",
         );
 
+      const gateway = await gatewayFor(deps);
       return c.json(
         await startPayment(
           deps.db,
@@ -485,7 +504,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
           deps.db,
           checkoutId(c.req.param("id")),
           c.get("principal"),
-          gatewaysFor(deps).get,
+          (await gatewaysFor(deps)).get,
         ),
       ),
     )
@@ -504,7 +523,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
     )
     .get("/payouts", async (c) => {
       const { after } = parseOrThrow(payoutQuerySchema, c.req.query());
-      return c.json(await providerPayouts(gateway, c.get("principal"), after), 200, {
+      return c.json(await providerPayouts(await gatewayFor(deps), c.get("principal"), after), 200, {
         "Cache-Control": "private, no-store",
       });
     })
@@ -512,7 +531,7 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
       c.json(
         await payoutTransactions(
           deps.db,
-          gateway,
+          await gatewayFor(deps),
           parseOrThrow(payoutIdSchema, c.req.param("id")),
           c.get("principal"),
         ),
@@ -580,12 +599,12 @@ export function commerceAdminRoutes(deps: AppDeps, onEmailQueued: () => void = (
     );
 }
 export function commerceClientRoutes(deps: AppDeps) {
-  const gateway = gatewayFor(deps);
   return new Hono<AppEnv>()
     .route("/checkouts", checkoutRewardRoutes(deps))
-    .route("/checkouts", hostedContinuation(deps, gateway))
-    .get("/commerce/capabilities", (c) =>
-      c.json({
+    .route("/checkouts", hostedContinuation(deps))
+    .get("/commerce/capabilities", async (c) => {
+      const gateway = await gatewayFor(deps);
+      return c.json({
         permissions: permissionsFor(c.get("principal").role, c.get("principal").accessPreset),
         provider: gateway?.provider ?? "none",
         environment: gateway?.environment ?? null,
@@ -594,8 +613,8 @@ export function commerceClientRoutes(deps: AppDeps) {
         currency: "EUR",
         giftCards: true,
         recurring: Boolean(recurringSettings(deps.config, gateway)),
-      }),
-    )
+      });
+    })
     .post("/checkouts", async (c) =>
       c.json(
         await createCheckout(
@@ -634,8 +653,9 @@ export function commerceClientRoutes(deps: AppDeps) {
     .post("/checkouts/:id/void", async (c) =>
       c.json(await voidCheckout(deps.db, checkoutId(c.req.param("id")), c.get("principal"))),
     )
-    .post("/checkouts/:id/payments", async (c) =>
-      c.json(
+    .post("/checkouts/:id/payments", async (c) => {
+      const gateway = await gatewayFor(deps);
+      return c.json(
         await startPayment(
           deps.db,
           checkoutId(c.req.param("id")),
@@ -647,15 +667,14 @@ export function commerceClientRoutes(deps: AppDeps) {
           deps.now?.() ?? new Date(),
         ),
         201,
-      ),
-    );
+      );
+    });
 }
 /**
  * Mounted before visitor rate limits: authentic provider retries must remain processable.
  * `/redsys/notify`, `/stripe/notify` and `/addon/notify`; each provider checks its own signature.
  */
 export function paymentNotificationRoutes(deps: AppDeps) {
-  const gateways = gatewaysFor(deps);
   const callbacks = new Hono().post("/terminal/:id", async (c) => {
     await receiveTerminalOutcome(
       deps,
@@ -667,7 +686,7 @@ export function paymentNotificationRoutes(deps: AppDeps) {
   });
   return callbacks.post("/:provider/notify", async (c) => {
     const provider = c.req.param("provider");
-    const gateway = isPaymentProvider(provider) ? gateways.get(provider) : null;
+    const gateway = isPaymentProvider(provider) ? (await gatewaysFor(deps)).get(provider) : null;
     if (!gateway)
       return c.json(errorBody("payment_unavailable", "Online payments are not configured"), 503);
     try {

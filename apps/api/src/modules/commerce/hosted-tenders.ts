@@ -1,20 +1,15 @@
 import type { AppDeps } from "../../app";
 import { type PaymentGateways, paymentGateways } from "../../payments/registry";
+import { effectivePaymentProviders } from "../../payments/settings";
 import type { PaymentGateway } from "../../payments/types";
 
-const registries = new WeakMap<AppDeps, PaymentGateways>();
-/** Active gateway for new payments plus every configured provider for the ones they hold. */
-export function gatewaysFor(deps: AppDeps): PaymentGateways {
-  let registry = registries.get(deps);
-  if (!registry) {
-    registry = paymentGateways(deps.config.payments, deps.paymentGateway);
-    registries.set(deps, registry);
-  }
-  return registry;
+/** Resolve once per request so a dashboard change reaches every running API instance. */
+export async function gatewaysFor(deps: AppDeps): Promise<PaymentGateways> {
+  return paymentGateways(await effectivePaymentProviders(deps), deps.paymentGateway);
 }
 
-export function gatewayFor(deps: AppDeps) {
-  return gatewaysFor(deps).active;
+export async function gatewayFor(deps: AppDeps) {
+  return (await gatewaysFor(deps)).active;
 }
 
 export function bizumAvailable(gateway: PaymentGateway | null) {

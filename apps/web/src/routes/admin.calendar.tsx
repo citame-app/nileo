@@ -17,7 +17,7 @@ import { localDateOf } from "~/lib/format";
 import { calendarWaitlistQuery } from "~/lib/waitlist-queries";
 import { routeEndpoints } from "~/server/request";
 
-type RawSearch = Partial<CalendarSearch> & { notice?: "forbidden" };
+type RawSearch = Partial<CalendarSearch> & { panel?: "theme"; notice?: "forbidden" };
 
 export const Route = createFileRoute("/admin/calendar")({
   // The default date is "today in the salon timezone", which is only known with the salon: the
@@ -34,6 +34,7 @@ export const Route = createFileRoute("/admin/calendar")({
       ...(parsed.appointment ? { appointment: parsed.appointment } : {}),
       ...(parsed.rebook ? { rebook: parsed.rebook } : {}),
       ...(parsed.client ? { client: parsed.client } : {}),
+      ...(raw.panel === "theme" ? { panel: "theme" } : {}),
       ...(raw.notice === "forbidden" ? { notice: "forbidden" } : {}),
     };
   },

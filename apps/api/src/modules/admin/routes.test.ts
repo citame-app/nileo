@@ -303,3 +303,32 @@ describe("PATCH /admin/users/:id/role", () => {
     expect(await t.db.select().from(auditLog)).toHaveLength(0);
   });
 });
+
+test("owner can create a private calendar once without changing their login or role", async () => {
+  const create = (who: Actor, extra = {}) =>
+    json(
+      t.app,
+      "/admin/accounts/my-calendar",
+      "POST",
+      { displayName: "Natalia", ...extra },
+      who.cookie,
+    );
+  expect((await create(staff)).status).toBe(403);
+  expect((await create(owner, { userId: client.userId })).status).toBe(400);
+  const saved = await create(owner);
+  expect(saved.status).toBe(201);
+  const { staffId } = (await saved.json()) as { staffId: string };
+  expect((await create(owner)).status).toBe(409);
+  const me = meResponseSchema.parse(
+    await (await json(t.app, "/me", "GET", undefined, owner.cookie)).json(),
+  );
+  expect(me.user.role).toBe("owner");
+  expect(me.staffId).toBe(staffId);
+  const profiles = await t.db
+    .select()
+    .from(staffProfile)
+    .where(eq(staffProfile.userId, owner.userId));
+  expect(profiles).toMatchObject([
+    { id: staffId, displayName: "Natalia", onlineBookable: false, active: true },
+  ]);
+});

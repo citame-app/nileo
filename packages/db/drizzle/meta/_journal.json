@@ -1233,6 +1233,13 @@
       "when": 1798800004000,
       "tag": "0176_visit_terminal",
       "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1798800005000,
+      "tag": "0177_payment_settings",
+      "breakpoints": true
     }
   ]
 }

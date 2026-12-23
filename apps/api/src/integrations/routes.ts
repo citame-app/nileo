@@ -196,7 +196,7 @@ export function integrationRoutes(deps: AppDeps) {
         await cloudVisitCommand(
           context(c.get("apiKey")),
           parseOrThrow(cloudCommand, await readJson(c)),
-          gatewayFor(deps),
+          await gatewayFor(deps),
         ),
       ),
     )

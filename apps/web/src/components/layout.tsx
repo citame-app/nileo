@@ -1,6 +1,6 @@
 import { Popover } from "@base-ui/react/popover";
 import { type MeResponse, permissionsFor } from "@sob/contracts";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { AccountThemePicker } from "~/features/account/appearance";
 import { CalendarInbox } from "~/features/admin/calendar/inbox";
@@ -133,14 +133,7 @@ export function Header({
           </Popover.Root>
         </div>
         {adminOnly && staff && (
-          <Sheet
-            open={themeOpen}
-            onOpenChange={setThemeOpen}
-            title={t("appearance.title")}
-            size="lg"
-          >
-            <AccountThemePicker key={session.user.id} themeId={session.themeId} inSheet />
-          </Sheet>
+          <AdminThemeSheet session={session} themeOpen={themeOpen} setThemeOpen={setThemeOpen} />
         )}
       </>
     );
@@ -252,5 +245,41 @@ export function Footer({ salonName, timeZone }: { salonName: string; timeZone: s
         </p>
       </div>
     </footer>
+  );
+}
+
+function AdminThemeSheet({
+  session,
+  themeOpen,
+  setThemeOpen,
+}: {
+  session: MeResponse;
+  themeOpen: boolean;
+  setThemeOpen: (open: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const appearanceLink = useLocation({
+    select: (location) =>
+      location.pathname === "/admin/calendar" && location.search.panel === "theme",
+  });
+  const navigate = useNavigate();
+  return (
+    <Sheet
+      open={themeOpen || appearanceLink}
+      onOpenChange={(open) => {
+        setThemeOpen(open);
+        if (!open && appearanceLink)
+          void navigate({
+            from: "/admin/calendar",
+            to: "/admin/calendar",
+            search: (previous) => ({ ...previous, panel: undefined }),
+            replace: true,
+          });
+      }}
+      title={t("appearance.title")}
+      size="lg"
+    >
+      <AccountThemePicker key={session.user.id} themeId={session.themeId} inSheet />
+    </Sheet>
   );
 }

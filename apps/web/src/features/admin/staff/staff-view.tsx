@@ -75,6 +75,7 @@ export function StaffView({
   role,
   ownStaffId,
   actorUserId,
+  actorEmail,
   accessPreset,
   onOpenCommissions,
 }: {
@@ -83,6 +84,7 @@ export function StaffView({
   role: UserRole;
   ownStaffId: string | null;
   actorUserId?: string;
+  actorEmail?: string;
   accessPreset?: StaffAccessPreset | null;
   /** Opens Team → Commissions (rates are set there for the whole team). */
   onOpenCommissions?: () => void;
@@ -97,6 +99,7 @@ export function StaffView({
     // Linking an existing account lives in "New team member" (not a block under the list).
     return (
       <TeamList
+        ownerEmail={role === "owner" && !ownStaffId ? actorEmail : undefined}
         canManageAccounts={permissions.manageAccounts}
         onOpenMember={(member) => onSearchChange({ member, tab: search.tab })}
       />

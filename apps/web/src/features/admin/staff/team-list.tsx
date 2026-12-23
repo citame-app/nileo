@@ -1,5 +1,5 @@
 import { ApiError } from "@sob/api-client";
-import type { AdminStaff } from "@sob/contracts";
+import { type AdminStaff, LIMITS } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createColumnHelper, type SortingState } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
@@ -26,9 +26,11 @@ const helper = createColumnHelper<DataTableFeatures, AdminStaff>();
 
 export function TeamList({
   onOpenMember,
+  ownerEmail,
   canManageAccounts = true,
 }: {
   onOpenMember: (id: string) => void;
+  ownerEmail?: string;
   canManageAccounts?: boolean;
 }) {
   const { t } = useI18n();
@@ -36,6 +38,8 @@ export function TeamList({
   const queryClient = useQueryClient();
   const staff = useQuery(adminStaffQuery);
   const [sorting, setSorting] = useState<SortingState>([{ id: "name", desc: false }]);
+  const [joining, setJoining] = useState(false);
+  const [displayName, setDisplayName] = useState("");
   const [creating, setCreating] = useState(false);
   const [deactivating, setDeactivating] = useState<AdminStaff | null>(null);
   const [blocked, setBlocked] = useState<AdminStaff | null>(null);
@@ -46,6 +50,20 @@ export function TeamList({
     void queryClient.invalidateQueries({ queryKey: ["availability"] });
   };
 
+  const join = useMutation({
+    mutationFn: () => api().admin.createMyCalendar(displayName.trim()),
+    onSuccess: async ({ staffId }) => {
+      setJoining(false);
+      refresh();
+      await queryClient.invalidateQueries({ queryKey: ["bootstrap"] });
+      onOpenMember(staffId);
+    },
+    onError: (error) => toast.error(t(describeProblem(error).messageKey)),
+  });
+  const startJoining = () => {
+    setCreating(false);
+    setJoining(true);
+  };
   const setActive = useMutation({
     mutationFn: ({ member, active }: { member: AdminStaff; active: boolean }) =>
       api().admin.staff.update(member.id, { active }),
@@ -169,10 +187,17 @@ export function TeamList({
         loading={staff.isPending}
         actions={
           canManageAccounts && (
-            <Button onClick={() => setCreating(true)}>
-              <PlusIcon />
-              {t("staff.new")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {ownerEmail && (
+                <Button variant="secondary" onClick={startJoining}>
+                  {t("access.myCalendar")}
+                </Button>
+              )}
+              <Button onClick={() => setCreating(true)}>
+                <PlusIcon />
+                {t("staff.new")}
+              </Button>
+            </div>
           )
         }
         sorting={sorting}
@@ -187,8 +212,38 @@ export function TeamList({
           />
         }
       />
+      {joining && ownerEmail && (
+        <Sheet
+          title={t("access.myCalendar")}
+          description={t("access.myCalendarHelp")}
+          open={joining}
+          onOpenChange={setJoining}
+        >
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (displayName.trim() && !join.isPending) join.mutate();
+            }}
+          >
+            <p className="break-all text-sm">{ownerEmail}</p>
+            <TextField
+              label={t("access.myCalendarName")}
+              required
+              maxLength={LIMITS.name}
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+            />
+            <Button type="submit" disabled={!displayName.trim()} loading={join.isPending}>
+              {t("access.join")}
+            </Button>
+          </form>
+        </Sheet>
+      )}
       {creating && (
         <CreateAccountSheet
+          ownerEmail={ownerEmail}
+          onJoin={startJoining}
           onClose={() => setCreating(false)}
           onCreated={refresh}
           onOpenMember={onOpenMember}
@@ -219,10 +274,14 @@ export function TeamList({
 }
 
 function CreateAccountSheet({
+  ownerEmail,
+  onJoin,
   onClose,
   onCreated,
   onOpenMember,
 }: {
+  ownerEmail?: string;
+  onJoin: () => void;
   onClose: () => void;
   onCreated: () => void;
   onOpenMember: (id: string) => void;
@@ -261,6 +320,7 @@ function CreateAccountSheet({
   });
 
   function submit() {
+    if (ownerEmail && form.email.trim().toLowerCase() === ownerEmail.toLowerCase()) return onJoin();
     const found: typeof errors = {};
     if (form.name.trim() === "") found.name = t("staff.create.error.name");
     if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) found.email = t("staff.create.error.email");
@@ -323,8 +383,15 @@ function CreateAccountSheet({
           </button>
         ))}
       </div>
+      {ownerEmail && (
+        <Button variant="secondary" className="mb-4" onClick={onJoin}>
+          {t("access.myCalendar")}
+        </Button>
+      )}
       {linking ? (
         <UnlinkedAccountRoles
+          ownerEmail={ownerEmail}
+          onJoin={onJoin}
           onOpenMember={(id) => {
             setOpen(false);
             onClose();

@@ -104,6 +104,7 @@ function StaffPage() {
           accessPreset={session.accessPreset}
           ownStaffId={session.staffId}
           actorUserId={session.user.id}
+          actorEmail={session.user.email}
           onOpenCommissions={
             permissions.commerce
               ? () => void navigate({ search: { section: "commissions", tab: "hours" } })
