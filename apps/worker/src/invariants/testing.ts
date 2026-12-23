@@ -3,7 +3,7 @@ import { installSchema } from "../schema";
 import { installInvariants, validateCommit } from "./index";
 
 type Value = string | number | ArrayBuffer | null;
-export const at = (time: string) => `2026-03-09T${time}:00.000Z`;
+export const at = (time: string) => `2026-03-09T${time}:00.000000Z`;
 export const digest = "a".repeat(64);
 
 export function database() {

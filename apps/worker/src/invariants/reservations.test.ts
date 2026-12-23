@@ -35,6 +35,24 @@ test("processing gaps stay free while travel and cleanup block staff beyond the 
   expect(db.exec("SELECT id FROM appointment WHERE id = 'conflict'")).toEqual([]);
 });
 
+test("staff and room windows normalize older millisecond timestamps without rounding", () => {
+  using db = database();
+  db.seed();
+  db.write(() => {
+    db.visit("a", {
+      starts_at: "2026-03-09T12:00:00.123Z",
+      ends_at: "2026-03-09T13:00:00.123001Z",
+    });
+    db.room("room-a", "a");
+  });
+  expect(db.exec("SELECT starts_at, ends_at FROM staff_reservation")).toEqual([
+    { starts_at: "2026-03-09T12:00:00.123000Z", ends_at: "2026-03-09T13:00:00.123001Z" },
+  ]);
+  expect(db.exec("SELECT starts_at, ends_at FROM resource_reservation")).toEqual([
+    { starts_at: "2026-03-09T12:00:00.123000Z", ends_at: "2026-03-09T13:00:00.123000Z" },
+  ]);
+});
+
 test("restored microseconds and reordered JSON preserve the booked intervals", () => {
   using db = database();
   db.seed();

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { flushConstraints, setTransactionSetting } from "./index";
+import { flushConstraints, installInvariants, setTransactionSetting } from "./index";
 import { at, database, digest } from "./testing";
 
 test("the ledger stamps in insertion order, preserves a restored head and rolls back failed stamps", () => {
@@ -73,7 +73,10 @@ test("stock drops consume dated lots first, preserve manual write-offs and start
   });
   expect(lots()).toEqual([0, 2, 0]);
   const low = status();
-  expect(low).toEqual({ low_stock_since: expect.any(String), low_stock_alerted_at: null });
+  expect(low).toEqual({
+    low_stock_since: expect.stringMatching(/\.\d{6}Z$/),
+    low_stock_alerted_at: null,
+  });
   db.write(() => db.exec("UPDATE retail_product SET stock_on_hand = 1"));
   expect(lots()).toEqual([0, 1, 0]);
   expect(status()).toEqual(low);
@@ -82,6 +85,38 @@ test("stock drops consume dated lots first, preserve manual write-offs and start
   db.write(() => db.exec("UPDATE retail_product SET low_stock_threshold = 6"));
   expect(status()?.low_stock_since).toBeString();
   expect(status()?.low_stock_alerted_at).toBe(status()?.low_stock_since);
+});
+
+test("reinstalling stock triggers consumes equally dated lots by instant across timestamp formats", () => {
+  using db = database();
+  db.exec("DROP TRIGGER _nileo_take_from_lots");
+  db.exec(`CREATE TRIGGER _nileo_take_from_lots AFTER UPDATE OF stock_on_hand ON retail_product
+    BEGIN UPDATE stock_lot SET quantity = quantity - 1 WHERE id = (
+      SELECT id FROM stock_lot WHERE product_id = NEW.id ORDER BY created_at, id LIMIT 1
+    ); END`);
+  installInvariants(db);
+  db.write(() => {
+    db.product({ stock_on_hand: 2 });
+    for (const [id, created_at] of [
+      ["a", "2026-03-09T12:00:00.123001Z"],
+      ["b", "2026-03-09T12:00:00.123Z"],
+    ] as const) {
+      db.insert("stock_lot", {
+        id,
+        product_id: "p",
+        code: id,
+        expires_on: "2026-04-04",
+        created_at,
+        quantity: 1,
+        received_quantity: 1,
+      });
+    }
+    db.exec("UPDATE retail_product SET stock_on_hand = 1");
+  });
+  expect(db.exec("SELECT id, quantity FROM stock_lot ORDER BY id")).toEqual([
+    { id: "a", quantity: 1 },
+    { id: "b", quantity: 0 },
+  ]);
 });
 
 test("warehouse writes update allocated stock and cannot consume reserved units or change identity", () => {
@@ -180,6 +215,8 @@ test("only pricing and billing changes advance the matching histories", () => {
     { price_cents: 1500, price_type: "fixed" },
     { price_cents: 1500, price_type: "from" },
   ]);
+  for (const { valid_from } of db.exec("SELECT valid_from FROM service_price_history"))
+    expect(valid_from).toMatch(/\.\d{6}Z$/);
   expect(db.exec("SELECT billing_version FROM appointment_context")).toEqual([
     { billing_version: 3 },
   ]);
