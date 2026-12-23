@@ -32,6 +32,7 @@ let owner: Actor;
 let f: Fixtures;
 const call = (path: string, body?: unknown, method?: string, who: Actor = owner) =>
   json(t.app, path, method ?? (body ? "POST" : "GET"), body, who.cookie);
+const b2bId = "aaaabbbb-cccc-4ddd-8eee-ffffabcdefab";
 const SETTINGS = {
   enabled: true,
   legalName: "Peluquería Prueba SL",
@@ -110,6 +111,19 @@ async function invoices(checkoutId: string, who: Actor = owner, base = "/admin")
   const response = await call(`${base}/fiscal/checkouts/${checkoutId}`, undefined, "GET", who);
   expect(response.status).toBe(200);
   return (await response.json()) as CheckoutInvoices;
+}
+
+async function replacementInvoice() {
+  await enable();
+  const receipt = await sale([{ amount: 4000 }]);
+  await invoices(receipt.id);
+  const full = await call("/admin/fiscal/checkouts/" + receipt.id + "/full", {
+    name: "Ana López",
+    taxId: "X1234567L",
+    address: "Calle Sol 2, 41001 Sevilla",
+  });
+  expect(full.status).toBe(201);
+  return ((await full.json()) as CheckoutInvoices).invoices[1]!;
 }
 
 test("settings need a valid issuer before invoicing is switched on", async () => {
@@ -315,7 +329,7 @@ test("a full invoice replaces the simplified one, then refunds rectify the full 
     id: crypto.randomUUID(),
     body: { reference, state, amount },
   });
-  const partial = payment(1500, "partial");
+  const partial = { ...payment(1500, "partial"), id: b2bId };
   let ackCount = 0;
   const poll = async (_url: unknown, init?: RequestInit) => {
     if (init?.method === "POST") {
@@ -328,6 +342,7 @@ test("a full invoice replaces the simplified one, then refunds rectify the full 
   for (let i = 0; i < 2; i++)
     await receivePending(t.db, "https://relay.example/inbox", "test", poll as typeof fetch);
   expect(ackCount).toBe(2);
+  expect((await call(incoming, { ...partial, id: partial.id.toUpperCase() })).status).toBe(200);
   expect((await call(incoming, payment(2501, "paid"))).status).toBe(409);
   expect((await call(incoming, payment(2500, "paid"))).status).toBe(200);
   let calls = 0;
@@ -349,6 +364,69 @@ test("a full invoice replaces the simplified one, then refunds rectify the full 
     corrects: "F2026-000001",
     recipient: { name: "Ana López" },
   });
+});
+
+test.each([false, true])(
+  "restored B2B payments ignore JSON key order and check all fields (uppercase ID: %s)",
+  async (uppercase) => {
+    const invoice = await replacementInvoice();
+    const sent = await call("/admin/fiscal/b2b/send/" + invoice.id, {
+      requestId: crypto.randomUUID(),
+    });
+    expect(sent.status).toBe(200);
+    const { reference } = (await sent.json()) as { reference: string };
+    const id = b2bId;
+    const date = "2026-03-02";
+    const restored = JSON.stringify(
+      {
+        id: uppercase ? id.toUpperCase() : id,
+        body: { state: "partial", amount: 1500, reference },
+        date,
+      },
+      null,
+      2,
+    );
+    await t.db.execute(sql`
+      insert into fiscal_b2b(message_id,reference,direction,state,payload)
+      values(${id}::uuid,${reference},'in','partial',${restored}::text::jsonb)
+    `);
+    const path = "/admin/fiscal/b2b/incoming";
+    const body = { state: "partial", reference, amount: 1500 };
+    const replay = { id, date, body };
+    expect((await call(path, replay)).status).toBe(200);
+    expect((await call(path, { ...replay, body: { ...body, amount: 1501 } })).status).toBe(409);
+    expect((await call(path, { ...replay, date: "2026-03-03" })).status).toBe(409);
+    expect((await call("/admin/fiscal/b2b/status", replay)).status).toBe(409);
+    const paid = {
+      id: crypto.randomUUID(),
+      date,
+      body: { state: "paid", reference, amount: 2500 },
+    };
+    expect((await call(path, paid)).status).toBe(200);
+  },
+);
+
+test("B2B delivery and acknowledgements use one UUID for mixed-case requests", async () => {
+  const invoice = await replacementInvoice();
+  const id = b2bId;
+  const path = "/admin/fiscal/b2b/send/" + invoice.id.toUpperCase();
+  expect((await call(path, { requestId: id.toUpperCase() })).status).toBe(200);
+  expect((await call(path, { requestId: id })).status).toBe(200);
+  const delivered: string[] = [];
+  const relay = async (_url: unknown, init?: RequestInit) => {
+    const payload = JSON.parse(String(init?.body));
+    delivered.push(payload.id);
+    expect(new Headers(init?.headers).get("Idempotency-Key")).toBe(id);
+    return Response.json({ id: id.toUpperCase(), receipt: "received" });
+  };
+  const deliver = (key: string) =>
+    sendPending(t.db, "https://relay.example", "test", relay as typeof fetch, key);
+  await deliver(id.toUpperCase());
+  expect(delivered).toEqual([id]);
+  await deliver(id);
+  expect(delivered).toEqual([id]);
+  const messages = await (await call("/admin/fiscal/b2b/messages")).json();
+  expect(messages).toMatchObject([{ message_id: id, payload: { id }, receipt: "received" }]);
 });
 
 test("refunds of a simplified invoice are rectified by differences and never exceed it", async () => {
@@ -774,16 +852,8 @@ test("SPFE PRE validates a Nileo replacement before one submission and isolates 
         env.NILEO_SPFE_CERT,
       ]).exitCode,
     ).toBe(0);
-    await enable();
-    const receipt = await sale([{ amount: 4000 }]);
-    await invoices(receipt.id);
-    const full = await call("/admin/fiscal/checkouts/" + receipt.id + "/full", {
-      name: "Ana López",
-      taxId: "X1234567L",
-      address: "Calle Sol 2, 41001 Sevilla",
-    });
-    const invoice = ((await full.json()) as CheckoutInvoices).invoices[1]!;
-    const requestId = crypto.randomUUID();
+    const invoice = await replacementInvoice();
+    const requestId = b2bId;
     expect((await call("/admin/fiscal/b2b/send/" + invoice.id, { requestId })).status).toBe(200);
     expect((await call("/admin/fiscal/b2b/spfe/" + requestId + "/submit", {})).status).toBe(409);
     Object.assign(process.env, env);
@@ -797,14 +867,16 @@ test("SPFE PRE validates a Nileo replacement before one submission and isolates 
     await expect(
       submitPre(t.db, requestId, false, async () => [ack.replace(invoice.number, "OTHER")]),
     ).rejects.toThrow();
-    expect(await submitPre(t.db, requestId, false, send)).toMatchObject({
+    expect(await submitPre(t.db, requestId.toUpperCase(), false, send)).toMatchObject({
       stage: "submission",
       accepted: true,
     });
     expect(actions).toEqual(["VALIDATEINVOICE", "SUBMITINVOICE"]);
+    const attempts = await call("/admin/fiscal/b2b/spfe/" + requestId.toUpperCase());
+    expect(await attempts.json()).toMatchObject([{ message_id: requestId, state: "accepted" }]);
     const settled = await supplierPre(
       t.db,
-      requestId,
+      requestId.toUpperCase(),
       { code: "SETTLEMENT", effective: invoice.issueDate, due: invoice.issueDate },
       new Date("2026-12-31T12:00:00Z"),
       async (_config, action, doc) => {
