@@ -525,7 +525,8 @@ test.each([
     await source.db.update(marketingConsent).set({ enabled: true });
     expect(await source.create().schedule()).toBe(source.now() + 60_000);
     using target = fixture();
-    if (destination === "initialized") expect(await target.create().schedule()).toBeNull();
+    const initialized = destination === "initialized" ? target.create() : null;
+    if (initialized) expect(await initialized.schedule()).toBeNull();
     const frames: unknown[] = [];
     const { manifest, seal } = await exportSqlite(
       source.transfer("initial"),
@@ -543,7 +544,9 @@ test.each([
     );
     await restore({ op: "release", id: manifest.id, digest: seal.digest });
     if (destination === "fresh") target.advance(300_000);
-    expect(await target.create().schedule()).toBe(Math.max(source.now() + 60_000, target.now()));
+    const expected = Math.max(source.now() + 60_000, target.now());
+    if (initialized) expect(await initialized.schedule()).toBe(expected);
+    expect(await target.create().schedule()).toBe(expected);
     target.fire();
     await target.create().alarm();
     expect(await target.db.select().from(marketingDelivery)).toMatchObject([
