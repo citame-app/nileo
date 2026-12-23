@@ -107,3 +107,32 @@ test("an owner can join the team without changing roles", async ({ page }) => {
   expect(me.user.role).toBe("owner");
   expect(me.staffId).toBeTruthy();
 });
+
+test("the themed picker distinguishes the selection and supports keyboard navigation", async ({
+  page,
+}) => {
+  await signInThroughUi(page, fixture.ownerEmail);
+  await expect(page).toHaveURL(/\/admin\/calendar/);
+  await page.emulateMedia({
+    colorScheme: test.info().project.name === "desktop" ? "dark" : "light",
+  });
+  await page.goto("/admin/settings?section=integrations");
+  await page.getByRole("button", { name: "Set up Addon Payments" }).click();
+  const field = page.getByRole("combobox", { name: "Environment" });
+  await expect(field).toHaveCSS("appearance", "base-select");
+  await field.click();
+  await expect(page.locator("select:open")).toHaveCount(1);
+  const selected = field.locator("option:checked");
+  await expect(selected).toHaveText("Test");
+  await expect(selected).toHaveCSS("font-weight", "700");
+  await expect(selected).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(field.locator("option:not(:checked)")).toHaveCSS("font-weight", "500");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveValue("live");
+  await expect(page.locator("select:open")).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await field.click();
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveValue("live");
+});
