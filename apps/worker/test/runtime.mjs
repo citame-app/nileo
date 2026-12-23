@@ -140,7 +140,7 @@ export function start({
   }
   return { mf, centre, loopback, localOperator };
 }
-export { manifest, credentials };
+export { manifest, credentials, worker };
 
 export async function setupCalendar(a) {
   const staff = await a.json(

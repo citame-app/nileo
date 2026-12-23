@@ -31,6 +31,12 @@ await build({
     {
       name: "nileo-platform",
       setup(builder) {
+        // TanStack records the checkout path in the generated server manifest.
+        builder.onLoad({ filter: /_tanstack-start-manifest_.*\.js$/ }, async ({ path }) => {
+          const routes = resolve("../web/src/routes").replaceAll("\\", "/");
+          const source = await Bun.file(path).text();
+          return { contents: source.replaceAll(routes + "/", "src/routes/"), loader: "js" };
+        });
         builder.onResolve({ filter: /\/clients\/photo-image$|^\.\/photo-image$/ }, () => ({
           path: resolve("src/photos.ts"),
         }));

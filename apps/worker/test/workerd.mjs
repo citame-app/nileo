@@ -1,11 +1,17 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { generateKeyPairSync, randomBytes, randomUUIDv7, sign } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { start, manifest, credentials, setupCalendar } from "./runtime.mjs";
+import { start, manifest, credentials, setupCalendar, worker } from "./runtime.mjs";
 import { obtainTokens } from "../../api/test/oauth.ts";
+
+test("the uploaded Worker excludes the build machine's route directory", () => {
+  const routes = fileURLToPath(new URL("../../web/src/routes/", import.meta.url));
+  assert.equal(worker.includes(routes.replaceAll("\\", "/")), false);
+});
 
 test("an invalid initial salon setting cannot leave a partial installation", async (t) => {
   const persist = await mkdtemp(join(tmpdir(), "nileo-settings-"));
