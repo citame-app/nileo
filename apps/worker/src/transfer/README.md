@@ -32,15 +32,15 @@ operator=apps/worker/src/transfer/operator.ts
 
 Carga únicamente las variables que necesite cada operación.
 
-| Variable | Valor |
-| --- | --- |
-| `NILEO_TRANSFER_KEY` | Clave de archivo de 32 bytes aleatorios en Base64 estándar. Genera una por traslado y guárdala por separado. Sin ella no se puede recuperar el archivo. |
-| `NILEO_TRANSFER_SALON_ID` | Identificador interno del centro. Al exportar PostgreSQL, confirma manualmente la correspondencia entre la base y el centro. |
-| `NILEO_TRANSFER_GENERATION` | Generación activa de la réplica en el extremo de la operación. Para importar, asigna una generación nueva y única al destino. |
-| `NILEO_TRANSFER_POSTGRES_URL` | URL PostgreSQL con usuario, servidor y base explícitos. Fuera de la máquina local exige `sslmode=verify-full`. |
-| `NILEO_TRANSFER_URL` | URL HTTPS exacta de `/_nileo/transfer` en el centro autorizado. HTTP solo se admite en la máquina local. |
-| `NILEO_TRANSFER_TOKEN` | Credencial Bearer exclusiva del operador. Usa una distinta de la clave del archivo. |
-| `NILEO_TRANSFER_SQLITE` | Ruta local para el ensayo opcional con SQLite. |
+| Variable                      | Valor                                                                                                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NILEO_TRANSFER_KEY`          | Clave de archivo de 32 bytes aleatorios en Base64 estándar. Genera una por traslado y guárdala por separado. Sin ella no se puede recuperar el archivo. |
+| `NILEO_TRANSFER_SALON_ID`     | Identificador interno del centro. Al exportar PostgreSQL, confirma manualmente la correspondencia entre la base y el centro.                            |
+| `NILEO_TRANSFER_GENERATION`   | Generación activa de la réplica en el extremo de la operación. Para importar, asigna una generación nueva y única al destino.                           |
+| `NILEO_TRANSFER_POSTGRES_URL` | URL PostgreSQL con usuario, servidor y base explícitos. Fuera de la máquina local exige `sslmode=verify-full`.                                          |
+| `NILEO_TRANSFER_URL`          | URL HTTPS exacta de `/_nileo/transfer` en el centro autorizado. HTTP solo se admite en la máquina local.                                                |
+| `NILEO_TRANSFER_TOKEN`        | Credencial Bearer exclusiva del operador. Usa una distinta de la clave del archivo.                                                                     |
+| `NILEO_TRANSFER_SQLITE`       | Ruta local para el ensayo opcional con SQLite.                                                                                                          |
 
 El archivo contiene datos privados, sesiones, hashes de contraseñas y secretos almacenados en filas. La herramienta cifra el archivo con AES-256-GCM. Mantén también las copias temporales y las bases SQLite locales en un volumen protegido. El servidor recibe filas en claro dentro del canal TLS. Desactiva los registros de cuerpos, cabeceras de autorización y parámetros SQL.
 
@@ -95,12 +95,12 @@ Antes de aceptar escrituras en Workers puedes mantener cerrado el destino y reab
 
 Ejecuta `status-worker` con las variables del Worker afectado. Usa el identificador que corresponda a esa operación.
 
-| Estado | Acción |
-| --- | --- |
+| Estado   | Acción                                                                                                                                                                                      |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `export` | Repite `export-worker` con otra ruta. El mismo bloqueo conserva la instantánea. Si cancelas el cambio antes de escribir en otro destino, usa `release-worker "$id"` para reabrir el origen. |
-| `import` | Repite `import-worker` con el mismo archivo. El operador comprueba la última página confirmada. Para descartar únicamente las tablas temporales usa `abort-worker "$id"`. |
-| `ready` | Repite `import-worker` para comprobar una respuesta perdida. Libera con el identificador y la huella verificados. No se puede abortar una importación publicada. |
-| `idle` | No hay un bloqueo activo. Comprueba qué extremo acepta escrituras antes de cambiar el enrutamiento. |
+| `import` | Repite `import-worker` con el mismo archivo. El operador comprueba la última página confirmada. Para descartar únicamente las tablas temporales usa `abort-worker "$id"`.                   |
+| `ready`  | Repite `import-worker` para comprobar una respuesta perdida. Libera con el identificador y la huella verificados. No se puede abortar una importación publicada.                            |
+| `idle`   | No hay un bloqueo activo. Comprueba qué extremo acepta escrituras antes de cambiar el enrutamiento.                                                                                         |
 
 Si falla una importación PostgreSQL, la transacción revierte también las secuencias, las restricciones y los disparadores. Si se perdió la conexión durante la confirmación, comprueba los datos antes de repetir. La herramienta rechaza un destino ocupado. Si no puedes demostrar la conciliación, conserva el mantenimiento y restaura en otra base vacía.
 

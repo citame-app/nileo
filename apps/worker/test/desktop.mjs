@@ -1,0 +1,125 @@
+import { strict as assert } from "node:assert";
+import { execFile, spawn } from "node:child_process";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { start, manifest as base, credentials } from "./runtime.mjs";
+
+const generation = "worker-desktop";
+const manifest = base.map((c) => ({ ...c, generation }));
+const root = process.env.NILEO_TEST_ROOT;
+const persist = join(root, "state");
+const secrets = structuredClone(credentials);
+Object.assign(secrets.madrid, {
+  OWNER_PASSWORD: process.env.NILEO_TEST_PASSWORD,
+  BETTER_AUTH_SECRET: process.env.NILEO_TEST_SECRET,
+  NOTIFY_EMAIL_PROVIDER: "resend",
+  NOTIFY_EMAIL_FROM: "Nileo <mail@madrid.example>",
+  RESEND_API_KEY: crypto.randomUUID(),
+  RATE_LIMIT_GLOBAL_MAX: "5000",
+  SYNC_PULL_RATE_LIMIT_NETWORK_MAX: "5000",
+  SYNC_PULL_RATE_LIMIT_ACCOUNT_MAX: "5000",
+  RATE_LIMIT_AUTH_MAX: "90",
+  RATE_LIMIT_OAUTH_MAX: "360",
+  PAYMENT_PROVIDER: "redsys",
+  REDSYS_ENVIRONMENT: "test",
+  REDSYS_MERCHANT_CODE: "999008881",
+  REDSYS_TERMINAL: "1",
+  REDSYS_SECRET_KEY: "synthetic-local-redsys-test-key",
+  REDSYS_BIZUM_ENABLED: "true",
+});
+const owner = secrets.madrid;
+
+async function maintenance(callback) {
+  const runtime = start({
+    persist,
+    secrets,
+    centres: manifest.map((c) => ({ ...c, mode: "maintenance" })),
+  });
+  try {
+    const url = await runtime.localOperator("madrid");
+    await callback(async (...args) => {
+      const result = await promisify(execFile)(
+        "bun",
+        ["--no-env-file", "src/transfer/operator.ts", ...args],
+        {
+          env: {
+            PATH: process.env.PATH,
+            NILEO_TRANSFER_TOKEN: owner.TRANSFER_TOKEN,
+            NILEO_TRANSFER_GENERATION: generation,
+            NILEO_TRANSFER_URL: url,
+            NILEO_TRANSFER_KEY: process.env.NILEO_TRANSFER_KEY,
+            NILEO_TRANSFER_SALON_ID: "madrid",
+          },
+          timeout: 90000,
+        },
+      );
+      return JSON.parse(result.stdout);
+    });
+  } finally {
+    await runtime.mf.dispose();
+  }
+}
+await maintenance(async (run) => {
+  const snapshot = await run("import-worker", join(root, "origin.nileo"));
+  assert.equal((await run("release-worker", snapshot.id, snapshot.digest)).phase, "idle");
+});
+const active = start({
+  persist,
+  secrets,
+  centres: manifest,
+  images: true,
+  outboundService: async (req) => {
+    if (new URL(req.url).origin === "https://api.resend.com")
+      return Response.json({ id: crypto.randomUUID() });
+    return new Response(null, { status: 502 });
+  },
+});
+try {
+  const url = await active.loopback("madrid");
+  assert.equal((await fetch(url + "/api/ready")).status, 200);
+  const child = spawn(
+    "cargo",
+    [
+      "test",
+      "-p",
+      "sob-core",
+      "--test",
+      "headless_sync",
+      "--locked",
+      "--",
+      "--ignored",
+      "--test-threads=1",
+    ],
+    {
+      cwd: new URL("../../desktop/", import.meta.url),
+      env: {
+        ...process.env,
+        NILEO_TRANSFER_KEY: "",
+        SOB_TEST_API_URL: url,
+        SOB_TEST_REST_PREFIX: "/api",
+        SOB_TEST_MANAGED_REVIEW: "0198f5a0-7b1c-7000-8000-00000000a103",
+        SOB_TEST_REVIEW_APPOINTMENT: "0198f5a0-7b1c-7000-8000-00000000a102",
+        SOB_TEST_IMPORTED_WAITLIST: "0198f5a0-7b1c-7000-8000-00000000c001",
+        SOB_TEST_INVENTORY_PRODUCT: "0198f5a0-7b1c-7000-8000-00000000b001",
+        SOB_TEST_UNLINKED_ACCOUNT_EMAIL: "smoke-role-review@example.test",
+        SOB_TEST_EMAIL: owner.OWNER_EMAIL,
+        SOB_TEST_PASSWORD: owner.OWNER_PASSWORD,
+      },
+      stdio: "inherit",
+      timeout: 600000,
+    },
+  );
+  assert.equal(
+    await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("exit", resolve);
+    }),
+    0,
+  );
+} finally {
+  await active.mf.dispose();
+}
+await maintenance(async (run) => {
+  const exported = await run("export-worker", join(root, "return.nileo"));
+  assert.ok(exported.rows > 0);
+});

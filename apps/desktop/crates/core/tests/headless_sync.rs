@@ -2180,7 +2180,7 @@ fn native_service_assignments_replay_and_keep_concurrent_cloud_changes_through_t
         .unwrap();
 
     let connected_path = directory.path().join("connected.sqlite");
-    let connected_replica = Store::open(&connected_path).unwrap();
+    let mut connected_replica = Store::open(&connected_path).unwrap();
     let status: SharedStatus = Default::default();
     let runner = SyncRunner::spawn(RunnerCore::new(
         Store::open(&connected_path).unwrap(),
@@ -2203,6 +2203,9 @@ fn native_service_assignments_replay_and_keep_concurrent_cloud_changes_through_t
                 && live.load(Ordering::SeqCst)
         },
     );
+    // The UI opened before the runner learned the restored server's generation.
+    // Review its first snapshot before observing subsequent assignment changes.
+    connected_replica.refresh_reviewed_generation().unwrap();
     let prefix = std::env::var("SOB_TEST_REST_PREFIX").unwrap_or_default();
     ureq::put(&format!(
         "{}{prefix}/admin/services/{id}/staff",
@@ -6423,7 +6426,7 @@ fn resending_a_mutation_is_idempotent_and_deletes_arrive_as_tombstones() {
     // Idempotent replay of the exact same wire mutation.
     let id = uuid::Uuid::now_v7().to_string();
     let req = PushRequest {
-        generation: None,
+        generation: Some(a.store.verified_reviewed_generation().unwrap()),
         device_id: a.store.device_id().unwrap(),
         mutations: vec![WireMutation {
             mutation_id: uuid::Uuid::now_v7().to_string(),

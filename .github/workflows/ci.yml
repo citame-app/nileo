@@ -84,6 +84,68 @@ jobs:
       - name: Production deployment smoke test
         run: SMOKE_EMAIL=1 SMOKE_UPGRADE=1 SMOKE_RESTORE=1 SMOKE_DESKTOP=1 bash scripts/smoke-prod.sh
 
+  cloudflare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: sob
+          POSTGRES_PASSWORD: sob
+          POSTGRES_DB: sob
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sob -d sob"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      valkey:
+        image: valkey/valkey:9.1-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://sob:sob@localhost:5432/sob
+      VALKEY_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - run: bun install --frozen-lockfile
+      - run: bun run db:migrate
+      - name: Compare SQLite with a freshly migrated PostgreSQL instance
+        run: NILEO_SCHEMA_DATABASE_URL="$DATABASE_URL" bun run --cwd apps/worker schema:check
+      - name: Run the shared API contracts on SQLite
+        run: bun run --cwd apps/worker test:api
+      - name: Build, exercise the Worker with workerd and verify the upload offline
+        run: bun run cloudflare:check
+      - name: Rehearse a transfer with fiscal, payment and stock records
+        run: bun run --cwd apps/worker transfer:rehearse
+      - name: Install the pinned Rust toolchain
+        working-directory: apps/desktop
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/desktop/target
+          key: desktop-worker-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/Cargo.lock', 'apps/desktop/rust-toolchain.toml') }}
+      - name: Test native clients on workerd and return the salon to PostgreSQL
+        run: bun run --cwd apps/worker test:desktop
+
   e2e:
     runs-on: ubuntu-latest
     needs: check

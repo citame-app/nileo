@@ -4,8 +4,8 @@ import { Database } from "bun:sqlite";
 import { connectToNamedDatabase, runMigrations } from "@sob/db";
 import { seedSampleData } from "@sob/db/seed";
 import { installInvariants, validateCommit } from "../invariants";
-import { installSchema } from "../schema";
-import { hash, tables, type Frame } from "./format";
+import { columnTypes, installSchema } from "../schema";
+import { columns, hash, tables, type Frame } from "./format";
 import { transfer } from "./index";
 import { bunStorage } from "./local";
 import { exportPostgres, importPostgres } from "./postgres";
@@ -26,12 +26,27 @@ async function* stream(frames: Frame[]) {
   yield* frames;
 }
 
-async function compareRows(before: Frame[], after: Frame[]) {
+export async function compareRows(before: Frame[], after: Frame[]) {
+  // PostgreSQL normalizes JSONB whitespace and key order. Preserve array order,
+  // nulls and all other column representations, including exact currency values.
+  const normalize = (_: string, value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : value;
   const rows = (frames: Frame[], table: string) =>
     frames
       .flatMap((frame) =>
         frame.kind === "page" && frame.table === table
-          ? frame.rows.map((row) => JSON.stringify(row))
+          ? frame.rows.map((row) =>
+              JSON.stringify(
+                row.map((v, i) => {
+                  const type = columnTypes[table]![columns[table]![i]!];
+                  if (typeof v === "string" && (type === "jsonb" || type?.startsWith("_")))
+                    return JSON.stringify(JSON.parse(v), normalize);
+                  return v;
+                }),
+              ),
+            )
           : [],
       )
       .sort();
@@ -177,7 +192,7 @@ async function rehearse(url: string) {
   }
 }
 
-if (import.meta.main) {
+export async function withRehearsalPostgres(run: (url: string) => Promise<void>) {
   for (const name of Object.keys(process.env)) {
     if (/^(DATABASE_URL|PG|POSTGRES|NILEO_TRANSFER_)/.test(name)) delete process.env[name];
   }
@@ -226,8 +241,10 @@ if (import.meta.main) {
     } finally {
       await admin.close();
     }
-    await rehearse(`postgres://fixture_owner:${ownerPassword}@127.0.0.1:${port}/synthetic_source`);
+    await run(`postgres://fixture_owner:${ownerPassword}@127.0.0.1:${port}/synthetic_source`);
   } finally {
     docker(["rm", "--force", container]);
   }
 }
+
+if (import.meta.main) await withRehearsalPostgres(rehearse);

@@ -9,7 +9,14 @@
     "lint": "bun lint --no-script src test scripts && bun fmt --no-script --print-width=100 --check src test scripts",
     "format": "bun fmt --no-script --print-width=100 src test scripts",
     "test": "bun test --timeout 30000",
-    "bundle": "bun scripts/bundle.ts"
+    "bundle": "bun scripts/bundle.ts",
+    "build:worker": "VITE_NILEO_SYNC=websocket bun run --cwd ../web build --outDir ../worker/dist/web && bun run bundle",
+    "test:desktop": "bun --no-env-file test/desktop.ts",
+    "test:api": "bun --no-env-file scripts/test-api.ts",
+    "test:worker": "node --test --test-timeout=60000 test/workerd.mjs test/transfer.mjs test/fiscal.mjs test/integrations.mjs",
+    "schema:check": "bun --no-env-file src/schema/generate.ts --check",
+    "transfer:rehearse": "bun --no-env-file src/transfer/rehearse.ts",
+    "dry-run": "WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --outdir ./dist/preview"
   },
   "dependencies": {
     "@sob/api": "workspace:*",

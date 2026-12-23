@@ -23,16 +23,16 @@ El enrutador debe detener y drenar las peticiones normales, alarmas y tareas en 
 
 Cada solicitud lleva `op`. Las operaciones posteriores al inicio, salvo `status`, requieren el `id` de la instantánea.
 
-| Operación | Campos adicionales | Resultado |
-| --- | --- | --- |
-| `status` | Ninguno | Fase e identificadores de control. Nunca devuelve filas. |
-| `begin-export` | Ninguno | Bloquea el origen. Repetir devuelve el manifiesto activo. |
-| `read` | `table`, `after` | Página ordenada por `rowid`. Empieza con `null` por tabla y usa el último `after` recibido hasta alcanzar el recuento declarado. |
-| `begin-import` | `manifest` | Bloquea el destino vacío o recupera el progreso del mismo manifiesto. |
-| `write` | `page` | Confirma las filas temporales, la huella y el índice siguiente en una transacción. |
-| `finish` | `seal` | Publica el conjunto completo en una transacción y devuelve `ready`. Es repetible. |
-| `abort` | Ninguno | En fase `import`, descarta los datos temporales y libera el bloqueo. |
-| `release` | `digest` si la fase es `ready` | Libera una exportación o una importación publicada. |
+| Operación      | Campos adicionales             | Resultado                                                                                                                        |
+| -------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `status`       | Ninguno                        | Fase e identificadores de control. Nunca devuelve filas.                                                                         |
+| `begin-export` | Ninguno                        | Bloquea el origen. Repetir devuelve el manifiesto activo.                                                                        |
+| `read`         | `table`, `after`               | Página ordenada por `rowid`. Empieza con `null` por tabla y usa el último `after` recibido hasta alcanzar el recuento declarado. |
+| `begin-import` | `manifest`                     | Bloquea el destino vacío o recupera el progreso del mismo manifiesto.                                                            |
+| `write`        | `page`                         | Confirma las filas temporales, la huella y el índice siguiente en una transacción.                                               |
+| `finish`       | `seal`                         | Publica el conjunto completo en una transacción y devuelve `ready`. Es repetible.                                                |
+| `abort`        | Ninguno                        | En fase `import`, descarta los datos temporales y libera el bloqueo.                                                             |
+| `release`      | `digest` si la fase es `ready` | Libera una exportación o una importación publicada.                                                                              |
 
 El [cliente de transporte](stream.ts) calcula y verifica las huellas en los dos sentidos. Valida el índice y la huella del último punto de control al reanudar. [El procedimiento del operador](README.md) describe la recuperación de cada fase.
 
