@@ -147,6 +147,11 @@ test("driver errors retain SQLSTATE without leaking bindings or the failed query
   expect(JSON.stringify(failure)).not.toContain(secret);
   expect(failure).not.toHaveProperty("query");
   expect(failure).not.toHaveProperty("params");
+  const invalidDate = await db
+    .execute(sql`select ${secret}::timestamptz`)
+    .catch((error: unknown) => error);
+  expect(invalidDate).toBeInstanceOf(RangeError);
+  expect(String(invalidDate)).not.toContain(secret);
 });
 
 test("transaction-stable defaults link audit and receipt times across statements and savepoints", async () => {
