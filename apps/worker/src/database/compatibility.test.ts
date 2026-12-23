@@ -113,10 +113,28 @@ test("checkout ranges accept equivalent UTC and offset bounds and exclude the up
     expected,
   );
   expect(await checkouts("2026-03-16T07:59:59Z", "2026-03-16T08:00:00Z")).toEqual([]);
+  expect(await checkouts("2026-03-16T08:00:00.5000009Z", "2026-03-16T08:01:00Z")).toEqual([]);
+  expect(await checkouts("2026-03-16T08:00:00.5000000000Z", "2026-03-16T08:01:00Z")).toEqual(
+    expected,
+  );
   expect(await checkouts("-infinity", "infinity")).toHaveLength(2);
   expect(await db.execute(sql`select '2026-03-16T09:00:00+01:00'::timestamptz as instant`)).toEqual(
     [{ instant: "2026-03-16T08:00:00.000000Z" }],
   );
+});
+
+test.each([
+  ["2026-03-16T08:00:00.5000005Z", "2026-03-16T08:00:00.500000Z"],
+  ["2026-03-16T08:00:00.5000015Z", "2026-03-16T08:00:00.500002Z"],
+  ["2026-03-16T08:00:00.0001255Z", "2026-03-16T08:00:00.000125Z"],
+  ["2026-03-16T08:00:00.0001265Z", "2026-03-16T08:00:00.000127Z"],
+  ["2026-03-16T08:00:00.5000005000001Z", "2026-03-16T08:00:00.500001Z"],
+  ["2026-04-01T01:59:59.9999995+02:00", "2026-04-01T00:00:00.000000Z"],
+  ["1969-12-31T23:59:59.9999985Z", "1969-12-31T23:59:59.999998Z"],
+])("fractional seconds in %s round like PostgreSQL 18", async (input, instant) => {
+  using storage = sqliteStorage();
+  const db = createWorkerDb(storage, () => {});
+  expect(await db.execute(sql`select ${input}::timestamptz as instant`)).toEqual([{ instant }]);
 });
 
 test("payment boundaries preserve the first microseconds of a Madrid month", async () => {
