@@ -74,7 +74,7 @@ export async function initializeSalon(
     logger: createLogger({ write: (line) => console.log(line) }),
   };
   await ensureOAuthSeeds(db, config);
-  const auth = createAuth(deps);
+  const auth = createAuth({ ...deps, externalDelivery: true });
   await auth.$context;
   const { sql } = ctx.storage;
   if (!sql.exec("SELECT 1 FROM user WHERE role = 'owner' LIMIT 1").toArray().length) {

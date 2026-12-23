@@ -106,6 +106,7 @@ export function syncRoutes(
                   throw error;
                 }
               }
+              if (hub.checkHeadOnHeartbeat) await send(await headSeq(db));
               await stream.write(": ping\n\n");
             }
           } finally {

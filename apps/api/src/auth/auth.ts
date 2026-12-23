@@ -52,6 +52,8 @@ export interface AuthDeps {
   config: AppConfig;
   /** Sends account emails (verification, reset, invitation). Null: they are logged as skipped. */
   emailProvider?: EmailProvider | null;
+  /** An external scheduler owns the account email outbox, including the first attempt. */
+  externalDelivery?: boolean;
   logger?: Logger;
   /** Read-only preflight disables the provider's OAuth resource provisioning. */
   seedOAuthResources?: boolean;
@@ -80,13 +82,14 @@ export function createAuth({
   valkey,
   config,
   emailProvider = null,
+  externalDelivery = false,
   logger,
   seedOAuthResources = true,
 }: AuthDeps) {
   const log = logger ?? rootLogger;
   const mailer: AuthMailer = createAuthMailer({
     provider: emailProvider,
-    externalDelivery: "state" in valkey,
+    externalDelivery,
     db,
     secret: config.notifications.signingSecret,
     config: config.notifications,

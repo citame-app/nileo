@@ -126,5 +126,7 @@ export function createSyncHub(options: {
 }
 
 export type SyncHub = ReturnType<typeof createSyncHub> & {
+  /** Hubs without a shared background poll recover missed events on each SSE heartbeat. */
+  checkHeadOnHeartbeat?: boolean;
   upgrade?: (sessionId: string) => Response;
 };
