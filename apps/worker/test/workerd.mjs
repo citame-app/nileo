@@ -294,6 +294,29 @@ test("linked desktop SSE uses a hibernatable channel and closes when access is r
   }
 });
 
+test("linked desktop SSE handles idle time, new changes and client disconnect", async (t) => {
+  const { a, open, sockets } = await desktopStream(t);
+  const stream = await open();
+  assert.equal(stream.status, 200);
+  assert.equal(stream.headers.has("x-nileo-expires-at"), false);
+  assert.match(stream.headers.get("cache-control"), /no-store/);
+  const reader = stream.body.getReader();
+  try {
+    const text = async () => new TextDecoder().decode((await reader.read()).value);
+    assert.match(await text(), /event: change/);
+    assert.equal(await text(), ": ping\n\n");
+    const { results } = await a.json("/api/sync/push", { method: "POST", body: stockUpdate() });
+    assert.ok((await text()).includes("id: " + results[0].appliedSeq + "\n"));
+  } finally {
+    await reader.cancel();
+  }
+  const deadline = Date.now() + 20_000;
+  while ((await sockets()) !== 0) {
+    assert(Date.now() < deadline, "Disconnected desktop still subscribed");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+});
+
 test("an idle linked desktop SSE closes when its token expires", async (t) => {
   const { open } = await desktopStream(t, 5);
   const stream = await open();

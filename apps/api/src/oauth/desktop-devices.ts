@@ -319,12 +319,17 @@ export function createDeviceAuthority({
         },
       );
       const id = deviceId.safeParse(payload.device);
-      if (!id.success) throw invalidBearer();
+      if (!id.success || payload.exp === undefined) throw invalidBearer();
       const device = await findDevice(id.data);
       if (!device || device.userId !== payload.sub) throw invalidBearer();
       const principal = await activePrincipal(device, { clients: client.passClientPrincipals });
       if (!principal) throw invalidBearer();
-      return { clientId: client.clientId, scopes: [client.scope], principal };
+      return {
+        clientId: client.clientId,
+        scopes: [client.scope],
+        principal,
+        device: { deviceId: device.id, userId: device.userId, expiresAt: payload.exp * 1000 },
+      };
     },
   };
 

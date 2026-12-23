@@ -3,6 +3,8 @@ import { createProxy } from "../../web/src/server/proxy";
 import { createWebServer } from "../../web/src/server/web-server";
 import { parseWidgetOrigins } from "../../web/src/server/widget-policy";
 import { bearerMatches } from "../../api/src/security";
+import { isDesktopDeviceBearer } from "../../api/src/oauth/desktop-devices";
+import { desktopEvents } from "./desktop-stream";
 import { operatorAuthorized, transferPath } from "./operator";
 import { type Bindings, centres, maxBodyBytes, settings } from "./centres";
 
@@ -93,6 +95,18 @@ export default {
             headers.delete(name);
           if (ip) headers.set("x-forwarded-for", ip);
           const salon = env.SALONS.get(env.SALONS.idFromName(centre.id));
+          if (
+            req.method === "GET" &&
+            upstream.pathname === "/sync/stream" &&
+            !headers.has("upgrade") &&
+            !headers.has("origin") &&
+            isDesktopDeviceBearer(headers.get("authorization") ?? undefined)
+          ) {
+            headers.set("upgrade", "websocket");
+            return salon
+              .fetch(new Request(req, { headers, redirect: "manual" }))
+              .then((response) => desktopEvents(response, inbound.signal));
+          }
           return salon.fetch(new Request(req, { headers, redirect: "manual" }));
         },
       };

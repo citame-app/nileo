@@ -62,10 +62,12 @@ export function syncRoutes(
       .get("/stream", streamLimit, (c) => {
         if (c.req.header("upgrade")?.toLowerCase() === "websocket") {
           if (!hub.upgrade) return c.body(null, 426);
+          const device = c.get("desktopDevice");
+          if (device && !c.req.header("origin")) return hub.upgrade({ device });
           const session = c.get("browserSessionId");
           if (!session || c.req.header("origin") !== new URL(config.auth.baseURL).origin)
             throw new DomainError("forbidden", "A same-origin browser session is required");
-          return hub.upgrade(session);
+          return hub.upgrade({ session });
         }
         c.header("X-Accel-Buffering", "no");
         const bearer = c.req.header("authorization");
