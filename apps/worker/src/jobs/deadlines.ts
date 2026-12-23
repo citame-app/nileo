@@ -183,13 +183,36 @@ export function salonDeadlines(
         )
         .toArray();
       if (check) return { key: `offers:${check.revision}`, at: 0 };
-      return first(
-        next("select id, expires_at as due from waitlist_offer where state='offered'"),
-        next(`select id,version, max(${millis("not_before")}, coalesce(${millis("last_scanned_at")}+60000,0)) as due
-        from waitlist_entry where state='waiting' and exists(
-          select 1 from waitlist_policy where id=1 and json_extract(terms,'$.enabled')=1)
-          and exists(select 1 from salon_settings where online_booking_enabled)`),
-      );
+      const offer = next("select id, expires_at as due from waitlist_offer where state='offered'");
+      const [settings] = sql
+        .exec<{ timezone: string; online_booking_enabled: number }>(
+          `select timezone,online_booking_enabled from salon_settings where exists(
+            select 1 from waitlist_policy where id=1 and json_extract(terms,'$.enabled')=1)`,
+        )
+        .toArray();
+      if (!settings) return offer;
+      if (settings.online_booking_enabled)
+        return first(
+          offer,
+          next(`select id,version, max(${millis("not_before")}, coalesce(${millis("last_scanned_at")}+60000,0)) as due
+            from waitlist_entry where state='waiting'`),
+        );
+      const days = sql
+        .exec<{ to_date: string; first_scan: string; total: number }>(
+          `select to_date,min(not_before) as first_scan,count(*) as total from waitlist_entry
+           where state='waiting' group by to_date`,
+        )
+        .toArray();
+      let expiry = Infinity;
+      let waiting = 0;
+      for (const day of days) {
+        const midnight = Temporal.PlainDate.from(day.to_date)
+          .add({ days: 1 })
+          .toZonedDateTime(settings.timezone).epochMilliseconds;
+        expiry = Math.min(expiry, Math.max(midnight, instant(day.first_scan)));
+        waiting += day.total;
+      }
+      return first(offer, waiting ? event("paused", expiry, waiting) : null);
     },
     calendars: () =>
       next(`select id, coalesce(${millis("last_attempt_at")}+
