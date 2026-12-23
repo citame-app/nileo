@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { pgErrorCode } from "../../../../packages/db/src/errors";
 import {
+  auditLog,
   clientProfile,
   purchaseOrder,
   staffPortrait,
@@ -33,6 +34,7 @@ const tables = `
     updated_at text default '${created}', deleted_at text
   );
   create table staff_portrait (staff_id text primary key, version text, image blob, published integer);
+  create table audit_log (id text primary key, action text, entity text, metadata text, created_at text);
 `;
 const alice = { id: "alice", email: "alice@example.test", name: "Alice" };
 
@@ -72,7 +74,7 @@ test("Drizzle round trips mixed defaults, arrays, JSON, UUID, UTC dates and byte
     })
     .returning();
   expect(hours).toMatchObject({ startTime: "08:00:00", endTime: "16:30:00" });
-  const image = new Uint8Array([0, 1, 2, 255]).subarray(1, 3);
+  const image = new Uint8Array([1, 0, 255, 2]).subarray(1, 3);
   const [portrait] = await db
     .insert(staffPortrait)
     .values({
@@ -82,7 +84,77 @@ test("Drizzle round trips mixed defaults, arrays, JSON, UUID, UTC dates and byte
       published: false,
     })
     .returning();
-  expect(portrait).toMatchObject({ image: new Uint8Array([1, 2]), published: false });
+  expect(portrait).toMatchObject({ image: new Uint8Array([0, 255]), published: false });
+});
+
+test.each(["\0", "\ud800", "\udfff"])(
+  "PostgreSQL-incompatible text cannot enter a row, array or JSON document (%j)",
+  async (invalid) => {
+    using storage = sqliteStorage();
+    storage.db.exec(tables);
+    const db = createWorkerDb(storage, () => {});
+    const secret = "private-value" + invalid;
+    const audit = { action: "write", entity: "client" };
+    const json = JSON.stringify({ nested: [{ [secret]: true }] });
+    const writes = [
+      db.insert(clientProfile).values([{ name: "valid" }, { name: secret }]),
+      db.insert(clientProfile).values({ name: "test", tags: ["first", secret] }),
+      db.insert(clientProfile).values({ name: "test", contactDetails: { address: secret } }),
+      db.insert(auditLog).values({ ...audit, metadata: { nested: [secret] } }),
+      db.insert(auditLog).values({ ...audit, metadata: { [secret]: "value" } }),
+      db.execute(sql`insert into audit_log(entity) values (${secret})`),
+      db.execute(sql`insert into audit_log(metadata) values (${json}::jsonb)`),
+      db.execute(sql`insert into audit_log(metadata) values (${json}::text::jsonb)`),
+    ];
+    for (const write of writes) {
+      const error = await write.catch((cause: unknown) => cause);
+      expect(pgErrorCode(error)).toBe("22021");
+      expect(String(error)).not.toContain("private-value");
+      expect(JSON.stringify(error)).not.toContain("private-value");
+    }
+    expect(await db.$count(clientProfile)).toBe(0);
+    expect(await db.$count(auditLog)).toBe(0);
+  },
+);
+
+test("escaped JSON in a raw update cannot commit part of a transaction", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec(tables);
+  const db = createWorkerDb(storage, () => {});
+  const error = await db
+    .transaction(async (tx) => {
+      await tx.insert(clientProfile).values({ name: "test" });
+      await tx.execute(
+        sql`update client_profile set contact_details = '{"address":"\\uD800"}'::jsonb`,
+      );
+    })
+    .catch(pgErrorCode);
+  expect(error).toBe("22021");
+  expect(await db.$count(clientProfile)).toBe(0);
+});
+
+test("valid surrogate pairs and literal backslash escapes round trip unchanged", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec(tables);
+  const db = createWorkerDb(storage, () => {});
+  const name = "Salón \ud83d\udc87 \\u0000 \\ud800";
+  const profile = { name, tags: [name], contactDetails: { address: name } };
+  const [row] = await db.insert(clientProfile).values(profile).returning();
+  expect(row).toMatchObject(profile);
+  const metadata = { [name]: ["\\u0000", name] };
+  const [audit] = await db
+    .insert(auditLog)
+    .values({ action: "write", entity: "client", metadata })
+    .returning({ metadata: auditLog.metadata });
+  expect(audit?.metadata).toEqual(metadata);
+  const json = '{"name":"\\uD83D\\uDC87","note":"\\\\u0000"}';
+  expect(await db.execute(sql`select ${json}::text::jsonb as payload`)).toEqual([
+    { payload: { name: "\ud83d\udc87", note: "\\u0000" } },
+  ]);
+  const note = '{"text":"\\u0000"}';
+  expect(await db.execute(sql`select ${note} as note, '$1::jsonb' as label`)).toEqual([
+    { note, label: "$1::jsonb" },
+  ]);
 });
 
 test("positional join rows preserve duplicate names, null joins, placeholders and upserts", async () => {
