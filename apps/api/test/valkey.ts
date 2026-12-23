@@ -2,14 +2,16 @@ import { RedisClient } from "bun";
 
 export const DEFAULT_TEST_VALKEY_URL = "redis://localhost:6379";
 
-export interface TestValkey {
-  client: RedisClient;
+export interface TestState<Client = RedisClient> {
+  client: Client;
   /** Unique per call, so parallel test files and repeated runs never see each other's keys. */
   prefix: string;
+  keyCount: () => Promise<number>;
   /** Deletes every key under this handle's prefix. */
   clear: () => Promise<void>;
   close: () => Promise<void>;
 }
+export type TestValkey = TestState<RedisClient>;
 
 /**
  * Connects to the real Valkey from compose (`VALKEY_URL`). Fails loudly with an actionable
@@ -48,6 +50,7 @@ export async function createTestValkey(label: string): Promise<TestValkey> {
   return {
     client,
     prefix,
+    keyCount: async () => ((await client.send("KEYS", [`${prefix}*`])) as string[]).length,
     clear,
     close: async () => {
       await clear();

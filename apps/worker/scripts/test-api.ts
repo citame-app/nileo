@@ -80,7 +80,7 @@ const suite = Bun.spawn(
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
-      VALKEY_URL: process.env.VALKEY_URL,
+      VALKEY_URL: "redis://127.0.0.1:1",
       DATABASE_URL: "postgres://disabled@127.0.0.1:1/disabled",
     },
     stdout: "inherit",

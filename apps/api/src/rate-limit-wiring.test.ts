@@ -190,10 +190,20 @@ describe("sync pull limits", () => {
   });
 });
 
-describe("when Valkey fails", () => {
-  /** Proxies the real client but makes the limiter's EVAL command fail. */
-  function appWithBrokenLimiter() {
-    const client = new Proxy(t.valkey.client, {
+describe("when the rate limit store fails", () => {
+  function brokenLimiter() {
+    const backend = t.valkey.client;
+    if ("state" in backend)
+      return {
+        ...backend,
+        state: {
+          ...backend.state,
+          async increment(): Promise<number> {
+            throw new Error("counter unavailable");
+          },
+        },
+      };
+    return new Proxy(backend, {
       get(target, prop, receiver) {
         if (prop === "send") {
           return async (command: string, args: string[]) => {
@@ -205,9 +215,12 @@ describe("when Valkey fails", () => {
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
+  }
+
+  function appWithBrokenLimiter() {
     return createApp({
       db: t.db,
-      valkey: client,
+      valkey: brokenLimiter(),
       config: t.config,
       now: () => new Date("2026-03-02T12:00:00Z"),
     });

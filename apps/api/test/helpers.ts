@@ -17,8 +17,9 @@ import type { Hono } from "hono";
 import { type App, type AppDeps, createApp } from "../src/app";
 import { createAccount } from "../src/auth/accounts";
 import { createAuth } from "../src/auth/auth";
+import type { StateBackend } from "../src/auth/secondary-storage";
 import { type AppConfig, loadConfig } from "../src/config";
-import { createTestValkey, type TestValkey } from "./valkey";
+import { createTestValkey, type TestState } from "./valkey";
 
 /** Fixed clock for deterministic availability: a Monday, 09:00 in Buenos Aires. */
 export const NOW = new Date("2026-03-02T12:00:00Z");
@@ -36,9 +37,13 @@ export interface Fixtures {
 
 export const TEST_SECRET = "test-secret-test-secret-test-secret-0123";
 
+export interface ApiTestDatabase extends TestDatabase {
+  testState?: TestState<StateBackend>;
+}
+
 export interface ApiTest extends TestDatabase {
   app: App;
-  valkey: TestValkey;
+  valkey: TestState<StateBackend>;
   config: AppConfig;
   /** Epoch-ms clock used by the rate limiter; move it to cross window boundaries. */
   clock: { now: () => number; advance: (seconds: number) => void };
@@ -72,8 +77,8 @@ export interface SetupOptions {
 }
 
 export async function setupApiTest(options: SetupOptions = {}): Promise<ApiTest> {
-  const t = await createTestDatabase(options.dbSuffix ?? "api");
-  const valkey = await createTestValkey(options.dbSuffix ?? "api");
+  const t: ApiTestDatabase = await createTestDatabase(options.dbSuffix ?? "api");
+  const valkey = t.testState ?? (await createTestValkey(options.dbSuffix ?? "api"));
   const config = loadConfig({
     BETTER_AUTH_SECRET: TEST_SECRET,
     VALKEY_KEY_PREFIX: valkey.prefix,
