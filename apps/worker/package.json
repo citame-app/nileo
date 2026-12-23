@@ -18,6 +18,7 @@
     "transfer:rehearse": "bun --no-env-file src/transfer/rehearse.ts",
     "dry-run": "WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --outdir ./dist/preview",
     "config:check": "bun --no-env-file scripts/check-config.ts",
+    "cost:estimate": "bun --no-env-file scripts/cost.ts",
     "local:init": "bun --no-env-file scripts/local.ts",
     "local:serve": "WRANGLER_SEND_METRICS=false wrangler dev --local --ip 127.0.0.1 --port 8787"
   },
