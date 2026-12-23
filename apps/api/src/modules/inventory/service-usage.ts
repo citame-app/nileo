@@ -14,7 +14,7 @@ import {
   serviceProductUsage,
   stockMovement,
 } from "@sob/db";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { requirePermission } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
@@ -289,7 +289,7 @@ async function refundableFractions(tx: Tx, ids: string[], appointmentId: string)
     .where(inArray(usage.productId, ids))
     .groupBy(usage.productId).having(sql`
       sum(${usage.deducted} - greatest(${whole}, ${returned})) >
-      floor(sum(case when ${usage.reversedAt} is null and ${usage.appointmentId} <> ${appointmentId}
+      floor(sum(case when ${usage.reversedAt} is null and ${ne(usage.appointmentId, appointmentId)}
         then mod(${usage.quantity}, 1) else 0 end))
     `);
   return new Set(rows.map((row) => row.productId));
