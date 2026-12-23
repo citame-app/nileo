@@ -195,5 +195,5 @@ export async function setupCalendar(a) {
     });
     return { status: r.status, body: await r.json() };
   };
-  return { availability, startsAt, book };
+  return { availability, startsAt, staffId, serviceId: service.id, book };
 }

@@ -91,5 +91,13 @@ export async function initializeSalon(
   }
   const app = createApp(deps, auth);
   await app.ready();
-  return { app, hub, providers, config, db, chainLocal: deps.chainLocal };
+  return {
+    app,
+    hub,
+    providers,
+    config,
+    db,
+    chainLocal: deps.chainLocal,
+    delivery: deps.metrics.delivery,
+  };
 }

@@ -1,11 +1,11 @@
-import { randomUUIDv7 } from "node:crypto";
+import { generateKeyPairSync, randomUUIDv7 } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clientPhotoFixture } from "../../api/test/client-photo-fixture.ts";
-import { start, credentials } from "./runtime.mjs";
+import { start, credentials, setupCalendar } from "./runtime.mjs";
 
 test("linked salons use scoped API keys and enforce revocation within one deployment", async (t) => {
   const { mf, centre } = start();
@@ -413,6 +413,99 @@ test("WhatsApp signup allows incoming verification while serializing sender chan
     assert.equal((await next).status, succeeds ? 200 : 409);
     assert.equal((await edit).status, succeeds ? 409 : 200);
   }
+});
+
+test("delivery statistics only count the current salon even on the same isolate", async (t) => {
+  const secrets = structuredClone(credentials);
+  const pem = (key) => key.privateKey.export({ type: "pkcs8", format: "pem" });
+  Object.assign(secrets.madrid, {
+    METRICS_TOKEN: crypto.randomUUID(),
+    APNS_KEY: pem(generateKeyPairSync("ec", { namedCurve: "P-256" })),
+    APNS_KEY_ID: "ABCDE12345",
+    APNS_TEAM_ID: "TEAM123456",
+    APNS_ENVIRONMENT: "sandbox",
+    FCM_SERVICE_ACCOUNT: JSON.stringify({
+      type: "service_account",
+      private_key: pem(generateKeyPairSync("rsa", { modulusLength: 2048 })),
+      project_id: "example",
+      token_uri: "https://oauth.example/token",
+      client_email: "service@example.com",
+    }),
+  });
+  const requests = [];
+  const { mf, centre } = start({
+    secrets,
+    outboundService: async (request) => {
+      requests.push(request.url);
+      if (request.url === "https://oauth.example/token")
+        return Response.json({ access_token: "mock", expires_in: 3600 });
+      if (request.url.startsWith("https://fcm.googleapis.com/"))
+        return Response.json({ name: "test-message" });
+      if (request.url.startsWith("https://api.sandbox.push.apple.com/"))
+        return new Response(null, { headers: { "apns-id": crypto.randomUUID() } });
+      return new Response(null, { status: 404 });
+    },
+  });
+  t.after(() => mf.dispose());
+  const a = centre("madrid"),
+    b = centre("sevilla");
+  await Promise.all([a.login(), b.login()]);
+  const stats = async (client) => {
+    const data = await client.json("/api/admin/notifications/stats");
+    return { notifications: data.worker, push: data.push.worker };
+  };
+  const initial = await stats(b);
+  for (const [platform, provider, token] of [
+    ["ios", "apns", "a".repeat(64)],
+    ["android", "fcm", "fcm-" + "a".repeat(160)],
+  ]) {
+    await a.json(
+      "/api/me/push-devices/" + randomUUIDv7(),
+      {
+        method: "PUT",
+        body: { platform, provider, token, locale: "en" },
+      },
+      201,
+    );
+  }
+  const { startsAt, staffId, serviceId } = await setupCalendar(a);
+  const client = await a.request("/api/auth/sign-up/email", {
+    method: "POST",
+    cookie: "",
+    body: { email: "client@example.com", name: "Ada", password: crypto.randomUUID() },
+  });
+  assert.equal(client.status, 200);
+  const cookie = client.headers
+    .getSetCookie()
+    .map((line) => line.split(";")[0])
+    .join("; ");
+  await a.json(
+    "/api/appointments",
+    {
+      cookie,
+      method: "POST",
+      body: { staffId, serviceIds: [serviceId], startsAt },
+    },
+    201,
+  );
+  let processed;
+  for (let i = 0; i < 50; i++) {
+    processed = await stats(a);
+    if (processed.notifications.claimed && processed.push.sent === 2) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok(processed.notifications.claimed > 0);
+  assert.equal(processed.push.sent, 2);
+  assert.deepEqual(requests.sort(), [
+    "https://api.sandbox.push.apple.com/3/device/" + "a".repeat(64),
+    "https://fcm.googleapis.com/v1/projects/example/messages:send",
+    "https://oauth.example/token",
+  ]);
+  const metrics = await a.request("/_nileo/metrics", {
+    headers: { authorization: "Bearer " + secrets.madrid.METRICS_TOKEN },
+  });
+  assert.match(await metrics.text(), /^sob_notifications_claimed_total 1$/m);
+  assert.deepEqual(await stats(b), initial);
 });
 
 test("scraping a salon requires its dedicated token and exposes no peer or process totals", async (t) => {

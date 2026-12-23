@@ -70,6 +70,7 @@ export class Salon extends DurableObject<Bindings> {
       chainLocal: salon.chainLocal,
       config: salon.config,
       providers: salon.providers,
+      delivery: salon.delivery,
     });
     await jobs.schedule();
     storage.transactionSync(() => activateGeneration(storage.sql, this.#centre.generation));

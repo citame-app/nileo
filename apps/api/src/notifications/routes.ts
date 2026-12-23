@@ -15,10 +15,10 @@ import type { AppEnv } from "../auth/principal";
 import { DomainError } from "../errors";
 import { parseOrThrow, readJson } from "../http";
 import { pushStatus } from "../modules/push/service";
-import { pushMetrics, pushQueueStats } from "../modules/push/worker";
+import { pushQueueStats } from "../modules/push/worker";
 import { archiveCalendarNotices, calendarInbox } from "./calendar-inbox";
 import { getEmailDelivery } from "./email-delivery";
-import { processMetrics } from "./metrics";
+import { processDeliveryMetrics } from "./metrics";
 import {
   applyOptOut,
   getPreferences,
@@ -66,7 +66,12 @@ export function optOutRoutes({ db, config }: Pick<AppDeps, "db" | "config">) {
 }
 
 /** Scoped appointment inbox plus owner-only worker statistics. */
-export function notificationAdminRoutes({ db, config }: Pick<AppDeps, "db" | "config">) {
+export function notificationAdminRoutes({
+  db,
+  config,
+  metrics,
+}: Pick<AppDeps, "db" | "config" | "metrics">) {
+  const delivery = metrics?.delivery ?? processDeliveryMetrics;
   return new Hono<AppEnv>()
     .use("/inbox/*", async (c, next) => {
       c.header("Cache-Control", "private, no-store");
@@ -100,7 +105,7 @@ export function notificationAdminRoutes({ db, config }: Pick<AppDeps, "db" | "co
         notificationStatsSchema.parse({
           queue: await queueStats(db),
           accountEmails: await accountEmailQueueStats(db),
-          worker: processMetrics.snapshot(),
+          worker: delivery.reminders.snapshot(),
           channels: {
             email:
               email.settings.provider === "inherit"
@@ -111,7 +116,7 @@ export function notificationAdminRoutes({ db, config }: Pick<AppDeps, "db" | "co
           push: {
             providers: pushStatus(config.notifications.push),
             queue: await pushQueueStats(db),
-            worker: { ...pushMetrics },
+            worker: { ...delivery.push },
           },
         }),
       );

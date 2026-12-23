@@ -2,12 +2,13 @@ import type { Database } from "@sob/db";
 import { type StateBackend, pingState } from "../auth/secondary-storage";
 import { sql } from "drizzle-orm";
 import { accountEmailQueueStats } from "../auth/outbox";
-import { processMetrics } from "../notifications/metrics";
+import { type DeliveryMetrics, processDeliveryMetrics } from "../notifications/metrics";
 import { createHttpMetrics } from "./http";
 import { createRegistry, type Registry } from "./metrics";
 import { withTimeout } from "./ready";
 
 export interface AppMetrics {
+  delivery: DeliveryMetrics;
   registry: Registry;
   http: ReturnType<typeof createHttpMetrics>;
   /** Booking attempts by entry point (`rest`, `mcp`) and outcome (`created`, `slot_taken`, ...). */
@@ -15,13 +16,14 @@ export interface AppMetrics {
   syncPush: ReturnType<Registry["counter"]>;
   syncPull: ReturnType<Registry["counter"]>;
   syncPullChanges: ReturnType<Registry["counter"]>;
-  /** Plain text of the registry plus the notification worker counters of this process. */
+  /** Plain text of the registry plus the notification counters for this application. */
   render(): Promise<string>;
 }
 
-export function createAppMetrics({ includeProcessMetrics = true } = {}): AppMetrics {
+export function createAppMetrics(delivery = processDeliveryMetrics): AppMetrics {
   const registry = createRegistry();
   return {
+    delivery,
     registry,
     http: createHttpMetrics(registry),
     booking: registry.counter("sob_booking_total", "Booking attempts by entry point and outcome.", [
@@ -41,7 +43,7 @@ export function createAppMetrics({ includeProcessMetrics = true } = {}): AppMetr
     ),
     async render() {
       const own = await registry.renderAsync();
-      return includeProcessMetrics ? own + processMetrics.toPrometheus() : own;
+      return own + delivery.reminders.toPrometheus();
     },
   };
 }

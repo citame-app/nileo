@@ -1,8 +1,9 @@
+import { createDeliveryMetrics } from "../../api/src/notifications/metrics";
 import { createAppMetrics } from "../../api/src/observability/app-metrics";
 
 // An isolate can host unrelated salons. Process-wide counters have no owner here.
 export function salonMetrics(ctx: DurableObjectState) {
-  const metrics = createAppMetrics({ includeProcessMetrics: false });
+  const metrics = createAppMetrics(createDeliveryMetrics());
   const { registry } = metrics;
   const { storage } = ctx;
   const sample = (value: number) => [{ labels: {}, value }];

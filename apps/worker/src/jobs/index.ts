@@ -41,6 +41,10 @@ import { expireRewardReservations } from "../../../api/src/modules/rewards/expir
 import { expireLoyaltyLots } from "../../../api/src/modules/rewards/value";
 import { runWaitlist } from "../../../api/src/modules/waitlist/matching";
 import type { Providers } from "../../../api/src/notifications/providers";
+import {
+  createDeliveryMetrics,
+  type DeliveryMetrics,
+} from "../../../api/src/notifications/metrics";
 import { createNotificationWorker } from "../../../api/src/notifications/worker";
 import { type Lookup, readCapped } from "../../../api/src/outbound";
 import { recurringSettings } from "../../../api/src/payments/recurring-settings";
@@ -60,6 +64,7 @@ export interface SalonJobOptions {
   db: Database;
   config: AppConfig;
   providers: Providers;
+  delivery?: DeliveryMetrics;
   now?: () => Date;
   fetch?: typeof fetch;
   lookup?: Lookup;
@@ -148,6 +153,7 @@ export function createSalonJobs(options: SalonJobOptions) {
     cloud: cloudEvents(storage.sql, db, request, clock),
   };
   if (config.notifications.workerEnabled) {
+    const delivery = options.delivery ?? createDeliveryMetrics();
     const notifications = {
       ...config.notifications,
       batchSize: Math.min(config.notifications.batchSize, 5),
@@ -156,6 +162,7 @@ export function createSalonJobs(options: SalonJobOptions) {
     jobs.reminders = queue(next.reminders, () =>
       createNotificationWorker({
         ...worker(),
+        metrics: delivery.reminders,
         providers,
         emailFetch: request,
         whatsappFetch: request,
@@ -180,6 +187,7 @@ export function createSalonJobs(options: SalonJobOptions) {
     jobs.push = queue(next.push, () =>
       createPushWorker({
         ...worker(),
+        metrics: delivery.push,
         transports: {
           fetch: request,
           async apns({ origin, path, headers, body }) {
