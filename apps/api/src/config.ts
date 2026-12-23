@@ -140,10 +140,10 @@ const envSchema = z.object({
     .regex(/^v\d{2}\.0$/)
     .default("v27.0"),
 
-  /** `smtp` sends through SMTP_URL; `none` skips every email (rows are marked skipped). */
-  NOTIFY_EMAIL_PROVIDER: z.enum(["none", "smtp"]).default("none"),
+  NOTIFY_EMAIL_PROVIDER: z.enum(["none", "smtp", "resend"]).default("none"),
   /** `smtp://user:pass@host:587` or `smtps://...`. Never logged. */
   SMTP_URL: z.string().optional(),
+  RESEND_API_KEY: z.string().trim().optional(),
   NOTIFY_EMAIL_FROM: z.string().min(3).default("Nileo <no-reply@localhost>"),
   /** `twilio` uses the Twilio REST adapter; `none` (default) skips every SMS. */
   NOTIFY_SMS_PROVIDER: z.enum(["none", "twilio"]).default("none"),
@@ -199,7 +199,12 @@ export interface NotificationConfig {
   whatsapp?: WhatsAppConfig;
   workerEnabled: boolean;
   externalWorkerEnabled?: boolean;
-  email: { provider: "none" | "smtp"; smtpUrl?: string; from: string };
+  email: {
+    provider: "none" | "smtp" | "resend";
+    smtpUrl?: string;
+    resendApiKey?: string;
+    from: string;
+  };
   sms: { provider: "none" | "twilio"; accountSid?: string; authToken?: string; from?: string };
   campaignTestSmsTo?: string;
   pollIntervalMs: number;
@@ -282,6 +287,7 @@ const FILE_BACKED = [
   "DATABASE_URL",
   "BETTER_AUTH_SECRET",
   "SMTP_URL",
+  "RESEND_API_KEY",
   "TWILIO_AUTH_TOKEN",
   "METRICS_TOKEN",
   "REDSYS_SECRET_KEY",
@@ -356,6 +362,9 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
       "Set all four META_WHATSAPP_APP_ID, META_WHATSAPP_CONFIG_ID, META_WHATSAPP_APP_SECRET and META_WHATSAPP_VERIFY_TOKEN or leave all unset",
     );
   }
+  if (e.NOTIFY_EMAIL_PROVIDER === "resend" && !e.RESEND_API_KEY) {
+    throw new Error("RESEND_API_KEY is required when NOTIFY_EMAIL_PROVIDER=resend");
+  }
   if (e.NOTIFY_EMAIL_PROVIDER === "smtp" && !e.SMTP_URL) {
     throw new Error(
       "Invalid environment configuration:\n  - SMTP_URL: required when NOTIFY_EMAIL_PROVIDER=smtp",
@@ -368,7 +377,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
   ) {
     throw new Error(
       "Invalid environment configuration:\n  - AUTH_REQUIRE_EMAIL_VERIFICATION: clients could never confirm their address. " +
-        "Set NOTIFY_EMAIL_PROVIDER=smtp (and SMTP_URL), or AUTH_REQUIRE_EMAIL_VERIFICATION=false to opt out explicitly",
+        "Configure smtp (SMTP_URL) or resend (RESEND_API_KEY), or set AUTH_REQUIRE_EMAIL_VERIFICATION=false to opt out explicitly",
     );
   }
   if (
@@ -493,7 +502,12 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
           : undefined,
       workerEnabled: e.NOTIFY_WORKER_ENABLED,
       externalWorkerEnabled: e.NOTIFY_EXTERNAL_WORKER_ENABLED,
-      email: { provider: e.NOTIFY_EMAIL_PROVIDER, smtpUrl: e.SMTP_URL, from: e.NOTIFY_EMAIL_FROM },
+      email: {
+        provider: e.NOTIFY_EMAIL_PROVIDER,
+        smtpUrl: e.SMTP_URL,
+        resendApiKey: e.RESEND_API_KEY,
+        from: e.NOTIFY_EMAIL_FROM,
+      },
       sms: {
         provider: e.NOTIFY_SMS_PROVIDER,
         accountSid: e.TWILIO_ACCOUNT_SID,
