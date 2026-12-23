@@ -67,6 +67,12 @@ test("nested inventory and gift filters fold non-Latin names and preserve nulls"
   expect(
     await db.execute(sql`select lower(trim(${" "})) as blank, lower(${null}) as missing`),
   ).toEqual([{ blank: "", missing: null }]);
+  for (const name of ["İstanbul", "ΟΣ"]) {
+    expect(
+      await db.execute(sql`select label from (select ${name} as label)
+      where label ilike ${`%${name}%`}`),
+    ).toEqual([{ label: name }]);
+  }
 });
 
 test("online offers accept legacy encoded JSON and require JSON booleans", async () => {
@@ -107,6 +113,10 @@ test("checkout ranges accept equivalent UTC and offset bounds and exclude the up
     expected,
   );
   expect(await checkouts("2026-03-16T07:59:59Z", "2026-03-16T08:00:00Z")).toEqual([]);
+  expect(await checkouts("-infinity", "infinity")).toHaveLength(2);
+  expect(await db.execute(sql`select '2026-03-16T09:00:00+01:00'::timestamptz as instant`)).toEqual(
+    [{ instant: "2026-03-16T08:00:00.000000Z" }],
+  );
 });
 
 test("payment boundaries preserve the first microseconds of a Madrid month", async () => {
@@ -188,6 +198,10 @@ test("UUID arrays canonicalize only UUID elements and match scalar UUIDs", async
     await db.execute(sql`select ${id} = any(${[name]}::uuid[]) as found,
     array[${name}]::uuid[] as ids, array[${name}]::text[] as names`),
   ).toEqual([{ found: 1, ids: JSON.stringify([id]), names: JSON.stringify([name]) }]);
+  expect(
+    await db.execute(sql`select ${id} = any(array[${name}]::uuid[]) as found,
+      ${[name]}::uuid[] as ids, ${`{${name}}`}::uuid[] as literal`),
+  ).toEqual([{ found: 1, ids: JSON.stringify([id]), literal: JSON.stringify([id]) }]);
 });
 
 test("reward lots spend expiring points first and respect explicit NULL ordering", async () => {
