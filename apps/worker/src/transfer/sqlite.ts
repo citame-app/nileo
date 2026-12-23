@@ -1,4 +1,4 @@
-import { columnTypes, schemaVersion } from "../schema";
+import { columnTypes, rebuildNameIndexes, schemaVersion } from "../schema";
 import { canExportGeneration, restoredGeneration } from "../generation";
 import { schemaDigest } from "../schema/generated";
 import { checkWorkerDeliveries } from "./deliveries";
@@ -267,6 +267,7 @@ function publish(sql: Sql, m: Manifest) {
     sql.exec(`DROP TABLE ${staging(table)}`);
   }
   restoreSequences(sql, m.sequences);
+  rebuildNameIndexes(sql);
   for (const trigger of triggers) sql.exec(String(trigger.sql));
   checkInventory(m, inventory(sql));
 }

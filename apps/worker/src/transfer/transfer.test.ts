@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installSchema } from "../schema";
+import { installSchema, previousSchema } from "../schema";
 import { archiveKey, readArchive, saveArchive } from "./archive";
 import { columns, type Frame, type Identity, type Manifest, type Page } from "./format";
 import { transfer, transferLocked } from "./index";
@@ -212,6 +212,21 @@ test("foreign key failure rolls back publication and reinstates the installed tr
   await importSqlite(target.call, stream(frames));
 });
 
+test("restoring rows with triggers disabled rebuilds Unicode name indexes", async () => {
+  const source = salon(from);
+  source.db.run("INSERT INTO inventory_warehouse(id,name) VALUES (?, 'КРЕМ')", [
+    crypto.randomUUID(),
+  ]);
+  const frames = await snapshot(source);
+  const restored = salon(to);
+  await importSqlite(restored.call, stream(frames));
+  expect(() =>
+    restored.db.run("INSERT INTO inventory_warehouse(id,name) VALUES (?, 'крем')", [
+      crypto.randomUUID(),
+    ]),
+  ).toThrow(/UNIQUE/);
+});
+
 test("the destination fences salons, replica generations, release schemas, and customized seeds", async () => {
   const { manifest } = await fixture();
   const target = salon(to);
@@ -224,6 +239,9 @@ test("the destination fences salons, replica generations, release schemas, and c
   ).rejects.toThrow("fresh_generation_required");
   await expect(begin({ version: 2 })).rejects.toThrow("unsupported_version");
   await expect(begin({ schemaHash: "old" })).rejects.toThrow("schema_mismatch");
+  await expect(
+    begin({ schemaVersion: previousSchema.version, schemaHash: previousSchema.digest }),
+  ).rejects.toThrow("schema_mismatch");
   await expect(begin({ ledgerHash: "old" })).rejects.toThrow("schema_mismatch");
   await expect(begin({ cursor: 100 })).rejects.toThrow("invalid_cursor");
   await expect(begin({ counts: { ...manifest.counts, _nileo_runtime: 0 } })).rejects.toThrow(
