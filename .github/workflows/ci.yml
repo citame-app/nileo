@@ -156,6 +156,8 @@ jobs:
           exit 1
       - run: bunx playwright install --with-deps chromium
         working-directory: apps/web
+      - name: Install and exercise the public booking package
+        run: bun apps/web/test/booking/run.ts
       - name: Calendar resource filtering and shared capacity
         run: bun run --cwd apps/web e2e:resources --output test-results/resources
       - run: bun run --cwd apps/web e2e

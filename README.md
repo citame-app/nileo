@@ -6,6 +6,8 @@ Open-source booking and salon-management platform (a Booksy alternative): online
 
 The project is built in phases. See [docs/PLAN.md](docs/PLAN.md) for scope, architecture, phase status and roadmap, and [docs/adr](docs/adr) for decision records. Running it for a real salon: [docs/self-hosting.md](docs/self-hosting.md) and the [environment reference](docs/env-reference.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md). Licensed under the [MIT License](LICENSE).
 
+Build your own booking frontend with [@nileo/booking](packages/booking/README.md), a Lit component and typed client for hosted payments and cash bookings.
+
 ## Quickstart
 
 Requirements: [Bun](https://bun.sh) 1.4+, Docker with Compose.

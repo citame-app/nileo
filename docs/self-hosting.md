@@ -47,6 +47,8 @@ EOF
 
 ### Running a custom frontend
 
+For an embedded booking flow, install [@nileo/booking](../packages/booking/README.md). Set `NILEO_BOOKING_ORIGINS=https://www.example.com` on the API, restart it, configure outbound mail and enable online bookings in the dashboard. Each storefront needs its own exact origin. The components work with either value of `NILEO_ADMIN_ONLY`. Leave the origin list empty to keep the embedded API disabled.
+
 Set `NILEO_ADMIN_ONLY=true` on the **web** service to use Nileo as the team dashboard. Opening `/` sends visitors to sign-in and signed-in team members to their calendar. The built-in booking pages, public profile, widget, registration form and customer portal are unavailable. Keep the default `false` to serve the full site.
 
 The web service still proxies `/api/*`. A separate frontend can use the API, subject to its usual authentication and booking rules. This setting does not pause online bookings, restrict API access or change allowed origins. If you send customers verification, recovery or booking links, check their destinations before switching. Links to disabled pages will no longer open the customer interface.
