@@ -501,9 +501,14 @@ async function completedVisit(salon: ReturnType<typeof fixture>, daysAgo: number
   return visit!;
 }
 
-test.each(["first_visit", "inactive"] as const)(
-  "restored %s campaigns recover consent granted after the last evaluation exactly once",
-  async (trigger) => {
+test.each([
+  ["first_visit", "fresh"],
+  ["inactive", "fresh"],
+  ["first_visit", "initialized"],
+  ["inactive", "initialized"],
+] as const)(
+  "restored %s campaigns recover late consent once with %s storage",
+  async (trigger, destination) => {
     using source = fixture();
     const visit = await completedVisit(source, 1);
     await source.db.update(marketingConsent).set({ enabled: false });
@@ -520,6 +525,7 @@ test.each(["first_visit", "inactive"] as const)(
     await source.db.update(marketingConsent).set({ enabled: true });
     expect(await source.create().schedule()).toBe(source.now() + 60_000);
     using target = fixture();
+    if (destination === "initialized") expect(await target.create().schedule()).toBeNull();
     const frames: unknown[] = [];
     const { manifest, seal } = await exportSqlite(
       source.transfer("initial"),
@@ -536,8 +542,8 @@ test.each(["first_visit", "inactive"] as const)(
       })(),
     );
     await restore({ op: "release", id: manifest.id, digest: seal.digest });
-    target.advance(300_000);
-    expect(await target.create().schedule()).toBe(target.now());
+    if (destination === "fresh") target.advance(300_000);
+    expect(await target.create().schedule()).toBe(Math.max(source.now() + 60_000, target.now()));
     target.fire();
     await target.create().alarm();
     expect(await target.db.select().from(marketingDelivery)).toMatchObject([
@@ -632,9 +638,12 @@ test.each(["sale", "balance", "expiry", "contract", "period", "renewal", "blocke
 test("upgrading existing campaign triggers watches rule edits without rechecking on every boot", async () => {
   using salon = fixture();
   await campaignClient(salon);
-  salon.sqlite
-    .exec(`create trigger _nileo_campaign_campaign after update of status,audience,channel,scheduled_for
-    on marketing_campaign begin select 1; end`);
+  salon.sqlite.exec(`create table _nileo_campaign_check(
+    id text primary key references marketing_campaign(id) on delete cascade);
+    create trigger _nileo_campaign_evaluated after update of evaluated_at on marketing_campaign
+      begin delete from _nileo_campaign_check where id=new.id; end;
+    create trigger _nileo_campaign_campaign after update of status,audience,channel,scheduled_for
+      on marketing_campaign begin select 1; end`);
   await salon.db.insert(marketingCampaign).values({
     ...birthday,
     birthdayLeadDays: 1,
