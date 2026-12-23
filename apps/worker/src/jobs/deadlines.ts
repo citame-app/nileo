@@ -1,10 +1,14 @@
 import { clientIdentities } from "../database/clients";
+import { watchEligibility } from "./eligibility";
 import type { Deadline, JobStorage } from "./scheduler";
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
-const millis = (column: string) =>
-  `case when typeof(${column})='text' then round(unixepoch(${column}, 'subsec')*1000) else ${column} end`;
+// Alarms have millisecond resolution. SQLite rounds ISO microseconds to the nearest
+// millisecond, which can wake a queue before its inclusive SQL boundary.
+export const millis = (column: string) =>
+  `case when typeof(${column})='text' then round(unixepoch(substr(${column},1,23), 'subsec')*1000)
+    + (length(${column})=27 and substr(${column},24,3)<>'000') else ${column} end`;
 
 // The API checks consent again inside the claim. Filtering here keeps ineligible visits
 // asleep and lets the next batch advance even when many appointments share one deadline.
@@ -23,7 +27,11 @@ const reviewDeadline = clientIdentities(`
     and not exists(select 1 from marketing_delivery m where m.review_appointment_id=a.id)`);
 
 type DueRow = { id: string | number; due: number | string; version?: number | string };
-const instant = (date: string | number) => (typeof date === "number" ? date : Date.parse(date));
+function instant(date: string | number, strict = false) {
+  const time = typeof date === "number" ? date : Date.parse(date);
+  const fractional = typeof date === "string" && date.length === 27 && date.slice(23, 26) !== "000";
+  return strict || fractional ? time + 1 : time;
+}
 const event = (id: string | number, at: number, version: string | number = 0): Deadline => ({
   key: JSON.stringify([id, at, version]),
   at,
@@ -33,17 +41,26 @@ function first(...deadlines: (Deadline | null)[]) {
   return deadlines.filter((d) => d !== null).sort((a, b) => a.at - b.at)[0] ?? null;
 }
 
+export function salonZone(sql: JobStorage["sql"]) {
+  return (
+    sql.exec<{ timezone: string }>("select timezone from salon_settings limit 1").toArray()[0]
+      ?.timezone ?? "Europe/Madrid"
+  );
+}
+
 export function salonDeadlines(
   sql: JobStorage["sql"],
-  now: () => number,
   policy: { warningDays: number; invoiceLimit: number; hookRetentionDays: number },
 ) {
+  watchEligibility(sql);
   sql.exec(`create index if not exists _nileo_loyalty_due on loyalty_lot(expires_at,id)
     where remaining_points>0 and expires_at is not null`);
   sql.exec(`create index if not exists _nileo_hook_cleanup on payment_hook_delivery(created_at,id)
     where next_attempt_at is null`);
   sql.exec(`create index if not exists _nileo_completed_updated on appointment(updated_at)
     where status='completed' and deleted_at is null`);
+  sql.exec(`create index if not exists _nileo_fiscal_pause on fiscal_delivery(next_attempt)
+    where finished_at is not null`);
 
   function one(query: string, ...args: (number | string | null)[]) {
     return sql
@@ -55,13 +72,6 @@ export function salonDeadlines(
     return row && row.due !== null ? event(row.id, instant(row.due), row.version) : null;
   }
 
-  function zone() {
-    return (
-      sql.exec<{ timezone: string }>("select timezone from salon_settings limit 1").toArray()[0]
-        ?.timezone ?? "Europe/Madrid"
-    );
-  }
-
   function localDate(row: DueRow | undefined, daysBefore = 0) {
     if (!row) return null;
     const at =
@@ -69,7 +79,7 @@ export function salonDeadlines(
         ? 0
         : Temporal.PlainDate.from(String(row.due))
             .subtract({ days: daysBefore })
-            .toZonedDateTime(zone()).epochMilliseconds;
+            .toZonedDateTime(salonZone(sql)).epochMilliseconds;
     return event(row.id, at, row.version);
   }
 
@@ -90,20 +100,24 @@ export function salonDeadlines(
     // The API reclaims only where locked_until is strictly earlier than the current time.
     return first(
       pending,
-      claimed ? event(claimed.id, instant(claimed.due) + 1, claimed.version) : null,
+      claimed ? event(claimed.id, instant(claimed.due, true), claimed.version) : null,
     );
   }
 
   function automations() {
     const initial = next(`select id, scheduled_for as due, version from marketing_campaign
       where status='active' and scheduled_for is not null and evaluated_at is null`);
+    const changed = next(`select c.id, c.version,
+        max(${millis("c.evaluated_at")}+60000, ${millis("c.scheduled_for")}) as due
+      from _nileo_campaign_check d join marketing_campaign c on d.id=c.id
+      where c.status='active' and c.scheduled_for is not null and c.evaluated_at is not null`);
     const daily = one(`select id, evaluated_at as due, version from marketing_campaign
       where status='active' and trigger in ('birthday','annual') and evaluated_at is not null`);
     let midnight: Deadline | null = null;
     if (daily) {
       const evaluated = instant(daily.due);
       const tomorrow = Temporal.Instant.fromEpochMilliseconds(evaluated)
-        .toZonedDateTimeISO(zone())
+        .toZonedDateTimeISO(salonZone(sql))
         .add({ days: 1 })
         .startOfDay().epochMilliseconds;
       midnight = event(daily.id, Math.max(evaluated + MINUTE, tomorrow), daily.version);
@@ -115,8 +129,9 @@ export function salonDeadlines(
         and a.status='completed' and a.deleted_at is null`;
     // Keep the updated-at and ends-at ranges separate so SQLite can seek in both indexes.
     const visits = next(`${visit} and a.updated_at>c.evaluated_at union all
-      ${visit} and a.ends_at>strftime('%Y-%m-%dT%H:%M:%fZ',c.evaluated_at,'-'||c.delay_minutes||' minutes')`);
-    return first(initial, midnight, visits);
+      ${visit} and a.ends_at>strftime('%Y-%m-%dT%H:%M:%S',substr(c.evaluated_at,1,19),
+        '-'||c.delay_minutes||' minutes')||substr(c.evaluated_at,20)`);
+    return first(initial, changed, midnight, visits);
   }
 
   return {
@@ -156,23 +171,23 @@ export function salonDeadlines(
         and l.expires_on is not null and p.active`),
         policy.warningDays,
       ),
-    gifts: () =>
-      localDate(
-        one(
-          `select id, coalesce(send_on,0) as due, version from gift_card
-      where recipient_email is not null and recipient_notified_at is null and status='active'
-        and balance_cents>0 and (expires_at is null or ${millis("expires_at")}>?)`,
-          now(),
-        ),
-      ),
     reviews: () => next(reviewDeadline),
-    waitlist: () =>
-      first(
+    waitlist: () => {
+      const [check] = sql
+        .exec<{ revision: number }>(
+          `select revision from _nileo_offer_check
+        where pending=1 and exists(select 1 from waitlist_offer where state='offered')`,
+        )
+        .toArray();
+      if (check) return { key: `offers:${check.revision}`, at: 0 };
+      return first(
         next("select id, expires_at as due from waitlist_offer where state='offered'"),
-        next(`select id, max(${millis("not_before")}, coalesce(${millis("last_scanned_at")}+60000,0)) as due
+        next(`select id,version, max(${millis("not_before")}, coalesce(${millis("last_scanned_at")}+60000,0)) as due
         from waitlist_entry where state='waiting' and exists(
-          select 1 from waitlist_policy where id=1 and json_extract(terms,'$.enabled')=1)`),
-      ),
+          select 1 from waitlist_policy where id=1 and json_extract(terms,'$.enabled')=1)
+          and exists(select 1 from salon_settings where online_booking_enabled)`),
+      );
+    },
     calendars: () =>
       next(`select id, coalesce(${millis("last_attempt_at")}+
         case when chain_centre_id is null then 900001 else 120001 end,0) as due from external_calendar`),
@@ -195,7 +210,7 @@ export function salonDeadlines(
       const row = one(`select id, created_at as due
         from payment_hook_delivery where next_attempt_at is null`);
       return row
-        ? event(row.id, instant(row.due) + policy.hookRetentionDays * 86_400_000 + 1)
+        ? event(row.id, instant(row.due, true) + policy.hookRetentionDays * 86_400_000)
         : null;
     },
     billing: () =>
@@ -219,20 +234,21 @@ export function salonDeadlines(
           where i.checkout_id=p.checkout_id and (i.kind in ('F1','F2') or i.refund_id is not null))>0
           and not exists(select 1 from fiscal_invoice i where i.refund_id=r.id)`),
       ),
-    b2b: () =>
-      next(`select b.seq as id, 0 as due
-      from fiscal_b2b b left join fiscal_b2b_receipt r using(message_id)
-      where b.direction='out' and r.message_id is null`),
     aeat: (mode: string) => {
-      const row = one(
-        `select sequence as id,
-        max(${millis("next_attempt")}, coalesce((select max(${millis("next_attempt")})
-          from fiscal_delivery where finished_at is not null),0)) as due
+      const [row] = sql
+        .exec<{ sequence: number; next_attempt: string; pause: string | null }>(
+          `select sequence,next_attempt,
+          (select max(next_attempt) from fiscal_delivery where finished_at is not null) as pause
       from fiscal_delivery where sequence=(select min(sequence) from fiscal_delivery where finished_at is null)
         and environment=?`,
-        mode,
-      );
-      return row ? { key: String(row.id), at: instant(row.due) } : null;
+          mode,
+        )
+        .toArray();
+      if (!row) return null;
+      return {
+        key: String(row.sequence),
+        at: Math.max(instant(row.next_attempt), row.pause ? instant(row.pause) : 0),
+      };
     },
   };
 }

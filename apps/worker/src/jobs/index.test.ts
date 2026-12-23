@@ -87,7 +87,7 @@ function fixture() {
 
 test("all job sources are valid on the salon schema and an empty salon stays asleep", async () => {
   using salon = fixture();
-  const deadlines = salonDeadlines(salon.storage.sql, salon.now, {
+  const deadlines = salonDeadlines(salon.storage.sql, {
     warningDays: 30,
     invoiceLimit: 40_000,
     hookRetentionDays: 30,

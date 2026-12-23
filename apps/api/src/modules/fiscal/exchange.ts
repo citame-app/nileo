@@ -143,10 +143,16 @@ export async function sendPending(
   url: string,
   token: string,
   send: typeof fetch = fetch,
+  messageId?: string,
 ) {
   if (new URL(url).protocol !== "https:" || !token) invalid();
   const pending = await db.execute(
-    sql`select a.* from fiscal_b2b a left join fiscal_b2b_receipt r using(message_id) where a.direction='out' and r.message_id is null and not exists(select 1 from fiscal_b2b b left join fiscal_b2b_receipt br using(message_id) where b.reference=a.reference and b.direction='out' and b.seq<a.seq and br.message_id is null) order by a.seq limit 10`,
+    sql`select a.* from fiscal_b2b a left join fiscal_b2b_receipt r using(message_id)
+        where a.direction='out' and r.message_id is null
+          ${messageId === undefined ? sql`` : sql`and a.message_id=${messageId}`}
+          and not exists(select 1 from fiscal_b2b b left join fiscal_b2b_receipt br using(message_id)
+            where b.reference=a.reference and b.direction='out' and b.seq<a.seq and br.message_id is null)
+        order by a.seq limit 10`,
   );
   for (const row of pending) {
     const response = await send(url, {

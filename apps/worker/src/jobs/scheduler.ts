@@ -16,7 +16,7 @@ export type Deadline = { key: string; at: number };
 export interface Job {
   next(lastSuccess: number | null): Deadline | null;
   run(due: Deadline): Promise<unknown>;
-  /** After exhausting one run's budget, wait until the next regular maintenance cycle. */
+  /** After exhausting one run's budget, defer the next run by this interval. */
   repeatAfterMs?: number;
 }
 
@@ -72,9 +72,9 @@ export function createScheduler(
       console.error("salon job exhausted its lease retries", { name });
     }
     if (state.phase === "dead") {
-      return state.wake_at === null || !job.repeatAfterMs
+      return !job.repeatAfterMs
         ? null
-        : { name, key: due.key, at: Math.max(state.wake_at, due.at), attempts: 0 };
+        : { name, key: due.key, at: Math.max(state.wake_at ?? 0, due.at), attempts: 0 };
     }
     return {
       name,

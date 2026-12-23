@@ -45,8 +45,11 @@ import { type Lookup, readCapped } from "../../../api/src/outbound";
 import { recurringSettings } from "../../../api/src/payments/recurring-settings";
 import { RedsysGateway } from "../../../api/src/payments/redsys";
 import { accountProvider } from "./account-mail";
+import { b2bOutbox } from "./b2b";
 import { cloudEvents } from "./cloud-events";
 import { salonDeadlines } from "./deadlines";
+import { finishOfferCheck } from "./eligibility";
+import { giftQueue } from "./gifts";
 import { createScheduler, type Deadline, type Job, type JobStorage } from "./scheduler";
 
 export type { JobStorage } from "./scheduler";
@@ -79,12 +82,14 @@ function periodic(interval: number, run: Job["run"]): Job {
 }
 
 // A provider can fail without throwing. Require the source queue to record progress.
-function queue(next: () => Deadline | null, run: () => Promise<unknown>): Job {
+function queue(next: () => Deadline | null, run: Job["run"]): Job {
   return {
     next,
-    async run({ key }) {
-      await run();
-      if (next()?.key === key) throw new Error("Unacknowledged job");
+    // Domain rows still awaiting work must recover after a prolonged provider outage.
+    repeatAfterMs: 3_600_000,
+    async run(due) {
+      await run(due);
+      if (next()?.key === due.key) throw new Error("Unacknowledged job");
     },
   };
 }
@@ -98,7 +103,8 @@ export function createSalonJobs(options: SalonJobOptions) {
   const now = options.now ?? (() => new Date());
   const clock = () => now().getTime();
   const request = options.fetch ?? fetch;
-  const next = salonDeadlines(storage.sql, clock, {
+  const gifts = giftQueue(storage.sql, clock, config.auth.secret);
+  const next = salonDeadlines(storage.sql, {
     warningDays: EXPIRY_WARNING_DAYS,
     invoiceLimit: simplifiedLimitCents(),
     hookRetentionDays: PAYMENT_HOOK_RETENTION_DAYS,
@@ -119,10 +125,16 @@ export function createSalonJobs(options: SalonJobOptions) {
     inventory: queue(next.inventory, () => expireInventoryHolds(db, now())),
     rewards: queue(next.rewards, () => expireRewardReservations(db, now())),
     loyalty: queue(next.loyalty, () => expireLoyaltyLots(db, now())),
-    waitlist: queue(next.waitlist, () => runWaitlist(db, { now: now() })),
+    waitlist: queue(next.waitlist, async ({ key }) => {
+      const result = await runWaitlist(db, { now: now() });
+      finishOfferCheck(storage.sql, key, result.offersExpired + result.offersWithdrawn);
+    }),
     lowStock: queue(next.lowStock, () => sendLowStockAlerts(deps)),
     stockExpiry: queue(next.stockExpiry, () => sendExpiryAlerts(deps)),
-    gifts: queue(next.gifts, () => sendDueGifts(deps)),
+    gifts: queue(gifts.next, async () => {
+      const ids = gifts.dueIds();
+      if (ids.length) await sendDueGifts(deps, ids);
+    }),
     invoices: queue(next.invoices, () => issuePendingInvoices(deps)),
     hooks: queue(next.hooks, () =>
       deliverPaymentHooks({ ...deps, hookFetch: request, hookLookup: lookup }),
@@ -205,7 +217,9 @@ export function createSalonJobs(options: SalonJobOptions) {
   }
   if (exchange?.url) {
     const url = exchange.url;
-    jobs.b2b = queue(next.b2b, () => sendPending(db, url, exchange.token, request));
+    jobs.b2b = b2bOutbox(storage.sql, clock, (id) =>
+      sendPending(db, url, exchange.token, request, id),
+    );
   }
   if (exchange?.inbox) {
     const inbox = exchange.inbox;
