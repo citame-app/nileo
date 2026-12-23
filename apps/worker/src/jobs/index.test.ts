@@ -441,6 +441,65 @@ test.each(["service", "assignment", "staff", "client"])(
   },
 );
 
+async function campaignClient(salon: ReturnType<typeof fixture>) {
+  await salon.db.insert(salonSettings).values({ name: "Nileo", timezone: "Europe/Madrid" });
+  const [client] = await salon.db
+    .insert(clientProfile)
+    .values({
+      name: "Marta",
+      email: letter.to,
+      contactDetails: { birthday: { month: 3, day: 2 } },
+    })
+    .returning();
+  await salon.db.insert(marketingConsent).values({
+    clientId: client!.id,
+    channel: "email",
+    enabled: true,
+    source: "client",
+  });
+  return client!.id;
+}
+
+const birthday = {
+  name: "Birthday",
+  subject: "Happy birthday",
+  emailBody: "Have a wonderful day",
+  channel: "email",
+  trigger: "birthday",
+  birthdayLeadDays: 0,
+  status: "active",
+  requestDigest: "birthday",
+} as const;
+
+test("the campaign that wakes the salon is evaluated ahead of older batches", async () => {
+  using salon = fixture();
+  await campaignClient(salon);
+  const jobs = salon.create();
+  const now = salon.options.now();
+  await salon.db.insert(marketingCampaign).values(
+    Array.from({ length: 10 }, (_, i) => ({
+      ...birthday,
+      audience: { tags: ["absent"], noFutureAppointments: false, inactiveDays: null },
+      requestDigest: `older-${i}`,
+      scheduledFor: now,
+      evaluatedAt: now,
+    })),
+  );
+  const scheduledFor = new Date(salon.now() + 300_000);
+  const [due] = await salon.db
+    .insert(marketingCampaign)
+    .values({ ...birthday, scheduledFor })
+    .returning();
+  expect(await jobs.schedule()).toBe(scheduledFor.getTime());
+  salon.fire();
+  await salon.create().alarm();
+  expect(await salon.db.select().from(marketingDelivery)).toMatchObject([
+    { campaignId: due!.id, status: "sent" },
+  ]);
+  expect(salon.email.calls).toHaveLength(1);
+  expect(salon.next()).toBe(Date.parse("2026-03-02T23:00:00Z"));
+});
+
 test("an evaluation just before local midnight cannot skip tomorrow's birthday run", async () => {
   using salon = fixture();
   await salon.db.insert(salonSettings).values({ name: "Nileo", timezone: "Europe/Madrid" });
