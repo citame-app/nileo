@@ -121,6 +121,26 @@ test("a live refresh updates the invitation and drops rows after revocation", as
   expect(screen.queryByRole("button", { name: "Copy review link" })).toBeNull();
 });
 
+test("the search stays in place when email settings and visits load separately", async () => {
+  const settings = Promise.withResolvers<Response>();
+  const visits = Promise.withResolvers<Response>();
+  const read = mock((input: RequestInfo | URL) =>
+    String(input).includes("/requests/automatic") ? settings.promise : visits.promise,
+  );
+  globalThis.fetch = read as unknown as typeof fetch;
+  renderApp(<ReviewRequests />);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(screen.queryByLabelText("Client name")).toBeNull();
+  settings.resolve(Response.json({ delayHours: null, emailEnabled: true }));
+  const search = await screen.findByLabelText("Client name");
+  expect(screen.getByText(/Email is available/)).toBeInTheDocument();
+  fireEvent.change(search, { target: { value: "Eva" } });
+  visits.resolve(Response.json({ visits: [], hasMore: false, emailEnabled: true }));
+  await screen.findByText(/No completed visits/i);
+  expect(screen.getByLabelText("Client name")).toBe(search);
+  expect(search).toHaveValue("Eva");
+});
+
 test("automatic email requests can be switched on with a delay and off again", async () => {
   const saved: unknown[] = [];
   globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
