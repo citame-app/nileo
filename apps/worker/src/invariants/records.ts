@@ -1,4 +1,13 @@
-import { changed, changedJson, check, mark, rejectIf, type Sql, trigger } from "./sql";
+import {
+  changed,
+  changedJson,
+  check,
+  type Installer,
+  mark,
+  rejectIf,
+  type Sql,
+  trigger,
+} from "./sql";
 
 const jsonFields = new Set(["answers", "breakdown", "dates", "definition", "lines", "recipient"]);
 
@@ -12,7 +21,7 @@ function changedExcept(sql: Sql, table: string, ...exceptions: string[]) {
 
 const authorChanged = "(NEW.created_by IS NOT OLD.created_by AND NEW.created_by IS NOT NULL)";
 
-function installReceipts(sql: Sql) {
+function installReceipts(sql: Installer) {
   // Foreign keys may clear the actor on erasure. Freeze every other column,
   // including columns added to these receipts by later migrations.
   for (const [table, message] of Object.entries({
@@ -133,7 +142,7 @@ function installReceipts(sql: Sql) {
   );
 }
 
-export function installRecords(sql: Sql) {
+export function installRecords(sql: Installer) {
   installReceipts(sql);
   trigger(
     sql,

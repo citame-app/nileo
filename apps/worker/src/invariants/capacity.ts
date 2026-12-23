@@ -1,5 +1,5 @@
-import { document, instant, owners } from "./reservations";
-import { check, type Sql } from "./sql";
+import { document, owners } from "./reservations";
+import { check, instant, type Sql } from "./sql";
 
 const calendars = {
   staff: {

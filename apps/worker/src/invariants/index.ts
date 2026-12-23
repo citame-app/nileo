@@ -2,7 +2,7 @@ import { checkReservations } from "./capacity";
 import { installCommerce, stampLedger } from "./commerce";
 import { checkMerges, installRecords } from "./records";
 import { installReservations } from "./reservations";
-import type { Sql } from "./sql";
+import { installer, type Sql } from "./sql";
 import { flushSync, installSync } from "./sync";
 
 export type { Sql } from "./sql";
@@ -15,10 +15,11 @@ export function installInvariants(sql: Sql) {
   sql.exec(`CREATE TABLE IF NOT EXISTS _nileo_checks(
     kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(kind, id)
   )`);
-  installSync(sql);
-  installCommerce(sql);
-  installRecords(sql);
-  installReservations(sql);
+  const setup = installer(sql);
+  installSync(setup);
+  installCommerce(setup);
+  installRecords(setup);
+  installReservations(setup);
 }
 
 export function setTransactionSetting(sql: Sql, key: string, value: string) {
@@ -29,7 +30,7 @@ export function setTransactionSetting(sql: Sql, key: string, value: string) {
     `INSERT INTO _nileo_context(key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     key,
-    value,
+    key === "sob.mutation_id" ? value.toLowerCase() : value,
   );
 }
 

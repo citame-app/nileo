@@ -1,4 +1,4 @@
-import { changed, type Sql, trigger } from "./sql";
+import { changed, type Installer, type Sql, trigger } from "./sql";
 
 // These tables invalidate a view on every insert, update and delete. The conditional
 // triggers below share the same per-transaction topic marker.
@@ -182,7 +182,7 @@ function syncedChanges(event: Event) {
   return changes;
 }
 
-export function installSync(sql: Sql) {
+export function installSync(sql: Installer) {
   sql.exec(`CREATE TABLE IF NOT EXISTS _nileo_sync(
     position INTEGER PRIMARY KEY, entity TEXT NOT NULL, row_id TEXT NOT NULL,
     op TEXT NOT NULL, acknowledge INTEGER NOT NULL DEFAULT 0

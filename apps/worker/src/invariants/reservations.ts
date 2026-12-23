@@ -1,14 +1,20 @@
-import { changed, changedJson, mark, rejectIf, type Sql, trigger, uuid } from "./sql";
+import {
+  changed,
+  changedJson,
+  type Installer,
+  instant,
+  mark,
+  microseconds,
+  rejectIf,
+  trigger,
+  uuid,
+} from "./sql";
 
 // Restores can include PostgreSQL microseconds. SQLite's datetime functions round
 // to milliseconds, so shift only whole minutes and retain the original seconds.
 function shift(base: string, minutes: string) {
   return `(strftime('%Y-%m-%dT%H:%M:', substr(${base}, 1, 16) || ':00Z',
-    printf('%+d minutes', ${minutes})) || substr(${base}, 18))`;
-}
-
-export function instant(time: string) {
-  return `(substr(${time}, 1, 19) || substr(rtrim(substr(${time}, 21), 'Z') || '000000', 1, 6))`;
+    printf('%+d minutes', ${minutes})) || substr(${base}, 18, 2) || '.' || ${microseconds(base)} || 'Z')`;
 }
 
 export function document(value: string) {
@@ -35,15 +41,18 @@ export const owners = [
 ] as const;
 type Owner = (typeof owners)[number];
 
-function installWindows(sql: Sql) {
+function installWindows(sql: Installer) {
   const sources = owners.map(
     ({ table, id, active, travel, overbooked }) =>
       `SELECT '${id}' AS owner, id, staff_id, starts_at, ends_at, (${active}) AS active,
        ${travel} AS travel, ${overbooked} AS overbooked, ${document("work_windows")} AS plan
      FROM ${table}`,
   );
-  sql.exec(`CREATE VIEW IF NOT EXISTS _nileo_owner AS ${sources.join(" UNION ALL ")}`);
-  sql.exec(`CREATE VIEW IF NOT EXISTS _nileo_work AS
+  sql.define("VIEW", "owner", `AS ${sources.join(" UNION ALL ")}`);
+  sql.define(
+    "VIEW",
+    "work",
+    `AS
     SELECT owner, id, staff_id, active AND NOT overbooked AS active,
       position, offset_minutes, end_offset_minutes,
       ${shift("starts_at", "offset_minutes - CASE WHEN position = 0 THEN travel ELSE 0 END")} AS starts_at,
@@ -55,7 +64,8 @@ function installWindows(sql: Sql) {
         CAST(json_extract(w.value, '$.offsetMinutes') AS INTEGER) AS offset_minutes,
         CAST(json_extract(w.value, '$.endOffsetMinutes') AS INTEGER) AS end_offset_minutes
       FROM _nileo_owner o, json_each(coalesce(o.plan, '[{"offsetMinutes":0}]')) w
-    )`);
+    )`,
+  );
 }
 
 function invalidMinutes(field: string) {
@@ -98,7 +108,7 @@ function validatePlan() {
     )}`;
 }
 
-function installOwner(sql: Sql, owner: Owner) {
+function installOwner(sql: Installer, owner: Owner) {
   const { table, id, status } = owner;
   const appointment = table === "appointment";
   const moving = ["staff_id", "starts_at", "ends_at", ...(appointment ? ["travel_minutes"] : [])];
@@ -166,7 +176,7 @@ function installOwner(sql: Sql, owner: Owner) {
 const ownerMatch = `o.owner = CASE WHEN NEW.appointment_id IS NOT NULL THEN 'appointment_id' ELSE 'offer_id' END
   AND o.id = coalesce(NEW.appointment_id, NEW.offer_id)`;
 
-function installAlignment(sql: Sql) {
+function installAlignment(sql: Installer) {
   trigger(
     sql,
     "staff_identity",
@@ -242,7 +252,7 @@ function installAlignment(sql: Sql) {
   }
 }
 
-export function installReservations(sql: Sql) {
+export function installReservations(sql: Installer) {
   installWindows(sql);
   for (const owner of owners) installOwner(sql, owner);
   installAlignment(sql);

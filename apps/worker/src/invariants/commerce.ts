@@ -1,6 +1,6 @@
-import { changed, now, rejectIf, type Sql, trigger, uuid } from "./sql";
+import { changed, type Installer, instant, now, rejectIf, type Sql, trigger, uuid } from "./sql";
 
-function installInventory(sql: Sql) {
+function installInventory(sql: Installer) {
   trigger(
     sql,
     "warehouse_identity",
@@ -54,7 +54,7 @@ function installInventory(sql: Sql) {
     `UPDATE stock_lot SET quantity = max(0, lots.through_lot - (OLD.stock_on_hand - NEW.stock_on_hand))
      FROM (
        SELECT id, quantity AS available, sum(quantity) OVER (
-         ORDER BY expires_on NULLS LAST, created_at, id ROWS UNBOUNDED PRECEDING
+         ORDER BY expires_on NULLS LAST, ${instant("created_at")}, id ROWS UNBOUNDED PRECEDING
        ) AS through_lot
        FROM stock_lot WHERE product_id = NEW.id AND quantity > 0
      ) AS lots
@@ -99,7 +99,7 @@ export function stampLedger(sql: Sql) {
   sql.exec("DELETE FROM _nileo_ledger");
 }
 
-export function installCommerce(sql: Sql) {
+export function installCommerce(sql: Installer) {
   installInventory(sql);
   for (const event of ["INSERT", "UPDATE"]) {
     trigger(
