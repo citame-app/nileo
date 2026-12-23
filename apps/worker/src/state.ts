@@ -19,7 +19,11 @@ export function installState(sql: StateSql) {
 }
 
 export function purgeExpired(sql: StateSql, now = Date.now()) {
-  sql.exec("DELETE FROM _nileo_csv WHERE expires <= ?", now);
+  sql.exec(
+    `DELETE FROM _nileo_csv WHERE (download, part) IN
+    (SELECT download, part FROM _nileo_csv WHERE expires <= ? ORDER BY expires LIMIT 32)`,
+    now,
+  );
   sql.exec(
     `DELETE FROM _nileo_state WHERE rowid IN
     (SELECT rowid FROM _nileo_state WHERE expires <= ? ORDER BY expires LIMIT 500)`,
