@@ -1,8 +1,10 @@
 import { Database } from "bun:sqlite";
 import type { JobStorage } from "./scheduler";
 
-export function testStorage(time = Date.parse("2026-03-02T12:00:00Z")) {
-  const db = new Database(":memory:", { strict: true });
+export function testStorage(
+  time = Date.parse("2026-03-02T12:00:00Z"),
+  db = new Database(":memory:", { strict: true }),
+) {
   let alarm: number | null = null;
   const storage: JobStorage = {
     sql: {

@@ -1,0 +1,216 @@
+import type { Database } from "@sob/db";
+import { createAccountEmailWorker } from "../../../api/src/auth/outbox";
+import type { AppConfig } from "../../../api/src/config";
+import { publishChanges } from "../../../api/src/integrations/cloud-events";
+import { runMaintenance } from "../../../api/src/maintenance";
+import { expirePendingApprovals } from "../../../api/src/modules/appointments/approval";
+import { expireBookingHolds } from "../../../api/src/modules/booking-protection/value";
+import { refreshDueCalendars } from "../../../api/src/modules/calendar-import/service";
+import { settleChainPayments } from "../../../api/src/modules/chain/redeem";
+import { refreshCentres } from "../../../api/src/modules/chain/service";
+import { deliverDueShipments } from "../../../api/src/modules/chain/stock";
+import {
+  cleanPaymentHooks,
+  deliverPaymentHooks,
+  PAYMENT_HOOK_RETENTION_DAYS,
+} from "../../../api/src/modules/commerce/payment-hooks";
+import { deliver } from "../../../api/src/modules/fiscal/delivery";
+import { receivePending, sendPending } from "../../../api/src/modules/fiscal/exchange";
+import { summarize } from "../../../api/src/modules/fiscal/journal";
+import {
+  issuePendingInvoices,
+  SIMPLIFIED_LIMIT_CENTS,
+} from "../../../api/src/modules/fiscal/service";
+import { sendDueGifts } from "../../../api/src/modules/gift-cards/delivery";
+import { EXPIRY_WARNING_DAYS } from "../../../api/src/modules/inventory/lots";
+import {
+  sendExpiryAlerts,
+  sendLowStockAlerts,
+} from "../../../api/src/modules/inventory/low-stock-alerts";
+import { expireInventoryHolds } from "../../../api/src/modules/inventory/reservations";
+import { createMarketingWorker } from "../../../api/src/modules/marketing/worker";
+import { runMembershipBilling } from "../../../api/src/modules/passes/billing";
+import { createPushWorker } from "../../../api/src/modules/push/worker";
+import {
+  reviewEmailEnabled,
+  sendAutomaticReviewRequests,
+} from "../../../api/src/modules/reputation/review-email";
+import { expireRewardReservations } from "../../../api/src/modules/rewards/expiry";
+import { expireLoyaltyLots } from "../../../api/src/modules/rewards/value";
+import { runWaitlist } from "../../../api/src/modules/waitlist/matching";
+import type { Providers } from "../../../api/src/notifications/providers";
+import { createNotificationWorker } from "../../../api/src/notifications/worker";
+import { type Lookup, readCapped } from "../../../api/src/outbound";
+import { recurringSettings } from "../../../api/src/payments/recurring-settings";
+import { RedsysGateway } from "../../../api/src/payments/redsys";
+import { accountProvider } from "./account-mail";
+import { salonDeadlines } from "./deadlines";
+import { createScheduler, type Deadline, type Job, type JobStorage } from "./scheduler";
+
+export type { JobStorage } from "./scheduler";
+
+export interface SalonJobOptions {
+  storage: JobStorage;
+  db: Database;
+  config: AppConfig;
+  providers: Providers;
+  now?: () => Date;
+  fetch?: typeof fetch;
+  lookup?: Lookup;
+  fiscal?: {
+    exchange?: { url?: string; inbox?: string; token: string };
+    aeat?: {
+      config: Parameters<typeof deliver>[1];
+      post: NonNullable<Parameters<typeof deliver>[2]>;
+    };
+    localSigning?: boolean;
+  };
+}
+
+function periodic(interval: number, run: Job["run"]): Job {
+  return {
+    next: (last) => ({ key: String(last), at: last === null ? 0 : last + interval }),
+    run,
+  };
+}
+
+// A provider can fail without throwing. Require the source queue to record progress.
+function queue(next: () => Deadline | null, run: () => Promise<unknown>): Job {
+  return {
+    next,
+    async run({ key }) {
+      await run();
+      if (next()?.key === key) throw new Error("Unacknowledged job");
+    },
+  };
+}
+
+/**
+ * Construct once per salon after installing its schema. Await schedule() after imports and at
+ * initialization. Pair beforeWrite() with schedule() in finally. Forward the DO alarm to alarm().
+ */
+export function createSalonJobs(options: SalonJobOptions) {
+  const { storage, db, config, providers, lookup, fiscal } = options;
+  const now = options.now ?? (() => new Date());
+  const clock = () => now().getTime();
+  const request = options.fetch ?? fetch;
+  const next = salonDeadlines(storage.sql, clock, {
+    warningDays: EXPIRY_WARNING_DAYS,
+    invoiceLimit: SIMPLIFIED_LIMIT_CENTS,
+    hookRetentionDays: PAYMENT_HOOK_RETENTION_DAYS,
+  });
+  const deps = { db, config, now };
+  const chain = {
+    db,
+    now,
+    secret: config.auth.secret,
+    ownOrigin: config.auth.baseURL,
+    fetch: request,
+    lookup,
+  };
+  const jobs: Record<string, Job> = {
+    approvals: queue(next.approvals, () => expirePendingApprovals(db, now())),
+    bookings: queue(next.bookings, () => expireBookingHolds(db, now())),
+    inventory: queue(next.inventory, () => expireInventoryHolds(db, now())),
+    rewards: queue(next.rewards, () => expireRewardReservations(db, now())),
+    loyalty: queue(next.loyalty, () => expireLoyaltyLots(db, now())),
+    waitlist: queue(next.waitlist, () => runWaitlist(db, { now: now() })),
+    lowStock: queue(next.lowStock, () => sendLowStockAlerts(deps)),
+    stockExpiry: queue(next.stockExpiry, () => sendExpiryAlerts(deps)),
+    gifts: queue(next.gifts, () => sendDueGifts(deps)),
+    invoices: queue(next.invoices, () => issuePendingInvoices(deps)),
+    hooks: queue(next.hooks, () =>
+      deliverPaymentHooks({ ...deps, hookFetch: request, hookLookup: lookup }),
+    ),
+    hookCleanup: queue(next.hookCleanup, () => cleanPaymentHooks(db, now())),
+    calendars: queue(next.calendars, () => refreshDueCalendars({ ...chain, chain })),
+    centres: { next: next.centres, run: () => refreshCentres(chain) },
+    shipments: queue(next.shipments, () => deliverDueShipments(chain)),
+    reversals: queue(next.reversals, () => settleChainPayments(chain)),
+    cloud: queue(next.cloud, () => publishChanges(db, request)),
+  };
+  if (config.notifications.workerEnabled) {
+    const notifications = {
+      ...config.notifications,
+      batchSize: Math.min(config.notifications.batchSize, 5),
+    };
+    const worker = () => ({ db, config: notifications, now, workerId: crypto.randomUUID() });
+    jobs.reminders = queue(next.reminders, () =>
+      createNotificationWorker({
+        ...worker(),
+        providers,
+        emailFetch: request,
+        whatsappFetch: request,
+      }).runOnce(),
+    );
+    const email = providers.email;
+    if (email) {
+      jobs.accountMail = queue(next.accountMail, () => {
+        const batch = worker();
+        return createAccountEmailWorker({
+          ...batch,
+          provider: accountProvider(storage.sql, email, batch.workerId),
+          secret: notifications.signingSecret,
+        }).runOnce();
+      });
+    }
+    jobs.marketing = queue(next.marketing, () =>
+      createMarketingWorker({ ...worker(), providers }).runOnce(),
+    );
+    jobs.push = queue(next.push, () =>
+      createPushWorker({
+        ...worker(),
+        transports: {
+          fetch: request,
+          async apns({ origin, path, headers, body }) {
+            const response = await request(origin + path, {
+              method: "POST",
+              headers,
+              body,
+              redirect: "error",
+              signal: AbortSignal.timeout(30_000),
+            });
+            return {
+              status: response.status,
+              headers: { "apns-id": response.headers.get("apns-id") ?? "" },
+              body: (await readCapped(response, 16_384)) ?? "",
+            };
+          },
+        },
+      }).runOnce(),
+    );
+    if (reviewEmailEnabled(notifications))
+      jobs.reviews = { next: next.reviews, run: () => sendAutomaticReviewRequests(deps) };
+  }
+  if (config.maintenance.enabled) {
+    jobs.maintenance = periodic(config.maintenance.intervalHours * 3_600_000, () =>
+      runMaintenance(db, { now: now(), retention: config.maintenance.retention }),
+    );
+  }
+  const gateway = config.payments.redsys ? new RedsysGateway(config.payments.redsys) : null;
+  if (recurringSettings(config, gateway))
+    jobs.billing = queue(next.billing, () => runMembershipBilling({ ...deps, gateway }));
+
+  const { exchange, aeat, localSigning } = fiscal ?? {};
+  if (exchange || aeat?.config.mode === "production") {
+    if (process.env.NILEO_SPFE === "pre")
+      throw new Error("SPFE PRE requires an isolated test installation");
+  }
+  if (exchange?.url) {
+    const url = exchange.url;
+    jobs.b2b = queue(next.b2b, () => sendPending(db, url, exchange.token, request));
+  }
+  if (exchange?.inbox) {
+    const inbox = exchange.inbox;
+    jobs.inbox = periodic(300_000, () => receivePending(db, inbox, exchange.token, request));
+  }
+  if (aeat) {
+    jobs.aeat = queue(
+      () => next.aeat(aeat.config.mode),
+      () => deliver(db, aeat.config, aeat.post),
+    );
+  }
+  if (localSigning)
+    jobs.journal = periodic(355 * 60_000, () => db.transaction((tx) => summarize(tx, now())));
+  return createScheduler(storage, jobs, clock);
+}

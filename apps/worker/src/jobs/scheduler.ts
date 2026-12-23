@@ -15,7 +15,7 @@ export interface JobStorage {
 export type Deadline = { key: string; at: number };
 export interface Job {
   next(lastSuccess: number | null): Deadline | null;
-  run(): Promise<unknown>;
+  run(due: Deadline): Promise<unknown>;
 }
 
 type State = {
@@ -125,7 +125,7 @@ export function createScheduler(
     );
     try {
       if (!due.key) throw new Error("Unable to read job deadline");
-      await job.run();
+      await job.run(due);
     } catch {
       const delay = RETRY_MS[attempt - 1];
       const phase = delay === undefined ? "dead" : "retry";

@@ -8,7 +8,7 @@ import {
   paymentHook,
   paymentHookDelivery,
 } from "@sob/db";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { requirePermission } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
@@ -29,7 +29,7 @@ const SHOWN_DELIVERIES = 5;
 const BATCH = 10;
 const TIMEOUT_MS = 10_000;
 const TICK_MS = 3000;
-const KEEP_DAYS = 30;
+export const PAYMENT_HOOK_RETENTION_DAYS = 30;
 /** Wait after each failed attempt; after the last one the delivery is given up. */
 const RETRY_SECONDS = [30, 120, 600, 3600, 6 * 3600, 24 * 3600];
 
@@ -303,6 +303,17 @@ export async function deliverPaymentHooks(deps: HookDeps) {
   return claimed.length;
 }
 
+export async function cleanPaymentHooks(db: HookDeps["db"], now?: Date) {
+  const cutoff = now
+    ? new Date(now.getTime() - PAYMENT_HOOK_RETENTION_DAYS * 86_400_000)
+    : sql`now() - ${PAYMENT_HOOK_RETENTION_DAYS} * interval '1 day'`;
+  await db
+    .delete(paymentHookDelivery)
+    .where(
+      and(isNull(paymentHookDelivery.nextAttemptAt), lt(paymentHookDelivery.createdAt, cutoff)),
+    );
+}
+
 export function startPaymentHooks(deps: HookDeps) {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout>;
@@ -312,14 +323,7 @@ export function startPaymentHooks(deps: HookDeps) {
     while (!stopped && (await deliverPaymentHooks(deps)) === BATCH);
     if (Date.now() - cleaned < 3_600_000) return;
     cleaned = Date.now();
-    await deps.db
-      .delete(paymentHookDelivery)
-      .where(
-        and(
-          sql`${paymentHookDelivery.nextAttemptAt} is null`,
-          sql`${paymentHookDelivery.createdAt} < now() - ${KEEP_DAYS} * interval '1 day'`,
-        ),
-      );
+    await cleanPaymentHooks(deps.db);
   };
   const tick = () => {
     if (stopped) return;
