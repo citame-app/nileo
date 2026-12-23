@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { clientPhotoFixture } from "../../api/test/client-photo-fixture.ts";
 import { start, credentials } from "./runtime.mjs";
 
 test("linked salons use scoped API keys and enforce revocation within one deployment", async (t) => {
@@ -179,7 +180,7 @@ test("dynamic MCP clients can obtain tokens only for their own salon", async (t)
   assert.equal(other.res.status, 401);
 });
 
-test("truncated files are rejected once without stalling later offline edits", async (t) => {
+test("damaged photos are rejected once without stalling later offline edits", async (t) => {
   const { mf, centre } = start({ images: true });
   t.after(() => mf.dispose());
   const a = centre("madrid");
@@ -193,11 +194,31 @@ test("truncated files are rejected once without stalling later offline edits", a
     201,
   );
   const png = await readFile(new URL("../dist/web/client/icon-192.png", import.meta.url));
+  const jpeg = await clientPhotoFixture();
+  const webp = Buffer.from(
+    "UklGRkYAAABXRUJQVlA4IDoAAABQAwCdASoYABgAPm00lkekIyIhKAgAgA2JZQB2APwAAIMoIAD+771X//z0zXmD/Jz//4VfG5CwoAAA",
+    "base64",
+  );
+  const corrupt = (bytes, offset) => {
+    const copy = Buffer.from(bytes);
+    copy[offset] ^= 0xff;
+    return copy;
+  };
   const bad = [
     Buffer.from([255, 216, 255, 1, 1, 1, 0, 0, 0, 127, 0, 0, 5]),
     png.subarray(0, png.length / 2),
     Buffer.from("524946460e0000005745425056503820020000000101", "hex"),
+    corrupt(png, png.indexOf("IDAT") + 6),
+    corrupt(png, png.indexOf("IHDR") + 17),
+    corrupt(jpeg, 4),
+    corrupt(webp, 23),
+    corrupt(webp, 40),
   ];
+  const path = "/api/admin/inventory/products/" + id + "/photo";
+  for (const input of bad) {
+    const body = { imageBase64: input.toString("base64"), version: null };
+    assert.equal((await a.request(path, { method: "PUT", body })).status, 400);
+  }
   const mutations = bad.map((input) => ({
     mutationId: randomUUIDv7(),
     createdAt: new Date().toISOString(),
@@ -216,10 +237,15 @@ test("truncated files are rejected once without stalling later offline edits", a
     const { results } = await push();
     assert.deepEqual(
       results.map((r) => r.status),
-      ["rejected", "rejected", "rejected", "applied"],
+      [...bad.map(() => "rejected"), "applied"],
     );
-    assert.ok(results.slice(0, 3).every((r) => r.reason === "invalid"));
+    assert.ok(results.slice(0, -1).every((r) => r.reason === "invalid"));
     assert.ok(results.every((r) => r.replayed === replayed));
+  }
+  for (const input of [png, jpeg, webp]) {
+    const body = { imageBase64: input.toString("base64"), version: null };
+    const { version } = await a.json(path, { method: "PUT", body });
+    await a.json(path, { method: "PUT", body: { imageBase64: null, version } });
   }
 });
 

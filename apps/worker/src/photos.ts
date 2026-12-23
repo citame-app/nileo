@@ -1,19 +1,34 @@
 import { env } from "cloudflare:workers";
+import { crc32 } from "node:zlib";
 import { CLIENT_PHOTO_INPUT_MAX_BYTES, CLIENT_PHOTO_STORED_MAX_BYTES } from "@sob/contracts";
 import { DomainError } from "../../api/src/errors";
 import type { Bindings } from "./centres";
 
-// Images.info omits frame counts. Truncated files and binding failures can both return 9523.
-function stillRaster(input: Buffer) {
-  if (input[0] === 255 && input[1] === 216 && input[2] === 255) {
-    const scan = input.lastIndexOf(Buffer.from([0xff, 0xda]));
-    return scan >= 2 && input.lastIndexOf(Buffer.from([0xff, 0xd9])) > scan + 8;
+function jpegScan(input: Buffer) {
+  let i = 2;
+  while (i + 3 < input.length && input[i] === 0xff) {
+    while (input[i] === 0xff) i++;
+    const marker = input[i++];
+    if (marker === 0x01) continue;
+    if (i + 2 > input.length) return false;
+    const length = input.readUInt16BE(i);
+    if (length < 2 || i + length > input.length) return false;
+    i += length;
+    if (marker === 0xda) return length >= 8 && input.lastIndexOf(Buffer.from([0xff, 0xd9])) > i;
   }
+  return false;
+}
+
+// Images.info omits frame counts. Invalid input and binding failures can both return 9523.
+function stillRaster(input: Buffer) {
+  if (input[0] === 255 && input[1] === 216) return jpegScan(input);
   if (input.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
     let data = false;
     for (let i = 8; i + 12 <= input.length; i += 12 + input.readUInt32BE(i)) {
       const length = input.readUInt32BE(i);
       if (i + 12 + length > input.length) return false;
+      const end = i + 8 + length;
+      if (crc32(input.subarray(i + 4, end)) !== input.readUInt32BE(end)) return false;
       const type = input.toString("latin1", i + 4, i + 8);
       if (i === 8 && (type !== "IHDR" || length !== 13)) return false;
       if (type === "acTL") return false;
@@ -36,11 +51,22 @@ function stillRaster(input: Buffer) {
     if (type === "VP8X" && (length !== 10 || input[i + 8]! & 2)) return false;
     if (type === "VP8 " || type === "VP8L") {
       if (frame || length < (type === "VP8 " ? 10 : 5)) return false;
+      if (type === "VP8 " && input.readUIntBE(i + 11, 3) !== 0x9d012a) return false;
+      if (type === "VP8L" && input[i + 8] !== 0x2f) return false;
       frame = true;
     }
     i += 8 + length + (length & 1);
   }
   return frame;
+}
+
+function inputFailure(error: unknown) {
+  if (!error || typeof error !== "object" || !("code" in error)) return false;
+  if (error.code === 9412 || error.code === 9413 || error.code === 9520) return true;
+  if (error.code !== 9523 || !(error instanceof Error)) return false;
+  return /corrupt header|unsupported image format|invalid image|unable to read pixels|libpng read error|vipsjpeg:|crc error/i.test(
+    error.message,
+  );
 }
 
 function invalidImage() {
@@ -62,6 +88,7 @@ export async function normalizeClientPhoto(
   if (input.length > maxInputBytes || !stillRaster(input)) throw invalidImage();
   const images = (env as Bindings).IMAGES;
   if (!images) throw unavailable();
+  let inspectingOutput = false;
   try {
     const metadata = await images.info(new Response(input).body!);
     if (
@@ -85,6 +112,7 @@ export async function normalizeClientPhoto(
       if (!response.ok) throw unavailable();
       const image = Buffer.from(await response.arrayBuffer());
       if (image.byteLength > CLIENT_PHOTO_STORED_MAX_BYTES) continue;
+      inspectingOutput = true;
       const info = await images.info(new Response(image).body!);
       if (!("width" in info) || info.format !== "image/jpeg" || !info.width || !info.height)
         throw unavailable();
@@ -94,13 +122,7 @@ export async function normalizeClientPhoto(
   } catch (error) {
     if (error instanceof DomainError) throw error;
     // Sync persists validation errors. Only permanent input errors may consume a mutation ID.
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      (error.code === 9412 || error.code === 9413)
-    )
-      throw invalidImage();
+    if (!inspectingOutput && inputFailure(error)) throw invalidImage();
     throw unavailable();
   }
 }
