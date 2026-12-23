@@ -89,7 +89,11 @@ export async function uploadPortfolio(
   input: PortfolioUpload,
   p: Principal,
   now: Date,
-  options: { maxInputBytes?: number; source?: string } = {},
+  options: {
+    maxInputBytes?: number;
+    source?: string;
+    normalize?: typeof normalizeClientPhoto;
+  } = {},
 ) {
   requirePermission(p, "editCatalog");
   const fingerprint = createHash("sha256")
@@ -98,7 +102,10 @@ export async function uploadPortfolio(
     .digest("hex");
   const previous = await replay(db, input, p, fingerprint);
   if (previous) return previous;
-  const image = await normalizeClientPhoto(input.imageBase64, options.maxInputBytes);
+  const image = await (options.normalize ?? normalizeClientPhoto)(
+    input.imageBase64,
+    options.maxInputBytes,
+  );
   return db.transaction(async (tx) => {
     await lockPortfolio(tx, p);
     const previous = await replay(tx, input, p, fingerprint);

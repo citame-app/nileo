@@ -9,6 +9,8 @@ import {
 import { type Database, syncMutation } from "@sob/db";
 import { eq, sql } from "drizzle-orm";
 import type { Principal } from "../../auth/principal";
+import { requirePermission } from "../../auth/policy";
+import { normalizeClientPhoto } from "../clients/photo-image";
 import { rootLogger } from "../../observability/logger";
 import { resolveOperator } from "../desk/service";
 import { type ApplyContext, applyMutation, rejectionReason } from "./apply";
@@ -67,6 +69,39 @@ function toResult(
   };
 }
 
+// A Workers Images subrequest cannot finish behind a Durable Object's write
+// gate. Decode after the replay check, before entering the write transaction.
+// The service still checks the current operator and records any rejection in
+// the same transaction as the mutation receipt.
+async function preparePhoto(
+  principal: Principal,
+  mutation: SyncMutation,
+): Promise<ApplyContext["normalizePhoto"]> {
+  if (
+    mutation.kind !== "product.photo" &&
+    mutation.kind !== "inventory.brand_logo" &&
+    mutation.kind !== "portfolio.upload"
+  )
+    return;
+  const input = mutation.payload.imageBase64;
+  if (!input) return;
+  try {
+    requirePermission(
+      principal,
+      mutation.kind === "portfolio.upload" ? "editCatalog" : "writeInventory",
+    );
+    const photo = await normalizeClientPhoto(input);
+    return async (value) => {
+      if (value !== input) throw new Error("Prepared photo does not match this mutation");
+      return photo;
+    };
+  } catch (error) {
+    return async () => {
+      throw error;
+    };
+  }
+}
+
 /**
  * Processes one mutation exactly once per `mutation_id`. The write and its ledger row commit in
  * one transaction; a per-id advisory lock serializes concurrent deliveries of the same id, so the
@@ -91,6 +126,7 @@ async function processOne(
     ? parsed.data.kind
     : String((raw as { kind?: unknown }).kind ?? "unknown");
   const entry = { mutationId: id, deviceId, userId: principal.userId, kind };
+  const normalizePhoto = parsed.success ? await preparePhoto(principal, parsed.data) : undefined;
 
   const created = await db.transaction(async (tx) => {
     await tx.execute(
@@ -126,7 +162,7 @@ async function processOne(
           changes as unknown as Database,
           operator ?? principal,
           parsed.data,
-          ctx,
+          normalizePhoto ? { ...ctx, normalizePhoto } : ctx,
         );
         await changes
           .insert(syncMutation)

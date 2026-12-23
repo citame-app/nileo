@@ -62,7 +62,7 @@ describe("cursor safety under concurrent writers", () => {
         if (i % 2 === 0) {
           return t.db.transaction(async (tx) => {
             await tx.insert(clientProfile).values({ id, name: `slow-${i}` });
-            await tx.execute(sql`select pg_sleep(${(i % 4) * 0.02})`);
+            await sleep((i % 4) * 20);
           });
         }
         return push(t, owner, [mutation("client.create", { id, name: `push-${i}` })]);

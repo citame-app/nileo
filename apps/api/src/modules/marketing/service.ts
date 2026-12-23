@@ -49,8 +49,6 @@ async function normalizedHeader(
   existing?: CampaignEmailLayout["headerImage"],
 ): Promise<CampaignEmailLayout> {
   const { headerImage } = layout;
-  if (headerImage === undefined && existing !== undefined)
-    return { ...layout, headerImage: existing };
   if (!headerImage || existing?.imageBase64 === headerImage.imageBase64) return layout;
   const { image } = await normalizeClientPhoto(headerImage.imageBase64);
   return { ...layout, headerImage: { ...headerImage, imageBase64: image.toString("base64") } };
@@ -247,22 +245,30 @@ export async function createCampaign(db: Database, input: CampaignCreate, p: Pri
   const includeHeaderImage = fields.emailLayout?.headerImage !== undefined;
   const purpose = draftPurpose(fields);
   const digest = createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+  async function replay(connection: Connection) {
+    const [previous] = await connection
+      .select()
+      .from(marketingCampaign)
+      .where(eq(marketingCampaign.id, id));
+    if (!previous) return;
+    if (previous.createdBy !== p.userId || previous.requestDigest !== digest)
+      throw new DomainError("invalid_state", "Campaign request already used");
+    return (await campaignViews(connection, [previous], includeEmailLayout, includeHeaderImage))[0]!;
+  }
+  // A retry must still return its receipt if the image provider is unavailable.
+  if (fields.emailLayout?.headerImage) {
+    const previous = await replay(db);
+    if (previous) return previous;
+  }
+  const emailLayout = fields.emailLayout
+    ? await normalizedHeader(fields.emailLayout)
+    : fields.emailLayout;
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`campaign-create:${id}`},0))`,
     );
-    const [previous] = await tx
-      .select()
-      .from(marketingCampaign)
-      .where(eq(marketingCampaign.id, id));
-    if (previous) {
-      if (previous.createdBy !== p.userId || previous.requestDigest !== digest)
-        throw new DomainError("invalid_state", "Campaign request already used");
-      return (await campaignViews(tx, [previous], includeEmailLayout, includeHeaderImage))[0]!;
-    }
-    const emailLayout = fields.emailLayout
-      ? await normalizedHeader(fields.emailLayout)
-      : fields.emailLayout;
+    const previous = await replay(tx);
+    if (previous) return previous;
     const [row] = await tx
       .insert(marketingCampaign)
       .values({ id, ...fields, emailLayout, purpose, createdBy: p.userId, requestDigest: digest })
@@ -285,12 +291,19 @@ export async function updateCampaign(
   allowIdenticalReplay = false,
 ) {
   requirePermission(p, "editCatalog");
+  const { version, ...draft } = input;
+  const fields = normalizeEmail(draft);
+  const includeEmailLayout = fields.emailLayout !== undefined;
+  const includeHeaderImage = fields.emailLayout?.headerImage !== undefined;
+  // Image conversion can call an external service. Recheck the version under
+  // lock before applying the prepared pixels or inheriting a stored header.
+  if (fields.emailLayout?.headerImage) {
+    const snapshot = await campaignRow(db, id);
+    const existing = campaignEmailLayoutSchema.nullable().parse(snapshot.emailLayout);
+    fields.emailLayout = await normalizedHeader(fields.emailLayout, existing?.headerImage);
+  }
   return db.transaction(async (tx) => {
     const current = await campaignRow(tx, id, true);
-    const { version, ...draft } = input;
-    const fields = normalizeEmail(draft);
-    const includeEmailLayout = fields.emailLayout !== undefined;
-    const includeHeaderImage = fields.emailLayout?.headerImage !== undefined;
     if (draftPurpose(fields) !== current.purpose)
       throw new DomainError(
         "invalid_state",
@@ -307,9 +320,10 @@ export async function updateCampaign(
         "invalid_state",
         "Only a draft can be edited; cancel or duplicate this campaign",
       );
-    if (fields.emailLayout) {
+    if (fields.emailLayout && !includeHeaderImage) {
       const existing = campaignEmailLayoutSchema.nullable().parse(current.emailLayout);
-      fields.emailLayout = await normalizedHeader(fields.emailLayout, existing?.headerImage);
+      if (existing?.headerImage !== undefined)
+        fields.emailLayout = { ...fields.emailLayout, headerImage: existing.headerImage };
     }
     if (
       (allowIdenticalReplay || mayReplay) &&
