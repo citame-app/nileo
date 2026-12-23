@@ -6,7 +6,7 @@ import { xml } from "./verifactu";
 
 import { createPrivateKey, X509Certificate } from "node:crypto";
 import { fiscalSettings, type Database } from "@sob/db";
-import { taxIdSchema } from "@sob/contracts";
+import { idSchema, localDateSchema, taxIdSchema } from "@sob/contracts";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { DomainError } from "../../errors";
@@ -59,10 +59,10 @@ export async function preConfig(db: Database) {
 
 export const downloadSchema = z.object({
   seller: taxIdSchema,
-  date: z.iso.date(),
+  date: localDateSchema,
   number: z.string().trim().min(1).max(100),
   name: z.string().trim().min(1).max(120),
-  requestId: z.uuid(),
+  requestId: idSchema,
 });
 export async function downloadPre(
   db: Database,
@@ -97,7 +97,7 @@ export async function downloadPre(
 export async function submitPre(db: Database, id: string, validateOnly: boolean, call = spfeCall) {
   const config = await preConfig(db);
   const [row] = await db.execute(
-    sql`select reference,payload from fiscal_b2b where direction='out' and message_id=${id}`,
+    sql`select reference,payload from fiscal_b2b where direction='out' and message_id=${id}::uuid`,
   );
   if (!row) throw new DomainError("not_found", "B2B message not found");
   const { body, date } = message.parse(row.payload);
@@ -127,7 +127,7 @@ export async function submitPre(db: Database, id: string, validateOnly: boolean,
       ...paymentTerms(original.state === "invoice" ? original.xml : "", body.state === "paid"),
       ...(body.reason ? { reason: body.reason } : {}),
       buyer: config.nif,
-      id,
+      id: id.toLowerCase(),
       date,
     });
   }
@@ -135,11 +135,11 @@ export async function submitPre(db: Database, id: string, validateOnly: boolean,
 }
 
 export const supplierSchema = z.discriminatedUnion("code", [
-  z.object({ code: z.literal("SETTLEMENT"), effective: z.iso.date(), due: z.iso.date() }),
-  z.object({ code: z.literal("DEFAULT"), effective: z.iso.date() }),
+  z.object({ code: z.literal("SETTLEMENT"), effective: localDateSchema, due: localDateSchema }),
+  z.object({ code: z.literal("DEFAULT"), effective: localDateSchema }),
   z.object({
     code: z.literal("CANCELINVOICE"),
-    effective: z.iso.date(),
+    effective: localDateSchema,
     reason: z.string().trim().min(1).max(200),
   }),
 ]);
@@ -152,7 +152,7 @@ export async function supplierPre(
 ) {
   const config = await preConfig(db);
   const [row] = await db.execute(
-    sql`select b.reference from fiscal_b2b b join fiscal_spfe_pre a using(message_id) where b.message_id=${id} and b.direction='out' and b.state='invoice' and a.action='SUBMITINVOICE' and a.state='accepted'`,
+    sql`select b.reference from fiscal_b2b b join fiscal_spfe_pre a using(message_id) where b.message_id=${id}::uuid and b.direction='out' and b.state='invoice' and a.action='SUBMITINVOICE' and a.state='accepted'`,
   );
   if (!row) blocked("Expected an accepted PRE submission");
   const reference = String(row.reference);
@@ -182,7 +182,7 @@ async function transmit(
   operation: string,
 ) {
   const [claim] = await db.execute(
-    sql`insert into fiscal_spfe_pre(id,message_id,action,state) values(${crypto.randomUUID()},${id},${operation},'pending') on conflict do nothing returning id`,
+    sql`insert into fiscal_spfe_pre(id,message_id,action,state) values(${crypto.randomUUID()}::uuid,${id}::uuid,${operation},'pending') on conflict do nothing returning id`,
   );
   if (!claim) blocked("Existing SPFE attempt. Check its result before resubmission");
   try {
@@ -190,12 +190,12 @@ async function transmit(
     if (files.length !== 1 || !files[0]) blocked("Unexpected SPFE acknowledgement");
     const ack = spfeResult(files[0], reference);
     await db.execute(
-      sql`update fiscal_spfe_pre set state=${ack.accepted ? "accepted" : "rejected"},response=${files[0]} where id=${claim.id}`,
+      sql`update fiscal_spfe_pre set state=${ack.accepted ? "accepted" : "rejected"},response=${files[0]} where id=${claim.id}::uuid`,
     );
     return { stage: "submission", ...ack };
   } catch {
     await db.execute(
-      sql`update fiscal_spfe_pre set state='unknown' where id=${claim.id} and state='pending'`,
+      sql`update fiscal_spfe_pre set state='unknown' where id=${claim.id}::uuid and state='pending'`,
     );
     return blocked("Unconfirmed PRE attempt. Reconcile with AEAT before retrying");
   }

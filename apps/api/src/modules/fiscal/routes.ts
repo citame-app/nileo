@@ -150,7 +150,7 @@ export function fiscalAdminRoutes(app: AppDeps) {
     .get("/b2b/spfe/:id", async (c) => {
       const mid = id(c.req.param("id"));
       return c.json(
-        await deps.db.execute(sql`select * from fiscal_spfe_pre where message_id=${mid}`),
+        await deps.db.execute(sql`select * from fiscal_spfe_pre where message_id=${mid}::uuid`),
       );
     })
     .get("/b2b/messages", async (c) => {
