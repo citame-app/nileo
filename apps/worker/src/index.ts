@@ -4,7 +4,7 @@ import { headSeq } from "../../api/src/modules/sync/pull";
 import { type Bindings, centres, settings } from "./centres";
 import { createWorkerDb } from "./database";
 import { activateFiscalJournal, fiscalBindings, fiscalJobs } from "./fiscal";
-import { activateGeneration } from "./generation";
+import { activateGeneration, assertGeneration } from "./generation";
 import {
   installInvariants,
   validateCommit,
@@ -54,7 +54,7 @@ export class Salon extends DurableObject<Bindings> {
   async #open() {
     const { storage } = this.ctx;
     const fiscal = fiscalJobs();
-    storage.transactionSync(() => activateGeneration(storage.sql, this.#centre.generation));
+    assertGeneration(storage.sql, this.#centre.generation);
     const db = createWorkerDb<typeof storage.sql>(storage, validateCommit, {
       setTransactionSetting,
       flushConstraints,
@@ -70,6 +70,7 @@ export class Salon extends DurableObject<Bindings> {
       providers: salon.providers,
     });
     await jobs.schedule();
+    storage.transactionSync(() => activateGeneration(storage.sql, this.#centre.generation));
     return { ...salon, jobs };
   }
 

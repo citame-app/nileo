@@ -124,6 +124,25 @@ test("the release CLI restores a locked live salon to fresh storage", async (t) 
   } finally {
     await stale.mf.dispose();
   }
+  const broken = start({
+    centres: manifest.map((c) => ({ ...c, generation })),
+    persist: dest,
+    secrets: { ...credentials, madrid: { ...credentials.madrid, NOTIFY_EMAIL_PROVIDER: "smtp" } },
+  });
+  try {
+    assert.equal((await broken.centre("madrid").request("/api/ready")).status, 503);
+  } finally {
+    await broken.mf.dispose();
+  }
+  const unrelated = start({
+    centres: manifest.map((c) => ({ ...c, generation: "unauthorized" })),
+    persist: dest,
+  });
+  try {
+    assert.equal((await unrelated.centre("madrid").request("/api/ready")).status, 503);
+  } finally {
+    await unrelated.mf.dispose();
+  }
   const restored = start({ centres: manifest.map((c) => ({ ...c, generation })), persist: dest });
   try {
     const a = restored.centre("madrid");
