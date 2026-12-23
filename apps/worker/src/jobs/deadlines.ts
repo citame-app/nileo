@@ -115,12 +115,15 @@ export function salonDeadlines(
       where status='active' and trigger in ('birthday','annual') and evaluated_at is not null`);
     let midnight: Deadline | null = null;
     if (daily) {
-      const evaluated = instant(daily.due);
-      const tomorrow = Temporal.Instant.fromEpochMilliseconds(evaluated)
+      const evaluated =
+        typeof daily.due === "number"
+          ? Temporal.Instant.fromEpochMilliseconds(daily.due)
+          : Temporal.Instant.from(daily.due);
+      const tomorrow = evaluated
         .toZonedDateTimeISO(salonZone(sql))
         .add({ days: 1 })
         .startOfDay().epochMilliseconds;
-      midnight = event(daily.id, Math.max(evaluated + MINUTE, tomorrow), daily.version);
+      midnight = event(daily.id, Math.max(instant(daily.due) + MINUTE, tomorrow), daily.version);
     }
     const visit = `select c.id, c.version,
         max(${millis("c.evaluated_at")}+60000, ${millis("a.ends_at")}+c.delay_minutes*60000) as due
