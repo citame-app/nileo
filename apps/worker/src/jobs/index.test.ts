@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import {
   accountEmailOutbox,
   appointment,
@@ -17,13 +17,21 @@ import {
   reminder,
   retailProduct,
   salonSettings,
+  service,
+  serviceStaff,
   staffProfile,
   stockLot,
   user,
+  waitlistEntry,
+  waitlistOffer,
+  waitlistPolicy,
 } from "@sob/db";
 import { enqueueAccountEmail } from "../../../api/src/auth/outbox";
 import { loadConfig } from "../../../api/src/config";
+import { DEFAULT_BOOKING_POLICY } from "../../../api/src/modules/booking-protection/policy";
 import { sealHookSecret, verifyHook } from "../../../api/src/modules/commerce/hook-request";
+import { fiscalPlatform } from "../../../api/src/modules/fiscal/context";
+import { deliveryConfig, sendFiscalRecord } from "../../../api/src/modules/fiscal/delivery";
 import { giftCode, giftCodeHash } from "../../../api/src/modules/gift-cards/code";
 import { FakeEmailProvider } from "../../../api/src/notifications/providers/fake";
 import {
@@ -249,6 +257,332 @@ async function owner(salon: ReturnType<typeof fixture>) {
     name: "Owner",
   });
 }
+
+async function waiting(salon: ReturnType<typeof fixture>, state: "waiting" | "offered") {
+  await owner(salon);
+  await visit(salon);
+  const [booked] = await salon.db.select().from(appointment);
+  const [item] = await salon.db
+    .insert(service)
+    .values({ name: "Cut", durationMinutes: 30, priceCents: 1500 })
+    .returning();
+  await salon.db.insert(serviceStaff).values({ serviceId: item!.id, staffId: booked!.staffId });
+  await salon.db.insert(waitlistPolicy).values({ terms: { enabled: true, offerMinutes: 30 } });
+  const [entry] = await salon.db
+    .insert(waitlistEntry)
+    .values({
+      clientId: booked!.clientId,
+      serviceIds: [item!.id],
+      serviceNames: ["Cut"],
+      fromDate: "2026-03-03",
+      toDate: "2026-03-04",
+      fromTime: "09:00",
+      toTime: "17:00",
+      timezone: "Europe/Madrid",
+      selectionHash: "cut",
+      requestHash: "cut",
+      createdBy: "owner",
+      idempotencyKey: "cut",
+      notBefore: salon.options.now(),
+      state,
+    })
+    .returning();
+  if (state === "offered")
+    await salon.db.insert(waitlistOffer).values({
+      entryId: entry!.id,
+      staffId: booked!.staffId,
+      startsAt: new Date(salon.now() + 3_600_000),
+      endsAt: new Date(salon.now() + 5_400_000),
+      expiresAt: new Date(salon.now() + 1_800_000),
+      services: [
+        {
+          id: item!.id,
+          name: "Cut",
+          durationMinutes: 30,
+          bufferMinutes: 0,
+          priceCents: 1500,
+          currency: "EUR",
+        },
+      ],
+      policy: DEFAULT_BOOKING_POLICY,
+      catalogHash: "cut",
+      priceCents: 1500,
+      currency: "EUR",
+    });
+}
+
+test("imported microsecond deadlines wake on the first eligible millisecond", async () => {
+  using salon = fixture();
+  await waiting(salon, "waiting");
+  await salon.db.update(salonSettings).set({ onlineBookingEnabled: true });
+  salon.sqlite.exec("update waitlist_entry set not_before='2026-03-02T12:00:00.000100Z'");
+  expect(await salon.create().schedule()).toBe(salon.now() + 1);
+  await salon.db.update(salonSettings).set({ onlineBookingEnabled: false });
+  await enqueueAccountEmail(salon.db, config.notifications.signingSecret, letter, {
+    now: salon.options.now(),
+  });
+  salon.sqlite.exec("update account_email_outbox set scheduled_for='2026-03-02T12:00:00.091900Z'");
+  expect(await salon.create().schedule()).toBe(salon.now() + 92);
+});
+
+test("reopening online booking wakes a waitlist after an extended pause", async () => {
+  using salon = fixture();
+  await waiting(salon, "waiting");
+  await salon.db.update(salonSettings).set({ onlineBookingEnabled: false });
+  await salon.db.update(service).set({ active: false });
+  await salon.create().schedule();
+  const resume = salon.now() + 3_600_000;
+  for (let i = 0; i < 5 && (salon.next() ?? Infinity) < resume; i++) {
+    salon.fire();
+    await salon.create().alarm();
+  }
+  salon.advance(resume - salon.now());
+  await salon.db.update(salonSettings).set({ onlineBookingEnabled: true });
+  expect(await salon.create().schedule()).toBe(resume);
+  salon.fire();
+  await salon.create().alarm();
+  expect(await salon.db.select().from(waitlistEntry)).toMatchObject([{ state: "unavailable" }]);
+  expect(salon.next()).toBeNull();
+});
+
+test("an invalidated waitlist offer is withdrawn before expiry even while paused", async () => {
+  using salon = fixture();
+  await waiting(salon, "offered");
+  await salon.db.update(salonSettings).set({ onlineBookingEnabled: false });
+  await salon.create().alarm();
+  expect(salon.next()).toBe(salon.now() + 1_800_000);
+  await salon.db.update(service).set({ active: false });
+  expect(await salon.create().schedule()).toBe(salon.now());
+  salon.fire();
+  await salon.create().alarm();
+  expect(await salon.db.select().from(waitlistOffer)).toMatchObject([{ state: "cancelled" }]);
+  expect(await salon.db.select().from(waitlistEntry)).toMatchObject([{ state: "unavailable" }]);
+  expect(salon.next()).toBeNull();
+});
+
+test("today's birthday campaign picks up late consent once and sleeps until midnight", async () => {
+  using salon = fixture();
+  await salon.db.insert(salonSettings).values({ name: "Nileo", timezone: "Europe/Madrid" });
+  const [client] = await salon.db
+    .insert(clientProfile)
+    .values({
+      name: "Marta",
+      email: letter.to,
+      contactDetails: { birthday: { month: 3, day: 2 } },
+    })
+    .returning();
+  await salon.db.insert(marketingCampaign).values({
+    name: "Birthday",
+    subject: "Happy birthday",
+    emailBody: "Have a wonderful day",
+    channel: "email",
+    trigger: "birthday",
+    birthdayLeadDays: 0,
+    status: "active",
+    scheduledFor: salon.options.now(),
+    requestDigest: "birthday",
+  });
+  await salon.create().alarm();
+  const midnight = Date.parse("2026-03-02T23:00:00Z");
+  expect(salon.next()).toBe(midnight);
+  expect(salon.email.calls).toHaveLength(0);
+  await salon.db.insert(marketingConsent).values({
+    clientId: client!.id,
+    channel: "email",
+    enabled: true,
+    source: "client",
+  });
+  expect(await salon.create().schedule()).toBe(salon.now() + 60_000);
+  salon.fire();
+  await salon.create().alarm();
+  expect(await salon.db.select().from(marketingDelivery)).toMatchObject([
+    { occurrence: "birthday:2026", status: "sent" },
+  ]);
+  expect(salon.next()).toBe(midnight);
+  await salon.db.update(marketingConsent).set({ enabled: false });
+  await salon.db.update(marketingConsent).set({ enabled: true });
+  await salon.create().schedule();
+  salon.fire();
+  await salon.create().alarm();
+  expect(salon.email.calls).toHaveLength(1);
+  expect(salon.next()).toBe(midnight);
+});
+
+test("a full batch of gifts from a rotated key cannot block later gifts or a reissue", async () => {
+  using salon = fixture();
+  const add = async (secret: string, to: string) => {
+    const id = crypto.randomUUID();
+    const code = giftCode(secret, id, "nonce");
+    await salon.db.insert(giftCard).values({
+      id,
+      codeNonce: "nonce",
+      codeHash: giftCodeHash(code),
+      codeLast4: code.slice(-4),
+      amountCents: 2000,
+      balanceCents: 2000,
+      idempotencyKey: id,
+      requestHash: id,
+      status: "active",
+      recipientName: "Marta",
+      recipientEmail: to,
+      createdAt: salon.options.now(),
+    });
+    return id;
+  };
+  const first = await add("old", "first@example.test");
+  for (let i = 1; i < 50; i++) await add("old", "other@example.test");
+  await salon.create().schedule();
+  for (let i = 0; i < 5 && salon.next() !== null; i++) {
+    salon.fire();
+    await salon.create().alarm();
+  }
+  expect(salon.next()).toBeNull();
+  salon.advance(1_000);
+  await add(config.auth.secret, letter.to);
+  expect(await salon.create().schedule()).toBe(salon.now());
+  for (let i = 0; i < 2; i++) {
+    salon.fire();
+    await salon.create().alarm();
+  }
+  expect(salon.email.calls.map((mail) => mail.to)).toEqual([letter.to]);
+  expect(salon.next()).toBeNull();
+  const replacement = giftCode(config.auth.secret, first, "replacement");
+  salon.sqlite
+    .query(
+      "update gift_card set code_nonce=?,code_hash=?,code_last4=?,version=version+1 where id=?",
+    )
+    .run("replacement", giftCodeHash(replacement), replacement.slice(-4), first);
+  expect(await salon.create().schedule()).toBe(salon.now());
+  await salon.create().alarm();
+  await salon.create().alarm();
+  expect(salon.email.calls.map((mail) => mail.to)).toEqual([letter.to, "first@example.test"]);
+  expect(salon.email.calls[1]?.text).toContain(replacement);
+  expect(salon.next()).toBeNull();
+});
+
+test("an unacknowledged B2B invoice only blocks its own reference across restarts", async () => {
+  using salon = fixture();
+  const insert = (seq: number, ref: string, state = "invoice") => {
+    const id = crypto.randomUUID();
+    salon.sqlite
+      .query(
+        "insert into fiscal_b2b(seq,message_id,reference,direction,state,payload) values(?,?,?,'out',?,?)",
+      )
+      .run(seq, id, ref, state, JSON.stringify({ id, body: { state } }));
+    return id;
+  };
+  const first = insert(1, "A");
+  const later = insert(2, "A", "paid");
+  const attempts: string[] = [];
+  const keys: (string | null)[] = [];
+  let unavailable = true;
+  const request = Object.assign(
+    async (_url: unknown, init?: RequestInit) => {
+      const { id } = JSON.parse(String(init?.body));
+      keys.push(new Headers(init?.headers).get("idempotency-key"));
+      attempts.push(id);
+      if (id === first && unavailable) return new Response(null, { status: 503 });
+      return Response.json({ id, receipt: "accepted" });
+    },
+    { preconnect: fetch.preconnect },
+  );
+  const create = () =>
+    createSalonJobs({
+      ...salon.options,
+      fetch: request,
+      fiscal: { exchange: { url: "https://exchange.example.test", token: "test" } },
+    });
+  await create().schedule();
+  for (let i = 0; i < 5; i++) {
+    salon.fire();
+    await create().alarm();
+    await create().alarm();
+  }
+  expect(attempts).toEqual(Array(5).fill(first));
+  const other = insert(3, "B");
+  expect(await create().schedule()).toBe(salon.now());
+  salon.fire();
+  await create().alarm();
+  expect(attempts).toEqual([...Array(5).fill(first), other]);
+  expect(salon.next()).toBeGreaterThan(salon.now());
+  unavailable = false;
+  salon.fire();
+  await create().alarm();
+  salon.fire();
+  await create().alarm();
+  expect(attempts.slice(5)).toEqual([other, first, later]);
+  expect(keys).toEqual(attempts);
+  expect(salon.next()).toBeNull();
+});
+
+test("AEAT resumes the same pending record after five HTTP 503s and a restart", async () => {
+  using salon = fixture();
+  salon.sqlite.exec(`
+    insert into checkout(id,total_cents,subtotal_cents,idempotency_key,request_hash)
+      values ('0198f5a0-7b1c-7000-8000-00000000c001',3500,3500,'fixture','fake');
+    insert into fiscal_invoice(id,kind,series,year,number,full_number,checkout_id,issued_at,issue_date,issuer_name,
+      issuer_tax_id,issuer_address,lines,breakdown,total_cents,tax_cents,sequence,hash,record_timestamp,qr_url,aeat_payload,aeat_status)
+      values ('0198f5a0-7b1c-7000-8000-00000000f001','F2','T',2026,1,'T-2026-1',
+        '0198f5a0-7b1c-7000-8000-00000000c001','2026-03-02T12:00:00.000000Z','2026-03-02','Demo','B12345674','Fixture',
+        '[]','[]',3500,607,1,'h1','2026-03-02T12:00:00+01:00','https://invalid.invalid/qr','<synthetic/>','pending');
+    insert into fiscal_delivery(invoice_id,environment,sequence,next_attempt)
+      values ('0198f5a0-7b1c-7000-8000-00000000f001','test',1,'2026-03-02T12:00:00.000000Z');
+  `);
+  const requests: string[] = [];
+  const ns =
+    "https://www2.agenciatributaria.gob.es/static_files/common/internet/dep/aplicaciones/es/aeat/tike/cont/ws/";
+  await fiscalPlatform.run(
+    {
+      variables: {
+        NILEO_VERIFACTU: "test",
+        NILEO_FISCAL_ISSUER: "B12345674",
+        NILEO_VENDOR_NIF: "B12345674",
+        NILEO_VENDOR_NAME: "Demo",
+        NILEO_FISCAL_VERSION: "1",
+        NILEO_INSTALLATION: "fixture",
+        NILEO_AEAT_CERT: "unused.pem",
+        NILEO_AEAT_KEY: "unused.key",
+      },
+      async aeat(_url, init) {
+        requests.push(String(init.body));
+        if (requests.length <= 5) return new Response(null, { status: 503 });
+        return new Response(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>
+        <RespuestaRegFactuSistemaFacturacion xmlns="${ns}RespuestaSuministro.xsd" xmlns:i="${ns}SuministroInformacion.xsd">
+        <CSV>TEST</CSV><TiempoEsperaEnvio>60</TiempoEsperaEnvio><EstadoEnvio>Correcto</EstadoEnvio>
+        <RespuestaLinea><IDFactura><i:IDEmisorFactura>B12345674</i:IDEmisorFactura>
+        <i:NumSerieFactura>T-2026-1</i:NumSerieFactura><i:FechaExpedicionFactura>02-03-2026</i:FechaExpedicionFactura>
+        </IDFactura><Operacion><i:TipoOperacion>Alta</i:TipoOperacion></Operacion><EstadoRegistro>Correcto</EstadoRegistro>
+        </RespuestaLinea></RespuestaRegFactuSistemaFacturacion></s:Body></s:Envelope>`);
+      },
+    },
+    async () => {
+      const aeat = { config: deliveryConfig()!, post: sendFiscalRecord };
+      const create = () => createSalonJobs({ ...salon.options, fiscal: { aeat } });
+      await create().schedule();
+      try {
+        for (let i = 0; i < 5; i++) {
+          salon.fire();
+          setSystemTime(salon.options.now());
+          await create().alarm();
+          await create().alarm();
+        }
+        expect(requests).toHaveLength(5);
+        expect(await create().schedule()).toBeGreaterThanOrEqual(salon.now() + 120_000);
+        salon.fire();
+        setSystemTime(salon.options.now());
+        await create().alarm();
+        await create().alarm();
+        expect(requests).toEqual(Array(6).fill(requests[0]));
+        expect(salon.sqlite.query("select aeat_status from fiscal_invoice").get()).toEqual({
+          aeat_status: "accepted",
+        });
+        expect(salon.next()).toBeNull();
+      } finally {
+        setSystemTime();
+      }
+    },
+  );
+});
 
 test("stock and gifts enqueue once on the correct local dates across daylight saving time", async () => {
   using salon = fixture();

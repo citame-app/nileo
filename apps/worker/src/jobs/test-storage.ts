@@ -28,6 +28,9 @@ export function testStorage(
     storage,
     now: () => time,
     next: () => alarm,
+    advance(milliseconds: number) {
+      time += milliseconds;
+    },
     fire() {
       if (alarm === null) throw new Error("No alarm was scheduled");
       time = Math.max(time, alarm);
