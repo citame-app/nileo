@@ -109,6 +109,27 @@ export function watchEligibility(sql: Sql) {
     begin insert into _nileo_campaign_check(id,pending) values(new.id,0); end`);
 }
 
+export function syncCampaignChannels(sql: Sql, channels: { email: boolean; sms: boolean }) {
+  const email = Number(channels.email);
+  const sms = Number(channels.sms);
+  sql.exec(`create table if not exists _nileo_campaign_channels(
+    id integer primary key, email integer not null, sms integer not null)`);
+  const [previous] = sql
+    .exec("select email,sms from _nileo_campaign_channels where id=1")
+    .toArray();
+  if (previous?.email === email && previous.sms === sms) return;
+
+  // Save the flags last so an interrupted restart repeats the pending checks.
+  sql.exec(
+    `update _nileo_campaign_check set pending=1 where pending=0 and id in (
+      select id from marketing_campaign where status='active' and evaluated_at is not null
+        and channel in ('optimized',?,?))`,
+    previous?.email === email ? null : "email",
+    previous?.sms === sms ? null : "sms",
+  );
+  sql.exec("insert or replace into _nileo_campaign_channels values(1,?,?)", email, sms);
+}
+
 export function finishOfferCheck(sql: Sql, key: string, released: number) {
   // A concurrent edit advances the revision. Leave it pending for the next alarm.
   if (!key.startsWith("offers:")) return;

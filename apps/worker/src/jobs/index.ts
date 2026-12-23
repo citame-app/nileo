@@ -29,6 +29,7 @@ import {
   sendLowStockAlerts,
 } from "../../../api/src/modules/inventory/low-stock-alerts";
 import { expireInventoryHolds } from "../../../api/src/modules/inventory/reservations";
+import { marketingCapabilities } from "../../../api/src/modules/marketing/audience";
 import { createMarketingWorker } from "../../../api/src/modules/marketing/worker";
 import { runMembershipBilling } from "../../../api/src/modules/passes/billing";
 import { createPushWorker } from "../../../api/src/modules/push/worker";
@@ -48,7 +49,7 @@ import { accountProvider } from "./account-mail";
 import { b2bOutbox } from "./b2b";
 import { cloudEvents } from "./cloud-events";
 import { salonDeadlines } from "./deadlines";
-import { finishOfferCheck } from "./eligibility";
+import { finishOfferCheck, syncCampaignChannels } from "./eligibility";
 import { giftQueue } from "./gifts";
 import { createScheduler, type Deadline, type Job, type JobStorage } from "./scheduler";
 
@@ -171,6 +172,7 @@ export function createSalonJobs(options: SalonJobOptions) {
         }).runOnce();
       });
     }
+    syncCampaignChannels(storage.sql, marketingCapabilities(notifications));
     jobs.marketing = queue(next.marketing, ({ key }) => {
       const [priorityCampaignId] = JSON.parse(key) as [string];
       return createMarketingWorker({ ...worker(), providers, priorityCampaignId }).runOnce();
