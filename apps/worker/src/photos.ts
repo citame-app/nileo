@@ -3,23 +3,60 @@ import { CLIENT_PHOTO_INPUT_MAX_BYTES, CLIENT_PHOTO_STORED_MAX_BYTES } from "@so
 import { DomainError } from "../../api/src/errors";
 import type { Bindings } from "./centres";
 
+// Images.info reports only dimensions and format. The decoders can otherwise flatten
+// an animated image and accept a mutation that the self-hosted API would reject.
+function stillRaster(input: Buffer) {
+  if (input[0] === 255 && input[1] === 216 && input[2] === 255) return true;
+  if (input.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+    for (let i = 8; i + 12 <= input.length; i += 12 + input.readUInt32BE(i)) {
+      const type = input.toString("latin1", i + 4, i + 8);
+      if (type === "acTL") return false;
+      if (type === "IDAT") return true;
+    }
+    return false;
+  }
+  if (input.toString("latin1", 0, 4) !== "RIFF" || input.toString("latin1", 8, 12) !== "WEBP")
+    return false;
+  for (let i = 12; i + 8 <= input.length;) {
+    const type = input.toString("latin1", i, i + 4);
+    const length = input.readUInt32LE(i + 4);
+    if (i + 8 + length > input.length) return false;
+    if (type === "ANIM" || type === "ANMF" || (type === "VP8X" && input[i + 8]! & 2)) return false;
+    if (type === "VP8 " || type === "VP8L") return true;
+    i += 8 + length + (length & 1);
+  }
+  return false;
+}
+
+function invalidImage() {
+  return new DomainError(
+    "validation_error",
+    "The image could not be safely decoded within the photo limits",
+  );
+}
+
+function unavailable() {
+  return new DomainError("busy", "Image processing is unavailable, retry shortly");
+}
+
 export async function normalizeClientPhoto(
   base64: string,
   maxInputBytes = CLIENT_PHOTO_INPUT_MAX_BYTES,
 ) {
+  const input = Buffer.from(base64, "base64");
+  if (input.length > maxInputBytes || !stillRaster(input)) throw invalidImage();
   const images = (env as Bindings).IMAGES;
-  if (!images)
-    throw new DomainError("invalid_state", "Configure an Images binding before uploading photos");
+  if (!images) throw unavailable();
   try {
-    const input = Buffer.from(base64, "base64");
-    if (!input.length || input.length > maxInputBytes) throw new Error();
     const metadata = await images.info(new Response(input).body!);
     if (
       !("width" in metadata) ||
       !["image/jpeg", "image/png", "image/webp"].includes(metadata.format) ||
+      !metadata.width ||
+      !metadata.height ||
       metadata.width * metadata.height > 16_000_000
     )
-      throw new Error();
+      throw invalidImage();
     for (const [size, quality] of [
       [1024, 82],
       [1024, 68],
@@ -29,17 +66,26 @@ export async function normalizeClientPhoto(
         .input(new Response(input).body!)
         .transform({ width: size, height: size, fit: "scale-down", background: "#ffffff" })
         .output({ format: "image/jpeg", quality, anim: false });
-      const image = Buffer.from(await result.response().arrayBuffer());
+      const response = result.response();
+      if (!response.ok) throw unavailable();
+      const image = Buffer.from(await response.arrayBuffer());
       if (image.byteLength > CLIENT_PHOTO_STORED_MAX_BYTES) continue;
       const info = await images.info(new Response(image).body!);
-      if (!("width" in info) || info.format !== "image/jpeg") throw new Error();
+      if (!("width" in info) || info.format !== "image/jpeg" || !info.width || !info.height)
+        throw unavailable();
       return { image, width: info.width, height: info.height, bytes: image.byteLength };
     }
-    throw new Error();
-  } catch {
-    throw new DomainError(
-      "validation_error",
-      "The image could not be safely decoded within the photo limits",
-    );
+    throw invalidImage();
+  } catch (error) {
+    if (error instanceof DomainError) throw error;
+    // Sync persists validation errors. Only permanent input errors may consume a mutation ID.
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error.code === 9412 || error.code === 9413)
+    )
+      throw invalidImage();
+    throw unavailable();
   }
 }

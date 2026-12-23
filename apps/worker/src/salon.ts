@@ -4,6 +4,7 @@ import { salonSettings, type Database } from "@sob/db";
 import { createApp } from "../../api/src/app";
 import { bootstrapOwner, ownerFromEnv } from "../../api/src/auth/accounts";
 import { createAuth } from "../../api/src/auth/auth";
+import { ensureOAuthSeeds } from "../../api/src/oauth/clients";
 import { createProviders } from "../../api/src/notifications/providers";
 import { createLogger } from "../../api/src/observability/logger";
 import { appConfig, centres, type Bindings, type Centre } from "./centres";
@@ -52,7 +53,8 @@ export async function initializeSalon(
     emailProvider: providers.email,
     logger: createLogger({ write: (line) => console.log(line) }),
   };
-  const auth = createAuth({ ...deps, seedOAuthResources: false });
+  await ensureOAuthSeeds(db, config);
+  const auth = createAuth(deps);
   await auth.$context;
   const { sql } = ctx.storage;
   if (!sql.exec("SELECT 1 FROM user WHERE role = 'owner' LIMIT 1").toArray().length) {

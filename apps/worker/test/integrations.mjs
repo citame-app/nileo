@@ -1,3 +1,4 @@
+import { randomUUIDv7 } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -68,6 +69,9 @@ test("Images converts a product photo into a private, versioned JPEG", async (t)
   const upload = (imageBase64) =>
     a.request(path, { method: "PUT", body: { imageBase64, version: null } });
   assert.equal((await upload(Buffer.from("<svg/>").toString("base64"))).status, 400);
+  const animated =
+    "UklGRsAAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAD/////AABBTk1GSAAAAAAAAAAAAAEAAAEAADIAAAJWUDggMAAAANABAJ0BKgIAAgACADQloAJ0ugH4AAOwAP7wxAv/ILlhdcjX/yA/5Af8gP/48gAAAEFOTUZEAAAAAAAAAAAAAQAAAQAAMgAAAFZQOCAsAAAA1AEAnQEqAgACAAAANCWgAnS6AfgAA7AA/vDo9/8guWF1yNf+bArmufmoAAA=";
+  assert.equal((await upload(animated)).status, 400);
   const image = await readFile(new URL("../dist/web/client/icon-192.png", import.meta.url));
   const result = await upload(image.toString("base64"));
   assert.equal(result.status, 200);
@@ -143,4 +147,83 @@ test("campaign headers can be normalized and edited through the Images binding",
   assert.equal(edited.subject, "News 3");
   const saved = await caller.json(path + "/" + id + "?emailLayout=1&headerImages=1");
   assert.deepEqual(saved.emailLayout.headerImage, updated.emailLayout.headerImage);
+});
+
+test("dynamic MCP clients can obtain tokens only for their own salon", async (t) => {
+  const { registerClient, obtainTokens, rpc } = await import("../../api/test/oauth.ts");
+  const { mf, centre } = start();
+  t.after(() => mf.dispose());
+  const a = centre("madrid");
+  const cookie = await a.login();
+  const api = (origin) => ({
+    request: (path, init = {}) =>
+      mf.dispatchFetch(origin + path, {
+        ...init,
+        headers: { ...init.headers, origin },
+        redirect: "manual",
+      }),
+  });
+  const app = api(a.origin);
+  const { res, client } = await registerClient(app);
+  assert.equal(res.status, 201);
+  const { tokens } = await obtainTokens(app, {
+    clientId: client.client_id,
+    resource: a.origin + "/mcp",
+    cookie,
+    scope: "mcp:read",
+  });
+  const list = await rpc(app, tokens.access_token, "tools/list");
+  assert.equal(list.res.status, 200);
+  assert.ok(list.body.result.tools.length);
+  const other = await rpc(api(centre("sevilla").origin), tokens.access_token, "tools/list");
+  assert.equal(other.res.status, 401);
+});
+
+test("an Images outage leaves the upload retryable under the original mutation ID", async (t) => {
+  const persist = await mkdtemp(join(tmpdir(), "nileo-images-"));
+  let runtime = start({
+    persist,
+    services: { IMAGES: async () => new Response(null, { status: 503 }) },
+  });
+  t.after(async () => {
+    await runtime.mf.dispose();
+    await rm(persist, { recursive: true, force: true });
+  });
+  const a = runtime.centre("madrid");
+  await a.login();
+  const product = await a.json(
+    "/api/admin/inventory/products",
+    {
+      method: "POST",
+      body: { name: "Acondicionador", priceCents: 500, idempotencyKey: crypto.randomUUID() },
+    },
+    201,
+  );
+  const bytes = await readFile(new URL("../dist/web/client/icon-192.png", import.meta.url));
+  const push = {
+    method: "POST",
+    body: {
+      deviceId: "first",
+      mutations: [
+        {
+          mutationId: randomUUIDv7(),
+          createdAt: new Date().toISOString(),
+          kind: "product.photo",
+          payload: { id: product.id, version: null, imageBase64: bytes.toString("base64") },
+        },
+      ],
+    },
+  };
+  const path = "/api/sync/push";
+  const failed = await a.request(path, push);
+  assert.equal(failed.status, 200);
+  assert.equal((await failed.json()).results[0].status, "retry");
+  await runtime.mf.dispose();
+  runtime = start({ persist, images: true });
+  const b = runtime.centre("madrid");
+  await b.login();
+  const { results } = await b.json(path, push);
+  assert.equal(results[0].status, "applied");
+  assert.equal(results[0].replayed, false);
+  assert.equal((await b.json(path, push)).results[0].replayed, true);
 });
