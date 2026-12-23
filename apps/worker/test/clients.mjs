@@ -11,6 +11,7 @@ assert(client === "desktop" || client === "web" || client === "load");
 const generation = "worker-" + client;
 const manifest = base.map((c) => ({ ...c, generation }));
 const root = process.env.NILEO_TEST_ROOT;
+const toolEnv = { PATH: process.env.PATH, TMPDIR: root, TEMP: root, TMP: root };
 const persist = join(root, "state");
 const secrets = structuredClone(credentials);
 Object.assign(secrets.madrid, {
@@ -100,7 +101,7 @@ async function maintenance(callback) {
         ["--no-env-file", "src/transfer/operator.ts", ...args],
         {
           env: {
-            PATH: process.env.PATH,
+            ...toolEnv,
             NILEO_TRANSFER_TOKEN: owner.TRANSFER_TOKEN,
             NILEO_TRANSFER_GENERATION: generation,
             NILEO_TRANSFER_URL: url,
@@ -152,7 +153,7 @@ function launchClient(url) {
         stdio: "inherit",
         timeout: 180000,
         env: {
-          PATH: process.env.PATH,
+          ...toolEnv,
           K6_EMAIL: owner.OWNER_EMAIL,
           K6_PASSWORD: owner.OWNER_PASSWORD,
           BASE_URL: url,
@@ -175,7 +176,7 @@ function launchClient(url) {
       {
         cwd: new URL("../../web/", import.meta.url),
         env: {
-          PATH: process.env.PATH,
+          ...toolEnv,
           HOME: process.env.HOME,
           PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
           E2E_BASE_URL: url,

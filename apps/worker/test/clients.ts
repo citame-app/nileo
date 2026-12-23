@@ -75,6 +75,9 @@ await withRehearsalPostgres(async (url, signal) => {
       cwd: join(import.meta.dir, ".."),
       env: {
         PATH: process.env.PATH,
+        TMPDIR: root,
+        TEMP: root,
+        TMP: root,
         PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
         HOME: process.env.HOME,
         RUSTUP_HOME: process.env.RUSTUP_HOME,
