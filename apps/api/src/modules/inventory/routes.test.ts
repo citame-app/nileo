@@ -1615,6 +1615,20 @@ test("sync replays only the exact reviewed stock count and preserves its physica
   expect(productSchema.parse(await current.json()).stockOnHand).toBe(3);
 });
 
+test("legacy product labels reuse the first Unicode spelling of the category and brand", async () => {
+  const first = await product({ category: "КРЕМ", brand: "TŌNICO" });
+  const second = await product({ sku: "TONIC", category: "крем", brand: "tōnico" });
+  const root = "/admin/inventory/classifications";
+  const list = inventoryClassificationListSchema.parse(await (await call(owner, root)).json());
+  expect(list.entries.map((entry) => entry.name).sort()).toEqual(["TŌNICO", "КРЕМ"]);
+  for (const entry of list.entries) {
+    const filter = entry.kind === "category" ? "categoryId" : "brandId";
+    const result = await call(owner, `/admin/inventory/products?${filter}=${entry.id}`);
+    const { products } = productListSchema.parse(await result.json());
+    expect(products.map((row) => row.id).sort()).toEqual([first.id, second.id].sort());
+  }
+});
+
 test("reviewed classifications preserve existing labels, product stock and historical assignments", async () => {
   const legacy = await product({ category: "Imported Hair", brand: "Imported Brand" });
   const root = "/admin/inventory/classifications";
