@@ -5,6 +5,7 @@ import {
   sendFiscalRecord,
 } from "../../api/src/modules/fiscal/delivery";
 import { journal } from "../../api/src/modules/fiscal/journal";
+import { loadSigningCredential } from "../../api/src/modules/fiscal/signature";
 import { readCappedBytes } from "../../api/src/outbound";
 import type { Bindings, Centre } from "./centres";
 import type { SalonJobOptions } from "./jobs";
@@ -45,6 +46,8 @@ export function fiscalJobs(): NonNullable<SalonJobOptions["fiscal"]> {
   const local = localConfig();
   if (config && !platform.aeat) throw new Error("Missing AEAT mTLS binding");
   if (local && !platform.signingPem) throw new Error("Missing signing credential");
+  if (local && e.OWNER_EMAIL && !e.NILEO_FISCAL_ISSUER_NAME?.trim())
+    throw new Error("A new signing installation requires an issuer name");
   const { NILEO_B2B_URL: url, NILEO_B2B_INBOX: inbox, NILEO_B2B_TOKEN: token } = e;
   if ((url || inbox) && !token) throw new Error("Missing B2B token");
   for (const endpoint of [url, inbox]) {
@@ -65,12 +68,18 @@ export function fiscalJobs(): NonNullable<SalonJobOptions["fiscal"]> {
   };
 }
 
-// A cold start is not a new installation. Write one signed opening event per replica generation.
+export async function checkSigningCredential() {
+  const config = localConfig();
+  if (!config) throw new Error("Missing local signing configuration");
+  await loadSigningCredential(config);
+}
+
 export async function activateFiscalJournal(
   { db, storage }: Pick<SalonJobOptions, "db" | "storage">,
   generation: string,
 ) {
   const { sql } = storage;
+  await checkSigningCredential();
   sql.exec("CREATE TABLE IF NOT EXISTS _nileo_fiscal (generation TEXT PRIMARY KEY)");
   if (sql.exec("SELECT 1 FROM _nileo_fiscal WHERE generation=?", generation).toArray().length)
     return;

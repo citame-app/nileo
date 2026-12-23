@@ -1,8 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
-import { start, credentials } from "./runtime.mjs";
+import { start, credentials, manifest } from "./runtime.mjs";
 
 const settings = {
   enabled: true,
@@ -64,14 +67,14 @@ test("a sale paid twice with the same key produces one receipt and one invoice",
   assert.equal((await checkout(a)).aeatStatus, "not_sent");
 });
 
-function signingCredentials() {
+function signingCredentials(ec = false) {
   return execFileSync(
     "openssl",
     [
       "req",
       "-x509",
       "-newkey",
-      "rsa:2048",
+      ...(ec ? ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"] : ["rsa:2048"]),
       "-nodes",
       "-subj",
       "/CN=Nileo Pruebas",
@@ -87,6 +90,35 @@ function signingCredentials() {
     { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
   );
 }
+
+test("the deployment check rejects unusable signing keys and an unnamed new issuer", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "nileo-signer-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "secrets.json");
+  const values = { ...credentials.madrid, ...issuer, NILEO_LOCAL_SIGNING: "true" };
+  const pem = signingCredentials();
+  async function check(centre, key) {
+    await writeFile(
+      file,
+      JSON.stringify({
+        NILEO_CENTRES: JSON.stringify([manifest[0]]),
+        CENTRE_MADRID: JSON.stringify(centre),
+        FISCAL_SIGNING_MADRID: key,
+      }),
+      { mode: 0o600 },
+    );
+    const result = spawnSync("bun", ["--no-env-file", "scripts/check-config.ts", file], {
+      cwd: new URL("../", import.meta.url),
+      env: { PATH: process.env.PATH },
+      encoding: "utf8",
+    });
+    assert.doesNotMatch(result.stdout + result.stderr, /BEGIN PRIVATE KEY|BEGIN CERTIFICATE/);
+    return result.status;
+  }
+  assert.equal(await check(values, pem), 0);
+  assert.equal(await check(values, signingCredentials(true)), 1);
+  assert.equal(await check({ ...values, NILEO_FISCAL_ISSUER_NAME: undefined }, pem), 1);
+});
 
 test("a local signing key must match the configured certificate", async (t) => {
   const pair = signingCredentials();

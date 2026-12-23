@@ -4,10 +4,9 @@ import { z } from "zod";
 import { ownerFromEnv } from "../../api/src/auth/accounts";
 import { fiscalPlatform } from "../../api/src/modules/fiscal/context";
 import { fiscalDeclaration } from "../../api/src/modules/fiscal/declaration";
-import { credentials, managedPath } from "../../api/src/modules/fiscal/vault";
 import { parseWidgetOrigins } from "../../web/src/server/widget-policy";
 import { appConfig, centres, settings } from "../src/centres";
-import { fiscalJobs } from "../src/fiscal";
+import { checkSigningCredential, fiscalJobs } from "../src/fiscal";
 
 const deployment = z.object({
   assets: z.object({
@@ -77,11 +76,7 @@ export async function validateDeployment(raw: unknown, config: unknown, director
       },
       async () => {
         const jobs = fiscalJobs();
-        if (jobs.localSigning) {
-          const cert = managedPath();
-          const material = await credentials({ cert, key: cert });
-          material.key.fill(0);
-        }
+        if (jobs.localSigning) await checkSigningCredential();
         if ((pdf || values.NILEO_DECLARATION_SHA256) && !(await fiscalDeclaration()))
           throw new Error("Invalid declaration");
       },
