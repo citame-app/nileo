@@ -141,6 +141,29 @@ test("settlement snapshots discounted service commission, excludes tips and reve
     accruals: [expect.objectContaining({ originalCents: 2250, adjustedCents: 1125 })],
   });
 });
+test("commissions round a retained half-cent up even after a partial refund", async () => {
+  await policy(5000, 0);
+  const checkout = await sale({ discountCents: 9800, tipCents: 0 });
+  const payment = await settle(checkout.id, 200);
+  const refund = await call(owner, `/admin/commerce/payments/${payment.id}/refunds`, "POST", {
+    amountCents: 171,
+    reason: "Partial refund",
+    idempotencyKey: key(),
+  });
+  expect(refund.status).toBe(201);
+  expect(await statement()).toMatchObject({
+    earnedCents: 15,
+    outstandingCents: 15,
+    accruals: [expect.objectContaining({ originalCents: 100, adjustedCents: 15 })],
+  });
+  const payout = await call(owner, `/admin/accounting/staff/${staff.staffId}/payouts`, "POST", {
+    amountCents: 15,
+    reference: "Final balance after refund",
+    idempotencyKey: key(),
+  });
+  expect(payout.status).toBe(201);
+  expect((await statement()).outstandingCents).toBe(0);
+});
 test("payout records are idempotent and later refunds carry a negative balance forward", async () => {
   await policy();
   const checkout = await sale({ discountCents: 0, tipCents: 0 });
