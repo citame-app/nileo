@@ -1,12 +1,25 @@
 import { parameter, unsupported } from "./statement";
 import type { Value, WorkerSql } from "./storage";
 
+// PostgreSQL parses the fractional second as a double before rounding ties to even.
+function roundedMicroseconds(fraction: string) {
+  const micros = Number(fraction) * 1_000_000;
+  const lower = Math.floor(micros);
+  return micros - lower === 0.5 && lower % 2 === 0 ? lower : Math.round(micros);
+}
+
 // SQLite compares timestamps as text. Every writer and range bound must use
 // the same UTC offset and precision, including values imported from Postgres.
 export function timestamp(value: Date | string): string {
   if (value instanceof Date) return value.toISOString().slice(0, -1) + "000Z";
   try {
-    return Temporal.Instant.from(value).toString({ smallestUnit: "microsecond" });
+    const fraction = /\d\d:\d\d:\d\d(\.\d{7,})(?=[Zz+-])/.exec(value)?.[1];
+    const instant = fraction
+      ? Temporal.Instant.from(value.replace(fraction, "")).add({
+          microseconds: roundedMicroseconds(fraction),
+        })
+      : Temporal.Instant.from(value);
+    return instant.toString({ smallestUnit: "microsecond" });
   } catch {
     // Temporal includes the original binding in its exception message.
     throw new RangeError("Invalid timestamp");
