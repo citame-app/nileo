@@ -1,3 +1,4 @@
+import { fiscalEnvironment, fiscalPlatform } from "./context";
 import { managedPath, credentials as loadCredentials } from "./vault";
 import { supplierDocument } from "./spfe-doc";
 import { registered } from "./spfe-response";
@@ -19,7 +20,7 @@ function blocked(message: string): never {
   throw new DomainError("invalid_state", message);
 }
 export async function preConfig(db: Database) {
-  const e = process.env;
+  const e = fiscalEnvironment();
   if (
     e.NILEO_SPFE !== "pre" ||
     !!e.NILEO_SPFE_CERT !== !!e.NILEO_SPFE_KEY ||
@@ -31,17 +32,22 @@ export async function preConfig(db: Database) {
   const [settings] = await db.select().from(fiscalSettings).limit(1);
   if (!settings?.enabled || settings.environment !== "test" || settings.taxId !== e.NILEO_SPFE_NIF)
     blocked("SPFE test issuer mismatch");
-  const { cert, key } = await loadCredentials({
-    cert: e.NILEO_SPFE_CERT || managedPath(),
-    key: e.NILEO_SPFE_KEY || managedPath(),
-  });
-  const x = new X509Certificate(cert);
-  if (
-    !x.checkPrivateKey(createPrivateKey(key)) ||
-    Date.parse(x.validFrom) > Date.now() ||
-    Date.parse(x.validTo) <= Date.now()
-  )
-    blocked("Invalid SPFE certificate");
+  const platform = fiscalPlatform.getStore();
+  if (platform) {
+    if (!platform.spfe) blocked("Missing SPFE mTLS binding");
+  } else {
+    const { cert, key } = await loadCredentials({
+      cert: e.NILEO_SPFE_CERT || managedPath(),
+      key: e.NILEO_SPFE_KEY || managedPath(),
+    });
+    const x = new X509Certificate(cert);
+    if (
+      !x.checkPrivateKey(createPrivateKey(key)) ||
+      Date.parse(x.validFrom) > Date.now() ||
+      Date.parse(x.validTo) <= Date.now()
+    )
+      blocked("Invalid SPFE certificate");
+  }
   return {
     cert: e.NILEO_SPFE_CERT || managedPath(),
     seal: e.NILEO_SPFE_CERT_TYPE === "seal",

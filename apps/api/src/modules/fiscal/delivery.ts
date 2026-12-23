@@ -1,3 +1,5 @@
+import { fiscalEnvironment, fiscalPlatform } from "./context";
+import { readCapped } from "../../outbound";
 import { managedPath, credentials as loadCredentials } from "./vault";
 
 import { taxIdSchema } from "@sob/contracts";
@@ -15,7 +17,7 @@ const responseNs = ns + "RespuestaSuministro.xsd";
 const info = ns + "SuministroInformacion.xsd";
 
 export function deliveryConfig() {
-  const e = process.env;
+  const e = fiscalEnvironment();
   const mode = e.NILEO_VERIFACTU;
   if (!mode || mode === "off") return null;
   if (e.NILEO_LOCAL_SIGNING === "true") throw Error("Choose local signing or transmission");
@@ -23,12 +25,12 @@ export function deliveryConfig() {
   return credentials(mode);
 }
 export function localConfig() {
-  if (process.env.NILEO_LOCAL_SIGNING !== "true") return null;
+  if (fiscalEnvironment().NILEO_LOCAL_SIGNING !== "true") return null;
   if (deliveryConfig()) throw Error("Conflicting modes");
   return credentials("off");
 }
 function credentials<T extends Mode | "off">(mode: T) {
-  const e = process.env;
+  const e = fiscalEnvironment();
 
   function field(key: string, max: number) {
     const value = e[key]?.trim();
@@ -105,26 +107,30 @@ export function parseReply(
   if (duplicate && accepted) throw Error("Contradictory duplicate result");
   return { wait, status, accepted, duplicate };
 }
-async function send(config: Config, body: string) {
+export async function sendFiscalRecord(config: Config, body: string) {
   const host = config.mode === "test" ? "prewww1.aeat.es" : "www1.agenciatributaria.gob.es";
-  const res = await fetch(
-    "https://" + host + "/wlpl/TIKE-CONT/ws/SistemaFacturacion/VerifactuSOAP",
-    {
-      method: "POST",
-      body,
-      redirect: "error",
-      signal: AbortSignal.timeout(12000),
-      headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: '""' },
-      tls: {
-        ...(await loadCredentials(config)),
-        rejectUnauthorized: true,
-      },
-    },
-  );
+  const target = "https://" + host + "/wlpl/TIKE-CONT/ws/SistemaFacturacion/VerifactuSOAP";
+  const options: RequestInit = {
+    method: "POST",
+    body,
+    redirect: "error",
+    signal: AbortSignal.timeout(12000),
+    headers: { "Content-Type": "text/xml; charset=utf-8", SOAPAction: '""' },
+  };
+  const platform = fiscalPlatform.getStore();
+  if (platform && !platform.aeat) throw Error("Missing AEAT mTLS binding");
+  const res = platform?.aeat
+    ? await platform.aeat(target, options)
+    : await fetch(target, {
+        ...options,
+        tls: { ...(await loadCredentials(config)), rejectUnauthorized: true },
+      });
   if (!res.ok) throw Error("AEAT HTTP " + res.status);
-  return res.text();
+  const xml = await readCapped(res, 2_048_000);
+  if (xml === null) throw Error("Oversized AEAT reply");
+  return xml;
 }
-export async function deliver(db: Database, config: Config, post = send) {
+export async function deliver(db: Database, config: Config, post = sendFiscalRecord) {
   const [job] = await db.execute<{ invoice_id: string; attempts: number; sequence: number }>(sql`
  UPDATE fiscal_delivery SET attempts=attempts+1,next_attempt=now()+interval '2 minutes'
  WHERE sequence=(SELECT min(sequence) FROM fiscal_delivery WHERE finished_at IS NULL)

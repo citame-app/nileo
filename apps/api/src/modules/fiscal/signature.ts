@@ -1,4 +1,4 @@
-import { credentials as loadCredentials } from "./vault";
+import { credentials as loadCredentials, matchesFiscalCertificate } from "./vault";
 import { createPrivateKey, X509Certificate } from "node:crypto";
 
 import { DOMImplementation, DOMParser, XMLSerializer } from "@xmldom/xmldom";
@@ -16,7 +16,7 @@ export async function signFiscalXml(source: string, config: { cert: string; key:
   if (
     key.asymmetricKeyType !== "rsa" ||
     (key.asymmetricKeyDetails?.modulusLength ?? 0) < 2048 ||
-    !certificate.checkPrivateKey(key) ||
+    !matchesFiscalCertificate(certificate, key) ||
     Date.parse(certificate.validFrom) > Date.now() ||
     Date.parse(certificate.validTo) < Date.now()
   )

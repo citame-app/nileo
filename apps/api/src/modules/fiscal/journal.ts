@@ -1,3 +1,4 @@
+import { fiscalEnvironment } from "./context";
 import { createHash } from "node:crypto";
 import { fiscalJournal, fiscalSettings, fiscalInvoice } from "@sob/db";
 import { asc, desc, eq, gt, sql } from "drizzle-orm";
@@ -68,7 +69,7 @@ export async function journal(
     : null;
   const [owner] = await tx.select().from(fiscalSettings).limit(1);
   const name =
-    owner?.taxId === config.issuer ? owner.legalName : process.env.NILEO_FISCAL_ISSUER_NAME;
+    owner?.taxId === config.issuer ? owner.legalName : fiscalEnvironment().NILEO_FISCAL_ISSUER_NAME;
   if (!name) throw Error("Missing fiscal issuer name");
   const sw = config.software;
   const stamp = recordTimestamp(at);

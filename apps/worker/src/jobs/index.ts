@@ -1,3 +1,4 @@
+import { fiscalEnvironment } from "../../../api/src/modules/fiscal/context";
 import type { Database } from "@sob/db";
 import { createAccountEmailWorker } from "../../../api/src/auth/outbox";
 import type { AppConfig } from "../../../api/src/config";
@@ -19,7 +20,7 @@ import { receivePending, sendPending } from "../../../api/src/modules/fiscal/exc
 import { summarize } from "../../../api/src/modules/fiscal/journal";
 import {
   issuePendingInvoices,
-  SIMPLIFIED_LIMIT_CENTS,
+  simplifiedLimitCents,
 } from "../../../api/src/modules/fiscal/service";
 import { sendDueGifts } from "../../../api/src/modules/gift-cards/delivery";
 import { EXPIRY_WARNING_DAYS } from "../../../api/src/modules/inventory/lots";
@@ -97,7 +98,7 @@ export function createSalonJobs(options: SalonJobOptions) {
   const request = options.fetch ?? fetch;
   const next = salonDeadlines(storage.sql, clock, {
     warningDays: EXPIRY_WARNING_DAYS,
-    invoiceLimit: SIMPLIFIED_LIMIT_CENTS,
+    invoiceLimit: simplifiedLimitCents(),
     hookRetentionDays: PAYMENT_HOOK_RETENTION_DAYS,
   });
   const deps = { db, config, now };
@@ -196,7 +197,7 @@ export function createSalonJobs(options: SalonJobOptions) {
   if (aeat && localSigning) throw new Error("Choose local signing or transmission");
   if (aeat && typeof aeat.post !== "function") throw new Error("Missing AEAT mTLS transport");
   if (exchange || aeat?.config.mode === "production") {
-    if (process.env.NILEO_SPFE === "pre")
+    if (fiscalEnvironment().NILEO_SPFE === "pre")
       throw new Error("SPFE PRE requires an isolated test installation");
   }
   if (exchange?.url) {

@@ -1,3 +1,4 @@
+import { fiscalPlatform, externalCertificate } from "./context";
 import { createHash, randomBytes } from "node:crypto";
 import { certificateInfo, importCertificate } from "./certificate";
 import { requireRole } from "../../auth/policy";
@@ -62,7 +63,7 @@ export function fiscalAdminRoutes(app: AppDeps) {
       const owner = c.get("principal");
       requireRole(owner, "owner");
       if (!c.req.header("content-type")?.startsWith("application/json")) return c.body(null, 415);
-      if (process.env.NILEO_AEAT_CERT || process.env.NILEO_SPFE_CERT) return c.body(null, 409);
+      if (externalCertificate()) return c.body(null, 409);
       const { ticket } = parseOrThrow(
         z
           .object({
@@ -88,11 +89,12 @@ export function fiscalAdminRoutes(app: AppDeps) {
       requireRole(c.get("principal"), "owner");
       return c.json({
         current: await certificateInfo(),
-        external: !!(process.env.NILEO_AEAT_CERT || process.env.NILEO_SPFE_CERT),
+        external: externalCertificate(),
       });
     })
     .post("/certificate", async (c) => {
       requireRole(c.get("principal"), "owner");
+      if (fiscalPlatform.getStore()) return c.body(null, 409);
       if (!c.req.header("content-type")?.startsWith("application/json")) return c.body(null, 415);
       const data = parseOrThrow(
         z.object({
