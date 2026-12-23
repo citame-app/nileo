@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { execFile, spawn } from "node:child_process";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { captureMail } from "./mail.mjs";
 import { start, manifest as base, credentials } from "./runtime.mjs";
@@ -19,6 +20,7 @@ Object.assign(secrets.madrid, {
   NOTIFY_EMAIL_PROVIDER: "resend",
   NOTIFY_EMAIL_FROM: "Nileo <mail@madrid.example>",
   RESEND_API_KEY: crypto.randomUUID(),
+  METRICS_TOKEN: crypto.randomUUID(),
   RATE_LIMIT_GLOBAL_MAX: "5000",
   SYNC_PULL_RATE_LIMIT_NETWORK_MAX: "5000",
   SYNC_PULL_RATE_LIMIT_ACCOUNT_MAX: "5000",
@@ -33,6 +35,21 @@ Object.assign(secrets.madrid, {
   REDSYS_BIZUM_ENABLED: "true",
 });
 const owner = secrets.madrid;
+async function drainJobs(salon) {
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    const response = await salon.request("/_nileo/metrics", {
+      headers: { authorization: "Bearer " + owner.METRICS_TOKEN },
+    });
+    assert.equal(response.status, 200);
+    const metrics = await response.text();
+    assert.match(metrics, /^sob_job_handlers\{phase="dead"\} 0$/m);
+    if (/^sob_job_handlers\{phase="running"\} 0$/m.test(metrics)) return;
+    assert(Date.now() < deadline, "Jobs still running before export");
+    await delay(100);
+  }
+}
+
 const webSuites = [
   "account",
   "account-security",
@@ -178,6 +195,7 @@ try {
     }),
     0,
   );
+  await drainJobs(active.centre("madrid"));
 } finally {
   mail?.close();
   await active.mf.dispose();
