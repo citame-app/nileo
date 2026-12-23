@@ -87,10 +87,10 @@ async function database(
     const expected = await verifyMigrationLedger(connection.db);
     check(expected.ledgerSha256 === sourceLedgerSha256, "ledger_mismatch");
     return await connection.client.begin("isolation level repeatable read", async (tx) => {
-      // Take every lock before the first SELECT establishes the snapshot.
+      // Let short maintenance finish within lock_timeout, before the first SELECT fixes the snapshot.
       const lock = mode === "export" ? "SHARE" : "ACCESS EXCLUSIVE";
       await tx.unsafe(`LOCK TABLE drizzle.__drizzle_migrations, ${tables.map(relation).join(",")}
-        IN ${lock} MODE NOWAIT`);
+        IN ${lock} MODE`);
       await tx.unsafe("SET LOCAL search_path = pg_catalog, public");
       await tx.unsafe("SET LOCAL row_security = off");
       await tx.unsafe("SET LOCAL DateStyle = 'ISO, YMD'");

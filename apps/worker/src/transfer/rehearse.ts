@@ -89,6 +89,29 @@ async function rehearse(url: string) {
       /delivery_in_progress/,
     );
     await source.client`UPDATE account_email_outbox SET status='pending',locked_until=NULL`;
+    // ANALYZE and ordinary VACUUM briefly take this lock. The snapshot must follow it.
+    const locked = Promise.withResolvers<void>();
+    const maintenance = source.client.begin(async (tx) => {
+      await tx.unsafe("LOCK TABLE public.audit_log IN SHARE UPDATE EXCLUSIVE MODE");
+      locked.resolve();
+      const deadline = Date.now() + 5_000;
+      while (true) {
+        const [waiting] = await tx`
+          SELECT 1 FROM pg_locks WHERE relation = 'public.audit_log'::regclass
+            AND mode = 'ShareLock' AND NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`;
+        if (waiting) break;
+        assert(Date.now() < deadline, "export did not wait for maintenance");
+        await Bun.sleep(10);
+      }
+      await tx`INSERT INTO audit_log(id,actor_user_id,action,entity,metadata)
+        VALUES (uuidv7(),'staff-demo','before-snapshot','staff','{}')`;
+    });
+    const [, snapshot] = await Promise.all([
+      maintenance,
+      locked.promise.then(() => exportPostgres(url, identity, async () => {})),
+    ]);
+    const [current] = await source.client`SELECT count(*)::int AS n FROM public.audit_log`;
+    assert.equal(snapshot.manifest.counts.audit_log, current.n);
   } finally {
     await source.close();
   }

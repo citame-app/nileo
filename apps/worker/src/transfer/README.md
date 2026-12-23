@@ -104,6 +104,8 @@ Ejecuta `status-worker` con las variables del Worker afectado. Usa el identifica
 | `ready`  | Repite `import-worker` para comprobar una respuesta perdida. Libera con el identificador y la huella verificados. No se puede abortar una importación publicada.                            |
 | `idle`   | No hay un bloqueo activo. Comprueba qué extremo acepta escrituras antes de cambiar el enrutamiento.                                                                                         |
 
+Si el operador devuelve `database_busy`, conserva el mantenimiento. PostgreSQL espera hasta cinco segundos por cada bloqueo antes de interrumpir la transacción. Revisa las escrituras y las tareas de mantenimiento en curso. Cuando hayan terminado, repite la exportación en una ruta nueva o confirma que el destino sigue vacío antes de repetir la importación.
+
 Si falla una importación PostgreSQL, la transacción revierte también las secuencias, las restricciones y los disparadores. Si se perdió la conexión durante la confirmación, comprueba los datos antes de repetir. La herramienta rechaza un destino ocupado. Si no puedes demostrar la conciliación, conserva el mantenimiento y restaura en otra base vacía.
 
 ## Corregir datos incompatibles
