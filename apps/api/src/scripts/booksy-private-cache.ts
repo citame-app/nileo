@@ -29,7 +29,7 @@ if (import.meta.main)
       await readFile(file);
       console.log(JSON.stringify({ container: name, connectionFile: file, created: false }));
     } else {
-      if ((await run(["docker", "image", "inspect", "valkey/valkey:9.1-alpine"], true)).code)
+      if ((await run(["docker", "image", "inspect", "valkey/valkey:9.2-alpine"], true)).code)
         throw new Error("Official Valkey 9.1 image must already be installed");
       const password = randomBytes(32).toString("hex");
       await run([
@@ -44,7 +44,7 @@ if (import.meta.main)
         "unless-stopped",
         "--publish",
         "127.0.0.1::6379",
-        "valkey/valkey:9.1-alpine",
+        "valkey/valkey:9.2-alpine",
         "valkey-server",
         "--appendonly",
         "no",

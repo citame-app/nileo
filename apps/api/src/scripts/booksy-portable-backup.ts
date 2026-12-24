@@ -401,7 +401,7 @@ async function withRecoveryValkey<T>(suffix: string, run: (valkey: RedisClient) 
     "127.0.0.1::6379",
     "--tmpfs",
     "/data",
-    "valkey/valkey:9.1-alpine",
+    "valkey/valkey:9.2-alpine",
     "valkey-server",
     "--appendonly",
     "no",
