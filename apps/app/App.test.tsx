@@ -1,10 +1,22 @@
 import { describe, expect, open, type StubRequest, type StubResponse, test } from "nsh/test";
 
 describe("signed out", () => {
+  test("uses the saved Prisma font", async () => {
+    const app = await open("./App.tsx", {
+      locale: "es-ES",
+      storage: { "citame.preferences": JSON.stringify({ themeId: "prisma" }) },
+    });
+    await app.waitFor("text:Continuar");
+    expect(app.spanStyle("text:Dirección de Nileo de tu salón").fontFamily).toBe("DM Sans");
+    expect(app.spanStyle("id:sign-in-title >> text:Nileo").fontFamily).toBe("DM Sans");
+  });
+
   test("asks for the salon's address", async () => {
     const app = await open("./App.tsx", { locale: "es-ES" });
     await app.waitFor("text:Continuar");
     expect(app.texts()).toContain("Dirección de Nileo de tu salón");
+    expect(app.spanStyle("id:sign-in-title >> text:Nileo").fontFamily).toBe("Lora");
+    expect(app.spanStyle("text:Dirección de Nileo de tu salón").fontFamily).toBe("Nunito Sans");
   });
 
   test("explains an address that can't be a Nileo server", async () => {

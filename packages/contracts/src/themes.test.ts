@@ -44,8 +44,8 @@ const PAIRS = [
 ] as const;
 
 describe("themes", () => {
-  test("ships ten themes: the default first, then light ones, then dark-only ones", () => {
-    expect(THEMES).toHaveLength(10);
+  test("ships eleven themes: the default first, then light ones, then dark-only ones", () => {
+    expect(THEMES).toHaveLength(11);
     expect(THEMES[0]?.id).toBe(DEFAULT_THEME_ID);
     const [first, ...others] = THEMES;
     expect(first?.light && first.dark).toBeTruthy();

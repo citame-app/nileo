@@ -16,6 +16,7 @@ export const FONT_STACKS: Record<ThemeFont, string> = {
     '"Nunito Sans Variable", "Nunito Sans Fallback", "Nunito Sans Fallback Android", ui-sans-serif, system-ui, sans-serif',
   lora: '"Lora Variable", "Lora Fallback", ui-serif, "Iowan Old Style", Georgia, serif',
   inter: '"Inter Variable", ui-sans-serif, system-ui, sans-serif',
+  "dm-sans": '"DM Sans", ui-sans-serif, system-ui, sans-serif',
   "playfair-display": '"Playfair Display Variable", ui-serif, Georgia, serif',
 };
 
@@ -61,7 +62,25 @@ function block(theme: ThemeDefinition): string {
     `--radius-scale: ${Number((radius.md / 6).toFixed(4))};`,
     ...(fonts.baseSize === 16 ? [] : [`font-size: ${(fonts.baseSize / 16) * 100}%;`]),
   ];
-  return `:root[data-skin="${theme.id}"] {\n${lines.map((line) => `  ${line}`).join("\n")}\n}\n`;
+  const selector = `:root[data-skin="${theme.id}"]`;
+  const base = `${selector} {\n${lines.map((line) => `  ${line}`).join("\n")}\n}\n`;
+  if (!theme.light || !theme.dark) return base;
+
+  const dark = [
+    "color-scheme: dark;",
+    ...Object.entries(theme.dark).map(([role, value]) => `--${cssName(role)}: ${value};`),
+  ].join("\n  ");
+  return `${base}
+${selector}[data-theme="dark"] {
+  ${dark}
+}
+
+@media (prefers-color-scheme: dark) {
+  ${selector}:not([data-theme]) {
+    ${dark.replaceAll("\n", "\n  ")}
+  }
+}
+`;
 }
 
 export function themesCss(): string {

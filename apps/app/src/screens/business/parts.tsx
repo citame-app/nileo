@@ -35,7 +35,7 @@ export function Page(props: {
       headerRight={props.headerRight}
       header={
         <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
-          <Text class="text-xl font-semibold text-foreground">{props.title}</Text>
+          <Text class="text-xl font-display font-semibold text-foreground">{props.title}</Text>
           {props.headerRight}
         </View>
       }
@@ -466,7 +466,7 @@ export function FormSheet(props: {
     >
       <Scroll contentClass="gap-4 p-5 pb-8" keyboardShouldPersistTaps="handled">
         <View class="mx-auto h-1.5 w-10 rounded-full bg-muted" />
-        <Text class="text-xl font-semibold text-foreground">{props.title}</Text>
+        <Text class="text-xl font-display font-semibold text-foreground">{props.title}</Text>
         {props.children}
       </Scroll>
     </Sheet>

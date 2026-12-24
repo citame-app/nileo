@@ -189,7 +189,7 @@ export function Figure(props: { label: string; value: string; testID?: string })
   return (
     <View class="min-w-32 flex-1 gap-1 rounded-(--radius-lg) border border-border bg-card p-3">
       <Text class="text-xs font-semibold text-muted-foreground">{props.label}</Text>
-      <Text testID={props.testID} class="text-xl font-semibold text-foreground">
+      <Text testID={props.testID} class="text-xl font-display font-semibold text-foreground">
         {props.value}
       </Text>
     </View>
@@ -216,7 +216,7 @@ export function FormSheet(props: {
     >
       <Scroll contentClass="gap-4 p-5 pb-8" keyboardShouldPersistTaps="handled">
         <View class="mx-auto h-1.5 w-10 rounded-full bg-muted" />
-        <Text class="text-xl font-semibold text-foreground">{props.title}</Text>
+        <Text class="text-xl font-display font-semibold text-foreground">{props.title}</Text>
         {props.children}
       </Scroll>
     </Sheet>

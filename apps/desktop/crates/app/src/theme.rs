@@ -33,6 +33,7 @@ pub struct Theme {
 fn family(id: &str) -> &'static str {
     match id {
         "inter" => "Inter",
+        "dm-sans" => "DM Sans",
         "lora" => "Lora",
         "playfair-display" => "Playfair Display",
         "nunito-sans" => "Nunito Sans",
@@ -212,6 +213,8 @@ pub fn fonts() -> Vec<Cow<'static, [u8]>> {
         font!("lora-700"),
         font!("inter-400"),
         font!("inter-700"),
+        font!("dm-sans-400"),
+        font!("dm-sans-700"),
         font!("playfair-display-400"),
         font!("playfair-display-700"),
     ]
@@ -410,8 +413,8 @@ mod tests {
     }
 
     #[test]
-    fn ten_themes_ship_with_their_own_fonts_and_corners() {
-        assert_eq!(all().len(), 10);
+    fn eleven_themes_ship_with_their_own_fonts_and_corners() {
+        assert_eq!(all().len(), 11);
         assert_eq!(choices(true)[0].id, DEFAULT_ID);
         assert_eq!(
             choices(true)
@@ -435,7 +438,7 @@ mod tests {
     fn a_regular_and_a_bold_file_ship_for_every_font_family() {
         // The test platform has no real text system; the screenshots cover the rendering.
         let files = fonts();
-        assert_eq!(files.len(), 8);
+        assert_eq!(files.len(), 10);
         for file in files {
             assert!(matches!(&file[..4], [0, 1, 0, 0] | b"OTTO"));
         }

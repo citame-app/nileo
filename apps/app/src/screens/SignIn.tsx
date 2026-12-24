@@ -45,7 +45,7 @@ export function SignIn() {
         <View class="w-full max-w-sm gap-8 self-center">
           <View class="items-center gap-3">
             <Image src={brandIcon} class="h-16 w-16" />
-            <Text class="text-3xl font-semibold text-foreground">Nileo</Text>
+            <Text testID="sign-in-title" class="text-3xl font-display font-semibold text-foreground">Nileo</Text>
             <Text class="text-center text-base text-muted-foreground">{t("signIn.subtitle")}</Text>
           </View>
 

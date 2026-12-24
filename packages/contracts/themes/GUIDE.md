@@ -40,7 +40,7 @@ concreto, escríbelo y se respeta tal cual. Por ejemplo, `"rail": "#0b1d16"`.
 También son opcionales:
 
 - `fonts`:
-  - `display` y `text`, que pueden ser `nunito-sans`, `lora`, `inter` o `playfair-display`;
+  - `display` y `text`, que pueden ser `nunito-sans`, `lora`, `inter`, `dm-sans` o `playfair-display`;
   - `baseSize`, de 14 a 18;
   - `displayWeight`, de 400 a 700.
 - `radius`: las esquinas `sm`, `md`, `lg` y `xl` en píxeles, de 0 a 32.

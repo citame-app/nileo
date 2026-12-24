@@ -43,7 +43,7 @@ export function SettingsPage(props: {
           >
             <Text class="text-2xl text-accent-text">‹</Text>
           </Button>
-          <Text class="text-xl font-semibold text-foreground">{props.title}</Text>
+          <Text class="text-xl font-display font-semibold text-foreground">{props.title}</Text>
         </View>
       }
     >

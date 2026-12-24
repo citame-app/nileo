@@ -17,7 +17,7 @@ test("offers every theme, marks the current one and saves the choice", async () 
   const chosen: string[] = [];
   renderApp(<ThemePicker themeId="citame" onChange={(id) => chosen.push(id)} />);
 
-  expect(screen.getAllByRole("radio")).toHaveLength(10);
+  expect(screen.getAllByRole("radio")).toHaveLength(11);
   expect(screen.getByRole("radio", { name: "Nileo" })).toBeChecked();
   fireEvent.click(screen.getByRole("radio", { name: "Midnight" }));
   // Selected at once, before the save answers.

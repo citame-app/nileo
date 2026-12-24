@@ -10,7 +10,7 @@ import { z } from "zod";
 import { derivePalette, paletteSourceSchema } from "./theme-derive";
 import catalogue from "./themes.catalogue.json" with { type: "json" };
 
-export const THEME_FONTS = ["nunito-sans", "lora", "inter", "playfair-display"] as const;
+export const THEME_FONTS = ["nunito-sans", "lora", "inter", "dm-sans", "playfair-display"] as const;
 export type ThemeFont = (typeof THEME_FONTS)[number];
 
 const color = z.string().regex(/^#[0-9a-f]{6}$/);

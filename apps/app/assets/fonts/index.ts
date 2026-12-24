@@ -1,0 +1,15 @@
+import "./dm-sans-400.ttf";
+import "./dm-sans-700.ttf";
+import "./inter-400.ttf";
+import "./inter-700.ttf";
+import "./lora-400.ttf";
+import "./lora-700.ttf";
+import "./nunito-sans-400.ttf";
+import "./nunito-sans-700.ttf";
+import "./playfair-display-400.ttf";
+import "./playfair-display-700.ttf";
+import "./LICENSE-dm-sans.txt?url";
+import "./LICENSE-inter.txt?url";
+import "./LICENSE-lora.txt?url";
+import "./LICENSE-nunito-sans.txt?url";
+import "./LICENSE-playfair-display.txt?url";

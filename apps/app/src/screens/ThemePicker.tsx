@@ -8,6 +8,7 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Haptics } from "nsh/mobile";
 import { api } from "../data/api";
+import { families } from "../theme/tokens";
 import { chooseTheme, language, themeId } from "../data/preferences";
 
 function Miniature(props: { palette: ThemePalette; corner: number }) {
@@ -75,7 +76,12 @@ export function ThemePicker() {
                 </Each>
               </View>
               <View class="flex-row items-center justify-between px-1">
-                <Text class="flex-1 text-sm font-semibold text-foreground">{nameOf(theme())}</Text>
+                <Text
+                  class="flex-1 text-sm font-semibold text-foreground"
+                  style={{ fontFamily: families[theme().fonts.display] }}
+                >
+                  {nameOf(theme())}
+                </Text>
                 <If when={selected()}>
                   <Text class="text-sm font-semibold text-accent-text">✓</Text>
                 </If>

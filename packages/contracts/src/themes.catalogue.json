@@ -277,6 +277,77 @@
     }
   },
   {
+    "id": "prisma",
+    "name": {
+      "es": "Prisma",
+      "en": "Prism"
+    },
+    "fonts": {
+      "display": "dm-sans",
+      "text": "dm-sans",
+      "baseSize": 16,
+      "displayWeight": 700
+    },
+    "radius": {
+      "sm": 8,
+      "md": 12,
+      "lg": 16,
+      "xl": 24
+    },
+    "light": {
+      "bg": "#ffffff",
+      "surface": "#ffffff",
+      "surfaceSunken": "#f2f2f7",
+      "border": "#e4e3e9",
+      "borderStrong": "#898989",
+      "fg": "#131313",
+      "fgMuted": "#62616b",
+      "accent": "#131313",
+      "accentHover": "#343338",
+      "accentFg": "#ffffff",
+      "accentText": "#5940d9",
+      "accentSoft": "#eeeaff",
+      "accentSoftFg": "#4830b9",
+      "ring": "#6950f3",
+      "dangerSoft": "#f9eaea",
+      "dangerFg": "#c62828",
+      "successSoft": "#eaf2eb",
+      "successFg": "#2c7730",
+      "warningSoft": "#f6ede0",
+      "warningFg": "#975a00",
+      "rail": "#faf9fc",
+      "railFg": "#131313",
+      "railMuted": "#62616b",
+      "railActive": "#eae6ff"
+    },
+    "dark": {
+      "bg": "#131315",
+      "surface": "#1e1e22",
+      "surfaceSunken": "#0d0d0f",
+      "border": "#36353e",
+      "borderStrong": "#878689",
+      "fg": "#faf9fc",
+      "fgMuted": "#b6b5bf",
+      "accent": "#faf9fc",
+      "accentHover": "#e6e3f2",
+      "accentFg": "#111111",
+      "accentText": "#b9adff",
+      "accentSoft": "#352b60",
+      "accentSoftFg": "#ded8ff",
+      "ring": "#a394ff",
+      "dangerSoft": "#3a1819",
+      "dangerFg": "#e08989",
+      "successSoft": "#192a1b",
+      "successFg": "#8cb88e",
+      "warningSoft": "#362610",
+      "warningFg": "#d5ad73",
+      "rail": "#18181b",
+      "railFg": "#faf9fc",
+      "railMuted": "#b6b5bf",
+      "railActive": "#352b60"
+    }
+  },
+  {
     "id": "salvia",
     "name": {
       "es": "Salvia",

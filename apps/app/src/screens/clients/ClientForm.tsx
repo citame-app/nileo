@@ -196,7 +196,7 @@ function ClientFormBody(props: {
   return (
     <Scroll contentClass="gap-4 p-5 pb-8" keyboardShouldPersistTaps="handled">
       <View class="mx-auto h-1.5 w-10 rounded-full bg-muted" />
-      <Text class="text-xl font-semibold text-foreground">{props.title}</Text>
+      <Text class="text-xl font-display font-semibold text-foreground">{props.title}</Text>
 
       <View class="gap-1.5">
         <Text class="text-sm font-medium text-foreground">{t("clients.form.name")}</Text>

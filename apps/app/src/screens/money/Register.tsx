@@ -494,7 +494,7 @@ function ReopenForm(props: {
   return (
     <Scroll contentClass="gap-4 p-5 pb-8" keyboardShouldPersistTaps="handled">
       <View class="mx-auto h-1.5 w-10 rounded-full bg-muted" />
-      <Text class="text-xl font-semibold text-foreground">{t("money.drawers.reopenTitle")}</Text>
+      <Text class="text-xl font-display font-semibold text-foreground">{t("money.drawers.reopenTitle")}</Text>
       <Text class="text-sm text-muted-foreground">
         {t("money.drawers.closedSummary", {
           counted: euros(props.session.countedCents ?? 0),
@@ -670,7 +670,7 @@ function OpenRegister(props: {
             </Text>
             <Text
               testID="money-register-difference"
-              class={`text-xl font-semibold ${difference() === 0 ? "text-success-fg" : "text-warning-fg"}`}
+              class={`text-xl font-display font-semibold ${difference() === 0 ? "text-success-fg" : "text-warning-fg"}`}
             >
               {signed(difference() ?? 0)}
             </Text>
@@ -861,7 +861,7 @@ function MovementForm(props: {
   return (
     <Scroll contentClass="gap-4 p-5 pb-8" keyboardShouldPersistTaps="handled">
       <View class="mx-auto h-1.5 w-10 rounded-full bg-muted" />
-      <Text class="text-xl font-semibold text-foreground">{t("money.register.move")}</Text>
+      <Text class="text-xl font-display font-semibold text-foreground">{t("money.register.move")}</Text>
       <Segmented<MoveKind>
         options={[
           { value: "withdrawal", label: t("money.register.kind.withdrawal") },

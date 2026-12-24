@@ -123,7 +123,7 @@ function ControlsBody(props: {
   return (
     <Scroll contentClass="gap-4 p-5 pb-8" keyboardShouldPersistTaps="handled">
       <View class="mx-auto h-1.5 w-10 rounded-full bg-muted" />
-      <Text class="text-xl font-semibold text-foreground">{t("clients.controls.title")}</Text>
+      <Text class="text-xl font-display font-semibold text-foreground">{t("clients.controls.title")}</Text>
 
       <View class="gap-2">
         <Text class="text-sm font-medium text-foreground">{t("clients.controls.tags")}</Text>

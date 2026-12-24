@@ -1149,7 +1149,7 @@ export function NewBooking(props: {
                 {t("booking.duration", { duration: formatDuration(totalMinutes()) })}
               </Text>
               <View class="items-end">
-                <Text testID="total" class="text-xl font-semibold text-foreground">
+                <Text testID="total" class="text-xl font-display font-semibold text-foreground">
                   {formatMoney(totalCents(), currency(), displayLocale())}
                 </Text>
                 <If when={surcharge()}>

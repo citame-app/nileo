@@ -1,4 +1,12 @@
-import type { ThemeDefinition, ThemePalette } from "@sob/contracts";
+import type { ThemeDefinition, ThemeFont, ThemePalette } from "@sob/contracts";
+
+export const families: Record<ThemeFont, string> = {
+  "dm-sans": "DM Sans",
+  inter: "Inter",
+  lora: "Lora",
+  "nunito-sans": "Nunito Sans",
+  "playfair-display": "Playfair Display",
+};
 
 /**
  * A Native Shell theme file: shadcn/ui's `cssVars`, which token classes (`bg-primary`), `token()`
@@ -58,6 +66,8 @@ export function toNshTheme(theme: ThemeDefinition): NshTheme {
   return {
     cssVars: {
       theme: {
+        "font-sans": families[theme.fonts.text],
+        "font-display": families[theme.fonts.display],
         radius: `${theme.radius.lg}px`,
         "radius-sm": `${theme.radius.sm}px`,
         "radius-md": `${theme.radius.md}px`,

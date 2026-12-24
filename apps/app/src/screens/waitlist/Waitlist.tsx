@@ -242,7 +242,7 @@ export function Waitlist() {
       headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border px-4 py-3">
-          <Text class="text-xl font-semibold text-foreground">{t("waitlist.title")}</Text>
+          <Text class="text-xl font-display font-semibold text-foreground">{t("waitlist.title")}</Text>
         </View>
       }
     >

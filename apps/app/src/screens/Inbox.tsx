@@ -89,7 +89,7 @@ export function Inbox() {
       headerClass={PAGE_HEADER}
       header={
         <View class="border-b border-border px-4 py-3">
-          <Text class="pb-3 text-xl font-semibold text-foreground">{t("tabs.inbox")}</Text>
+          <Text class="pb-3 text-xl font-display font-semibold text-foreground">{t("tabs.inbox")}</Text>
         </View>
       }
     >

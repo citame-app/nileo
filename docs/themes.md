@@ -6,6 +6,7 @@ one is a JSON file in `packages/contracts/themes/`, validated by `packages/contr
 | id | name (es) | modes | fonts (display / text) |
 | --- | --- | --- | --- |
 | `citame` (default) | Nileo | light and dark | Lora / Nunito Sans |
+| `prisma` | Prisma | light and dark | DM Sans / DM Sans |
 | `salvia` | Salvia | light | Inter / Inter |
 | `arena` | Arena | light | Playfair Display / Nunito Sans |
 | `medianoche` | Medianoche | dark | Inter / Inter |

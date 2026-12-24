@@ -367,6 +367,7 @@ describe("business", () => {
     const calls: Call[] = [];
     const app = await openMore(calls);
     await app.waitFor("id:theme-bosque");
+    expect(app.spanStyle("id:theme-prisma >> text:Prisma").fontFamily).toBe("DM Sans");
     expect(app.accessibility("id:theme-citame")?.selected).toBe(true);
     await app.press("id:theme-bosque");
     expect(app.accessibility("id:theme-bosque")?.selected).toBe(true);

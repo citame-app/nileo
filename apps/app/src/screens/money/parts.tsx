@@ -26,7 +26,7 @@ export function MoneyPage(props: {
       headerRight={props.headerRight}
       header={
         <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
-          <Text class="text-xl font-semibold text-foreground">{props.title}</Text>
+          <Text class="text-xl font-display font-semibold text-foreground">{props.title}</Text>
           {props.headerRight}
         </View>
       }

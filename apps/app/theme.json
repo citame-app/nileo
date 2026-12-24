@@ -1,6 +1,8 @@
 {
   "cssVars": {
     "theme": {
+      "font-sans": "Nunito Sans",
+      "font-display": "Lora",
       "radius": "8px",
       "radius-sm": "4px",
       "radius-md": "6px",

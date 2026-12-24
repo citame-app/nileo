@@ -23,6 +23,19 @@ describe("theme stylesheet", () => {
     }
   });
 
+  test("dual palettes support explicit and system dark mode", () => {
+    const css = themesCss();
+    for (const theme of THEMES.slice(1)) {
+      if (!theme.light || !theme.dark) continue;
+      for (const suffix of ['[data-theme="dark"]', ":not([data-theme])"]) {
+        const selector = `:root[data-skin="${theme.id}"]${suffix} {`;
+        const block = css.split(selector)[1]?.split("}")[0];
+        expect(block).toContain(`--bg: ${theme.dark.bg};`);
+        expect(block).toContain("color-scheme: dark;");
+      }
+    }
+  });
+
   test("every corner follows the theme's radius", () => {
     const fixed = readdirSync(import.meta.dir)
       .filter((file) => file.endsWith(".css") && file !== "themes.css")

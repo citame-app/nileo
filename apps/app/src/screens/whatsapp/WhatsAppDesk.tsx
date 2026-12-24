@@ -86,7 +86,7 @@ function WhatsAppDesk(props: { onClose: () => void }) {
     <Scroll testID="whatsapp-desk" contentClass="gap-1 p-5 pb-10">
       <View class="mx-auto mb-2 h-1.5 w-10 rounded-full bg-muted" />
       <View class="flex-row items-center justify-between gap-3">
-        <Text class="flex-1 text-xl font-semibold text-foreground">{t("whatsapp.title")}</Text>
+        <Text class="flex-1 text-xl font-display font-semibold text-foreground">{t("whatsapp.title")}</Text>
         <Button
           testID="whatsapp-desk-close"
           onPress={props.onClose}

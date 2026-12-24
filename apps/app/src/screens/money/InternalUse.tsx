@@ -78,7 +78,7 @@ export function InternalUseForm(props: {
   return (
     <Scroll contentClass="gap-4 p-5 pb-8" keyboardShouldPersistTaps="handled">
       <View class="mx-auto h-1.5 w-10 rounded-full bg-muted" />
-      <Text class="text-xl font-semibold text-foreground">{t("money.internalUse.title")}</Text>
+      <Text class="text-xl font-display font-semibold text-foreground">{t("money.internalUse.title")}</Text>
       <Text class="text-sm text-muted-foreground">{t("money.internalUse.lead")}</Text>
       <Card>
         <Each of={props.items}>

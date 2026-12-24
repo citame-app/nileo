@@ -158,7 +158,7 @@ export function AppointmentDetail(props: { appointmentId: string; onChanged?: ()
               <View class="flex-row items-center gap-3 pb-2">
                 <Avatar name={appointment().clientName} size={52} />
                 <View class="flex-1 gap-1">
-                  <Text class="text-xl font-semibold text-foreground">
+                  <Text class="text-xl font-display font-semibold text-foreground">
                     {appointment().clientName}
                   </Text>
                   <View class="flex-row flex-wrap gap-2">
