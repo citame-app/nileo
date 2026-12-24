@@ -63,8 +63,6 @@ export function planAdminRoutes(deps: AppDeps) {
     );
 }
 export function passRoutes(deps: AppDeps) {
-  const gateway = gatewayFor(deps);
-  const automaticAvailable = Boolean(recurringSettings(deps.config, gateway));
   return new Hono<AppEnv>()
     .use("*", async (c, next) => {
       authorizePass(c.get("principal"));
@@ -83,7 +81,7 @@ export function passRoutes(deps: AppDeps) {
           deps.db,
           parseOrThrow(benefitPurchaseSchema, await readJson(c)),
           c.get("principal"),
-          automaticAvailable,
+          Boolean(recurringSettings(deps.config, await gatewayFor(deps))),
         ),
         201,
       ),

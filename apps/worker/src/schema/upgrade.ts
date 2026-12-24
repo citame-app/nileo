@@ -4,10 +4,7 @@ import type { Sql } from "./index";
 const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 const privateQueues = ["_nileo_account_dispatch", "_nileo_cloud_retry"];
 
-// SQLite cannot change a DEFAULT in place. Copy all rows before dropping any
-// table because foreign keys include cascades, self-references and a cycle.
-// All staging and installation must share the caller's transactionSync.
-export function upgradePilot(sql: Sql) {
+function upgradeTables(sql: Sql) {
   const tables = new Set(
     Array.from(sql.exec("SELECT name FROM sqlite_schema WHERE type='table'"), (r) =>
       String(r.name),
@@ -24,6 +21,24 @@ export function upgradePilot(sql: Sql) {
       throw new Error("Complete the transfer and deferred work before upgrading");
   }
 
+  return tables;
+}
+
+export function installPaymentSettings(sql: Sql) {
+  const tables = upgradeTables(sql);
+  const statement = schemaDDL.find((ddl) =>
+    ddl.startsWith('CREATE TABLE IF NOT EXISTS "payment_settings"'),
+  );
+  if (!statement || tables.has("payment_settings"))
+    throw new Error("Unexpected payment settings schema");
+  sql.exec(statement);
+}
+
+// SQLite cannot change a DEFAULT in place. Copy all rows before dropping any
+// table because foreign keys include cascades, self-references and a cycle.
+// All staging and installation must share the caller's transactionSync.
+export function upgradePilot(sql: Sql) {
+  const tables = upgradeTables(sql);
   const order = new Set<string>();
   const visited = new Set<string>();
   function visit(table: string) {
@@ -42,7 +57,7 @@ export function upgradePilot(sql: Sql) {
       visit(String(row.table));
     order.add(table);
   }
-  for (const name of Object.keys(columnTypes)) visit(name);
+  for (const name of Object.keys(columnTypes)) if (name !== "payment_settings") visit(name);
   const counters = [
     ...sql.exec(
       "SELECT name, seq FROM sqlite_sequence WHERE name IN ('sync_change','service_price_history')",

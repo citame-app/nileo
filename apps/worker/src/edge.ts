@@ -73,6 +73,7 @@ export default {
       const request = await boundedRequest(inbound, max);
       if (!request) return new Response(null, { status: 413 });
       const api = {
+        adminOnly: values.NILEO_ADMIN_ONLY === "true",
         origin: centre.origin,
         fetch(req: Request) {
           const upstream = new URL(req.url);

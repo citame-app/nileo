@@ -15,6 +15,7 @@ const localOnly = new Set([
   "SMTP_URL",
 ]);
 const extra = new Set([
+  "NILEO_ADMIN_ONLY",
   "OWNER_EMAIL",
   "OWNER_PASSWORD",
   "OWNER_NAME",
@@ -137,6 +138,8 @@ export function appConfig(selected: Centre, values: Record<string, string>) {
       !["false", "true"].includes(values.NILEO_LOCAL_SIGNING)) ||
     (values.NILEO_SIMPLIFIED_LIMIT_EUR !== undefined &&
       !["400", "3000"].includes(values.NILEO_SIMPLIFIED_LIMIT_EUR)) ||
+    (values.NILEO_ADMIN_ONLY !== undefined &&
+      !["true", "false"].includes(values.NILEO_ADMIN_ONLY)) ||
     values.NOTIFY_EMAIL_PROVIDER === "smtp"
   )
     throw new Error("Unsupported platform setting");

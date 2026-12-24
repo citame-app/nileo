@@ -45,6 +45,16 @@ EOF
 
 `PUBLIC_URL` has no trailing slash. URL-encode special characters in the SMTP user and password (`@` becomes `%40`). The full table, including SMS, metrics and retention settings, is in [env-reference.md](env-reference.md). Prefer Docker secrets? Use the `*_FILE` variants.
 
+### Running a custom frontend
+
+Set `NILEO_ADMIN_ONLY=true` on the **web** service to use Nileo as the team dashboard. Opening `/` sends visitors to sign-in and signed-in team members to their calendar. The built-in booking pages, public profile, widget, registration form and customer portal are unavailable. Keep the default `false` to serve the full site.
+
+The web service still proxies `/api/*`. A separate frontend can use the API, subject to its usual authentication and booking rules. This setting does not pause online bookings, restrict API access or change allowed origins. If you send customers verification, recovery or booking links, check their destinations before switching. Links to disabled pages will no longer open the customer interface.
+
+To also prevent new public accounts, set `NILEO_DISABLE_PUBLIC_SIGNUP=true` on the **API**. Leave it unset if your frontend handles registration. Existing accounts can still sign in.
+
+With Compose, set the variables in `.env` and recreate the affected services with `docker compose -f compose.prod.yaml up -d --wait` using images that support these options. Neither option requires rebuilding those images.
+
 ## 4. Email setup
 
 Production Compose defaults to SMTP. To send through the Resend HTTPS API, replace the `SMTP_URL` line in the example with `NOTIFY_EMAIL_PROVIDER=resend` and `RESEND_API_KEY` from your secret manager. Use a verified domain in `NOTIFY_EMAIL_FROM`. The API and the background worker need the same settings.

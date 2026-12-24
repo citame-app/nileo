@@ -30,6 +30,7 @@ export * from "./client-segments";
 export * from "./client-transfer";
 export * from "./clients";
 export * from "./commerce";
+export * from "./payment-gateways";
 export * from "./common";
 export * from "./date-shifts";
 export * from "./desk";

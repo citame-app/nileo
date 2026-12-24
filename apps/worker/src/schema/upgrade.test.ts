@@ -11,7 +11,32 @@ const folded = [...capitals].reduce(
   (sql, c) => `replace(${sql}, '${c}', '${c === "İ" ? "i" : c.toLowerCase()}')`,
   "lower(name)",
 );
-const ddl = schemaDDL
+const v2 = schemaDDL.filter((ddl) => !ddl.includes('"payment_settings"'));
+test("v2 adds payment settings without replacing existing tables", () => {
+  const db = new Database(":memory:", { strict: true });
+  try {
+    for (const statement of v2) db.run(statement);
+    db.run("CREATE TABLE _nileo_schema(version INTEGER PRIMARY KEY,digest TEXT NOT NULL)");
+    db.run("INSERT INTO _nileo_schema VALUES (2,?)", [
+      createHash("sha256").update(JSON.stringify(v2)).digest("hex"),
+    ]);
+    db.run("INSERT INTO inventory_warehouse(id,name) VALUES ('w','Existing')");
+    const storage = bunStorage(db);
+    storage.transactionSync(() => installSchema(storage.sql));
+    db.run(
+      "INSERT INTO payment_settings(revision,ciphertext,updated_by) VALUES(1,'sealed','owner')",
+    );
+    storage.transactionSync(() => installSchema(storage.sql));
+    expect(db.query("SELECT name FROM inventory_warehouse WHERE id='w'").get()).toEqual({
+      name: "Existing",
+    });
+    expect(db.query("SELECT revision FROM payment_settings").get()).toEqual({ revision: 1 });
+  } finally {
+    db.close();
+  }
+});
+
+const ddl = v2
   .filter(
     (statement) =>
       !statement.includes("_nileo_lower") &&

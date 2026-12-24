@@ -27,6 +27,17 @@ function serve() {
     const path = new URL(String(url), "http://localhost").pathname;
     if (method !== "GET")
       sent.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (path.endsWith("/payment-gateways"))
+      return Response.json({
+        revision: 0,
+        active: "none",
+        providers: ["stripe", "redsys", "addon"].map((provider) => ({
+          provider,
+          source: "none",
+          environment: null,
+          notificationUrl: "https://example.com/api/payments/" + provider + "/notify",
+        })),
+      });
     if (method === "POST") {
       keys = [key];
       return Response.json({ ...key, secret: "ctm_only-shown-once" }, { status: 201 });
@@ -71,4 +82,13 @@ test("revoking asks first", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Revoke key" }));
   await waitFor(() => expect(screen.getByText("Revoked")).toBeInTheDocument());
   expect(sent.at(-1)).toMatchObject({ method: "DELETE", path: `/api/admin/api-keys/${key.id}` });
+});
+
+test("owners can start connecting a payment gateway in Integrations", async () => {
+  serve();
+  renderApp(<Integrations />, { locale: "es-ES" });
+  expect(await screen.findByRole("heading", { name: "Pasarelas de pago" })).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Configurar Stripe" }));
+  expect(screen.getByLabelText("Clave secreta de Stripe")).toHaveAttribute("type", "password");
+  expect(screen.getByLabelText("Secreto de firma del webhook")).toHaveValue("");
 });

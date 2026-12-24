@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MeResponse } from "@sob/contracts";
-import { homeFor, resolveAccess, safeRedirect } from "./access";
+import { adminOnlyRedirect, homeFor, resolveAccess, safeRedirect } from "./access";
 
 const me = (role: MeResponse["user"]["role"]): MeResponse => ({
   user: { id: "u", email: "a@example.com", name: "A", role },
@@ -72,5 +72,49 @@ describe("safeRedirect", () => {
 
   test("uses the provided fallback", () => {
     expect(safeRedirect(undefined, "/account")).toBe("/account");
+  });
+});
+
+describe("admin-only website", () => {
+  test("visitors sign in and the team lands on the calendar instead of the public site", () => {
+    for (const path of [
+      "/",
+      "/book",
+      "/book/review",
+      "/account",
+      "/portfolio",
+      "/reviews",
+      "/sign-up",
+      "/widget",
+      "/administrator",
+    ]) {
+      expect(adminOnlyRedirect(path, null)).toBe("/sign-in");
+      expect(adminOnlyRedirect(path, me("owner"))).toBe("/admin/calendar");
+      expect(adminOnlyRedirect(path, me("staff"))).toBe("/admin/calendar");
+    }
+  });
+
+  test("leaves deep links, auth flows and unsubscribe links to their own guards", () => {
+    for (const path of [
+      "/admin",
+      "/admin/calendar",
+      "/admin/clients/123",
+      "/sign-in",
+      "/consent",
+      "/verify-email",
+      "/forgot-password",
+      "/reset-password",
+      "/marketing/opt-out",
+      "/notifications/opt-out",
+    ]) {
+      expect(adminOnlyRedirect(path, null)).toBeUndefined();
+      expect(adminOnlyRedirect(path, me("staff"))).toBeUndefined();
+    }
+  });
+
+  test("client sessions can reach sign-in to switch accounts without visiting /account", () => {
+    expect(adminOnlyRedirect("/admin/calendar", me("client"))).toBe("/sign-in");
+    expect(adminOnlyRedirect("/account", me("client"))).toBe("/sign-in");
+    expect(adminOnlyRedirect("/sign-in", me("client"))).toBeUndefined();
   });
 });

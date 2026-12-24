@@ -1,5 +1,5 @@
 import { schemaDDL, schemaDigest } from "./generated";
-import { upgradePilot } from "./upgrade";
+import { upgradePilot, installPaymentSettings } from "./upgrade";
 
 export { columnTypes, schemaDDL } from "./generated";
 export { lowerExpression } from "./case-fold";
@@ -16,7 +16,8 @@ export const previousSchema = {
   version: 1,
   digest: "5118e93f69e090ec7c29193edeb76df7baafc4c5e27a7e88ccae54ece47db4d8",
 } as const;
-export const schemaVersion = 2;
+export const schemaVersion = 3;
+const v2Digest = "6d0bbe11ab9866764d09061be8b8faeb3e0a48c365985ed652c7c1a2cd88e2ad";
 
 /** Call inside storage.transactionSync before enabling the business triggers. */
 export function installSchema(sql: Sql): void {
@@ -37,6 +38,8 @@ export function installSchema(sql: Sql): void {
     installed.digest === previousSchema.digest
   ) {
     upgradePilot(sql);
+  } else if (installed.version === 2 && installed.digest === v2Digest) {
+    installPaymentSettings(sql);
   } else {
     throw new Error(`Unsupported Nileo schema version or digest (version ${installed.version})`);
   }

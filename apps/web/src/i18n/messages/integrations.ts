@@ -1,4 +1,49 @@
 export const integrationsEn = {
+  "gateways.check": "Check credentials",
+  "gateways.local": "Format checked. Make a test payment to verify your bank connection.",
+  "gateways.remote": "Stripe accepted the API key. Verify webhook delivery in Stripe.",
+  "gateways.publishable": "Publishable key (optional)",
+  "gateways.link": "Enable Stripe Link for embedded payments",
+  "gateways.replace":
+    "Enter all credentials again. Replacing them can affect refunds and pending payments.",
+  "gateways.conflict":
+    "Another session changed the payment settings. Review the latest settings and try again.",
+  "gateways.checkFailed":
+    "Could not verify the credentials. Check the key and permissions, then try again.",
+  "gateways.title": "Payment gateways",
+  "gateways.lead": "Choose Stripe, Redsys or Addon Payments for new online payments.",
+  "gateways.off": "Online payments are off.",
+  "gateways.active": "Active",
+  "gateways.configured": "Configured",
+  "gateways.empty": "Not configured",
+  "gateways.environment": "Environment",
+  "gateways.test": "Test",
+  "gateways.live": "Live",
+  "gateways.setup": "Set up {name}",
+  "gateways.edit": "Replace credentials",
+  "gateways.activate": "Activate {name}",
+  "gateways.save": "Save and activate",
+  "gateways.disable": "Disable online payments",
+  "gateways.disableTitle": "Disable online payments?",
+  "gateways.disableHelp":
+    "New online payments will stop. Saved credentials will remain available for refunds.",
+  "gateways.confirm": "I understand that {name} will process real payments.",
+  "gateways.callback": "Notification URL",
+  "gateways.stripeHelp":
+    "In Stripe, create a webhook for checkout.session.* events at this URL and copy its signing secret.",
+  "gateways.stripeKey": "Stripe secret key",
+  "gateways.stripeWebhook": "Webhook signing secret",
+  "gateways.merchantCode": "Merchant code (FUC)",
+  "gateways.terminal": "Terminal",
+  "gateways.redsysKey": "Redsys signing key",
+  "gateways.bizum": "My bank has enabled Bizum",
+  "gateways.merchantId": "Merchant ID",
+  "gateways.account": "Sub-account",
+  "gateways.sharedSecret": "Shared secret",
+  "gateways.rebate": "Refund password (optional)",
+  "gateways.invalid": "Check the credentials and environment.",
+  "gateways.failed": "Could not save your changes. Try again.",
+  "gateways.saved": "Payment settings saved.",
   "integrations.cloud":
     "List your public profile and receive bookings through nileo.app for €10 per month plus VAT per centre. Direct bookings remain free.",
   "integrations.cloudAction": "Link or manage centre",
@@ -45,6 +90,53 @@ export const integrationsEn = {
 } as const;
 
 export const integrationsEs: Record<keyof typeof integrationsEn, string> = {
+  "gateways.check": "Comprobar credenciales",
+  "gateways.local":
+    "Formato correcto. Haz un pago de prueba para verificar la conexión con tu banco.",
+  "gateways.remote":
+    "Stripe ha aceptado la clave de API. Comprueba en Stripe la entrega del webhook.",
+  "gateways.publishable": "Clave publicable (opcional)",
+  "gateways.link": "Activar Stripe Link para pagos integrados",
+  "gateways.replace":
+    "Vuelve a introducir todas las credenciales. Sustituirlas puede afectar a las devoluciones y los pagos pendientes.",
+  "gateways.conflict":
+    "Otra sesión ha cambiado la configuración de pagos. Revisa los cambios e inténtalo de nuevo.",
+  "gateways.checkFailed":
+    "No se han podido verificar las credenciales. Revisa la clave y los permisos e inténtalo de nuevo.",
+  "gateways.title": "Pasarelas de pago",
+  "gateways.lead": "Elige Stripe, Redsys o Addon Payments para los nuevos cobros online.",
+  "gateways.off": "Los pagos online están desactivados.",
+  "gateways.active": "Activa",
+  "gateways.configured": "Configurada",
+  "gateways.empty": "Sin configurar",
+  "gateways.environment": "Entorno",
+  "gateways.test": "Pruebas",
+  "gateways.live": "Producción",
+  "gateways.setup": "Configurar {name}",
+  "gateways.edit": "Sustituir credenciales",
+  "gateways.activate": "Activar {name}",
+  "gateways.save": "Guardar y activar",
+  "gateways.disable": "Desactivar pagos online",
+  "gateways.disableTitle": "¿Desactivar los pagos online?",
+  "gateways.disableHelp":
+    "Ya no se podrán hacer nuevos pagos online. Las credenciales se conservarán para las devoluciones.",
+  "gateways.confirm": "Entiendo que {name} procesará cobros reales.",
+  "gateways.callback": "URL de notificación",
+  "gateways.stripeHelp":
+    "En Stripe, crea un webhook para los eventos checkout.session.* con esta URL y copia su secreto de firma.",
+  "gateways.stripeKey": "Clave secreta de Stripe",
+  "gateways.stripeWebhook": "Secreto de firma del webhook",
+  "gateways.merchantCode": "Código de comercio (FUC)",
+  "gateways.terminal": "Terminal",
+  "gateways.redsysKey": "Clave de firma de Redsys",
+  "gateways.bizum": "Mi banco ha habilitado Bizum",
+  "gateways.merchantId": "Identificador de comercio",
+  "gateways.account": "Subcuenta",
+  "gateways.sharedSecret": "Secreto compartido",
+  "gateways.rebate": "Contraseña de devoluciones (opcional)",
+  "gateways.invalid": "Revisa las credenciales y el entorno.",
+  "gateways.failed": "No se han podido guardar los cambios. Vuelve a intentarlo.",
+  "gateways.saved": "Configuración de pagos guardada.",
   "integrations.cloud":
     "Publica tu ficha y recibe reservas desde nileo.app por 10 € al mes + IVA por centro. Las reservas directas siguen siendo gratuitas.",
   "integrations.cloudAction": "Vincular o gestionar centro",

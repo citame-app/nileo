@@ -9,6 +9,7 @@ import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
 import { formatDateWithYear } from "~/lib/format";
+import { PaymentGateways } from "./payment-gateways";
 
 const queryKey = ["admin", "api-keys"] as const;
 
@@ -71,8 +72,8 @@ export function Integrations() {
         <h2 id="integrations-title" className="text-heading">
           {t("integrations.title")}
         </h2>
-        <p className="text-sm text-muted">{t("integrations.lead")}</p>
       </div>
+      <PaymentGateways />
 
       <div className="space-y-3 rounded-xl border border-line bg-surface p-5">
         <h3 className="flex items-center gap-2 font-semibold">
@@ -85,6 +86,7 @@ export function Integrations() {
         </Button>
         {cloud.isError && <p role="alert">{t("integrations.cloudError")}</p>}
       </div>
+      <p className="text-sm text-muted">{t("integrations.lead")}</p>
       {secret ? (
         <div className="space-y-3 rounded-xl border border-line bg-surface p-5">
           <h3 className="font-semibold">{t("integrations.secretTitle")}</h3>

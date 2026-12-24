@@ -112,7 +112,7 @@ test("the release CLI restores a locked live salon to fresh storage", async (t) 
     const run = await operator(origin, "initial", key);
     assert.deepEqual(await run("status-worker"), { phase: "idle" });
     exported = await run("export-worker", archive);
-    assert.equal(exported.tables, 160);
+    assert.equal(exported.tables, 161);
     assert.ok(exported.rows > 0);
     assert.equal((await run("verify", archive)).digest, exported.digest);
     assert.equal((await run("status-worker")).phase, "export");

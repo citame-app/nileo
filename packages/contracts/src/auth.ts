@@ -115,3 +115,8 @@ export const changeRoleResponseSchema = z.object({
   clientId: idSchema.nullable(),
 });
 export type ChangeRoleResponse = z.infer<typeof changeRoleResponseSchema>;
+
+export const ownerCalendarInputSchema = z.strictObject({
+  displayName: z.string().trim().min(1).max(LIMITS.name),
+});
+export const ownerCalendarResponseSchema = z.strictObject({ staffId: idSchema });

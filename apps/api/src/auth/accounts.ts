@@ -542,3 +542,29 @@ export function ownerFromEnv(env: Record<string, string | undefined>) {
   }
   return { email, password, name: env.OWNER_NAME?.trim() || "Owner" };
 }
+
+/** Adding the owner's own calendar never assigns a role or reopens an archived calendar. */
+export async function createOwnerCalendar(db: Database, actorId: string, displayName: string) {
+  return db.transaction(async (tx) => {
+    const [actor] = await tx
+      .select({ role: user.role })
+      .from(user)
+      .where(eq(user.id, actorId))
+      .for("update");
+    if (actor?.role !== "owner")
+      throw new DomainError("forbidden", "Only the owner can add their own calendar");
+    const [created] = await tx
+      .insert(staffProfile)
+      .values({ userId: actorId, displayName, onlineBookable: false })
+      .onConflictDoNothing({ target: staffProfile.userId })
+      .returning({ staffId: staffProfile.id });
+    if (!created) throw new DomainError("invalid_state", "This account already has a calendar");
+    await recordAudit(tx, {
+      actorUserId: actorId,
+      action: "staff.create",
+      entity: "staff_profile",
+      entityId: created.staffId,
+    });
+    return created;
+  });
+}

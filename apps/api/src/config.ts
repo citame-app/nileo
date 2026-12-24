@@ -37,6 +37,7 @@ const envSchema = z.object({
    * book). On by default; turning it off is for local development without a mail server.
    */
   AUTH_REQUIRE_EMAIL_VERIFICATION: z.stringbool().default(true),
+  NILEO_DISABLE_PUBLIC_SIGNUP: z.stringbool().default(false),
   /** Comma-separated origins allowed to call the auth endpoints from a browser (the web app). */
   TRUSTED_ORIGINS: z.string().default(""),
 
@@ -260,6 +261,7 @@ export interface AppConfig {
     /** Cookies carry the Secure attribute over https and in production. */
     secureCookies: boolean;
     requireEmailVerification: boolean;
+    disablePublicSignup: boolean;
   };
   oauth: {
     /** Resource identifier and audience of every access token this API accepts at `/mcp`. */
@@ -480,6 +482,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
         .filter((origin) => origin.length > 0),
       secureCookies: e.NODE_ENV === "production" || e.BETTER_AUTH_URL.startsWith("https://"),
       requireEmailVerification: e.AUTH_REQUIRE_EMAIL_VERIFICATION,
+      disablePublicSignup: e.NILEO_DISABLE_PUBLIC_SIGNUP,
     },
     oauth: {
       mcpResource,

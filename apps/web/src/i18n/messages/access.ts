@@ -44,6 +44,11 @@ export const accessEn = {
   "access.roleFailed":
     "Could not confirm the role change. Review the current account before trying again.",
   "access.roleSaved": "Account role changed",
+  "access.myCalendar": "Create my calendar",
+  "access.myCalendarName": "My calendar name",
+  "access.myCalendarHelp":
+    "Keep your owner access and current login. Online booking for this calendar starts disabled.",
+  "access.join": "Join the team",
   "access.accounts.title": "Find an account without a calendar",
   "access.accounts.email": "Exact account email",
   "access.accounts.search": "Find account",
@@ -109,6 +114,11 @@ export const accessEsES: Record<keyof typeof accessEn, string> = {
   "access.roleFailed":
     "No se ha podido confirmar el cambio de rol. Revisa la cuenta antes de volver a intentarlo.",
   "access.roleSaved": "Rol de la cuenta actualizado",
+  "access.myCalendar": "Crear mi agenda",
+  "access.myCalendarName": "Nombre de mi agenda",
+  "access.myCalendarHelp":
+    "Conservarás tu cuenta y los permisos de propietaria. Las reservas online de esta agenda quedarán desactivadas.",
+  "access.join": "Añadirme al equipo",
   "access.accounts.title": "Buscar cuenta sin agenda",
   "access.accounts.email": "Correo exacto de la cuenta",
   "access.accounts.search": "Buscar cuenta",

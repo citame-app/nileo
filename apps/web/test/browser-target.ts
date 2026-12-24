@@ -2,6 +2,7 @@ import { RECURRING_FIXTURE } from "../../api/test/recurring-values";
 
 // Keep specialized suites ahead of the generic recurring suite if both flags are set.
 const suites = [
+  ["E2E_ADMIN_ONLY_FIXTURE", ["admin-only"]],
   ["E2E_FINANCIAL_FIXTURE", ["commerce", "inventory", "accounting", "gift-cards", "passes"]],
   ["E2E_POS_FIXTURE", ["point-of-sale", "admin-management"]],
   ["E2E_CALENDAR_FIXTURE", ["calendar-workbench"]],

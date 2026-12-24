@@ -29,6 +29,7 @@ const args = [
   "-e",
   `PUBLIC_URL=${RECURRING_FIXTURE.baseURL}`,
 ];
+if (process.env.NILEO_ADMIN_ONLY === "true") args.push("-e", "NILEO_ADMIN_ONLY=true");
 if (process.env.E2E_ACQUISITION_FIXTURE === "true")
   args.push("-e", "BOOKING_WIDGET_ORIGINS=http://localhost:4274,http://127.0.0.1:4274");
 args.push("sob-web:citame-e2e");

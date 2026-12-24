@@ -1,6 +1,8 @@
 import { Popover } from "@base-ui/react/popover";
 import { type MeResponse, permissionsFor } from "@sob/contracts";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { AccountThemePicker } from "~/features/account/appearance";
 import { CalendarInbox } from "~/features/admin/calendar/inbox";
 import { GlobalSearch } from "~/features/admin/global-search";
 import { useAuth } from "~/features/auth/use-auth";
@@ -13,6 +15,7 @@ import type { Theme } from "~/lib/theme";
 import { LocaleSwitch, ThemeToggle } from "./shell";
 import { buttonClasses } from "./ui/button";
 import { BellIcon, UserIcon } from "./ui/icons";
+import { Sheet } from "./ui/sheet";
 
 export function SkipLink() {
   const { t } = useI18n();
@@ -35,10 +38,12 @@ export function Header({
   onLocaleChange,
   onThemeChange,
   showDiscovery = false,
+  adminOnly = false,
   adminMode = false,
   calendarMode = false,
 }: {
   showDiscovery?: boolean;
+  adminOnly?: boolean;
   adminMode?: boolean;
   calendarMode?: boolean;
   salonName: string;
@@ -52,8 +57,9 @@ export function Header({
 }) {
   const { t } = useI18n();
   const auth = useAuth();
+  const [themeOpen, setThemeOpen] = useState(false);
   const staff = session && session.user.role !== "client";
-  const customer = session?.user.role === "client" && Boolean(session.clientId);
+  const customer = !adminOnly && session?.user.role === "client" && Boolean(session.clientId);
   const rewards = useStampNoticeCount(
     "client",
     session?.user.id ?? "",
@@ -96,9 +102,18 @@ export function Header({
                     {salonName}
                   </Link>
                   <LocaleSwitch locale={locale} onChange={onLocaleChange} />
-                  <Link to="/account/profile" hash="appearance" className="text-sm">
-                    {t("appearance.title")}
-                  </Link>
+                  {adminOnly ? (
+                    <Popover.Close
+                      className="min-h-11 text-left text-sm hover:underline"
+                      onClick={() => setThemeOpen(true)}
+                    >
+                      {t("appearance.title")}
+                    </Popover.Close>
+                  ) : (
+                    <Link to="/account/profile" hash="appearance" className="text-sm">
+                      {t("appearance.title")}
+                    </Link>
+                  )}
                   <div className="flex items-center justify-between">
                     <Link to="/admin/calendar" className="text-sm">
                       {t("nav.dashboard")}
@@ -117,6 +132,9 @@ export function Header({
             </Popover.Portal>
           </Popover.Root>
         </div>
+        {adminOnly && staff && (
+          <AdminThemeSheet session={session} themeOpen={themeOpen} setThemeOpen={setThemeOpen} />
+        )}
       </>
     );
   return (
@@ -163,7 +181,11 @@ export function Header({
           )}
           <LocaleSwitch locale={locale} onChange={onLocaleChange} />
           {!fixedTheme && <ThemeToggle initial={theme} onChange={onThemeChange} />}
-          {session ? (
+          {session && adminOnly && !staff ? (
+            <button type="button" onClick={() => void auth.signOut()}>
+              {t("nav.signOut")}
+            </button>
+          ) : session ? (
             <Link
               to={staff ? "/admin/calendar" : "/account"}
               className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-sunken sm:px-3"
@@ -184,9 +206,11 @@ export function Header({
               <span className="hidden sm:inline">{t("nav.signIn")}</span>
             </Link>
           )}
-          <Link to="/book" className={`${buttonClasses({ variant: "primary" })} max-sm:hidden`}>
-            {t("nav.book")}
-          </Link>
+          {!adminOnly && (
+            <Link to="/book" className={`${buttonClasses({ variant: "primary" })} max-sm:hidden`}>
+              {t("nav.book")}
+            </Link>
+          )}
         </nav>
       </div>
     </header>
@@ -221,5 +245,41 @@ export function Footer({ salonName, timeZone }: { salonName: string; timeZone: s
         </p>
       </div>
     </footer>
+  );
+}
+
+function AdminThemeSheet({
+  session,
+  themeOpen,
+  setThemeOpen,
+}: {
+  session: MeResponse;
+  themeOpen: boolean;
+  setThemeOpen: (open: boolean) => void;
+}) {
+  const { t } = useI18n();
+  const appearanceLink = useLocation({
+    select: (location) =>
+      location.pathname === "/admin/calendar" && location.search.panel === "theme",
+  });
+  const navigate = useNavigate();
+  return (
+    <Sheet
+      open={themeOpen || appearanceLink}
+      onOpenChange={(open) => {
+        setThemeOpen(open);
+        if (!open && appearanceLink)
+          void navigate({
+            from: "/admin/calendar",
+            to: "/admin/calendar",
+            search: (previous) => ({ ...previous, panel: undefined }),
+            replace: true,
+          });
+      }}
+      title={t("appearance.title")}
+      size="lg"
+    >
+      <AccountThemePicker key={session.user.id} themeId={session.themeId} inSheet />
+    </Sheet>
   );
 }

@@ -13,6 +13,21 @@ test("the uploaded Worker excludes the build machine's route directory", () => {
   assert.equal(worker.includes(routes.replaceAll("\\", "/")), false);
 });
 
+test("admin-only rendering is scoped to the selected salon", async (t) => {
+  const secrets = structuredClone(credentials);
+  secrets.madrid.NILEO_ADMIN_ONLY = "true";
+  const { mf, centre } = start({ secrets });
+  t.after(() => mf.dispose());
+  const [privateHome, publicHome] = await Promise.all([
+    centre("madrid").request("/"),
+    centre("sevilla").request("/"),
+  ]);
+  assert.equal(privateHome.status, 307);
+  assert.match(privateHome.headers.get("location"), /\/sign-in$/);
+  assert.equal(publicHome.status, 200);
+  assert.equal((await centre("madrid").request("/api/ready")).status, 200);
+});
+
 test("an invalid initial salon setting cannot leave a partial installation", async (t) => {
   const persist = await mkdtemp(join(tmpdir(), "nileo-settings-"));
   t.after(() => rm(persist, { recursive: true, force: true }));

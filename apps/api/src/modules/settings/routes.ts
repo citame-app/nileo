@@ -13,7 +13,6 @@ import { getSalonSettings, toSalonResponse } from "./service";
 /** Public: the booking site shows the salon name and renders every time in its timezone. */
 export function salonRoutes(deps: AppDeps) {
   const { db, config, now = () => new Date() } = deps;
-  const gateway = gatewayFor(deps);
   return new Hono()
     .post("/cloud/pair", async (c) => {
       c.header("Cache-Control", "private, no-store");
@@ -54,7 +53,7 @@ export function salonRoutes(deps: AppDeps) {
         version: 1,
         origin,
         verified: !!proof,
-        listing: await cloudListing(db, now(), supportsCloudDeposit(gateway)),
+        listing: await cloudListing(db, now(), supportsCloudDeposit(await gatewayFor(deps))),
       });
     })
     .get("/booking-policy", async (c) => c.json(await getBookingPolicy(db)))

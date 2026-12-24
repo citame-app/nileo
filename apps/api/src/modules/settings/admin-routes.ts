@@ -1,4 +1,6 @@
 import {
+  paymentGatewayCredentialsSchema,
+  paymentGatewayUpdateSchema,
   advanceInventoryNumberingSchema,
   bookingPolicyInputSchema,
   idSchema,
@@ -10,6 +12,11 @@ import {
   reviewedSalonSettingsRequestSchema,
   updateSalonSettingsRequestSchema,
 } from "@sob/contracts";
+import {
+  checkPaymentGateway,
+  getPaymentGateways,
+  savePaymentGateways,
+} from "../../payments/settings";
 import { Hono } from "hono";
 import type { AppDeps } from "../../app";
 import { requireRole } from "../../auth/policy";
@@ -38,6 +45,27 @@ import {
 /** Owner-only salon settings, mounted at `/admin/settings` behind `requireAuth`. */
 export function settingsAdminRoutes({ db, config, now = () => new Date() }: AppDeps) {
   return new Hono<AppEnv>()
+    .use("/payment-gateways/*", async (c, next) => {
+      c.header("Cache-Control", "private, no-store");
+      requireRole(c.get("principal"), "owner");
+      if (c.get("mcpAuditSource") || c.get("desktopRequest") || c.get("appRequest"))
+        throw new DomainError("forbidden", "Owner web session required");
+      await next();
+    })
+    .get("/payment-gateways", async (c) => c.json(await getPaymentGateways({ db, config })))
+    .post("/payment-gateways/check", async (c) => {
+      const parsed = paymentGatewayCredentialsSchema.safeParse(await readJson(c));
+      if (!parsed.success) throw new DomainError("validation_error", "Invalid gateway credentials");
+      return c.json(await checkPaymentGateway({ db, config }, parsed.data));
+    })
+    .put("/payment-gateways", async (c) => {
+      const parsed = paymentGatewayUpdateSchema.safeParse(await readJson(c));
+      if (!parsed.success)
+        throw new DomainError("validation_error", "Invalid payment gateway settings");
+      return c.json(
+        await savePaymentGateways({ db, config }, parsed.data, c.get("principal").userId),
+      );
+    })
     .get("/cloud", (c) => {
       requireRole(c.get("principal"), "owner");
       const origin = new URL(config.notifications.publicUrl).origin;
