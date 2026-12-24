@@ -588,3 +588,42 @@ test("scraping a salon requires its dedicated token and exposes no peer or proce
   );
   assert.equal(body.includes(key), false);
 });
+
+test("booking origins and Turnstile belong only to the configured salon", async (t) => {
+  const { mf, centre } = start();
+  t.after(() => mf.dispose());
+  const a = centre("madrid");
+  const b = centre("sevilla");
+  await a.login();
+  const path = "/api/admin/settings/booking-access";
+  const origin = "https://shop.example";
+  const saved = await a.json(path, {
+    method: "PUT",
+    body: {
+      revision: 0,
+      origins: [origin],
+      enabled: true,
+      siteKey: "storefront",
+      secret: "fixture_secret",
+    },
+  });
+  assert.equal(saved.hasSecret, true);
+  assert.equal("secret" in (await a.json(path)), false);
+  const catalog = "/api/booking/v1/catalog";
+  const options = { headers: { origin }, cookie: "" };
+  const response = await a.request(catalog, options);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), origin);
+  assert.equal((await response.json()).turnstileSiteKey, "storefront");
+  assert.equal((await b.request(catalog, options)).status, 404);
+  assert.equal(
+    (
+      await a.request("/api/booking/v1/code", {
+        ...options,
+        method: "POST",
+        body: { name: "Guest", email: "guest@example.org", locale: "en" },
+      })
+    ).status,
+    403,
+  );
+});
