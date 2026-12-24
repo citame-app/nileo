@@ -52,6 +52,8 @@ services:
     depends_on:
       setup: { condition: service_completed_successfully }
     environment:
+      NILEO_UPDATE_URL: ${NILEO_UPDATE_URL:-}
+      NILEO_UPDATE_TOKEN: ${NILEO_UPDATE_TOKEN:-}
       DATABASE_URL: postgres://nileo:${SERVICE_PASSWORD_DB}@postgres:5432/nileo
       VALKEY_URL: redis://valkey:6379
       BETTER_AUTH_URL: ${PUBLIC_URL}

@@ -1,3 +1,4 @@
+import apiPackage from "../../api/package.json" with { type: "json" };
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,7 +26,9 @@ test("admin-only rendering is scoped to the selected salon", async (t) => {
   assert.equal(privateHome.status, 307);
   assert.match(privateHome.headers.get("location"), /\/sign-in$/);
   assert.equal(publicHome.status, 200);
-  assert.equal((await centre("madrid").request("/api/ready")).status, 200);
+  const ready = await centre("madrid").request("/api/ready");
+  assert.equal(ready.status, 200);
+  assert.equal(ready.headers.get("x-nileo-version"), apiPackage.version);
 });
 
 test("an invalid initial salon setting cannot leave a partial installation", async (t) => {

@@ -1,0 +1,31 @@
+name: ${NILEO_UPDATE_COMPOSE_PROJECT:?Set the existing project name}-updater
+services:
+  updater:
+    build:
+      context: .
+      dockerfile: docker/updater.Dockerfile
+    restart: unless-stopped
+    read_only: true
+    user: "${NILEO_UPDATE_UID:?Project owner UID}:${NILEO_UPDATE_GID:?Project owner GID}"
+    group_add: ["${NILEO_UPDATE_DOCKER_GID:?Docker socket group ID}"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    networks: [installation]
+    environment:
+      NILEO_UPDATE_PROVIDER: docker
+      NILEO_UPDATE_COMPOSE_PROJECT: ${NILEO_UPDATE_COMPOSE_PROJECT}
+      NILEO_UPDATE_COMPOSE_FILE: ${NILEO_UPDATE_COMPOSE_FILE:?Absolute path to the existing Compose file}
+      NILEO_UPDATE_TOKEN: ${NILEO_UPDATE_TOKEN:?Set the shared API token}
+      NILEO_UPDATE_STATE: /data/controller.sqlite
+      NILEO_UPDATE_BACKUP_DIR: /data/backups
+      NILEO_UPDATE_BIND: 0.0.0.0
+      NILEO_UPDATE_READY_URL: http://api:3000/ready
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${NILEO_UPDATE_PROJECT_DIR:?Absolute project directory}:${NILEO_UPDATE_PROJECT_DIR}
+      - ${NILEO_UPDATE_DATA_DIR:?Absolute private backup directory}:/data
+networks:
+  installation:
+    external: true
+    name: ${NILEO_UPDATE_NETWORK:?Existing API network}

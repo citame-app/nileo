@@ -92,6 +92,8 @@ services:
       - fiscal-key:/var/lib/nileo-key
     <<: [*api-image, *hardened]
     environment: &api-env
+      NILEO_UPDATE_URL: ${NILEO_UPDATE_URL:-}
+      NILEO_UPDATE_TOKEN: ${NILEO_UPDATE_TOKEN:-}
       NILEO_CERTIFICATE_DIR: /var/lib/nileo-certificates
       NILEO_CERTIFICATE_KEY_DIR: /var/lib/nileo-key
       NILEO_SIMPLIFIED_LIMIT_EUR: ${NILEO_SIMPLIFIED_LIMIT_EUR:-400}
@@ -193,6 +195,8 @@ services:
     command: ["bun", "apps/api/src/worker.ts"]
     environment:
       <<: *api-env
+      NILEO_UPDATE_URL: ""
+      NILEO_UPDATE_TOKEN: ""
       PAYMENT_PROVIDER: none
       REDSYS_SECRET_KEY: ""
       STRIPE_SECRET_KEY: ""
@@ -307,6 +311,8 @@ services:
     command: ["bun", "apps/api/src/scripts/bootstrap-owner.ts"]
     environment:
       <<: *api-env
+      NILEO_UPDATE_URL: ""
+      NILEO_UPDATE_TOKEN: ""
       PAYMENT_PROVIDER: none
       REDSYS_SECRET_KEY: ""
       STRIPE_SECRET_KEY: ""

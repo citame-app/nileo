@@ -3,9 +3,9 @@ import { deploymentRequest } from "./deploy-compose";
 
 const env = { DEPLOY_URL: "https://panel.example.test/", DEPLOY_TOKEN: "synthetic" };
 
-test("Coolify authenticates its GET, Portainer POST uses only the secret URL", () => {
+test("Coolify authenticates its POST, Portainer POST uses only the secret URL", () => {
   const coolify = deploymentRequest({ ...env, PROVIDER: "coolify" });
-  expect(coolify.method).toBe("GET");
+  expect(coolify.method).toBe("POST");
   expect(coolify.headers.get("authorization")).toBe("Bearer synthetic");
   const portainer = deploymentRequest({ PROVIDER: "portainer", DEPLOY_URL: env.DEPLOY_URL });
   expect(portainer.method).toBe("POST");

@@ -95,14 +95,21 @@ export function settings(env: CentreSecrets, selected: Centre) {
   const raw = env[`CENTRE_${selected.id.toUpperCase()}`];
   if (!raw) throw new Error("Missing centre settings");
   const values = variables.parse(JSON.parse(raw));
+  const manifest = centres(env.NILEO_CENTRES);
+  if (
+    (values.NILEO_UPDATE_URL || values.NILEO_UPDATE_TOKEN) &&
+    (manifest.length !== 1 || manifest[0]?.mode !== selected.mode || manifest[0].id !== selected.id)
+  )
+    throw new Error("Updates require a dedicated active centre");
   const privateKeys = [
+    values.NILEO_UPDATE_TOKEN,
     values.BETTER_AUTH_SECRET,
     values.TRANSFER_TOKEN,
     values.METRICS_TOKEN,
   ].filter(Boolean);
   if (new Set(privateKeys).size !== privateKeys.length)
     throw new Error("Operator credentials must be distinct");
-  for (const other of centres(env.NILEO_CENTRES)) {
+  for (const other of manifest) {
     if (other.id === selected.id) continue;
     const secret = env[`CENTRE_${other.id.toUpperCase()}`];
     if (!secret) continue;
@@ -119,6 +126,10 @@ export function settings(env: CentreSecrets, selected: Centre) {
       privateKeys.includes(peer?.METRICS_TOKEN)
     )
       throw new Error("Each salon requires unique credentials");
+  }
+  if (selected.mode === "maintenance") {
+    delete values.NILEO_UPDATE_TOKEN;
+    delete values.NILEO_UPDATE_URL;
   }
   return values;
 }

@@ -22,6 +22,7 @@ import { requireRole } from "../../auth/policy";
 import type { AppEnv } from "../../auth/principal";
 import { DomainError } from "../../errors";
 import { parseOrThrow, readJson } from "../../http";
+import { updates } from "./updates";
 
 const ownerOnly = createMiddleware<AppEnv>(async (c, next) => {
   requireRole(c.get("principal"), "owner");
@@ -35,6 +36,8 @@ export function adminRoutes(deps: AppDeps, auth: Auth) {
     new Hono<AppEnv>()
       // Scoped to this router's own paths: a `use("*")` here would leak onto every other
       // router mounted under /admin.
+      .get("/updates", ownerOnly, updates(deps.config.updates))
+      .post("/updates", ownerOnly, updates(deps.config.updates))
       .use("/staff-accounts", ownerOnly)
       .use("/users/*", ownerOnly)
       .post("/accounts/my-calendar", ownerOnly, async (c) => {

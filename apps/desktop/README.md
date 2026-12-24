@@ -1,5 +1,7 @@
 # Nileo desktop client
 
+See [Desktop updates](../../docs/updates.md#desktop) for release detection, installation and recovery.
+
 Offline-first front-desk client in Rust: a GPUI app over a GUI-free core crate. Decisions and rationale: [ADR 0008](../../docs/adr/0008-desktop-client.md). The protocol it implements: [docs/sync-protocol.md](../../docs/sync-protocol.md).
 
 ```text

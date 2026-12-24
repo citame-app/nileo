@@ -204,6 +204,15 @@ main[data-area="admin"] {
     scrollbar-width: thin;
   }
 
+  .admin-shell .admin-sidebar nav:has(.admin-updates) {
+    padding-bottom: 0;
+    scroll-padding-bottom: 3.75rem;
+  }
+
+  .admin-sidebar .admin-updates {
+    box-shadow: 0 -0.5rem 0 var(--rail);
+  }
+
   .admin-shell .admin-sidebar nav > :is(a, button) {
     flex-direction: column;
     justify-content: center;

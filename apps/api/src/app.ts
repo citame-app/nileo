@@ -22,6 +22,7 @@ import { apiKeyAdminRoutes, integrationRoutes } from "./integrations/routes";
 import { mcpRoutes } from "./mcp/routes";
 import { createTokenVerifier } from "./mcp/verify";
 import { accountingRoutes } from "./modules/accounting/routes";
+import { version } from "../package.json";
 import { adminRoutes } from "./modules/admin/routes";
 import { appointmentsRoutes } from "./modules/appointments/routes";
 import { availabilityRoutes } from "./modules/availability/routes";
@@ -310,6 +311,7 @@ export function createApp(input: AppDeps, initializedAuth?: ReturnType<typeof cr
   // Readiness: can this instance serve traffic (Postgres + Valkey answer)? 503 takes it out of
   // rotation. Both probes stay outside every limiter.
   app.get("/ready", async (c) => {
+    c.header("x-nileo-version", version);
     c.header("cache-control", "no-store");
     if (draining) return c.json({ status: "draining" }, 503);
     const report = await checkReady(deps, deps.readyTimeoutMs);

@@ -53,6 +53,8 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile
+      - name: Test release checks, update safety and platform adapters
+        run: bun test scripts/updater
       # Fresh database: applies generated and hand-written migrations, then the sample seed.
       # Integration tests create and migrate their own sob_test_* databases on the same server.
       - run: bun run db:migrate

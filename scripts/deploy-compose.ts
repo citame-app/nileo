@@ -10,11 +10,10 @@ export function deploymentRequest(env: Settings) {
   if (url.protocol !== "https:" || url.username || url.password || url.hash)
     throw new Error("Expected an HTTPS endpoint without embedded credentials");
   const headers = new Headers();
-  let method = "POST";
+  const method = "POST";
   let body: string | undefined;
   switch (env.PROVIDER) {
     case "coolify":
-      method = "GET";
       headers.set("Authorization", `Bearer ${required("DEPLOY_TOKEN")}`);
       break;
     case "dokploy":

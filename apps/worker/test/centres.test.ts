@@ -189,3 +189,23 @@ test("preflight checks secret JSON, byte limits, operator access and private ass
     }),
   ).toBe(1);
 });
+
+test("updates require a dedicated active Worker", () => {
+  const values = {
+    NILEO_UPDATE_URL: "https://updater.example/updates",
+    NILEO_UPDATE_TOKEN: crypto.randomUUID(),
+  };
+  const select = (list: unknown[]) =>
+    settings({ NILEO_CENTRES: JSON.stringify(list), CENTRE_MADRID: JSON.stringify(values) }, one);
+  expect(select([one])).toEqual(values);
+  expect(() => select([one, { ...one, id: "other", origin: "https://other.example" }])).toThrow();
+  expect(() => select([{ ...one, mode: "maintenance" }])).toThrow();
+  const maintenance = { ...one, mode: "maintenance" as const };
+  const creds = { ...values, TRANSFER_TOKEN: crypto.randomUUID() };
+  expect(
+    settings(
+      { NILEO_CENTRES: JSON.stringify([maintenance]), CENTRE_MADRID: JSON.stringify(creds) },
+      maintenance,
+    ),
+  ).toEqual({ TRANSFER_TOKEN: creds.TRANSFER_TOKEN });
+});

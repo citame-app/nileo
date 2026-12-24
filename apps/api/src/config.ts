@@ -8,6 +8,21 @@ import type { RedsysConfig } from "./payments/redsys";
 import { buildGateway, type PaymentProvidersConfig } from "./payments/registry";
 import type { StripeConfig } from "./payments/stripe";
 
+function updateConfig(raw?: string, token?: string) {
+  if (!raw && !token) return;
+  const url = raw && URL.parse(raw);
+  if (
+    !url ||
+    !token ||
+    !/^[!-~]{32,}$/.test(token) ||
+    (url.protocol !== "https:" &&
+      !["http://updater:8788", "http://127.0.0.1:8788"].includes(url.origin)) ||
+    ![url.origin, url.origin + "/", url.origin + "/updates"].includes(raw)
+  )
+    throw new Error("Invalid NILEO_UPDATE_URL or NILEO_UPDATE_TOKEN");
+  return { endpoint: url.origin + "/updates", token };
+}
+
 const positiveInt = z.coerce.number().int().positive();
 
 const envSchema = z.object({
@@ -25,6 +40,8 @@ const envSchema = z.object({
   /** Largest request body in bytes; bigger ones are answered 413. Default 1 MiB. */
   HTTP_MAX_BODY_BYTES: positiveInt.default(1_048_576),
   NODE_ENV: z.string().optional(),
+  NILEO_UPDATE_URL: z.string().optional(),
+  NILEO_UPDATE_TOKEN: z.string().optional(),
 
   /** Better Auth signing/encryption secret. 32+ characters; generate with `openssl rand -base64 32`. */
   BETTER_AUTH_SECRET: z
@@ -277,6 +294,7 @@ export interface AppConfig {
   maintenance: MaintenanceConfig;
   trustProxy: boolean;
   metricsToken?: string;
+  updates?: { endpoint: string; token: string };
   shutdownGraceMs: number;
   rateLimit: {
     global: RateLimitRule;
@@ -570,6 +588,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
     },
     trustProxy: e.TRUST_PROXY,
     metricsToken: e.METRICS_TOKEN,
+    updates: updateConfig(e.NILEO_UPDATE_URL, e.NILEO_UPDATE_TOKEN),
     shutdownGraceMs: e.SHUTDOWN_GRACE_MS,
     rateLimit: {
       global: { max: e.RATE_LIMIT_GLOBAL_MAX, windowSeconds: e.RATE_LIMIT_GLOBAL_WINDOW_SECONDS },

@@ -24,6 +24,7 @@ import { cn } from "~/lib/cn";
 import { CalendarLiveProvider } from "./calendar/live-provider";
 import { CentreSwitcher } from "./centre-switcher";
 import { type AdminSection, adminNavFor } from "./nav";
+import { UpdateButton, UpdateSheet, useUpdates } from "./updates";
 
 const ICONS: Record<AdminSection, ComponentType<{ width?: number; height?: number }>> = {
   calendar: CalendarIcon,
@@ -76,6 +77,7 @@ export function AdminShell({
   const fits = items.length <= BOTTOM_BAR_MAX;
   const inline = fits ? items : items.filter((i) => BOTTOM_BAR_PRIORITY.includes(i.section));
   const overflow = fits ? [] : items.filter((i) => !BOTTOM_BAR_PRIORITY.includes(i.section));
+  const updates = useUpdates(role === "owner");
   const [moreOpen, setMoreOpen] = useState(false);
 
   // The fixed bottom bar (56px, min-h-14) must not be covered by toasts: tell the toast viewport.
@@ -134,6 +136,7 @@ export function AdminShell({
               );
             })}
             {role === "owner" && <CentreSwitcher />}
+            {updates.status && <UpdateButton {...updates} />}
           </nav>
         </aside>
 
@@ -144,6 +147,11 @@ export function AdminShell({
           className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
         >
           <ul className="mx-auto flex max-w-xl">
+            {updates.status && (
+              <li className="flex-1">
+                <UpdateButton {...updates} mobile />
+              </li>
+            )}
             {inline.map((item) => {
               const Icon = ICONS[item.section];
               const current = item.section === active;
@@ -192,6 +200,7 @@ export function AdminShell({
           </ul>
         </nav>
 
+        {updates.status && <UpdateSheet {...updates} status={updates.status} />}
         <Sheet open={moreOpen} onOpenChange={setMoreOpen} title={t("admin.nav.more")}>
           <ul className="space-y-1">
             {overflow.map((item) => {
