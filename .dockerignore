@@ -29,3 +29,12 @@ skills-lock.json
 
 **/*.nileo
 **/*.sqlite*
+
+# Local indexes, native build caches and signing material.
+.codegraph
+.playwright-cli
+**/.nsh
+**/*.jks
+**/*.keystore
+**/*.mobileprovision
+**/google-services.json

@@ -1,0 +1,89 @@
+# Hosted Docker Compose service. Route only web:4173 through the HTTPS proxy.
+services:
+  postgres:
+    networks: [backend]
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nileo
+      POSTGRES_DB: nileo
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_DB:?Required}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "nileo", "-d", "nileo"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  valkey:
+    networks: [backend]
+    image: valkey/valkey:9.1-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes"]
+    volumes:
+      - valkeydata:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  setup:
+    networks: [backend]
+    image: ${NILEO_IMAGE_PREFIX:-ghcr.io/citame-app/nileo}-api:${NILEO_TAG:-main}
+    pull_policy: ${NILEO_PULL_POLICY:-always}
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://nileo:${SERVICE_PASSWORD_DB}@postgres:5432/nileo
+      VALKEY_URL: redis://valkey:6379
+      BETTER_AUTH_URL: ${PUBLIC_URL:?Set your HTTPS origin}
+      BETTER_AUTH_SECRET: ${SERVICE_PASSWORD_64_AUTH:?Required}
+      AUTH_REQUIRE_EMAIL_VERIFICATION: "false"
+      OWNER_EMAIL: ${OWNER_EMAIL:?Set owner email}
+      OWNER_PASSWORD: ${SERVICE_PASSWORD_OWNER:?Required}
+    command: ["sh", "-ec", "bun packages/db/src/scripts/migrate.ts && bun apps/api/src/scripts/bootstrap-owner.ts"]
+  api:
+    networks: [backend]
+    image: ${NILEO_IMAGE_PREFIX:-ghcr.io/citame-app/nileo}-api:${NILEO_TAG:-main}
+    pull_policy: ${NILEO_PULL_POLICY:-always}
+    restart: unless-stopped
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    environment:
+      DATABASE_URL: postgres://nileo:${SERVICE_PASSWORD_DB}@postgres:5432/nileo
+      VALKEY_URL: redis://valkey:6379
+      BETTER_AUTH_URL: ${PUBLIC_URL}
+      BETTER_AUTH_SECRET: ${SERVICE_PASSWORD_64_AUTH}
+      TRUSTED_ORIGINS: ${PUBLIC_URL}
+      TRUST_PROXY: "true"
+      NOTIFY_PUBLIC_URL: ${PUBLIC_URL}
+      NOTIFY_WORKER_ENABLED: "true"
+      NILEO_DISABLE_PUBLIC_SIGNUP: "${NILEO_DISABLE_PUBLIC_SIGNUP:-true}"
+      AUTH_REQUIRE_EMAIL_VERIFICATION: "${AUTH_REQUIRE_EMAIL_VERIFICATION:-false}"
+      NOTIFY_EMAIL_PROVIDER: ${NOTIFY_EMAIL_PROVIDER:-none}
+      NOTIFY_EMAIL_FROM: ${NOTIFY_EMAIL_FROM:-Nileo <noreply@example.com>}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/ready').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  web:
+    networks: [default, backend]
+    image: ${NILEO_IMAGE_PREFIX:-ghcr.io/citame-app/nileo}-web:${NILEO_TAG:-main}
+    pull_policy: ${NILEO_PULL_POLICY:-always}
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    expose: ["4173"]
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL}
+      API_INTERNAL_URL: http://api:3000
+      WEB_TRUST_PROXY: "true"
+networks:
+  backend:
+volumes:
+  pgdata:
+  valkeydata:

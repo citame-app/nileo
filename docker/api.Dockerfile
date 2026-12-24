@@ -1,4 +1,4 @@
-FROM oven/bun:1.5.0-slim AS base
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS base
 WORKDIR /app
 
 # Prune the monorepo down to @sob/api and its workspace dependencies.
@@ -9,7 +9,7 @@ RUN bunx turbo@2.11.17 prune @sob/api --docker
 # Install dependencies first so this layer is cached until a manifest changes.
 FROM base AS installer
 COPY --from=pruner /app/out/json/ .
-RUN bun install --frozen-lockfile --production
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --production
 COPY --from=pruner /app/out/full/ .
 
 FROM base AS runner

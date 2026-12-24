@@ -10,9 +10,20 @@ Build your own booking frontend with [@nileo/booking](packages/booking/README.md
 
 Nileo also runs on [Cloudflare Workers with SQLite](docs/cloudflare-workers.md). Each salon has its own Durable Object. Run `bun run cloudflare:check` to build and test locally. For an existing salon, review the [rollout checklist](docs/plan-workers-sqlite.md) and [two-way transfer procedure](apps/worker/src/transfer/README.md) before switching. The Docker quickstart below remains unchanged.
 
+## Deploy Nileo
+
+[![Docker](https://img.shields.io/badge/Download-Docker-2496ED)](https://github.com/citame-app/nileo/actions/workflows/docker.yml)
+[![Cloudflare Workers](https://img.shields.io/badge/Deploy-Cloudflare%20Workers-F38020)](https://github.com/citame-app/nileo/actions/workflows/deploy-cloudflare.yml)
+[![Coolify](https://img.shields.io/badge/Deploy-Coolify-6B46C1)](https://github.com/citame-app/nileo/actions/workflows/deploy-coolify.yml)
+[![Dokploy](https://img.shields.io/badge/Deploy-Dokploy-202020)](https://github.com/citame-app/nileo/actions/workflows/deploy-dokploy.yml)
+[![Portainer BE](https://img.shields.io/badge/Deploy-Portainer%20BE-087A95)](https://github.com/citame-app/nileo/actions/workflows/deploy-portainer.yml)
+[![Komodo](https://img.shields.io/badge/Deploy-Komodo-336746)](https://github.com/citame-app/nileo/actions/workflows/deploy-komodo.yml)
+
+[First-time setup and platform requirements](docs/deploy-actions.md). These buttons open GitHub Actions. Choose **Run workflow** on `main` after setting up the target. For a fork, use its own Actions tab. [Native app packages](https://github.com/citame-app/nileo/actions/workflows/app.yml) are available separately.
+
 ## Quickstart
 
-Requirements: [Bun](https://bun.sh) 1.4+, Docker with Compose.
+Requirements: [Bun](https://bun.sh) 1.5.0, Docker with Compose.
 
 ```sh
 bun install
