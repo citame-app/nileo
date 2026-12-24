@@ -50,6 +50,8 @@ mod centres;
 mod commissions;
 mod offline_payments;
 mod resource_calendar;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod updater;
 mod visit_booking;
 mod visit_group;
 mod visit_payment;
@@ -503,6 +505,8 @@ struct CalendarColumnLayout {
 }
 
 pub struct Root {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    update: updater::Update,
     svc: Services,
     locale: Locale,
     screen: Screen,
@@ -625,6 +629,8 @@ impl Root {
             cx.new(|cx| TextField::new(i18n::t(locale, Key::CalendarOverviewSearch), false, cx));
         subs.push(cx.observe(&overview_search, |_, _, cx| cx.notify()));
         let mut root = Self {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            update: updater::Update::Hidden,
             svc,
             locale,
             screen: Screen::Login,
@@ -729,6 +735,8 @@ impl Root {
             }
         })
         .detach();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Self::watch_updates(cx);
         root
     }
 
@@ -6028,6 +6036,11 @@ impl Render for Root {
                 }
             }
         };
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let content = content.children(
+            self.update_button(cx)
+                .map(|button| div().absolute().bottom(px(10.)).left(px(10.)).child(button)),
+        );
         window.set_rem_size(theme::base_size());
         div()
             .size_full()

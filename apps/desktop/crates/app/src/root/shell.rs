@@ -601,7 +601,7 @@ impl Root {
                 .when(self.sign_out_armed, |item| item.bg(theme::rail_active())),
             );
 
-        div()
+        let rail = div()
             .id("navigation-rail")
             .flex()
             .flex_col()
@@ -613,9 +613,13 @@ impl Root {
             .py_3()
             .when(self.rail_named(), |rail| rail.px_2())
             .bg(theme::rail())
-            .overflow_y_scroll()
-            .child(top)
-            .child(bottom.mt_4())
+            .overflow_y_scroll();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let rail = rail.when(
+            !matches!(self.update, super::updater::Update::Hidden) && self.can_restart(),
+            |rail| rail.h(self.modal_viewport.height - px(52.)),
+        );
+        rail.child(top).child(bottom.mt_4())
     }
 
     /// The confirmation for signing out, beside the rail's sign-out entry.

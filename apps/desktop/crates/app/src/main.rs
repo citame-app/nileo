@@ -134,7 +134,19 @@ fn main() {
     SHOW_CERTIFICATE.store(certificate, std::sync::atomic::Ordering::Relaxed);
     // A sync worker can still be shutting down after the GPUI event loop returns.
     static PROFILE_LOCK: OnceLock<File> = OnceLock::new();
-    match profile_lock::acquire(&config.data_dir) {
+    let after_update = std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--after-update");
+    let mut profile = profile_lock::acquire(&config.data_dir);
+    // The updater launches us before quitting so a failed spawn can be rolled back.
+    while after_update
+        && matches!(profile, Ok(None))
+        && startup.elapsed() < std::time::Duration::from_secs(30)
+    {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        profile = profile_lock::acquire(&config.data_dir);
+    }
+    match profile {
         Ok(Some(lock)) => PROFILE_LOCK
             .set(lock)
             .expect("initialize the profile lock once"),

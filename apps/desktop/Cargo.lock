@@ -6807,18 +6807,23 @@ dependencies = [
 name = "sob-desktop"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "cc",
  "chrono",
  "chrono-tz",
  "gpui",
  "gpui-kit",
+ "hex",
  "libc",
  "rusqlite",
+ "semver",
  "serde_json",
+ "sha2",
  "sob-core",
  "sys-locale",
  "tempfile",
  "unicode-segmentation",
+ "ureq",
  "url",
  "uuid",
  "x11rb",
