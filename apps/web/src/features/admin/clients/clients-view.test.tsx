@@ -21,6 +21,7 @@ const mk = (n: number, name: string, extra: Record<string, unknown> = {}) => ({
 let urls: string[];
 let all: ReturnType<typeof mk>[];
 let failing = false;
+let posted: Record<string, unknown>[] = [];
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
@@ -28,11 +29,26 @@ beforeEach(() => {
   urls = [];
   failing = false;
   all = [mk(1, "Ana"), mk(2, "Bea")];
-  globalThis.fetch = mock(async (input: string | URL | Request) => {
+  posted = [];
+  globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     urls.push(url.pathname + url.search);
     if (url.pathname === "/api/admin/clients/groups")
       return json({ groups: [{ name: "vip", count: 3 }] });
+    if (url.pathname === "/api/admin/clients/segments")
+      return json({
+        lapsedDays: 60,
+        segments: [
+          { segment: "loyal", count: 4 },
+          { segment: "lapsed", count: 7 },
+        ],
+      });
+    if (url.pathname === "/api/admin/clients/ids")
+      return json({ ids: all.map((c) => c.id), total: all.length });
+    if (url.pathname === "/api/admin/marketing/campaigns" && init?.method === "POST") {
+      posted.push(JSON.parse(String(init.body)));
+      return json({}, 500);
+    }
     if (failing) return json({}, 500);
     if (url.pathname === "/api/admin/clients") {
       const q = (url.searchParams.get("search") ?? "").toLowerCase();
@@ -57,7 +73,14 @@ const open = (
   onSearchChange: (s: ClientsSearch) => void = () => {},
   onOpen: (id: string) => void = () => {},
 ) =>
-  renderApp(<ClientsView search={search} onSearchChange={onSearchChange} onOpenClient={onOpen} />);
+  renderApp(
+    <ClientsView
+      search={search}
+      onSearchChange={onSearchChange}
+      onOpenClient={onOpen}
+      onComposeCampaign={() => {}}
+    />,
+  );
 
 describe("ClientsView", () => {
   test("queries the API with the URL state: page, sort, order, search", async () => {
@@ -147,8 +170,63 @@ describe("ClientsView", () => {
     open({ ...base, q: "bea" }, onSearchChange);
     await screen.findByRole("alert");
     fireEvent.click(screen.getByRole("button", { name: "Client groups" }));
-    fireEvent.click(await screen.findByRole("button", { name: "vip 3" }));
+    fireEvent.click(await screen.findByRole("button", { name: "vip 3 clients" }));
     expect(onSearchChange).toHaveBeenCalledWith({ ...base, group: "vip", page: 1 });
     expect(screen.getByRole("searchbox", { name: "Search clients" })).toHaveValue("");
+  });
+
+  test("automatic groups show their counts and filter the list by segment", async () => {
+    failing = true;
+    const onSearchChange = mock();
+    open(base, onSearchChange);
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Client groups" }));
+    const loyal = await screen.findByRole("button", { name: /Loyal clients.*4/ });
+    expect(screen.getByRole("button", { name: /No visits in 60 days.*7/ })).toBeInTheDocument();
+    fireEvent.click(loyal);
+    expect(onSearchChange).toHaveBeenCalledWith({ ...base, segment: "loyal", page: 1 });
+  });
+
+  test("segment and booking filters reach the API", async () => {
+    open({
+      ...base,
+      segment: "lapsed",
+      lapsedDays: 90,
+      bookedFrom: "2026-03-01",
+      bookedTo: "2026-03-31",
+      appointmentStatus: "completed",
+    });
+    await screen.findByRole("table", { name: "Clients" });
+    const params = urls
+      .map((u) => new URL(u, "http://x"))
+      .find((u) => u.pathname === "/api/admin/clients")?.searchParams;
+    expect(Object.fromEntries(params ?? [])).toMatchObject({
+      segment: "lapsed",
+      lapsedDays: "90",
+      bookedFrom: "2026-03-01",
+      bookedTo: "2026-03-31",
+      appointmentStatus: "completed",
+    });
+    expect(screen.getByText("Group: No visits in 90 days")).toBeInTheDocument();
+  });
+
+  test("selected rows become the audience of a new campaign draft", async () => {
+    open(base);
+    const table = await screen.findByRole("table", { name: "Clients" });
+    fireEvent.click(within(table).getByRole("checkbox", { name: "Select Ana" }));
+    fireEvent.click(within(table).getByRole("checkbox", { name: "Select Bea" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send message to 2" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]?.audience).toMatchObject({ clientIds: all.map((c) => c.id) });
+  });
+
+  test("a filtered list can message every match through its stored filter", async () => {
+    open({ ...base, segment: "loyal" });
+    const table = await screen.findByRole("table", { name: "Clients" });
+    fireEvent.click(within(table).getByRole("checkbox", { name: "Select this page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select all 45 results" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send message to 45" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]?.audience).toMatchObject({ filter: { segment: "loyal" } });
   });
 });

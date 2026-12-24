@@ -58,11 +58,25 @@ describe("AppointmentCard", () => {
   test("upcoming appointments can be cancelled or rescheduled", () => {
     const onCancel = mock();
     const onReschedule = mock();
-    renderApp(<AppointmentCard {...base} onCancel={onCancel} onReschedule={onReschedule} />);
+    // Online rescheduling is only offered while the visit is still ahead of the real clock.
+    const start = Date.now() + 7 * 86_400_000;
+    const upcoming: Appointment = {
+      ...appointment,
+      startsAt: new Date(start).toISOString(),
+      endsAt: new Date(start + 3_600_000).toISOString(),
+    };
+    renderApp(
+      <AppointmentCard
+        {...base}
+        appointment={upcoming}
+        onCancel={onCancel}
+        onReschedule={onReschedule}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Reschedule" }));
-    expect(onCancel).toHaveBeenCalledWith(appointment);
-    expect(onReschedule).toHaveBeenCalledWith(appointment);
+    expect(onCancel).toHaveBeenCalledWith(upcoming);
+    expect(onReschedule).toHaveBeenCalledWith(upcoming);
   });
 
   test("a highlighted card is announced as the new booking", () => {

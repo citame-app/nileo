@@ -67,6 +67,7 @@ beforeEach(() => {
   globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     if (url.pathname.endsWith("/intake")) return json({ submissions: [], nextCursor: null });
+    if (url.pathname.startsWith("/api/admin/client-family/")) return json({ members: [] });
     if (url.pathname.endsWith("/controls"))
       return json({
         clientId: CLIENT,
@@ -76,6 +77,8 @@ beforeEach(() => {
         version: 1,
         canManageBookingAccess: true,
       });
+    if (url.pathname === `/api/admin/clients/${CLIENT}/lifetime`)
+      return json({ visits: 7, netCents: 45600 });
     if (url.pathname === `/api/admin/clients/${CLIENT}/photos`)
       return json({ photos: [], canEdit: true, limit: 20 });
     if (url.pathname === "/api/admin/staff")
@@ -122,6 +125,20 @@ const open = (role: "owner" | "staff" = "owner", onDeleted: () => void = () => {
   );
 
 describe("ClientDetail", () => {
+  test("the header offers a new appointment, call and WhatsApp links and lifetime figures", async () => {
+    open();
+    const book = await screen.findByRole("link", { name: "New appointment" });
+    expect(book.getAttribute("href")).toContain("/admin/calendar");
+    expect(screen.getByRole("link", { name: "Call" }).getAttribute("href")).toBe(
+      "tel:+5491155550000",
+    );
+    expect(screen.getByRole("link", { name: "WhatsApp" }).getAttribute("href")).toBe(
+      "https://wa.me/5491155550000",
+    );
+    expect(await screen.findByText("Total spent")).toBeInTheDocument();
+    expect(screen.getByText("7")).toBeInTheDocument();
+  });
+
   test("edits a standalone email with its reviewed revision and defers validation until save", async () => {
     detail.client.emailEditable = true;
     open();
@@ -182,7 +199,7 @@ describe("ClientDetail", () => {
   test("lists upcoming and past appointments with their status", async () => {
     open();
     await screen.findByRole("heading", { name: "Lucia Perez" });
-    fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Appointments" }));
     const upcoming = (await screen.findByRole("heading", { name: "Upcoming" })).closest(
       "section",
     ) as HTMLElement;
@@ -191,6 +208,21 @@ describe("ClientDetail", () => {
     const past = screen.getByRole("heading", { name: "Past" }).closest("section") as HTMLElement;
     expect(within(past).getByText("Haircut")).toBeInTheDocument();
     expect(within(past).getByText("Completed")).toBeInTheDocument();
+  });
+
+  test("a past appointment can be rebooked from the history; upcoming ones cannot", async () => {
+    open();
+    await screen.findByRole("heading", { name: "Lucia Perez" });
+    fireEvent.click(screen.getByRole("button", { name: "Appointments" }));
+    const past = (await screen.findByRole("heading", { name: "Past" })).closest(
+      "section",
+    ) as HTMLElement;
+    const rebook = within(past).getByRole("link", { name: "Rebook Haircut" });
+    expect(rebook.getAttribute("href")).toBe("/admin/calendar");
+    const upcoming = screen
+      .getByRole("heading", { name: "Upcoming" })
+      .closest("section") as HTMLElement;
+    expect(within(upcoming).queryByRole("link", { name: /Rebook/ })).toBeNull();
   });
 
   test("saving sends only what changed and confirms with a toast", async () => {
@@ -236,7 +268,8 @@ describe("ClientDetail", () => {
   test("only the owner can delete; the click asks for confirmation first", async () => {
     const onDeleted = mock();
     const { unmount } = open("owner", onDeleted);
-    fireEvent.click(await screen.findByRole("button", { name: "Delete client" }));
+    fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete client" }));
     expect(await screen.findByRole("dialog", { name: "Delete Lucia Perez?" })).toBeInTheDocument();
     expect(deletes).toBe(0);
     fireEvent.click(
@@ -255,7 +288,8 @@ describe("ClientDetail", () => {
       body: { error: { code: "has_future_appointments", message: "blocked" } },
     };
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Delete client" }));
+    fireEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete client" }));
     fireEvent.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete client" }),
     );

@@ -2,6 +2,7 @@ import type { Supplier, SupplierInput } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { DataTable } from "~/components/ui/data-table";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
@@ -244,9 +245,8 @@ function SupplierEditor({
         />
         {version > 0 && (
           <label className="flex items-center gap-2">
-            <input
+            <Checkbox
               name="active"
-              type="checkbox"
               checked={fields.active}
               onChange={(event) => setFields({ ...fields, active: event.target.checked })}
             />

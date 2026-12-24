@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { idempotencyKeySchema } from "./commerce";
+import { idempotencyKeySchema, moneyCentsSchema } from "./commerce";
 import {
   idSchema,
   instantSchema,
@@ -32,7 +32,14 @@ const saveOrder = z.strictObject({
   expectedOn: localDateSchema.nullable(),
   notes: requiredTextSchema(1000).nullable(),
   lines: z
-    .array(z.strictObject({ productId: id, quantity }))
+    .array(
+      z.strictObject({
+        productId: id,
+        quantity,
+        /** Agreed unit cost, net of tax; it prefills the delivery line. */
+        unitCostCents: moneyCentsSchema.nullable().optional(),
+      }),
+    )
     .min(1)
     .max(MAX_PURCHASE_ORDER_LINES)
     .refine((lines) => new Set(lines.map((line) => line.productId)).size === lines.length),
@@ -75,6 +82,7 @@ export const purchaseOrderSchema = header.extend({
       sku: z.string(),
       quantity,
       receivedQuantity: z.number().int().min(0).max(999999999),
+      unitCostCents: moneyCentsSchema.nullable().optional(),
     }),
   ),
   receipts: z.array(

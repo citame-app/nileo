@@ -19,6 +19,8 @@ The protocol shapes are written by hand in `model.rs` (the server's source of tr
 
 ### GPUI: `gpui = "=0.2.2"` from crates.io, not a git SHA
 
+Superseded by [ADR 0030](0030-gpui-kit-and-gpui-pre.md).
+
 PLAN.md assumed a git dependency pinned to a Zed commit. Today `gpui` is published on crates.io, so the dependency is the exact version `=0.2.2` and `Cargo.lock` (committed) pins its checksum. That is a stronger pin than a SHA (no 1 GB+ git checkout of the Zed monorepo, reproducible from the registry). Trade-off: crates.io releases lag Zed's `main`, so newer GPUI features arrive later; revisit when a needed API is missing.
 
 `gpui-component` (widget library) is not used. Its published versions track different GPUI revisions, and v1 needs only buttons, chips, one text field and a grid, which are about 150 lines here.
@@ -42,7 +44,7 @@ Rules that follow from the protocol:
 
 - A pull page and the cursor are written in one transaction, and the cursor only moves forward (`MAX`), so a crash can neither skip nor lose changes. Upserts are by primary key (idempotent), tombstones delete (no-op when absent), unknown entities from a newer server are skipped but the cursor advances.
 - `409 invalid_state` on pull (cursor ahead of the server, restored backup) drops the mirror and the cursor and resyncs from 0; the outbox, the open conflicts and the device id are kept because they are the user's work.
-- **The mirror holds server state only.** Local edits are layered on top at read time (`calendar::overlay` replays the outbox in order over the mirror rows). Consequences: a pull can never clobber a pending edit (the protocol's "keep showing the local version until acknowledged"), a rejection leaves no phantom row to clean up, and "pending sync" is simply "this appointment has an outbox entry". The overlay also bumps the local `version` per queued mutation, which is how `ops` produces the consecutive versions the server expects for several edits of one appointment.
+- **The mirror holds server state only.** Local edits are layered on top at read time (`calendar::overlay` replays the outbox in order over the mirror rows). Pulls preserve queued edits, and rejections leave no phantom row to clean up. For appointments, an outbox entry indicates pending sync, and the overlay bumps the local `version` per queued mutation so `ops` can produce the consecutive versions the server expects. A pending time block update or removal is projected only over the revision it targets. If the mirror already contains a different revision, the calendar shows the saved block and the outbox retains the pending edit for reconciliation.
 - Rejected results leave the outbox and become `conflict` rows, never silent. If an entity already has an open conflict, later rejections for it (typically `not_found` for dependents of a rejected create) are dropped instead of piling up.
 
 ### Sync engine
@@ -63,6 +65,18 @@ Appointments are server-authoritative. A rejected appointment mutation becomes a
 - **Review current appointment** opens the current details of an existing booking. Desktop retains the proposed changes and checks the reviewed appointment again before saving. Cancellation requires confirmation inside those details. The queue and the conflict are updated together.
 - **Drop the booking** discards a rejected booking proposal. **Dismiss** closes the notice and keeps the appointment shown on the calendar.
 
+**Automatic merging.** Each queued reschedule, cancellation, outcome and note edit keeps the server copy it was made against (`base`, local only, never sent). When the server rejects one as stale (`conflict`), the next sync cycle compares that base with the current server copy once the pull has reached the rejection head:
+
+- The server already has the requested result (for example, it is already cancelled) → the conflict closes as `auto_already_applied`.
+- The other change touched different fields (a note added on the web while the desk records an outcome, or an appointment moved on the web while the desk edits only its note) → the edit is queued again on the current version with a new `mutationId` and the conflict closes as `auto_merged`. The same local checks as a manual edit apply; if one fails, the conflict stays.
+- Both sides changed the same thing (the note, the time or staff member, the status) → the conflict stays for the front desk as above.
+
+Edits to one appointment are settled in order, and the first one that needs review holds the rest. A merge triggers one more push and pull in the same cycle.
+
+**Local backups.** The sync worker snapshots the replica (`VACUUM INTO`, mode 0600) into `backups/` next to it when the newest snapshot is older than 4 hours, online or offline. All snapshots of the last 24 hours are kept, plus the newest of each earlier day, 7 days in all. **Backups** in the status bar lists them and restores one after a confirmation. Restoring first snapshots the current replica, then copies the backup in through SQLite's backup API, migrates it and carries over unsent changes and conflicts that are not in the backup. Edits the backup still lists as unsent are safe to resend because the server keeps every `mutationId` result. If the replica is damaged when a session opens, it is moved aside (`replica.db.damaged-<time>`) and replaced with the newest valid backup. Without a backup, the app starts an empty replica and downloads everything again from Cloud.
+
+**Payments taken offline.** Without a connection, an owner or staff member can charge an appointment in cash or on the salon's own card terminal. The appointment must be priced in euros and not settled elsewhere, and only one payment per appointment may wait at a time. The amount the desk confirms, suggested from the service prices, is saved in the local `offline_payment` table. Gift cards, passes, points and online bank payments need live balances and are never taken offline. After each successful sync cycle, the runner registers waiting payments in the order they were taken. It opens the appointment's receipt and records the payment, with the payment's id as the idempotency key for both, so a retry after a lost response replays instead of charging twice. A payment becomes `sent` when the receipt is settled. Otherwise it goes to `review`, with one of these reasons: the register was closed (retry after opening it), part of the total is still to collect (finish in the normal checkout), the amount is above what Cloud allows collecting now, or Cloud refused it. A status bar badge lists open payments, and the desk marks reviewed ones as done. Cash is registered in the register open when the payment is sent, at that time.
+
 Bookings are validated locally against the synced catalog before queueing (unknown service or client, a staff member who does not perform every selected service), so avoidable rejections never leave the desk. The server stays the judge for everything else.
 
 ### Authentication and offline access
@@ -73,7 +87,7 @@ A saved profile opens offline. If the server explicitly denies sync or reports a
 
 ### i18n
 
-All UI copy lives in `sob_core::i18n` (a macro-generated `Key` enum with an English and a neutral es-AR string each, so a missing translation is a compile error). Locale comes from `SOB_LANG` or `LANG`, English unless Spanish.
+All UI copy lives in `sob_core::i18n` (a macro-generated `Key` enum with an English and a Spain Spanish (es-ES) string each, so a missing translation is a compile error). Locale comes from `SOB_LANG`, then `LANG`, then the system language, English unless Spanish. Spanish amounts use `1.234,50 €`.
 
 ### Testing strategy
 

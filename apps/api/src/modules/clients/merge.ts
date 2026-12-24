@@ -6,10 +6,12 @@ import {
   type ClientMergePair,
   type ClientMergePreview,
   clientTagsSchema,
+  FAMILY_MEMBERS_MAX,
 } from "@sob/contracts";
 import {
   appointment,
   checkout,
+  clientFamilyMember,
   clientMerge,
   clientPhoto,
   clientProfile,
@@ -51,7 +53,7 @@ async function prepare(db: Connection, input: ClientMergePair) {
       [...target.tags, ...source.tags].map((tag) => tag.normalize("NFKC").trim().toLowerCase()),
     ),
   ]);
-  const [appts, bills, photos, forms, passes, gifts] = await Promise.all([
+  const [appts, bills, photos, forms, passes, gifts, family] = await Promise.all([
     db.select({ value: count() }).from(appointment).where(inArray(appointment.clientId, ids)),
     db.select({ value: count() }).from(checkout).where(inArray(checkout.clientId, ids)),
     db
@@ -64,6 +66,15 @@ async function prepare(db: Connection, input: ClientMergePair) {
       .where(inArray(intakeSubmission.clientId, ids)),
     db.select({ value: count() }).from(passContract).where(inArray(passContract.clientId, ids)),
     db.select({ value: count() }).from(giftCard).where(inArray(giftCard.buyerClientId, ids)),
+    db
+      .select({ value: count() })
+      .from(clientFamilyMember)
+      .where(
+        and(
+          inArray(clientFamilyMember.clientId, ids),
+          sql`${clientFamilyMember.archivedAt} is null`,
+        ),
+      ),
   ]);
   const counts = {
     profiles: ids.length,
@@ -80,6 +91,7 @@ async function prepare(db: Connection, input: ClientMergePair) {
   if (target.mergedIntoId) reasons.push("target_merged");
   if (ids.length > CLIENT_IDENTITY_MAX_PROFILES) reasons.push("group_limit");
   if (counts.photos > CLIENT_PHOTO_PER_CLIENT_LIMIT) reasons.push("photo_limit");
+  if ((family[0]?.value ?? 0) > FAMILY_MEMBERS_MAX) reasons.push("family_limit");
   if (!tags.success) reasons.push("tag_limit");
   const view = (row: typeof clientProfile.$inferSelect, profileCount: number) => ({
     id: row.id,

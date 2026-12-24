@@ -11,12 +11,21 @@ export function useBookingPeakPrice(
   startsAt: string | undefined,
   team = false,
   combinationId?: string,
+  /** The chosen professional, who may charge their own price. */
+  staffId?: string,
 ) {
   return useQuery({
-    queryKey: [...bookingPeakPriceKey, startsAt, serviceIds, team, combinationId ?? null],
+    queryKey: [
+      ...bookingPeakPriceKey,
+      startsAt,
+      serviceIds,
+      team,
+      combinationId ?? null,
+      staffId ?? null,
+    ],
     enabled: Boolean(startsAt && serviceIds.length),
     queryFn: ({ signal }) =>
-      api().peakPrice(serviceIds, startsAt ?? "", signal, team, combinationId),
+      api().peakPrice(serviceIds, startsAt ?? "", signal, team, combinationId, staffId),
     refetchOnWindowFocus: false,
   });
 }

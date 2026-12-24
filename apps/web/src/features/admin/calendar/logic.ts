@@ -217,3 +217,57 @@ export function availableActions(
       return none;
   }
 }
+
+interface Span {
+  staffId: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+/**
+ * The first start, on the granularity grid, inside the professional's working hours on `date`
+ * that no appointment or time off occupies. Minutes into the local day, or undefined when the
+ * day has no free time (or no working hours are known).
+ */
+export function firstFreeStart({
+  date,
+  staffId,
+  timeZone,
+  workingWindows,
+  appointments,
+  timeOff = [],
+  notBefore = Number.NEGATIVE_INFINITY,
+  granularity = 15,
+}: {
+  date: string;
+  staffId: string;
+  timeZone: string;
+  workingWindows: readonly Span[];
+  appointments: readonly (Span & { status: string })[];
+  timeOff?: readonly Span[];
+  notBefore?: number;
+  granularity?: number;
+}): number | undefined {
+  const step = Math.max(granularity, 1) * 60_000;
+  const ceil = (instant: number) => Math.ceil(instant / step) * step;
+  const busy = [
+    ...appointments.filter((row) => row.staffId === staffId && row.status !== "cancelled"),
+    ...timeOff.filter((row) => row.staffId === staffId),
+  ].map((row) => ({ from: Date.parse(row.startsAt), to: Date.parse(row.endsAt) }));
+  const windows = workingWindows
+    .filter(
+      (window) => window.staffId === staffId && localDateOf(window.startsAt, timeZone) === date,
+    )
+    .map((window) => ({ from: Date.parse(window.startsAt), to: Date.parse(window.endsAt) }))
+    .sort((a, b) => a.from - b.from);
+  for (const window of windows) {
+    let at = ceil(Math.max(window.from, notBefore));
+    while (at + step <= window.to) {
+      const end = at + step;
+      const blocking = busy.find((span) => span.from < end && span.to > at);
+      if (!blocking) return minutesIntoLocalDay(new Date(at).toISOString(), timeZone);
+      at = ceil(blocking.to);
+    }
+  }
+  return undefined;
+}

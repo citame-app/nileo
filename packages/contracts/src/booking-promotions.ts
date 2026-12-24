@@ -15,6 +15,7 @@ export const bookingPromotionQuoteRequestSchema = z
   .object({
     code,
     staffId: idSchema,
+    professionalPreference: z.enum(["specific", "any"]).optional(),
     combination: fixedCombinationReviewSchema.optional(),
     serviceIds: z.array(idSchema).min(1).max(24),
     serviceQuotes: z

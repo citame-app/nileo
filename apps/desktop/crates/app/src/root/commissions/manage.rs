@@ -1,9 +1,18 @@
 use super::*;
 use sob_core::billing::parse_reviewed_amount;
 use sob_core::reports::commissions::{
-    CommissionPayout, CommissionPayoutError, CommissionPayoutReview, CommissionPolicy,
-    CommissionRateEdit, SavedCommissionPayout,
+    COMMISSION_KINDS, CommissionDefaults, CommissionPayout, CommissionPayoutError,
+    CommissionPayoutReview, CommissionPolicy, CommissionRateEdit, SavedCommissionPayout,
+    parse_commission_rate, parse_team_rate,
 };
+
+const RATE_LABELS: [Key; COMMISSION_KINDS] = [
+    Key::CommissionServiceRate,
+    Key::CommissionRetailRate,
+    Key::CommissionGiftCardRate,
+    Key::CommissionPackageRate,
+    Key::CommissionMembershipRate,
+];
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -26,10 +35,16 @@ pub(super) struct Editor {
 }
 
 enum Fields {
+    /// The team rates every professional follows unless they have their own.
+    Defaults {
+        version: Option<u32>,
+        rates: [Entity<TextField>; COMMISSION_KINDS],
+    },
     Rates {
         version: Option<u32>,
-        service: Entity<TextField>,
-        retail: Entity<TextField>,
+        /// Team rate per kind, shown while a field is empty.
+        team: [u16; COMMISSION_KINDS],
+        rates: [Entity<TextField>; COMMISSION_KINDS],
     },
     Payout {
         amount: Entity<TextField>,
@@ -57,7 +72,7 @@ fn input(value: &str, cx: &mut Context<Root>) -> Entity<TextField> {
 }
 
 fn rate(value: u16, locale: Locale) -> String {
-    let decimal = if locale == Locale::EsAr { ',' } else { '.' };
+    let decimal = if locale == Locale::Es { ',' } else { '.' };
     format!("{}{decimal}{:02}", value / 100, value % 100)
 }
 
@@ -129,11 +144,17 @@ impl Root {
                 match policy {
                     Ok(policy) => {
                         let fields = match action {
-                            Action::Rates => Fields::Rates {
-                                version: policy.version,
-                                service: input(&rate(policy.service_basis_points, root.locale), cx),
-                                retail: input(&rate(policy.product_basis_points, root.locale), cx),
-                            },
+                            Action::Rates => {
+                                let own = policy.own_rates();
+                                let locale = root.locale;
+                                Fields::Rates {
+                                    version: policy.version,
+                                    team: policy.effective.unwrap_or_default().as_array(),
+                                    rates: std::array::from_fn(|index| {
+                                        input(&own[index].map(|value| rate(value, locale)).unwrap_or_default(), cx)
+                                    }),
+                                }
+                            }
                             Action::Payout => Fields::Payout {
                                 amount: input("", cx),
                                 reference: input("", cx),
@@ -158,7 +179,160 @@ impl Root {
         }).detach();
     }
 
+    /// Loads the team rates into the editor. They do not depend on the selected professional.
+    fn open_commission_defaults(&mut self, cx: &mut Context<Self>) {
+        let Some(transport) = self
+            .svc
+            .transport()
+            .filter(|_| self.svc.status().connectivity == Connectivity::Online)
+        else {
+            return;
+        };
+        let Overlay::Commissions(desk) = &mut self.overlay else {
+            return;
+        };
+        if !desk.can_manage || desk.request.is_some() || desk.editor.is_some() {
+            return;
+        }
+        let request = Arc::new(());
+        let session = self.svc.session.clone();
+        desk.editor = Some(Edit::Loading(request.clone()));
+        desk.manage_notice = None;
+        cx.notify();
+        cx.spawn(async move |root, cx| {
+            let defaults = cx
+                .background_executor()
+                .spawn(async move { transport.commission_defaults() })
+                .await;
+            let _ = root.update(cx, |root, cx| {
+                if !Arc::ptr_eq(&session, &root.svc.session) {
+                    return;
+                }
+                let locale = root.locale;
+                let Overlay::Commissions(desk) = &mut root.overlay else {
+                    return;
+                };
+                if !matches!(&desk.editor, Some(Edit::Loading(token)) if Arc::ptr_eq(token, &request))
+                {
+                    return;
+                }
+                desk.editor = None;
+                match defaults {
+                    Ok(defaults) => {
+                        let values = defaults.rates();
+                        let fields = Fields::Defaults {
+                            version: defaults.version,
+                            rates: std::array::from_fn(|index| {
+                                input(&rate(values[index], locale), cx)
+                            }),
+                        };
+                        desk.editor = Some(Edit::Ready(Box::new(Editor {
+                            instance: request,
+                            staff_id: uuid::Uuid::nil(),
+                            generation: String::new(),
+                            fields,
+                            sending: false,
+                            error: None,
+                        })));
+                    }
+                    Err(TransportError::Forbidden(_) | TransportError::Unauthorized) => {
+                        desk.can_manage = false;
+                        desk.manage_notice = Some(Key::ReportRestricted);
+                    }
+                    Err(_) => desk.manage_notice = Some(Key::ReportFailed),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn save_commission_defaults(&mut self, cx: &mut Context<Self>) {
+        let Some(transport) = self
+            .svc
+            .transport()
+            .filter(|_| self.svc.status().connectivity == Connectivity::Online)
+        else {
+            return;
+        };
+        let Overlay::Commissions(desk) = &mut self.overlay else {
+            return;
+        };
+        if !desk.can_manage {
+            return;
+        }
+        let Some(Edit::Ready(editor)) = &mut desk.editor else {
+            return;
+        };
+        let Fields::Defaults { version, rates } = &editor.fields else {
+            return;
+        };
+        if editor.sending || editor.error == Some(Key::CommissionRatesChanged) {
+            return;
+        }
+        let parsed = rates
+            .each_ref()
+            .map(|field| parse_team_rate(field.read(cx).text()));
+        if parsed.iter().any(Option::is_none) {
+            editor.error = Some(Key::CommissionInvalidRate);
+            cx.notify();
+            return;
+        }
+        let defaults = CommissionDefaults::new(*version, parsed.map(Option::unwrap_or_default));
+        editor.sending = true;
+        editor.error = None;
+        let session = self.svc.session.clone();
+        let edit_instance = editor.instance.clone();
+        cx.notify();
+        cx.spawn(async move |root, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { transport.set_commission_defaults(&defaults) })
+                .await;
+            let _ = root.update(cx, |root, cx| {
+                if !Arc::ptr_eq(&session, &root.svc.session) {
+                    return;
+                }
+                let Overlay::Commissions(desk) = &mut root.overlay else {
+                    return;
+                };
+                let Some(Edit::Ready(editor)) = &mut desk.editor else {
+                    return;
+                };
+                if !Arc::ptr_eq(&edit_instance, &editor.instance) || !editor.sending {
+                    return;
+                }
+                editor.sending = false;
+                match result {
+                    Ok(_) => {
+                        desk.manage_notice = Some(Key::CommissionDefaultsSaved);
+                        desk.editor = None;
+                        root.load_commissions(root.status.cursor, cx);
+                    }
+                    Err(TransportError::Unauthorized | TransportError::Forbidden(_)) => {
+                        desk.can_manage = false;
+                        desk.editor = None;
+                        desk.manage_notice = Some(Key::ReportRestricted);
+                    }
+                    Err(TransportError::CursorAhead | TransportError::BadRequest(_)) => {
+                        editor.error = Some(Key::CommissionRatesChanged);
+                    }
+                    Err(_) => editor.error = Some(Key::ReportFailed),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn save_commission_editor(&mut self, cx: &mut Context<Self>) {
+        if let Overlay::Commissions(desk) = &self.overlay
+            && let Some(Edit::Ready(editor)) = &desk.editor
+            && matches!(editor.fields, Fields::Defaults { .. })
+        {
+            self.save_commission_defaults(cx);
+            return;
+        }
         self.submit_commission_editor(None, cx);
     }
 
@@ -207,32 +381,24 @@ impl Root {
         }
         let staff_id = editor.staff_id;
         let command = match &mut editor.fields {
-            Fields::Rates {
-                version,
-                service,
-                retail,
-            } => {
+            Fields::Defaults { .. } => return,
+            Fields::Rates { version, rates, .. } => {
                 if editor.error == Some(Key::CommissionRatesChanged) {
                     return;
                 }
-                let points = |field: &Entity<TextField>| {
-                    parse_reviewed_amount(field.read(cx).text())
-                        .filter(|v| *v <= 10_000)
-                        .map(|v| v as u16)
-                };
-                let Some((service_basis_points, product_basis_points)) =
-                    points(service).zip(points(retail))
-                else {
+                let parsed = rates
+                    .each_ref()
+                    .map(|field| parse_commission_rate(field.read(cx).text()));
+                if parsed.iter().any(Option::is_none) {
                     editor.error = Some(Key::CommissionInvalidRate);
                     cx.notify();
                     return;
-                };
-                Command::Rates(CommissionRateEdit {
-                    generation: editor.generation.clone(),
-                    version: *version,
-                    service_basis_points,
-                    product_basis_points,
-                })
+                }
+                Command::Rates(CommissionRateEdit::new(
+                    editor.generation.clone(),
+                    *version,
+                    parsed.map(Option::flatten),
+                ))
             }
             Fields::Payout {
                 amount,
@@ -517,6 +683,12 @@ impl Root {
                         }),
                     ))
                     .child(self.button(
+                        "commission-edit-defaults",
+                        self.t(Key::CommissionTeamRates),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| root.open_commission_defaults(cx)),
+                    ))
+                    .child(self.button(
                         "commission-record-payout",
                         self.t(Key::CommissionSavePayout),
                         Kind::Ghost,
@@ -594,19 +766,43 @@ impl Root {
             .flex_col()
             .gap_2()
             .p_3()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line());
         panel = match &editor.fields {
-            Fields::Rates {
-                service, retail, ..
-            } => {
+            Fields::Defaults { rates, .. } => {
+                action = Key::CommissionSaveTeamRates;
+                confirm = editor.error != Some(Key::CommissionRatesChanged);
+                panel
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(self.t(Key::CommissionTeamRates)),
+                    )
+                    .child(div().text_sm().child(self.t(Key::CommissionTeamRatesHelp)))
+                    .when(!editor.sending, |view| {
+                        view.children(
+                            rates
+                                .iter()
+                                .zip(RATE_LABELS)
+                                .map(|(input, label)| field(label, input)),
+                        )
+                    })
+            }
+            Fields::Rates { rates, team, .. } => {
                 confirm = editor.error != Some(Key::CommissionRatesChanged);
                 panel
                     .child(self.t(Key::CommissionRateBasis))
+                    .child(self.t(Key::CommissionTeamDefaultHelp))
                     .when(!editor.sending, |view| {
-                        view.child(field(Key::CommissionServiceRate, service))
-                            .child(field(Key::CommissionRetailRate, retail))
+                        view.children(rates.iter().zip(RATE_LABELS).zip(team).map(
+                            |((input, label), team)| {
+                                field(label, input).child(div().text_sm().child(i18n::fill(
+                                    self.t(Key::CommissionTeamDefault),
+                                    &[("rate", &rate(*team, self.locale))],
+                                )))
+                            },
+                        ))
                     })
             }
             Fields::Payout {

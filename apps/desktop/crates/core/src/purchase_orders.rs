@@ -62,6 +62,9 @@ pub struct PurchaseOrderLine {
     pub sku: String,
     pub quantity: u32,
     pub received_quantity: u32,
+    /// Agreed unit cost without tax; only for people who can read costs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_cost_cents: Option<i64>,
 }
 
 impl PurchaseOrderLine {
@@ -104,6 +107,8 @@ pub struct PurchaseOrderLink {
 pub struct RequestedProduct {
     pub product_id: Uuid,
     pub quantity: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_cost_cents: Option<i64>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -152,7 +157,11 @@ impl PurchaseOrderProposal {
             let mut products = BTreeSet::new();
             if !(1..=MAX_LINES).contains(&fields.lines.len())
                 || fields.lines.iter().any(|line| {
-                    !(1..=MAX_STOCK).contains(&line.quantity) || !products.insert(line.product_id)
+                    !(1..=MAX_STOCK).contains(&line.quantity)
+                        || line
+                            .unit_cost_cents
+                            .is_some_and(|cost| !(0..=i64::from(MAX_STOCK)).contains(&cost))
+                        || !products.insert(line.product_id)
                 })
             {
                 return Err(invalid());

@@ -299,10 +299,9 @@ impl Root {
                             } else {
                                 format!("{} · {}", service.name, self.t(Key::StaffPortraitInactive))
                             };
-                            self.button(
+                            super::shell::list_row(
                                 SharedString::from(format!("assigned-service-{id}")),
                                 name,
-                                Kind::Ghost,
                                 cx.listener(move |root, _, _, cx| {
                                     root.select_service_assignment(&id, cx)
                                 }),
@@ -392,10 +391,10 @@ impl Root {
                         if !member.active || awaiting_review {
                             div().p_2().text_sm().child(label).into_any_element()
                         } else {
-                            self.button(
+                            self.chip(
                                 SharedString::from(format!("assignment-staff-{id}")),
                                 label,
-                                if assigned { Kind::Primary } else { Kind::Ghost },
+                                assigned,
                                 cx.listener(move |root, _, _, cx| {
                                     root.toggle_service_staff(&id, cx)
                                 }),

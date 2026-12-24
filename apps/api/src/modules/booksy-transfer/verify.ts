@@ -45,6 +45,7 @@ const archivedCatalogColumns = {
   bookingIntervalMinutes: sql<
     number | null
   >`(to_jsonb(${service})->>'booking_interval_minutes')::integer`,
+  taxBasisPoints: sql<number | null>`(to_jsonb(${service})->>'tax_basis_points')::integer`,
   priceType: sql<string>`coalesce(to_jsonb(${service})->>'price_type','fixed')`,
 };
 

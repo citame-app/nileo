@@ -38,7 +38,7 @@ jobs:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - id: v
         name: Validate release metadata and versions
         env:
@@ -73,7 +73,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -97,17 +97,17 @@ jobs:
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
           tar -xzf "$(find . -maxdepth 1 -name '*.tar.gz' -print -quit)" -C "$work"
-          XDG_DATA_HOME="$work/user data" bash "$work"/sisters-of-beauty-desktop-*/install.sh
+          XDG_DATA_HOME="$work/user data" bash "$work"/nileo-desktop-*/install.sh
           desktop-file-validate "$work/user data/applications/app.citame.desktop.desktop"
           binary="$work/user data/citame/bin/sob-desktop"
           LC_ALL=C readelf -h "$binary" | grep -Eq '^[[:space:]]*Machine:[[:space:]]+Advanced Micro Devices X86-64$'
           ldd "$binary" > "$work/libraries"
           if grep -F 'not found' "$work/libraries"; then exit 1; fi
-          test "$("$binary" --check-installation)" = "Citame $EXPECTED_VERSION SQLite ready"
-      - uses: actions/attest-build-provenance@v2
+          test "$("$binary" --check-installation)" = "Nileo $EXPECTED_VERSION SQLite ready"
+      - uses: actions/attest-build-provenance@v4
         with:
-          subject-path: .release/desktop/sisters-of-beauty-desktop-${{ needs.meta.outputs.version }}-linux-x86_64.tar.gz
-      - uses: actions/upload-artifact@v4
+          subject-path: .release/desktop/nileo-desktop-${{ needs.meta.outputs.version }}-linux-x86_64.tar.gz
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-linux
           path: .release/desktop/*
@@ -140,7 +140,7 @@ jobs:
           ref: ${{ needs.meta.outputs.revision }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - name: Check native architecture and Xcode
         run: |
           test "$(uname -m)" = "${{ matrix.architecture }}"
@@ -165,10 +165,10 @@ jobs:
           bash scripts/package-desktop-macos-ci.sh
           cd .release/desktop
           shasum -a 256 -c ./*.sha256
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
-          subject-path: .release/desktop/sisters-of-beauty-desktop-${{ needs.meta.outputs.version }}-macos-${{ matrix.architecture }}.zip
-      - uses: actions/upload-artifact@v4
+          subject-path: .release/desktop/nileo-desktop-${{ needs.meta.outputs.version }}-macos-${{ matrix.architecture }}.zip
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-macos-${{ matrix.architecture }}
           path: .release/desktop/*
@@ -196,29 +196,30 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.meta.outputs.revision }}
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - name: Recheck the source tag before building images
         env:
           RELEASE_TAG: ${{ needs.meta.outputs.tag }}
           RELEASE_REVISION: ${{ needs.meta.outputs.revision }}
         run: bun scripts/release.ts verify-tag
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64,linux/arm64
           outputs: type=image,name=${{ needs.meta.outputs.image_prefix }}-${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
           labels: |
+            org.opencontainers.image.licenses=LicenseRef-Nileo-Community-1.0
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.meta.outputs.version }}
             org.opencontainers.image.revision=${{ needs.meta.outputs.revision }}
@@ -231,7 +232,7 @@ jobs:
           provenance: mode=max
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ needs.meta.outputs.image_prefix }}-${{ matrix.name }}
           subject-digest: ${{ steps.build.outputs.digest }}
@@ -245,7 +246,7 @@ jobs:
           RELEASE_REVISION: ${{ needs.meta.outputs.revision }}
           RELEASE_DIGEST: ${{ steps.build.outputs.digest }}
         run: bun scripts/release-registry.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-image-${{ matrix.name }}
           path: .release/images/${{ matrix.name }}.digest
@@ -266,13 +267,13 @@ jobs:
           ref: ${{ needs.meta.outputs.revision }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
-      - uses: actions/download-artifact@v4
+          bun-version: 1.5.0
+      - uses: actions/download-artifact@v8
         with:
           pattern: desktop-*
           merge-multiple: true
           path: .release/desktop
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-image-*
           merge-multiple: true
@@ -281,7 +282,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.meta.outputs.tag }}
         run: bun scripts/release.ts notes
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -300,7 +301,7 @@ jobs:
           set -o pipefail
           bun scripts/release.ts verify-tag
           suffixes=(linux-x86_64.tar.gz macos-x86_64.zip macos-arm64.zip)
-          prefix="sisters-of-beauty-desktop-$VERSION"
+          prefix="nileo-desktop-$VERSION"
           artifacts=()
           patterns=()
           for suffix in "${suffixes[@]}"; do
@@ -320,7 +321,7 @@ jobs:
                 --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
               case "$suffix" in
                 *.tar.gz) tar -xOzf "$directory/$name" "${name%.tar.gz}/release.json" ;;
-                *.zip) unzip -p "$directory/$name" Citame.app/Contents/Resources/metadata.json ;;
+                *.zip) unzip -p "$directory/$name" Nileo.app/Contents/Resources/metadata.json ;;
               esac | bun scripts/release.ts verify-metadata
             done
           }

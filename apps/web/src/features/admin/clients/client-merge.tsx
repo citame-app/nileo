@@ -1,3 +1,4 @@
+import { ApiError, NetworkError, ResponseShapeError } from "@sob/api-client";
 import type {
   ClientMergeInput,
   ClientMergePreview,
@@ -6,12 +7,12 @@ import type {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox, Radio } from "~/components/ui/checkbox";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { Sheet } from "~/components/ui/sheet";
 import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import { ApiError, NetworkError, ResponseShapeError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { useDebounced } from "../use-debounced";
 
@@ -193,8 +194,7 @@ function MergeReview({
         .map((row) => (
           <li key={row.id}>
             <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-line p-3">
-              <input
-                type="radio"
+              <Radio
                 name="merge-candidate"
                 className="mt-1 shrink-0 accent-accent"
                 checked={other?.id === row.id}
@@ -300,8 +300,7 @@ function MergeReview({
                       key={row.id}
                       className="flex min-h-11 items-center gap-3 break-words [overflow-wrap:anywhere]"
                     >
-                      <input
-                        type="radio"
+                      <Radio
                         name="merge-survivor"
                         checked={keep === row.id}
                         onChange={() => {
@@ -367,8 +366,7 @@ function MergeReview({
                   </p>
                 ))}
                 <label className="flex min-h-11 items-start gap-3">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     className="mt-1 shrink-0 accent-accent"
                     checked={confirmed}
                     disabled={frozen || !review.canMerge}

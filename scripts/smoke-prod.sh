@@ -30,7 +30,7 @@ export WEB_TRUST_PROXY=true
 # refuses to start with verification required and no provider, see ADR 0011).
 export AUTH_REQUIRE_EMAIL_VERIFICATION=false NOTIFY_EMAIL_PROVIDER=none NOTIFY_SMS_PROVIDER=none PAYMENT_PROVIDER=none REDSYS_RECURRING_ENABLED=false
 export PAYMENT_TOKEN_ENCRYPTION_KEY="" PAYMENT_TOKEN_ENCRYPTION_KEY_FILE=""
-export SMTP_URL="" SMTP_URL_FILE="" NOTIFY_EMAIL_FROM="Citame Smoke <smoke-sender@example.com>" NOTIFY_DEFAULT_LOCALE=en
+export SMTP_URL="" SMTP_URL_FILE="" NOTIFY_EMAIL_FROM="Nileo Smoke <smoke-sender@example.com>" NOTIFY_DEFAULT_LOCALE=en
 export META_WHATSAPP_APP_ID="" META_WHATSAPP_CONFIG_ID="" META_WHATSAPP_APP_SECRET="" META_WHATSAPP_VERIFY_TOKEN=""
 export META_WHATSAPP_APP_SECRET_FILE="" META_WHATSAPP_VERIFY_TOKEN_FILE=""
 export MCP_RESOURCE_URL="" MCP_ALLOWED_ORIGINS=""
@@ -55,7 +55,7 @@ if [ "${SMOKE_EMAIL:-0}" = 1 ]; then
   cat > "$SMOKE_DIR/mail.yaml" <<'YAML'
 services:
   mailpit:
-    image: axllent/mailpit:v1.29
+    image: axllent/mailpit:v1.35.1
 YAML
   smoke_overlays+=(-f "$SMOKE_DIR/mail.yaml")
 fi
@@ -192,6 +192,8 @@ step "services"
 "${COMPOSE[@]}" ps -a --format '{{.Service}} {{.State}} exit={{.ExitCode}}' | grep -E '^migrate ' || true
 worker_health=$("${COMPOSE[@]}" ps --format '{{.Health}}' worker)
 [ "$worker_health" = healthy ] || fail "worker is not healthy after Compose startup"
+caddy_health=$("${COMPOSE[@]}" ps --format '{{.Health}}' caddy)
+[ "$caddy_health" = healthy ] || fail "Caddy has not loaded its listener configuration"
 
 step "web runtime excludes globs and plugins used by the build"
 build_packages="$("${COMPOSE[@]}" exec -T web find /app -type f \( \
@@ -333,11 +335,14 @@ done
 cjar="$SMOKE_DIR/client-cookies"
 curl -s -o /dev/null -c "$cjar" -X POST "$BASE/api/auth/sign-up/email" -H 'content-type: application/json' -H "origin: $PUBLIC_URL" \
   -d '{"email":"smoke-client@example.com","name":"Smoke Client","password":"a smoke client passphrase"}'
+request_id="$(bun -e 'console.log(Bun.randomUUIDv7())')"
+booking_request="{\"id\":\"$request_id\",\"staffId\":\"$staff\",\"serviceIds\":[\"$service\"],\"startsAt\":\"$slot\"}"
 status="$(curl -s -o "$SMOKE_DIR/booking.json" -w '%{http_code}' -b "$cjar" -X POST "$BASE/api/appointments" \
   -H 'content-type: application/json' -H "origin: $PUBLIC_URL" \
-  -d "{\"staffId\":\"$staff\",\"serviceIds\":[\"$service\"],\"startsAt\":\"$slot\"}")"
+  -d "$booking_request")"
 [ "$status" = 201 ] || fail "booking returned $status: $(cat "$SMOKE_DIR/booking.json")"
 booking_id="$(json "d['id']" < "$SMOKE_DIR/booking.json")"
+[ "$booking_id" = "$request_id" ] || fail "the booking did not keep the request identifier"
 status="$(curl -s -o /dev/null -w '%{http_code}' -b "$cjar" -X POST "$BASE/api/appointments" \
   -H 'content-type: application/json' -H "origin: $PUBLIC_URL" \
   -d "{\"staffId\":\"$staff\",\"serviceIds\":[\"$service\"],\"startsAt\":\"$slot\"}")"
@@ -402,7 +407,7 @@ if [ "${SMOKE_EMAIL:-0}" = 1 ]; then
       -H 'content-type: application/json' -d '{"revision":null}' \
       "$BASE/api/admin/email-delivery/test-reviewed" >/dev/null || fail "owner SMTP test"
   fi
-  await_mail "$OWNER_EMAIL" 'Citame · Prueba de correo' 0 || fail "owner test delivery"
+  await_mail "$OWNER_EMAIL" 'Nileo · Prueba de correo' 0 || fail "owner test delivery"
 
   disabled=$(email_mode null disabled) || fail "disable appointment email"
   revision=$(json "json.dumps(d['revision'])" <<<"$disabled")
@@ -413,8 +418,18 @@ if [ "${SMOKE_EMAIL:-0}" = 1 ]; then
   [[ "$(make_reminder_due reminder_2h)" == reminder_2h ]] ||
     fail "expected a pending second reminder"
   await_reminder_status reminder_2h sent: || fail "worker did not resume email"
-  await_mail smoke-client@example.com 'Reminder: your appointment is today,' 0 ||
+  await_mail smoke-client@example.com 'Reminder: your appointment is ' 0 ||
     fail "SMTP reminder delivery"
+
+  step "replay the delivered booking without repeating its confirmation or reminders"
+  replay_status="$(curl -fsS --max-time 8 -b "$cjar" -D "$SMOKE_DIR/replayed-booking.headers" \
+    -o "$SMOKE_DIR/replayed-booking.json" -w '%{http_code}' -X POST "$BASE/api/appointments" \
+    -H 'content-type: application/json' -H "origin: $PUBLIC_URL" -d "$booking_request")" ||
+    fail "the original booking could not be replayed"
+  [ "$replay_status" = 201 ] &&
+    [ "$(json "d['id']" < "$SMOKE_DIR/replayed-booking.json")" = "$booking_id" ] &&
+    grep -qi '^x-idempotent-replay: true' "$SMOKE_DIR/replayed-booking.headers" ||
+    fail "repeating the request did not return the same booking as an idempotent replay"
 fi
 
 step "seed cancelled, missed and completed visits alongside the live booking"
@@ -504,7 +519,6 @@ SQL
     -H 'content-type: application/json' -H "origin: $PUBLIC_URL" -d '{}' |
     json "d['status']")" || fail "review email queue rejected the replay"
   [ "$replay_status" = sent ] || fail "replay replaced the sent review invitation"
-  review_replayed_at=$SECONDS
   review_deliveries="$("${COMPOSE[@]}" exec -T postgres psql -X -U sob -d sob -qAt -v ON_ERROR_STOP=1 \
     -v client_id="$review_client" <<'SQL'
 SELECT count(*)
@@ -550,8 +564,13 @@ with open(sys.argv[1]) as source:
 assert any(row["entity"] == "appointment" and row["id"] == sys.argv[2]
            for row in response["changes"])
 PY
-status="$(curl -s -o /dev/null -w '%{http_code}' -b "$cjar" "$BASE/sync/pull?since=0&limit=1")"
-[ "$status" = 403 ] || fail "customer account was able to read the staff replica"
+# Web uses the API prefix; connected Desktop uses the same-origin passthrough.
+for sync_prefix in /api ''; do
+  status="$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' -b "$cjar" \
+    "$BASE$sync_prefix/sync/pull?since=0&limit=1")" ||
+    fail "could not check customer scope at $sync_prefix/sync/pull"
+  [ "$status" = 403 ] || fail "customer replica denial at $sync_prefix/sync/pull returned $status, expected 403"
+done
 step "the web gateway restarts cleanly with the staff stream open"
 curl -fsN --max-time 25 -b "$jar" "$BASE/api/sync/stream" > "$SMOKE_DIR/events" &
 stream_pid=$!
@@ -577,11 +596,15 @@ proxy_ready_start=$SECONDS
 await_http_status "$BASE/healthz" 200 5 ||
   fail "the proxy took too long to route to the healthy web gateway"
 echo "Proxy routed to the healthy web gateway after $((SECONDS - proxy_ready_start))s"
-stream_status=0
-curl -fsN --max-time 3 -b "$jar" "$BASE/sync/stream" > "$SMOKE_DIR/reconnected-events" ||
-  stream_status=$?
-[ "$stream_status" = 0 ] || [ "$stream_status" = 28 ] || fail "reconnecting the desktop stream failed"
-grep -q '^event: change' "$SMOKE_DIR/reconnected-events" || fail "no live event after reconnect"
+for sync_prefix in /api ''; do
+  stream_status=0
+  curl -fsN --max-time 3 -b "$jar" "$BASE$sync_prefix/sync/stream" > "$SMOKE_DIR/reconnected-events" ||
+    stream_status=$?
+  [ "$stream_status" = 0 ] || [ "$stream_status" = 28 ] ||
+    fail "reconnecting to $sync_prefix/sync/stream failed"
+  grep -q '^event: change' "$SMOKE_DIR/reconnected-events" ||
+    fail "no live event after reconnecting to $sync_prefix/sync/stream"
+done
 
 if [ "${SMOKE_DESKTOP:-0}" = 1 ]; then
   step "desktop offline replay against the production proxy"
@@ -604,7 +627,7 @@ INSERT INTO waitlist_source_entry (
 SELECT uuidv7(), customer.id, (now() AT TIME ZONE settings.timezone)::date + 21,
   service.duration_minutes + service.buffer_minutes, false, 0, 'synthetic-smoke', now()
 FROM customer CROSS JOIN salon_settings settings CROSS JOIN service
-WHERE settings.id = 1 AND service.name = 'Haircut' AND service.deleted_at IS NULL
+WHERE settings.id = 1 AND service.name = 'Corte de pelo' AND service.deleted_at IS NULL
 RETURNING waitlist_source_entry.id;
 SQL
   )" || fail "could not create the synthetic imported waitlist request"
@@ -1044,10 +1067,16 @@ for svc in api web worker; do
 done
 
 if [ "${SMOKE_EMAIL:-0}" = 1 ]; then
-  step "the review invitation remains a single SMTP message after replay"
-  # The default worker polling interval is five seconds. Other smoke steps usually cover it.
-  remaining=$((review_replayed_at + 6 - SECONDS))
-  if [ "$remaining" -gt 0 ]; then sleep "$remaining"; fi
+  step "confirmation, reminder and review stay single SMTP messages after replay and worker restart"
+  "${COMPOSE[@]}" restart --timeout 5 worker || fail "could not restart the delivery worker"
+  "${COMPOSE[@]}" up -d --no-deps --no-recreate --wait --wait-timeout 30 worker ||
+    fail "the delivery worker did not recover after restart"
+  # Allow a full polling interval for the worker to pick up any duplicate work.
+  sleep 6
+  await_mail smoke-client@example.com 'Appointment confirmed:' 1 ||
+    fail "replaying the queue changed the delivered confirmation count"
+  await_mail smoke-client@example.com 'Reminder: your appointment is ' 0 ||
+    fail "replaying the queue changed the delivered reminder count"
   await_mail smoke-client@example.com 'How was your visit to ' 0 "$review_link" ||
     fail "replaying the review invitation changed the delivered message count"
 fi

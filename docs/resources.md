@@ -1,6 +1,6 @@
 # Shared rooms and equipment
 
-Sisters of Beauty has one salon. Professionals share rooms, treatment stations and equipment: two available professionals do not imply two available treatment rooms.
+Nileo has one salon. Professionals share rooms, treatment stations and equipment: two available professionals do not imply two available treatment rooms.
 
 Open **Services → Rooms & equipment**. Create a resource pool, choose its type and enter the number of interchangeable units. A named room can be a pool with capacity one; two interchangeable treatment rooms can share a pool with capacity two. The type is descriptive and does not change allocation rules. There are at most 50 pools, 20 units per pool and 8 resource requirements per service.
 
@@ -9,6 +9,8 @@ Choose a service in the same panel and enter its required quantity for each pool
 Saving requirements updates all affected future booked visits and unexpired waitlist offers in the same transaction. If they cannot all fit, nothing changes and the operator keeps the draft. Visits already in progress and history keep their resource allocation. Future interchangeable units can be reassigned internally to make space; units already in use cannot move. Lowering capacity succeeds only when existing allocations still fit, and an active/future allocation prevents deactivating its pool. Reducing capacity below a service's configured quantity makes that service unavailable until its requirements or capacity are corrected.
 
 The panel uses revisions to reject stale edits. A failed save keeps the draft. **Reload current settings** explicitly discards that draft and loads the current revision and capacities. Leaving with unsaved edits requires confirmation. New-resource retries keep the same request key for the same draft, including after an uncertain network response. Both English and Spanish and the existing light/dark themes are supported.
+
+A resource can have its own **weekly opening hours** (for example a laser room only open in the mornings). Empty hours keep the old behaviour: the resource is available whenever the professionals and the salon are. With hours, availability never offers a slot whose service or cleanup buffer would need the resource outside them; each day can hold several ranges, and a day without ranges is closed. The hours are edited in the web panel and the mobile app; the desktop app keeps them unchanged when it edits a resource. Bookings made earlier, and staff bookings created outside availability, are not checked again.
 
 ## Booking behavior
 

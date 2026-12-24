@@ -2,6 +2,16 @@
 
 The salon starts with one concurrent client per professional and continuous hands-on work for every treatment. Owners/managers configure processing in **Services → Processing time** and concurrent capacity in the selected **Team** member's profile. The Services page has URL-addressable Catalog, Combinations and Processing time tabs. Processing is also editable inside each service editor.
 
+## Where it is available
+
+| | Web (admin) | Desktop | Mobile app |
+| --- | --- | --- | --- |
+| Processing time | Services → Processing time tab and the service editor | Service editor (Catalogue), saved with the duration in the reviewed service write | Service editor (Salon management → Services), saved with the duration in the versioned service configuration; it explains when the professional is needed |
+| Processing shown on visits | Calendar and appointment details | Calendar | Appointment details |
+| Concurrent capacity (1–6) | Team member profile | Staff profile (Operations → profile) | Team member (Salon management → Team) |
+
+Every client confirms a capacity change before sending it, sends the version it showed, and keeps the chosen value when a lower limit is rejected because future work or held offers do not fit. A version conflict reloads the saved value.
+
 Processing is a hands-off middle interval inside the treatment's existing total duration. Enter positive whole minutes of initial work and processing, leaving at least one minute of final work. A 90-minute treatment with 30 minutes of initial work and 30 minutes of processing needs the professional during minutes 0–30 and 60–90. Its cleanup buffer remains blocked afterwards. The customer's displayed visit duration and price stay unchanged. The service editor saves duration and processing together, so shortening a treatment and changing/removing its processing interval is one atomic reviewed update. An invalid final interval is rejected without changing either value.
 
 The professional can take another compatible appointment during processing. Rooms, equipment and stations retain their original full service window, including processing and cleanup. Releasing a professional does not release a chair occupied by the first client. The full visit must still fit the professional's applicable weekly/dated working hours, time off, notice and advance limits. Processing does not allow a visit to cross a working-hours break or scheduled time off.

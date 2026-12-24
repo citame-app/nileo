@@ -695,10 +695,9 @@ impl Root {
                                 )
                             };
                             let id = staff.id.clone();
-                            self.button(
+                            super::shell::list_row(
                                 SharedString::from(format!("access-{id}")),
                                 label,
-                                Kind::Ghost,
                                 cx.listener(move |root, _, _, cx| {
                                     root.select_staff_access(&id, cx)
                                 }),
@@ -708,18 +707,21 @@ impl Root {
                 .when(
                     online && self.svc.store.verified_reviewed_generation().is_ok(),
                     |body| {
-                        body.child(self.button(
-                            "create-staff-account",
-                            self.t(Key::AccessNewStaff),
-                            Kind::Primary,
-                            cx.listener(|root, _, _, cx| root.open_staff_creation(cx)),
-                        ))
+                        body.child(
+                            self.button(
+                                "create-staff-account",
+                                self.t(Key::AccessNewStaff),
+                                Kind::Primary,
+                                cx.listener(|root, _, _, cx| root.open_staff_creation(cx)),
+                            )
+                            .self_start(),
+                        )
                     },
                 )
             })
             .when(desk.confirm_back, |body| {
-                body.child(self.t(Key::SalonConfirmDiscard))
-                    .child(self.button(
+                body.child(self.t(Key::SalonConfirmDiscard)).child(
+                    self.button(
                         "discard-team-access",
                         self.t(Key::SalonDiscard),
                         Kind::Primary,
@@ -729,7 +731,9 @@ impl Root {
                             }
                             cx.notify();
                         }),
-                    ))
+                    )
+                    .self_start(),
+                )
             })
             .when(!desk.confirm_back, |body| {
                 body.when_some(desk.creation.as_ref(), |body, draft| {
@@ -919,14 +923,10 @@ impl Root {
                     if desk.busy {
                         return div().text_sm().child(label).into_any_element();
                     }
-                    self.button(
+                    self.chip(
                         ("staff-access-choice", preset as usize),
                         label,
-                        if editor.proposed == preset {
-                            Kind::Primary
-                        } else {
-                            Kind::Ghost
-                        },
+                        editor.proposed == preset,
                         cx.listener(move |root, _, _, cx| {
                             if let Overlay::StaffAccess(desk) = &mut root.overlay
                                 && let Some(editor) = &mut desk.editor

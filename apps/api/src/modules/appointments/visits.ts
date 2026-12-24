@@ -7,6 +7,7 @@ import {
   type VisitAvailability,
   type VisitCreate,
   type VisitSlots,
+  withStaffPrices,
 } from "@sob/contracts";
 import { appointment, appointmentVisit, appointmentVisitPart, type Database } from "@sob/db";
 import { asc, eq, sql } from "drizzle-orm";
@@ -18,7 +19,7 @@ import { lockCalendars, lockScheduling, type Tx } from "../../tx";
 import { totalBlockMinutes } from "../availability/compute";
 import { findAvailability } from "../availability/service";
 import { serviceWorkWindows } from "../availability/work-windows";
-import { getBookingPolicy } from "../booking-protection/policy";
+import { getBookingPolicy, isTrustedClient } from "../booking-protection/policy";
 import { assertProtectedPriceBasis, protectionView } from "../booking-protection/value";
 import { assertClientCanBook } from "../clients/controls";
 import { prepareBookingIntake } from "../clients/intake-booking";
@@ -189,7 +190,7 @@ async function reviewDesktopVisit(
   const client = await assertClientCanBook(tx, input.clientId, true, { lock: lockClient });
   const canWaive = permissionsFor(principal.role, principal.accessPreset).refunds;
   const depositApplies =
-    policy.enabled && !(policy.trustedExempt && client.bookingAccess === "trusted");
+    policy.enabled && !(policy.trustedExempt && (await isTrustedClient(tx, policy, client)));
   // Validate the complete catalogue selection as well as each individual step.
   await getBookableServices(
     tx,
@@ -204,7 +205,10 @@ async function reviewDesktopVisit(
       clientId: input.clientId,
       startsAt: startsAt.toISOString(),
     });
-    const services = await getBookableServices(tx, part.serviceIds, part.serviceQuotes);
+    const services = withStaffPrices(
+      await getBookableServices(tx, part.serviceIds, part.serviceQuotes),
+      part.professionalPreference === "any" ? null : part.staffId,
+    );
     const peak = await quotePeakSlot(tx, services, startsAt, settings.timezone);
     const priceCents = peak.services.reduce((price, service) => price + service.priceCents, 0);
     const peakSurchargeCents = peak.services.reduce(
@@ -295,9 +299,10 @@ export function previewDesktopVisit(
 
 /** Sequential hand-offs can start off the first treatment's public booking grid. */
 export async function findVisitAvailability(
-  db: Database,
+  db: Database | Tx,
   input: VisitAvailability,
   now: Date,
+  onlineOnly = false,
 ): Promise<VisitSlots> {
   const ids = input.parts.flatMap((part) => part.serviceIds);
   await assertOnlineServices(db, ids);
@@ -310,7 +315,7 @@ export async function findVisitAvailability(
       db,
       { ...part, date: input.date },
       now,
-      index ? { granularityMinutes: 1 } : {},
+      index ? { granularityMinutes: 1, onlineOnly } : { onlineOnly, online: onlineOnly },
     );
     const byStart = new Map<string, typeof result.slots>();
     for (const slot of result.slots)

@@ -1,0 +1,711 @@
+_version: 2
+
+clients.search:
+  en: Search by name, phone or email
+  es: Busca por nombre, teléfono o email
+clients.add:
+  en: New client
+  es: Nuevo cliente
+clients.lastVisit:
+  en: "Last visit %{date}"
+  es: "Última visita %{date}"
+clients.noVisits:
+  en: No visits yet
+  es: Aún sin visitas
+clients.emptyTitle:
+  en: No clients yet
+  es: Aún no hay clientes
+clients.emptyMessage:
+  en: Clients appear here once they book or you add them.
+  es: Aparecerán aquí cuando reserven o las añadas tú.
+clients.noResultsTitle:
+  en: No matches
+  es: Sin resultados
+clients.noResultsMessage:
+  en: "Nobody matches “%{query}”. Try another name, phone or email."
+  es: "Nadie coincide con «%{query}». Prueba con otro nombre, teléfono o email."
+clients.noAccessTitle:
+  en: Clients aren't available to you
+  es: No tienes acceso a la clientela
+clients.noAccessMessage:
+  en: Your access doesn't include the client directory. Ask the salon's owner if you need it.
+  es: Tu acceso no incluye el directorio de clientes. Pídeselo a la dueña del salón si lo necesitas.
+clients.loadingMore:
+  en: Loading more…
+  es: Cargando más…
+clients.segments.all:
+  en: Everyone
+  es: Toda la clientela
+clients.segments.new:
+  en: Recent first visit
+  es: Primera visita reciente
+clients.segments.loyal:
+  en: Loyal clients
+  es: Clientela fiel
+clients.segments.birthday:
+  en: Upcoming birthdays
+  es: Cumpleaños próximos
+clients.segments.lapsed:
+  en: "No visits in %{days} days"
+  es: "Sin visitas en %{days} días"
+clients.segments.never_booked:
+  en: Never booked
+  es: Sin ninguna reserva
+clients.segments.today:
+  en: Appointment today
+  es: Con cita hoy
+clients.segments.gift_card:
+  en: Active gift card
+  es: Con tarjeta regalo activa
+clients.segments.pass:
+  en: Active package or membership
+  es: Con bono o suscripción activos
+clients.segments.blocked:
+  en: Online booking blocked
+  es: Con reservas en línea bloqueadas
+clients.segments.empty:
+  en: Nobody is in this group right now.
+  es: Ahora mismo no hay nadie en este grupo.
+
+clients.title:
+  en: Client
+  es: Cliente
+clients.call:
+  en: Call
+  es: Llamar
+clients.whatsapp:
+  en: WhatsApp
+  es: WhatsApp
+clients.sms:
+  en: SMS
+  es: SMS
+clients.email:
+  en: Email
+  es: Email
+clients.newBooking:
+  en: New appointment
+  es: Nueva cita
+clients.message:
+  en: Message
+  es: Mensaje
+clients.edit:
+  en: Edit details
+  es: Editar datos
+clients.contact:
+  en: Contact
+  es: Contacto
+clients.noContact:
+  en: No phone or email saved
+  es: Sin teléfono ni email guardados
+clients.notes:
+  en: Notes
+  es: Notas
+clients.upcoming:
+  en: Upcoming
+  es: Próximas citas
+clients.past:
+  en: History
+  es: Historial
+clients.noUpcoming:
+  en: No upcoming appointments
+  es: No tiene citas próximas
+clients.noPast:
+  en: No past appointments
+  es: Aún no tiene citas pasadas
+clients.showAll:
+  en: "Show all (%{count})"
+  es: "Ver todas (%{count})"
+clients.visitsOne:
+  en: 1 appointment
+  es: 1 cita
+clients.visitsOther:
+  en: "%{count} appointments"
+  es: "%{count} citas"
+clients.since:
+  en: "Client since %{date}"
+  es: "Cliente desde %{date}"
+clients.openFailed:
+  en: This device can't open that.
+  es: Este dispositivo no puede abrirlo.
+
+clients.form.newTitle:
+  en: New client
+  es: Nuevo cliente
+clients.form.editTitle:
+  en: Edit details
+  es: Editar datos
+clients.form.name:
+  en: Name
+  es: Nombre
+clients.form.phone:
+  en: Phone
+  es: Teléfono
+clients.form.email:
+  en: Email
+  es: Email
+clients.form.emailLocked:
+  en: The client manages this email from their account.
+  es: Este email se gestiona desde la cuenta de cliente.
+clients.form.notes:
+  en: Notes
+  es: Notas
+clients.form.notesPlaceholder:
+  en: Allergies, preferences…
+  es: Alergias, preferencias…
+clients.form.optional:
+  en: Optional
+  es: Opcional
+clients.form.save:
+  en: Save
+  es: Guardar
+clients.form.create:
+  en: Add client
+  es: Añadir cliente
+clients.form.nameRequired:
+  en: Write the client's name.
+  es: Escribe el nombre.
+clients.form.phoneInvalid:
+  en: That phone looks too short.
+  es: Ese teléfono parece demasiado corto.
+clients.form.emailInvalid:
+  en: That email doesn't look right.
+  es: Ese email no parece correcto.
+clients.form.noChanges:
+  en: Nothing changed.
+  es: No has cambiado nada.
+clients.form.birthday:
+  en: "Birthday"
+  es: "Cumpleaños"
+clients.form.birthdayPlaceholder:
+  en: "dd/mm or dd/mm/yyyy"
+  es: "dd/mm o dd/mm/aaaa"
+clients.form.birthdayInvalid:
+  en: "Write the birthday as dd/mm or dd/mm/yyyy."
+  es: "Escribe el cumpleaños como dd/mm o dd/mm/aaaa."
+clients.form.address:
+  en: "Address"
+  es: "Dirección"
+clients.form.taxId:
+  en: "Tax ID"
+  es: "NIF"
+clients.controls.title:
+  en: "Tags and booking access"
+  es: "Etiquetas y acceso a reservas"
+clients.controls.edit:
+  en: "Tags and access"
+  es: "Etiquetas y acceso"
+clients.controls.tags:
+  en: "Tags"
+  es: "Etiquetas"
+clients.controls.noTags:
+  en: "No tags yet."
+  es: "Aún sin etiquetas."
+clients.controls.newTag:
+  en: "New tag"
+  es: "Nueva etiqueta"
+clients.controls.add:
+  en: "Add"
+  es: "Añadir"
+clients.controls.removeTag:
+  en: "Remove %{tag}"
+  es: "Quitar %{tag}"
+clients.controls.tagInvalid:
+  en: "A tag is up to 40 characters, without commas or semicolons."
+  es: "Una etiqueta tiene hasta 40 caracteres, sin comas ni punto y coma."
+clients.controls.tooManyTags:
+  en: "A client can have up to 20 tags."
+  es: "Cada cliente puede tener hasta 20 etiquetas."
+clients.controls.booking:
+  en: "Booking access"
+  es: "Acceso a reservas"
+clients.controls.access.normal:
+  en: "Normal"
+  es: "Normal"
+clients.controls.access.trusted:
+  en: "Trusted"
+  es: "De confianza"
+clients.controls.access.blocked:
+  en: "Blocked"
+  es: "Bloqueado"
+clients.controls.accessHint.normal:
+  en: "Books as everyone else."
+  es: "Reserva como cualquier cliente."
+clients.controls.accessHint.trusted:
+  en: "Books without a deposit or card guarantee."
+  es: "Reserva sin señal ni garantía con tarjeta."
+clients.controls.accessHint.blocked:
+  en: "Cannot book or move appointments, online or by the team."
+  es: "No puede reservar ni mover citas, ni online ni desde el equipo."
+clients.controls.reason:
+  en: "Why (stays in the record)"
+  es: "Motivo (queda registrado)"
+clients.controls.reasonRequired:
+  en: "Say why the booking access changes."
+  es: "Indica el motivo del cambio de acceso."
+clients.delete.action:
+  en: "Delete client"
+  es: "Eliminar cliente"
+clients.delete.title:
+  en: "Delete %{name}?"
+  es: "¿Eliminar a %{name}?"
+clients.delete.message:
+  en: "Their record leaves the directory. Past appointments and receipts are kept."
+  es: "Su ficha sale del directorio. Las citas pasadas y los tickets se conservan."
+clients.delete.keep:
+  en: "Keep"
+  es: "Mantener"
+clients.delete.confirm:
+  en: "Delete"
+  es: "Eliminar"
+clients.delete.hasFuture:
+  en: "This client has upcoming appointments. Cancel or move them first."
+  es: "Este cliente tiene citas próximas. Cancélalas o muévelas antes."
+clients.care.title:
+  en: "Care sheet"
+  es: "Ficha de cuidados"
+clients.care.skin:
+  en: "Skin type (Fitzpatrick)"
+  es: "Fototipo (Fitzpatrick)"
+clients.care.hair:
+  en: "Hair colour"
+  es: "Color del vello"
+clients.care.unknown:
+  en: "Not set"
+  es: "Sin indicar"
+clients.care.alerts:
+  en: "Precautions"
+  es: "Precauciones"
+clients.care.avoidIpl:
+  en: "Avoid IPL"
+  es: "Evitar IPL"
+clients.care.sessions:
+  en: "IPL sessions"
+  es: "Sesiones de IPL"
+clients.care.noSessions:
+  en: "No sessions recorded yet."
+  es: "Aún no hay sesiones registradas."
+clients.care.fluenceValue:
+  en: "%{value} J/cm²"
+  es: "%{value} J/cm²"
+clients.care.filterValue:
+  en: "%{value} nm"
+  es: "%{value} nm"
+clients.care.addSession:
+  en: "Add IPL session"
+  es: "Añadir sesión de IPL"
+clients.care.saveSession:
+  en: "Save session"
+  es: "Guardar sesión"
+clients.care.date:
+  en: "Date (dd/mm/yyyy)"
+  es: "Fecha (dd/mm/aaaa)"
+clients.care.region:
+  en: "Area"
+  es: "Zona"
+clients.care.fluence:
+  en: "Fluence"
+  es: "Fluencia"
+clients.care.filter:
+  en: "Filter"
+  es: "Filtro"
+clients.care.shots:
+  en: "Shots"
+  es: "Disparos"
+clients.care.reactionTitle:
+  en: "Skin reaction"
+  es: "Reacción de la piel"
+clients.care.notes:
+  en: "Notes"
+  es: "Notas"
+clients.care.dateInvalid:
+  en: "Write the date as dd/mm/yyyy."
+  es: "Escribe la fecha como dd/mm/aaaa."
+clients.care.regionRequired:
+  en: "Choose the area treated."
+  es: "Elige la zona tratada."
+clients.care.fluenceInvalid:
+  en: "Fluence is a number from 0.1 to 60."
+  es: "La fluencia es un número entre 0,1 y 60."
+clients.care.filterInvalid:
+  en: "The filter is a whole number from 400 to 1200."
+  es: "El filtro es un número entero entre 400 y 1200."
+clients.care.shotsInvalid:
+  en: "Shots is a whole number up to 20,000."
+  es: "Los disparos son un número entero hasta 20.000."
+clients.care.reaction.none:
+  en: "No reaction"
+  es: "Sin reacción"
+clients.care.reaction.erythema:
+  en: "Redness"
+  es: "Eritema"
+clients.care.reaction.perifollicular_edema:
+  en: "Perifollicular oedema"
+  es: "Edema perifolicular"
+clients.care.reaction.intense:
+  en: "Intense reaction"
+  es: "Reacción intensa"
+clients.care.reaction.burn:
+  en: "Burn"
+  es: "Quemadura"
+clients.care.hairColor.black:
+  en: "Black"
+  es: "Negro"
+clients.care.hairColor.dark_brown:
+  en: "Dark brown"
+  es: "Castaño oscuro"
+clients.care.hairColor.light_brown:
+  en: "Light brown"
+  es: "Castaño claro"
+clients.care.hairColor.blond:
+  en: "Blond"
+  es: "Rubio"
+clients.care.hairColor.red:
+  en: "Red"
+  es: "Pelirrojo"
+clients.care.hairColor.grey_white:
+  en: "Grey or white"
+  es: "Canoso o blanco"
+clients.care.mark.tattoo:
+  en: "Tattoo"
+  es: "Tatuaje"
+clients.care.mark.mole:
+  en: "Mole"
+  es: "Lunar"
+clients.care.mark.scar:
+  en: "Scar"
+  es: "Cicatriz"
+clients.care.mark.pigmentation:
+  en: "Pigmentation"
+  es: "Mancha"
+clients.care.mark.precaution:
+  en: "Precaution"
+  es: "Precaución"
+clients.care.mark.other:
+  en: "Other"
+  es: "Otra"
+clients.care.region.scalp:
+  en: "Scalp"
+  es: "Cuero cabelludo"
+clients.care.region.face:
+  en: "Face"
+  es: "Cara"
+clients.care.region.neck:
+  en: "Neck"
+  es: "Cuello"
+clients.care.region.chest:
+  en: "Chest"
+  es: "Pecho"
+clients.care.region.abdomen:
+  en: "Abdomen"
+  es: "Abdomen"
+clients.care.region.upper_back:
+  en: "Upper back"
+  es: "Espalda alta"
+clients.care.region.lower_back:
+  en: "Lower back"
+  es: "Espalda baja"
+clients.care.region.groin:
+  en: "Groin"
+  es: "Ingles"
+clients.care.region.buttocks:
+  en: "Buttocks"
+  es: "Glúteos"
+clients.care.region.underarm_left:
+  en: "Left underarm"
+  es: "Axila izquierda"
+clients.care.region.underarm_right:
+  en: "Right underarm"
+  es: "Axila derecha"
+clients.care.region.upper_arm_left:
+  en: "Left upper arm"
+  es: "Brazo izquierdo"
+clients.care.region.upper_arm_right:
+  en: "Right upper arm"
+  es: "Brazo derecho"
+clients.care.region.forearm_left:
+  en: "Left forearm"
+  es: "Antebrazo izquierdo"
+clients.care.region.forearm_right:
+  en: "Right forearm"
+  es: "Antebrazo derecho"
+clients.care.region.hand_left:
+  en: "Left hand"
+  es: "Mano izquierda"
+clients.care.region.hand_right:
+  en: "Right hand"
+  es: "Mano derecha"
+clients.care.region.thigh_left:
+  en: "Left thigh"
+  es: "Muslo izquierdo"
+clients.care.region.thigh_right:
+  en: "Right thigh"
+  es: "Muslo derecho"
+clients.care.region.lower_leg_left:
+  en: "Left lower leg"
+  es: "Pierna izquierda"
+clients.care.region.lower_leg_right:
+  en: "Right lower leg"
+  es: "Pierna derecha"
+clients.care.region.foot_left:
+  en: "Left foot"
+  es: "Pie izquierdo"
+clients.care.region.foot_right:
+  en: "Right foot"
+  es: "Pie derecho"
+clients.photos.title:
+  en: "Photos"
+  es: "Fotos"
+clients.photos.none:
+  en: "No photos yet."
+  es: "Aún no hay fotos."
+clients.photos.add:
+  en: "Add photo"
+  es: "Añadir foto"
+clients.photos.close:
+  en: "Close"
+  es: "Cerrar"
+clients.photos.unavailable:
+  en: "Not available"
+  es: "No disponible"
+clients.photos.tooLarge:
+  en: "That photo is too large. Choose a smaller one."
+  es: "Esa foto es demasiado grande. Elige otra más pequeña."
+clients.photos.preview:
+  en: "Photo to add"
+  es: "Foto que vas a añadir"
+clients.photos.caption:
+  en: "Caption"
+  es: "Descripción"
+clients.photos.captionPlaceholder:
+  en: "e.g. Before the first session"
+  es: "p. ej. Antes de la primera sesión"
+clients.photos.captionRequired:
+  en: "Write a short caption."
+  es: "Escribe una descripción breve."
+clients.photos.permission:
+  en: "The client agreed"
+  es: "Ha dado su permiso"
+clients.photos.permissionHint:
+  en: "Photos are private to the team and only kept with the client's consent."
+  es: "Las fotos son privadas del equipo y solo se guardan con consentimiento."
+clients.photos.permissionRequired:
+  en: "Confirm that the client agreed to the photo."
+  es: "Confirma que hay permiso para la foto."
+clients.photos.upload:
+  en: "Save photo"
+  es: "Guardar foto"
+
+clients.bookings.title:
+  en: Search by bookings
+  es: Buscar por reservas
+clients.bookings.titleCount:
+  en: "Bookings (%{count})"
+  es: "Reservas (%{count})"
+clients.bookings.dates:
+  en: Between two dates
+  es: Entre dos fechas
+clients.bookings.from:
+  en: From
+  es: Desde
+clients.bookings.to:
+  en: To
+  es: Hasta
+clients.bookings.service:
+  en: Service
+  es: Servicio
+clients.bookings.staff:
+  en: Professional
+  es: Profesional
+clients.bookings.status:
+  en: Appointment status
+  es: Estado de la cita
+clients.bookings.any:
+  en: Any
+  es: Cualquiera
+clients.bookings.apply:
+  en: Apply
+  es: Aplicar
+clients.bookings.clear:
+  en: Clear booking search
+  es: Quitar la búsqueda por reservas
+clients.select:
+  en: Select
+  es: Seleccionar
+clients.selectRow:
+  en: "Select %{name}"
+  es: "Seleccionar a %{name}"
+clients.selection:
+  en: "%{count} selected"
+  es: "Selección: %{count}"
+clients.selectMatching:
+  en: "Select all %{count} results"
+  es: "Seleccionar los %{count} resultados"
+clients.selectionCapped:
+  en: "Only the first %{count} results can be selected at once."
+  es: "Solo se pueden seleccionar a la vez los %{count} primeros resultados."
+clients.bulk.send:
+  en: "Send message to %{count}"
+  es: "Enviar mensaje a %{count}"
+clients.bulk.name:
+  en: "Message to %{count} clients"
+  es: "Mensaje para %{count} fichas"
+clients.bulk.subject:
+  en: "News from {{salon_name}}"
+  es: "Novedades de {{salon_name}}"
+clients.bulk.body:
+  en: "Hello {{first_name}}, discover what is new at {{salon_name}}. Book here: {{booking_url}}"
+  es: "Hola {{first_name}}, descubre las novedades de {{salon_name}}. Reserva aquí: {{booking_url}}"
+clients.bulk.failed:
+  en: The draft could not be created.
+  es: No se ha podido crear el borrador.
+clients.invite.toggle:
+  en: Send the booking link
+  es: Enviar el enlace de reservas
+clients.invite.hint:
+  en: Only on a channel the client agreed to receive commercial messages on.
+  es: Solo por un canal en el que haya aceptado recibir comunicaciones comerciales.
+clients.invite.best:
+  en: Best channel
+  es: Mejor canal
+clients.invite.email:
+  en: Email
+  es: Email
+clients.invite.sms:
+  en: SMS
+  es: SMS
+clients.invite.consent:
+  en: Agreed to commercial messages
+  es: Acepta comunicaciones comerciales
+clients.invite.consentHint:
+  en: The client agreed now, on the channels with a contact. It is recorded in their file.
+  es: Lo ha aceptado ahora, por los canales con contacto. Queda registrado en su ficha.
+clients.invite.consentElsewhere:
+  en: Without recorded consent nothing is sent. The owner or a manager can record it in the client's file.
+  es: Sin consentimiento registrado no se envía nada. La propiedad o la gerencia pueden registrarlo en la ficha.
+clients.invite.needsContact:
+  en: Add an email or a phone to send the booking link.
+  es: Añade un email o un teléfono para enviar el enlace de reservas.
+clients.invite.create:
+  en: Add and invite
+  es: Añadir e invitar
+clients.invite.title:
+  en: Booking link
+  es: Enlace de reservas
+clients.invite.sentEmail:
+  en: The booking link is on its way by email.
+  es: El enlace de reservas se está enviando por email.
+clients.invite.sentSms:
+  en: The booking link is on its way by SMS.
+  es: El enlace de reservas se está enviando por SMS.
+clients.invite.noConsent:
+  en: Not sent. The client has not agreed to commercial messages on that channel.
+  es: No se ha enviado. No consta que haya aceptado comunicaciones comerciales por ese canal.
+clients.invite.noContact:
+  en: Not sent. The client has no email or phone for that channel.
+  es: No se ha enviado. La ficha no tiene email o teléfono para ese canal.
+clients.invite.notConfigured:
+  en: Not sent. Email or SMS delivery is not set up for this centre.
+  es: No se ha enviado. El envío por email o SMS no está configurado en este centro.
+clients.invite.failed:
+  en: The client was added, but the link could not be sent.
+  es: La ficha se ha creado, pero no se ha podido enviar el enlace.
+clients.invite.ok:
+  en: OK
+  es: Aceptar
+clients.invite.campaignName:
+  en: "Booking link · %{name}"
+  es: "Enlace de reservas · %{name}"
+clients.invite.subject:
+  en: "Book your next appointment at {{salon_name}}"
+  es: "Reserva tu próxima cita en {{salon_name}}"
+clients.invite.body:
+  en: "Hello {{first_name}}, book your next visit to {{salon_name}} here: {{booking_url}}"
+  es: "Hola, {{first_name}}. Reserva tu próxima cita en {{salon_name}} aquí: {{booking_url}}"
+clients.import.title:
+  en: Import contacts
+  es: Importar contactos
+clients.import.short:
+  en: Import
+  es: Importar
+clients.import.lead:
+  en: "Export the contacts from your phone as a vCard file (.vcf) — in Contacts, share or export them — and choose it here. You review the list before anything is added."
+  es: "Exporta los contactos del teléfono como archivo vCard (.vcf) —en Contactos, compártelos o expórtalos— y elígelo aquí. Revisas la lista antes de añadir nada."
+clients.import.consent:
+  en: Importing does not record consent for commercial messages nor create accounts.
+  es: Importar no registra consentimiento para comunicaciones comerciales ni crea cuentas.
+clients.import.noAccess:
+  en: Importing contacts is for the owner and managers.
+  es: Importar contactos es cosa de la propiedad y la gerencia.
+clients.import.vcard:
+  en: Contacts (vCard)
+  es: Contactos (vCard)
+clients.import.pick:
+  en: Choose vCard file
+  es: Elegir archivo vCard
+clients.import.pickAnother:
+  en: Choose another file
+  es: Elegir otro archivo
+clients.import.tooLarge:
+  en: The file is too large. Export fewer contacts at a time.
+  es: El archivo es demasiado grande. Exporta menos contactos cada vez.
+clients.import.empty:
+  en: The file has no contacts with a name and a phone or an email.
+  es: El archivo no tiene contactos con nombre y teléfono o email.
+clients.import.review:
+  en: Review
+  es: Revisión
+clients.import.counts:
+  en: "%{create} new · %{duplicate} already in the directory · %{other} cannot be imported"
+  es: "%{create} nuevos · %{duplicate} ya están en el directorio · %{other} no se pueden importar"
+clients.import.notRead:
+  en: "%{count} contacts were left out (no name, no contact, or over 500 per import)."
+  es: "Se han dejado fuera %{count} contactos (sin nombre, sin contacto o más de 500 por importación)."
+clients.import.new:
+  en: New
+  es: Nuevo
+clients.import.duplicate:
+  en: Duplicate
+  es: Duplicado
+clients.import.conflict:
+  en: Conflict
+  es: Conflicto
+clients.import.invalid:
+  en: Invalid
+  es: No válido
+clients.import.exists:
+  en: "Already in the directory: %{names}"
+  es: "Ya está en el directorio: %{names}"
+clients.import.repeated:
+  en: Repeated in the file
+  es: Repetido en el archivo
+clients.import.conflictDetail:
+  en: "Its email and phone match different clients: %{names}"
+  es: "Su email y su teléfono coinciden con fichas distintas: %{names}"
+clients.import.invalidDetail:
+  en: Check the name, email or phone in your phone's contacts.
+  es: Revisa el nombre, el email o el teléfono en los contactos del teléfono.
+clients.import.noName:
+  en: No name
+  es: Sin nombre
+clients.import.save:
+  en: "Import %{count}"
+  es: "Importar %{count}"
+clients.import.done:
+  en: "%{count} clients added."
+  es: "Se han añadido %{count} fichas."
+clients.import.back:
+  en: Back to clients
+  es: Volver a clientes
+clients.lifetime.visits:
+  en: Visits
+  es: Visitas
+clients.lifetime.revenue:
+  en: Total revenue
+  es: Ingresos totales
+clients.lifetime.revenueHelp:
+  en: "Net collected: payments minus refunds, without gift cards or passes."
+  es: "Cobro neto: pagos menos devoluciones, sin tarjetas regalo ni bonos."
+
+clients.careAlert.title:
+  en: Allergies and precautions
+  es: Alergias y precauciones

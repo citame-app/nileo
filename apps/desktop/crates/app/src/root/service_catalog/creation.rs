@@ -81,6 +81,8 @@ fn empty_details(currency: String) -> ServiceDetails {
         price_type: CatalogPrice::Fixed,
         price_cents: 0,
         currency,
+        tax_basis_points: None,
+        tax_exemption: None,
         online_booking: true,
         active: true,
     }
@@ -159,6 +161,7 @@ impl Root {
                 details: input.details,
                 catalog: input.catalog.clone(),
                 staff_ids: input.staff_ids.clone(),
+                staff_prices: BTreeMap::new(),
             },
             generation.unwrap_or_default(),
             labels,
@@ -196,6 +199,7 @@ impl Root {
             staff_edited: conflict_id.is_some(),
             needs_restore_review,
         });
+        editor.localise_prices(self.locale, cx);
         desk.editor = Some(editor);
         desk.notice = None;
         cx.notify();
@@ -298,14 +302,10 @@ impl Root {
                     .flex_wrap()
                     .gap_2()
                     .children(KindChoice::ALL.map(|choice| {
-                        self.button(
+                        self.chip(
                             ("create-service-kind", choice as usize),
                             self.t(choice.label()),
-                            if draft.choice == choice {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                            draft.choice == choice,
                             cx.listener(move |root, _, _, cx| {
                                 if let Some(draft) = root.current_creation()
                                     && draft.choice != choice
@@ -366,14 +366,10 @@ impl Root {
                         .gap_1()
                         .children(choices.map(|row| {
                             let id = row.id.clone();
-                            self.button(
+                            self.chip(
                                 SharedString::from(format!("service-create-target-{id}")),
                                 row.name.clone(),
-                                if draft.targets.contains(&id) {
-                                    Kind::Primary
-                                } else {
-                                    Kind::Ghost
-                                },
+                                draft.targets.contains(&id),
                                 cx.listener(move |root, _, _, cx| {
                                     root.choose_catalogue_target(&id, cx)
                                 }),
@@ -419,14 +415,10 @@ impl Root {
                         .filter(|row| row.active)
                         .map(|row| {
                             let id = row.id.clone();
-                            self.button(
+                            self.chip(
                                 SharedString::from(format!("service-create-staff-{id}")),
                                 row.display_name.clone(),
-                                if draft.staff.contains(&id) {
-                                    Kind::Primary
-                                } else {
-                                    Kind::Ghost
-                                },
+                                draft.staff.contains(&id),
                                 cx.listener(move |root, _, _, cx| {
                                     if let Some(draft) = root.current_creation() {
                                         draft.staff_edited = true;
@@ -457,6 +449,7 @@ impl Root {
             defaults.details.duration_minutes = 30;
         }
         editor.review(editor.generation.clone(), defaults, cx);
+        editor.localise_prices(self.locale, cx);
     }
 
     fn choose_catalogue_target(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -504,6 +497,7 @@ impl Root {
                 base.details.currency = source.currency.clone();
             }
             editor.review(editor.generation.clone(), base, cx);
+            editor.localise_prices(self.locale, cx);
         }
         cx.notify();
     }

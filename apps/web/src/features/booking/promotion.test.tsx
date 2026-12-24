@@ -64,6 +64,7 @@ test("an optional code requires a current server quote and explicitly shows the 
   }) as unknown as typeof fetch;
   renderApp(<Harness />);
   expect(screen.getByLabelText("Booking can confirm")).toHaveTextContent("true");
+  fireEvent.click(screen.getByRole("button", { name: "Do you have a promotion code?" }));
   fireEvent.change(screen.getByLabelText("Promotion code (optional)"), {
     target: { value: " quiet " },
   });
@@ -91,6 +92,7 @@ test("a quote arriving after the appointment selection changed cannot approve th
         }),
   ) as unknown as typeof fetch;
   renderApp(<Harness />);
+  fireEvent.click(screen.getByRole("button", { name: "Do you have a promotion code?" }));
   fireEvent.change(screen.getByLabelText("Promotion code (optional)"), {
     target: { value: "QUIET" },
   });

@@ -30,7 +30,7 @@ function server(
       handle: async (request, address) => {
         proxied.push(`${new URL(request.url).pathname}|${address}`);
         return new Response('{"proxied":true}', {
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", vary: "Origin" },
         });
       },
     },
@@ -129,15 +129,15 @@ describe("rate-limited renders", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("content-type")).toContain("text/html");
     const body = await response.text();
-    expect(body).toContain("Too many attempts");
+    expect(body).toContain("Demasiados intentos");
     expect(body).not.toContain("boom");
   });
 
   test("the notice follows the visitor's language: cookie first, then Accept-Language", async () => {
-    const byCookie = await get(limited(9), "/book", { headers: { cookie: "sob_locale=es-AR" } });
+    const byCookie = await get(limited(9), "/book", { headers: { cookie: "sob_locale=es-ES" } });
     expect(await byCookie.text()).toContain("Demasiados intentos");
     const byHeader = await get(limited(9), "/book", {
-      headers: { "accept-language": "es-AR,es;q=0.9" },
+      headers: { "accept-language": "es-ES,es;q=0.9" },
     });
     expect(await byHeader.text()).toContain("Demasiados intentos");
   });
@@ -200,7 +200,7 @@ describe("rate-limited renders", () => {
     const response = await get(handler, "/account");
     expect(response.status).toBe(429);
     expect(response.headers.get("content-type")).toContain("text/html");
-    expect(await response.text()).toContain("Too many attempts");
+    expect(await response.text()).toContain("Demasiados intentos");
   });
 
   test("two visitors rendering at once never see each other's rate-limit state", async () => {
@@ -226,6 +226,16 @@ describe("rate-limited renders", () => {
 });
 
 describe("api proxy", () => {
+  test("gzip keeps the upstream CORS variation on booking responses", async () => {
+    const response = await get(server(), "/api/booking/v1/catalog", {
+      headers: { "accept-encoding": "gzip" },
+    });
+    expect(response.headers.get("content-encoding")).toBe("gzip");
+    expect(response.headers.get("vary")).toContain("Origin");
+    expect(response.headers.get("vary")).toContain("Accept-Encoding");
+    await response.body?.cancel();
+  });
+
   test("SSE bypasses gzip and delivers the first event before the stream closes", async () => {
     let end: ReadableStreamDefaultController<Uint8Array> | undefined;
     const stream = new ReadableStream<Uint8Array>({

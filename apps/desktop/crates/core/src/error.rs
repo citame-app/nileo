@@ -28,6 +28,8 @@ pub enum CoreError {
     StaffPortraitDraftBusy,
     #[error("this time overlaps a schedule block")]
     TimeOffOverlap,
+    #[error("choose which time block changes to keep")]
+    TimeOffReviewNeedsChanges,
     #[error("this time exceeds the professional's capacity")]
     StaffCapacityExceeded,
     #[error("this client has not finished syncing")]
@@ -36,6 +38,18 @@ pub enum CoreError {
     CalendarGenerationChanged,
     #[error("the reviewed appointment has changed")]
     AppointmentChanged,
+    #[error("synchronize the earlier appointment changes before editing")]
+    AppointmentEditsAwaitingSync,
+    #[error("sync the saved appointment before reviewing this conflict")]
+    AppointmentConflictRefreshRequired,
+    #[error("this action does not match the reviewed appointment conflict")]
+    AppointmentConflictActionMismatch,
+    #[error("synchronize the latest saved note before reviewing this draft")]
+    AppointmentNoteRefreshRequired,
+    #[error("the appointment assignment is outside the account calendar")]
+    AppointmentScopeDenied,
+    #[error("booking protection blocks attendance")]
+    AttendanceProtected(crate::model::AttendanceProtectionBlock),
     #[error("not found: {0}")]
     NotFound(String),
     #[error("io error: {0}")]

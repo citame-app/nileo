@@ -1,38 +1,48 @@
-import type { RefundRequest } from "@sob/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { CommerceMode } from "@sob/api-client";
+import { ApiError } from "@sob/api-client";
+import type { PassEligibility, RefundRequest } from "@sob/contracts";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
-import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
+import { useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
-import type { CommerceMode } from "~/lib/api/commerce-endpoints";
 import { api } from "~/lib/api/instance";
 import { formatMoney } from "~/lib/format";
 import { invalidateCommerce } from "./invalidate";
 import { centsInput } from "./money";
-export function PassTender({ checkoutId, mode }: { checkoutId: string; mode: CommerceMode }) {
-  const { t, locale } = useI18n();
-  const queries = useQueryClient();
-  const online = useOnline();
-  const [selected, setSelected] = useState("");
-  const [key, setKey] = useState(() => crypto.randomUUID());
-  const eligible = useQuery({
+/** Prepaid visits that fit this receipt. */
+export const eligiblePassesQuery = (checkoutId: string, mode: CommerceMode) =>
+  queryOptions({
     queryKey: ["passes", mode, "eligible", checkoutId],
     queryFn: () => api().passes.eligible(checkoutId, mode),
     refetchOnMount: "always",
     refetchInterval: 30000,
   });
-  const options =
-    eligible.data?.eligible.flatMap((p) =>
-      p.lines.map((line) => ({
-        value: `${p.period.id}:${line.id}`,
-        label: `${p.name} · ${line.description} · ${formatMoney(line.amountCents, "EUR", locale)}`,
-        pass: p,
-        line,
-      })),
-    ) ?? [];
+/** Pays a service with a visit of the client's pass or membership. */
+export function PassTender({
+  checkoutId,
+  mode,
+  passes,
+}: {
+  checkoutId: string;
+  mode: CommerceMode;
+  passes: PassEligibility["eligible"];
+}) {
+  const { t, locale } = useI18n();
+  const queries = useQueryClient();
+  const online = useOnline();
+  const [selected, setSelected] = useState("");
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const options = passes.flatMap((p) =>
+    p.lines.map((line) => ({
+      value: `${p.period.id}:${line.id}`,
+      label: `${p.name} · ${line.description} · ${formatMoney(line.amountCents, "EUR", locale)}`,
+      pass: p,
+      line,
+    })),
+  );
   const choice = options.find((o) => o.value === selected) ?? options[0];
   const pay = useMutation({
     mutationFn: () => {
@@ -54,19 +64,14 @@ export function PassTender({ checkoutId, mode }: { checkoutId: string; mode: Com
       void invalidateCommerce(queries);
     },
   });
-  if (eligible.isPending) return <Skeleton className="h-16" />;
-  if (eligible.isError)
-    return <ErrorState error={eligible.error} onRetry={() => void eligible.refetch()} />;
-  if (!options.length) return null;
   return (
     <form
-      className="space-y-3 rounded-xl border border-line bg-surface p-4"
+      className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
         pay.mutate();
       }}
     >
-      <h3 className="font-semibold">{t("passes.redeem")}</h3>
       <p className="text-sm text-muted">{t("passes.tenderHelp")}</p>
       <SelectField
         label={t("passes.line")}
@@ -78,10 +83,16 @@ export function PassTender({ checkoutId, mode }: { checkoutId: string; mode: Com
           pay.reset();
         }}
       />
-      {pay.isError && <p role="alert">{t("passes.error")}</p>}
-      <Button type="submit" disabled={!online || pay.isPending || !choice}>
-        {t("passes.redeem")}
-      </Button>
+      {pay.isError && (
+        <p role="alert" className="text-danger-fg">
+          {t("passes.error")}
+        </p>
+      )}
+      <div className="flex justify-end">
+        <Button type="submit" size="lg" loading={pay.isPending} disabled={!online || !choice}>
+          {t("passes.redeem")}
+        </Button>
+      </div>
     </form>
   );
 }
@@ -135,7 +146,7 @@ function QuotedRefund({
   maximumCents: number;
   onSaved: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const online = useOnline();
   const queries = useQueryClient();
   const [units, setUnits] = useState("0");
@@ -218,7 +229,7 @@ function QuotedRefund({
       <TextField
         label={t("commerce.refundAmount")}
         name="amount"
-        value={amount === undefined ? "" : centsInput(amount)}
+        value={amount === undefined ? "" : centsInput(amount, locale)}
         readOnly
       />
       <TextField

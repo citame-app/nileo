@@ -66,14 +66,14 @@ export const socialEn = {
   "social.rating": "{rating} / 5",
   "social.priceNote": "Current prices and availability are confirmed when booking.",
 } as const;
-export const socialEsAR: Record<keyof typeof socialEn, string> = {
+export const socialEsES: Record<keyof typeof socialEn, string> = {
   "social.title": "Piezas para redes",
   "social.lead":
     "Prepara una imagen con la identidad del salón y su texto completo a partir de datos actuales. No se publica nada en redes.",
   "social.template": "Plantilla",
   "social.service": "Servicio",
   "social.promotion": "Oferta de servicio",
-  "social.review": "Reseña de clienta",
+  "social.review": "Reseña de clientela",
   "social.choose": "Elige un contenido",
   "social.chooseService": "Elige un tratamiento",
   "social.choosePromotion": "Elige una oferta",
@@ -105,7 +105,7 @@ export const socialEsAR: Record<keyof typeof socialEn, string> = {
     "No se ha podido preparar la imagen. Conserva tus opciones e inténtalo de nuevo.",
   "social.reload": "Recargar contenidos",
   "social.reviewHelp":
-    "Solo se exportan reseñas publicadas con permiso específico de la clienta. El permiso se comprueba antes de cada exportación. No se utilizan fotos privadas del portfolio.",
+    "Solo se exportan reseñas publicadas con permiso específico de la persona. El permiso se comprueba antes de cada exportación. No se utilizan fotos privadas del portfolio.",
   "social.searchPromotion": "Buscar ofertas",
   "social.moreOffers": "Más ofertas",
   "social.moreReviews": "Más reseñas",
@@ -114,14 +114,14 @@ export const socialEsAR: Record<keyof typeof socialEn, string> = {
   "social.serviceEyebrow": "Tu próxima cita de belleza",
   "social.offerEyebrow": "Oferta de servicio",
   "social.reviewEyebrow": "Opinión tras una cita completada",
-  "social.reviewTitle": "La experiencia de una clienta",
+  "social.reviewTitle": "Lo que dice nuestra clientela",
   "social.upTo": "Hasta {value} de descuento",
   "social.code": "Código: {code}",
   "social.forService": "Para: {name}",
   "social.minimum": "Importe mínimo elegible: {amount}",
   "social.cap": "Descuento máximo: {amount}",
-  "social.perClient_one": "Máximo {count} uso por clienta",
-  "social.perClient_other": "Máximo {count} usos por clienta",
+  "social.perClient_one": "Máximo {count} uso por persona",
+  "social.perClient_other": "Máximo {count} usos por persona",
   "social.totalUses_one": "Máximo {count} uso en total; la disponibilidad puede cambiar",
   "social.totalUses_other": "Máximo {count} usos en total; la disponibilidad puede cambiar",
   "social.from": "Desde {date}",

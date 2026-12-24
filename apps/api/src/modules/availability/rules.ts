@@ -8,10 +8,7 @@ import { type DatedWorkingHours, hoursForDate } from "./dated-hours";
 const MS_PER_MINUTE = 60_000;
 
 export type BookingViolation =
-  | "max_days_ahead"
-  | "outside_working_hours"
-  | "time_off"
-  | "min_notice";
+  "max_days_ahead" | "outside_working_hours" | "time_off" | "min_notice";
 
 export interface WeeklyRange {
   /** 0 = Sunday ... 6 = Saturday. */

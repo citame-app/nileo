@@ -7,6 +7,7 @@ import {
   peakPriceRulesSchema,
   peakPriceSnapshotSchema,
   type Service,
+  withStaffPrices,
 } from "@sob/contracts";
 import { type Database, peakPricePolicy, service } from "@sob/db";
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -197,13 +198,15 @@ export async function previewPeakSlot(
   startsAt: string,
   publicOnly: boolean,
   combinationId?: string,
+  staffId?: string,
 ) {
   return db.transaction(
     async (tx) => {
       const fixed = combinationId
         ? await resolveFixedCombination(tx, combinationId, serviceIds, undefined, publicOnly)
         : undefined;
-      const services = fixed?.services ?? (await getBookableServices(tx, serviceIds));
+      const services =
+        fixed?.services ?? withStaffPrices(await getBookableServices(tx, serviceIds), staffId);
       if (
         publicOnly &&
         !fixed &&

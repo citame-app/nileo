@@ -9,7 +9,7 @@ import { firstLink, pathOf, waitForMail } from "./mail";
  */
 const LOCALES = [
   { code: "en", tag: "en" },
-  { code: "es-AR", tag: "es" },
+  { code: "es-ES", tag: "es" },
 ] as const;
 const SCHEMES = ["light", "dark"] as const;
 const REDIRECT = "http://127.0.0.1:8976/callback";

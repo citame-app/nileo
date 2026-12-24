@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import type { AdminStaff } from "@sob/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -8,7 +9,6 @@ import { UserIcon } from "~/components/ui/icons";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
 import { adminStaffQuery } from "~/lib/admin-queries";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { cn } from "~/lib/cn";
 import { staffQuery } from "~/lib/queries";

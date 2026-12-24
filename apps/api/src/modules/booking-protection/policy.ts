@@ -1,6 +1,6 @@
 import type { BookingPolicy, ReviewedBookingPolicy } from "@sob/contracts";
-import { bookingPolicy, type Database, service } from "@sob/db";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { appointment, bookingPolicy, type Database, service } from "@sob/db";
+import { and, count, eq, isNull, ne, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { requireRole } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
@@ -16,11 +16,37 @@ export const DEFAULT_BOOKING_POLICY: BookingPolicy = {
   lateCancellationBasisPoints: 0,
   noShowBasisPoints: 0,
   trustedExempt: true,
+  trustedAfterCompleted: null,
   version: 1,
 };
+/**
+ * A client is trusted when the team marked them so, or automatically once they have the
+ * policy's number of completed visits across their merged identities.
+ */
+export async function isTrustedClient(
+  db: Database | Tx,
+  policy: Pick<BookingPolicy, "trustedAfterCompleted">,
+  client: { id: string; bookingAccess: string } | undefined,
+) {
+  if (!client) return false;
+  if (client.bookingAccess === "trusted") return true;
+  if (client.bookingAccess === "blocked" || !policy.trustedAfterCompleted) return false;
+  const [row] = await db
+    .select({ n: count() })
+    .from(appointment)
+    .where(
+      and(
+        eq(appointment.status, "completed"),
+        sql`${appointment.clientId} in (select client_identity_ids(${client.id}::uuid))`,
+      ),
+    );
+  return (row?.n ?? 0) >= policy.trustedAfterCompleted;
+}
 export async function getBookingPolicy(db: Database | Tx): Promise<BookingPolicy> {
   const [row] = await db.select().from(bookingPolicy).where(eq(bookingPolicy.id, 1));
-  return row ? { ...row.terms, version: row.version } : { ...DEFAULT_BOOKING_POLICY };
+  return row
+    ? { trustedAfterCompleted: null, ...row.terms, version: row.version }
+    : { ...DEFAULT_BOOKING_POLICY };
 }
 
 export async function publishBookingPolicy(

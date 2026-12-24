@@ -63,8 +63,9 @@ describe("partOfDay", () => {
   test("splits the salon-local day into morning, afternoon and evening", () => {
     expect(partOfDay("2026-03-09T12:00:00.000Z", TZ)).toBe("morning"); // 09:00
     expect(partOfDay("2026-03-09T15:00:00.000Z", TZ)).toBe("afternoon"); // 12:00
-    expect(partOfDay("2026-03-09T19:59:00.000Z", TZ)).toBe("afternoon"); // 16:59
-    expect(partOfDay("2026-03-09T20:00:00.000Z", TZ)).toBe("evening"); // 17:00
+    expect(partOfDay("2026-03-09T20:00:00.000Z", TZ)).toBe("afternoon"); // 17:00
+    expect(partOfDay("2026-03-09T22:59:00.000Z", TZ)).toBe("afternoon"); // 19:59
+    expect(partOfDay("2026-03-09T23:00:00.000Z", TZ)).toBe("evening"); // 20:00
   });
 });
 
@@ -78,7 +79,7 @@ describe("groupSlots", () => {
   test("groups in chronological order and drops empty groups", () => {
     const groups = groupSlots(
       [
-        slot("2026-03-09T20:30:00.000Z"),
+        slot("2026-03-09T23:30:00.000Z"),
         slot("2026-03-09T12:00:00.000Z"),
         slot("2026-03-09T16:00:00.000Z"),
       ],

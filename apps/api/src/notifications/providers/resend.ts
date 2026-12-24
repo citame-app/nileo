@@ -7,6 +7,20 @@ const failure = z.object({ name: z.string() });
 export function createResendProvider(from: string, apiKey: string, request = fetch): EmailProvider {
   return {
     async send(message) {
+      const attachments = [];
+      if (message.ics)
+        attachments.push({
+          filename: "invite.ics",
+          content: Buffer.from(message.ics).toString("base64"),
+          content_type: "text/calendar; charset=utf-8; method=PUBLISH",
+        });
+      if (message.inlineJpeg)
+        attachments.push({
+          filename: "campaign.jpg",
+          content: message.inlineJpeg.imageBase64,
+          content_type: "image/jpeg",
+          content_id: message.inlineJpeg.cid,
+        });
       let response: Response;
       try {
         response = await request("https://api.resend.com/emails", {
@@ -25,15 +39,7 @@ export function createResendProvider(from: string, apiKey: string, request = fet
             text: message.text,
             html: message.html,
             headers: message.headers,
-            attachments: message.ics
-              ? [
-                  {
-                    filename: "invite.ics",
-                    content: Buffer.from(message.ics).toString("base64"),
-                    content_type: "text/calendar; charset=utf-8; method=PUBLISH",
-                  },
-                ]
-              : undefined,
+            attachments: attachments.length ? attachments : undefined,
           }),
         });
       } catch {

@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import {
   PROFILE_MEDIA_GALLERY_LIMIT,
   type ProfileMediaAction,
@@ -13,7 +14,6 @@ import { TextField } from "~/components/ui/field";
 import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { preparePrivatePhoto } from "../clients/prepare-photo";
 import { UnsavedGuard } from "../unsaved-guard";
@@ -215,6 +215,9 @@ export function ProfileMediaEditor() {
             <h3 id={`profile-images-${kind}`} className="font-medium">
               {t(`settings.media.${kind}`)}
             </h3>
+            {kind === "logo" && (
+              <p className="text-sm text-muted">{t("settings.media.logoHelp")}</p>
+            )}
             {images.map((image) => (
               <article
                 key={image.id}

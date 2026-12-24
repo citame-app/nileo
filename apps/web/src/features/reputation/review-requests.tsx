@@ -1,4 +1,6 @@
+import { ApiError, reviewRequestQueryKey } from "@sob/api-client";
 import {
+  REVIEW_AUTO_DELAY_HOURS,
   REVIEW_REQUEST_MAX_PAGE,
   REVIEW_REQUEST_SEARCH_LENGTH,
   type reviewRequestsSchema,
@@ -9,12 +11,12 @@ import type { z } from "zod";
 import { Button } from "~/components/ui/button";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
+import { SelectField } from "~/components/ui/select-field";
+import { StarIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useCalendarLive } from "~/features/admin/calendar/live-provider";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
-import { reviewRequestQueryKey } from "~/lib/api/review-endpoints";
 import { dateFormatter } from "~/lib/format";
 
 type Visit = z.infer<typeof reviewRequestsSchema>["visits"][number];
@@ -125,11 +127,53 @@ function ReviewRequest({ visit }: { visit: Visit }) {
   );
 }
 
+const automaticKey = ["reviews", "automatic"] as const;
+
+function AutomaticRequests({ delayHours }: { delayHours: number | null }) {
+  const { t } = useI18n();
+  const cache = useQueryClient();
+  const save = useMutation({
+    mutationFn: (delayHours: number | null) => api().reviews.setAutomatic({ delayHours }),
+    onSuccess: (state) => cache.setQueryData(automaticKey, state),
+  });
+  const value = save.isPending ? save.variables : delayHours;
+  return (
+    <div className="max-w-sm space-y-1">
+      <SelectField
+        label={t("reviews.request.auto.label")}
+        hint={t("reviews.request.auto.hint")}
+        value={value === null || value === undefined ? "" : String(value)}
+        disabled={save.isPending}
+        options={[
+          { value: "", label: t("reviews.request.auto.off") },
+          ...REVIEW_AUTO_DELAY_HOURS.map((hours) => ({
+            value: String(hours),
+            label: t("reviews.request.auto.hours", { hours }),
+          })),
+        ]}
+        onChange={(next) => save.mutate(next ? Number(next) : null)}
+      />
+      <p role="status" className="text-sm text-muted">
+        {save.isError
+          ? t("reviews.request.auto.error")
+          : save.isSuccess
+            ? t("reviews.request.auto.saved")
+            : null}
+      </p>
+    </div>
+  );
+}
+
 export function ReviewRequests() {
   const { t } = useI18n();
   const live = useCalendarLive();
   const [draft, setDraft] = useState("");
   const [filters, setFilters] = useState({ search: "", page: 1 });
+  const automatic = useQuery({
+    queryKey: automaticKey,
+    queryFn: () => api().reviews.automatic(),
+    retry: (failures, error) => !isAccessDenied(error) && failures < 3,
+  });
   const query = useQuery({
     queryKey: [...reviewRequestQueryKey, filters],
     queryFn: () => api().reviews.requests(filters),
@@ -147,11 +191,14 @@ export function ReviewRequests() {
         : false,
   });
   const data = isAccessDenied(query.error) ? undefined : query.data;
+  const settings = isAccessDenied(automatic.error) ? undefined : automatic.data;
+  if (automatic.isLoading && !automatic.failureCount) return <Skeleton className="h-40" />;
 
   return (
     <section className="space-y-4">
       <p className="max-w-prose text-sm text-muted">{t("reviews.request.lead")}</p>
-      {data?.emailEnabled && (
+      {settings?.emailEnabled && <AutomaticRequests delayHours={settings.delayHours} />}
+      {(data?.emailEnabled ?? settings?.emailEnabled) && (
         <p className="max-w-prose text-sm text-muted">{t("reviews.request.emailEligibility")}</p>
       )}
       <form
@@ -173,7 +220,9 @@ export function ReviewRequests() {
       </form>
       {query.isPending && <Skeleton className="h-40" />}
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
-      {data?.visits.length === 0 && <EmptyState title={t("reviews.request.empty")} />}
+      {data?.visits.length === 0 && (
+        <EmptyState icon={<StarIcon width={24} height={24} />} title={t("reviews.request.empty")} />
+      )}
       {data && data.visits.length > 0 && (
         <ul className="space-y-2">
           {data.visits.map((visit) => (

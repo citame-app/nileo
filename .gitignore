@@ -17,3 +17,15 @@ backups/
 # Local browser profiles and generated visual audit captures (may contain demo sessions).
 .taste-skill/
 .playwright-cli/
+
+# Local fiscal credentials
+*.[pP]12
+*.[pP][fF][xX]
+*.[pP][eE][mM]
+*.[kK][eE][yY]
+
+active.enc
+
+# Local transfer archives and SQLite working copies
+*.nileo
+*.sqlite*

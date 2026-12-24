@@ -1,6 +1,7 @@
 use super::*;
 use sob_core::resource_pools::{
-    CREATE, ManagedPool, PendingPool, PoolCatalogue, PoolDraft, QueuedPool, ResourceKind, UPDATE,
+    CREATE, DISPLAY_WEEK, ManagedPool, PendingPool, PoolCatalogue, PoolDraft, QueuedPool,
+    ResourceHours, ResourceKind, UPDATE, format_day, parse_week,
 };
 
 pub(super) struct Desk {
@@ -21,6 +22,11 @@ struct Editor {
     capacity: Entity<TextField>,
     kind: ResourceKind,
     active: bool,
+    /// Whether the resource keeps its own weekly hours, typed per API weekday (0 = Sunday).
+    own_hours: bool,
+    days: [Entity<TextField>; 7],
+    /// `None` while the hours were never read, so an untouched editor leaves them alone.
+    hours_known: bool,
     recovery: Option<Recovery>,
 }
 
@@ -38,7 +44,19 @@ impl Editor {
             capacity: self.capacity.read(cx).text().trim().parse().ok()?,
             kind: self.kind,
             active: self.active,
+            weekly_hours: self.weekly_hours(cx)?,
         })
+    }
+
+    fn weekly_hours(&self, cx: &App) -> Option<ResourceHours> {
+        if self.own_hours {
+            let days = std::array::from_fn(|day| self.days[day].read(cx).text());
+            Some(Some(Some(parse_week(days)?)))
+        } else if self.hours_known {
+            Some(Some(None))
+        } else {
+            Some(None)
+        }
     }
 
     fn dirty(&self, cx: &App) -> bool {
@@ -53,6 +71,16 @@ impl Editor {
         });
         self.kind = draft.kind;
         self.active = draft.active;
+        self.hours_known = draft.weekly_hours.is_some();
+        let hours = draft.weekly_hours.flatten();
+        self.own_hours = hours.is_some();
+        for (day, field) in self.days.iter().enumerate() {
+            let text = hours
+                .as_deref()
+                .map(|hours| format_day(hours, day as u8))
+                .unwrap_or_default();
+            field.update(cx, |field, cx| field.set_text(&text, cx));
+        }
     }
 
     fn current<'a>(&self, catalogue: &'a PoolCatalogue) -> Option<&'a ManagedPool> {
@@ -230,6 +258,20 @@ impl Root {
         });
         cx.observe(&name, |_, _, cx| cx.notify()).detach();
         cx.observe(&capacity, |_, _, cx| cx.notify()).detach();
+        let hours = draft.weekly_hours.clone().flatten();
+        let days = std::array::from_fn(|day| {
+            let text = hours
+                .as_deref()
+                .map(|hours| format_day(hours, day as u8))
+                .unwrap_or_default();
+            let field = cx.new(|cx| {
+                let mut field = TextField::new("09:00-14:00, 16:00-20:00", false, cx);
+                field.set_text(&text, cx);
+                field
+            });
+            cx.observe(&field, |_, _, cx| cx.notify()).detach();
+            field
+        });
         let original = baseline
             .as_ref()
             .map(|pool| pool.settings.clone())
@@ -247,6 +289,9 @@ impl Root {
             capacity,
             kind: draft.kind,
             active: draft.active,
+            own_hours: hours.is_some(),
+            hours_known: draft.weekly_hours.is_some(),
+            days,
             recovery,
         });
         desk.notice = None;
@@ -371,102 +416,116 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let allowed = self.can_create_catalogue_item();
-        let content = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.t(Key::PoolManagement)),
-                    )
-                    .child(self.button(
-                        "pools-back",
-                        self.t(Key::Back),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.close_resource_pools(cx)),
-                    )),
-            )
-            .when(!allowed, |view| view.child(self.t(Key::CatalogAccessLost)))
-            .when(
-                allowed && self.status.connectivity != Connectivity::Online,
-                |view| view.child(self.t(Key::CatalogOffline)),
-            )
-            .when_some(desk.notice, |view, key| {
-                view.child(div().text_sm().child(self.t(key)))
-            })
-            .when(desk.confirm_close, |view| {
-                view.child(self.t(Key::SalonConfirmDiscard))
-                    .child(self.button(
-                        "pools-discard",
-                        self.t(Key::SalonDiscard),
-                        Kind::Primary,
-                        cx.listener(|root, _, _, cx| {
-                            if let Overlay::ResourcePools(desk) = &mut root.overlay {
-                                desk.confirm_close = false;
-                                desk.editor = None;
-                            }
-                            cx.notify();
-                        }),
-                    ))
-            })
-            .when(allowed && !desk.confirm_close, |view| {
-                if let Some(editor) = &desk.editor {
-                    return view.child(self.render_pool_editor(desk, editor, cx));
-                }
-                view.when(desk.catalogue.is_none(), |view| {
-                    view.child(self.t(Key::ResourceNeedsSync))
+        let content =
+            div()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .items_center()
+                        .child(
+                            div()
+                                .text_lg()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(self.t(Key::PoolManagement)),
+                        )
+                        .child(self.button(
+                            "pools-back",
+                            self.t(Key::Back),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| root.close_resource_pools(cx)),
+                        )),
+                )
+                .when(!allowed, |view| view.child(self.t(Key::CatalogAccessLost)))
+                .when(
+                    allowed && self.status.connectivity != Connectivity::Online,
+                    |view| view.child(self.t(Key::CatalogOffline)),
+                )
+                .when_some(desk.notice, |view, key| {
+                    view.child(div().text_sm().child(self.t(key)))
                 })
-                .when_some(desk.catalogue.as_ref(), |view, catalogue| {
-                    view.child(self.button(
-                        "pool-new",
-                        self.t(Key::PoolNew),
-                        Kind::Primary,
-                        cx.listener(|root, _, _, cx| root.choose_pool(None, cx)),
-                    ))
-                    .child(
-                        div()
-                            .id("managed-resource-pools")
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .children(desk.pending.iter().map(|row| {
-                                div().text_sm().child(format!(
-                                    "{} · {}",
-                                    self.pool_summary(&row.edit.proposed),
-                                    self.t(Key::CatalogPending)
+                .when(desk.confirm_close, |view| {
+                    view.child(self.t(Key::SalonConfirmDiscard)).child(
+                        self.button(
+                            "pools-discard",
+                            self.t(Key::SalonDiscard),
+                            Kind::Primary,
+                            cx.listener(|root, _, _, cx| {
+                                if let Overlay::ResourcePools(desk) = &mut root.overlay {
+                                    desk.confirm_close = false;
+                                    desk.editor = None;
+                                }
+                                cx.notify();
+                            }),
+                        )
+                        .self_start(),
+                    )
+                })
+                .when(allowed && !desk.confirm_close, |view| {
+                    if let Some(editor) = &desk.editor {
+                        return view.child(self.render_pool_editor(desk, editor, cx));
+                    }
+                    view.when(desk.catalogue.is_none(), |view| {
+                        view.child(self.t(Key::ResourceNeedsSync))
+                    })
+                    .when_some(desk.catalogue.as_ref(), |view, catalogue| {
+                        view.child(
+                            self.button(
+                                "pool-new",
+                                self.t(Key::PoolNew),
+                                Kind::Primary,
+                                cx.listener(|root, _, _, cx| root.choose_pool(None, cx)),
+                            )
+                            .self_start(),
+                        )
+                        .when(
+                            catalogue.pools.is_empty() && desk.pending.is_empty(),
+                            |view| {
+                                view.child(self.empty_state(
+                                    crate::ui::Icon::Inventory,
+                                    self.t(Key::PoolEmpty),
                                 ))
-                            }))
-                            .children(
-                                catalogue
-                                    .pools
-                                    .iter()
-                                    .filter(|pool| {
-                                        !desk.pending.iter().any(|row| row.edit.id == pool.id)
-                                    })
-                                    .map(|pool| {
-                                        let id = pool.id.clone();
-                                        self.button(
-                                            SharedString::from(format!("managed-pool-{id}")),
-                                            self.pool_summary(&pool.settings),
-                                            Kind::Ghost,
-                                            cx.listener(move |root, _, _, cx| {
-                                                root.choose_pool(Some(&id), cx)
-                                            }),
-                                        )
-                                    }),
-                            ),
-                    )
-                })
-            });
+                            },
+                        )
+                        .child(
+                            div()
+                                .id("managed-resource-pools")
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .children(desk.pending.iter().map(|row| {
+                                    div().text_sm().child(format!(
+                                        "{} · {}",
+                                        self.pool_summary(&row.edit.proposed),
+                                        self.t(Key::CatalogPending)
+                                    ))
+                                }))
+                                .children(
+                                    catalogue
+                                        .pools
+                                        .iter()
+                                        .filter(|pool| {
+                                            !desk.pending.iter().any(|row| row.edit.id == pool.id)
+                                        })
+                                        .map(|pool| {
+                                            let id = pool.id.clone();
+                                            super::shell::list_row(
+                                                SharedString::from(format!("managed-pool-{id}")),
+                                                self.pool_summary(&pool.settings),
+                                                cx.listener(move |root, _, _, cx| {
+                                                    root.choose_pool(Some(&id), cx)
+                                                }),
+                                            )
+                                        }),
+                                ),
+                        )
+                    })
+                });
         self.modal_with_height(
             content,
             (viewport.width - px(32.)).max(px(270.)).min(px(560.)),
@@ -568,14 +627,10 @@ impl Root {
                     .flex_wrap()
                     .gap_2()
                     .children(ResourceKind::ALL.into_iter().map(|kind| {
-                        self.button(
+                        self.chip(
                             ("pool-kind", kind as usize),
                             self.t(kind_label(kind)),
-                            if editor.kind == kind {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                            editor.kind == kind,
                             cx.listener(move |root, _, _, cx| {
                                 if let Overlay::ResourcePools(desk) = &mut root.overlay
                                     && let Some(editor) = &mut desk.editor
@@ -587,6 +642,57 @@ impl Root {
                         )
                     })),
             )
+            .child(div().text_sm().child(self.t(Key::PoolHours)))
+            .child(self.chip(
+                "pool-own-hours",
+                self.t(if editor.own_hours {
+                    Key::PoolOwnHours
+                } else {
+                    Key::PoolStaffHours
+                }),
+                editor.own_hours,
+                cx.listener(|root, _, _, cx| {
+                    if let Overlay::ResourcePools(desk) = &mut root.overlay
+                        && let Some(editor) = &mut desk.editor
+                    {
+                        editor.own_hours = !editor.own_hours;
+                    }
+                    cx.notify();
+                }),
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(self.t(if editor.own_hours {
+                        Key::PoolOwnHoursHelp
+                    } else {
+                        Key::PoolStaffHoursHelp
+                    })),
+            )
+            .when(editor.own_hours, |view| {
+                view.children(DISPLAY_WEEK.iter().map(|&day| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .w(px(110.))
+                                .text_sm()
+                                .child(weekday_name(self.locale, day)),
+                        )
+                        .child(div().flex_1().child(editor.days[day as usize].clone()))
+                }))
+                .when(editor.weekly_hours(cx).is_none(), |view| {
+                    view.child(
+                        div()
+                            .text_sm()
+                            .text_color(theme::conflict_fg())
+                            .child(self.t(Key::PoolHoursInvalid)),
+                    )
+                })
+            })
             .when(editor.baseline.is_some(), |view| {
                 view.child(self.button(
                     "pool-active",
@@ -618,6 +724,30 @@ impl Root {
                 },
             )
     }
+}
+
+/// The weekday's name for an API weekday (0 = Sunday).
+fn weekday_name(locale: Locale, weekday: u8) -> &'static str {
+    const ES: [&str; 7] = [
+        "Domingo",
+        "Lunes",
+        "Martes",
+        "Miércoles",
+        "Jueves",
+        "Viernes",
+        "Sábado",
+    ];
+    const EN: [&str; 7] = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ];
+    let names = if locale == Locale::Es { ES } else { EN };
+    names[usize::from(weekday % 7)]
 }
 
 fn kind_label(kind: ResourceKind) -> Key {

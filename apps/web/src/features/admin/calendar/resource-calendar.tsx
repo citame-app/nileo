@@ -161,7 +161,7 @@ export function ResourceCalendar({
     return <EmptyState title={t("calendar.resources.empty")} />;
 
   return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to reach the scroll region.
+    // Keyboard users need to reach the scroll region.
     <section className="calendar-resource-scroll" aria-labelledby={caption} tabIndex={0}>
       <table className="calendar-resource-table">
         <caption id={caption} className="sr-only">
@@ -200,7 +200,7 @@ export function ResourceCalendar({
                     return (
                       appointment && (
                         <button key={id} type="button" onClick={() => onOpen(appointment)}>
-                          {appointment.clientName}
+                          {appointment.attendee?.name ?? appointment.clientName}
                         </button>
                       )
                     );

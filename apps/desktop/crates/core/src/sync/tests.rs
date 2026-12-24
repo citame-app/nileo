@@ -75,6 +75,7 @@ fn applied_all(req: &PushRequest) -> Result<PushResponse, TransportError> {
 
 fn empty_pull(since: i64, _limit: u32) -> Result<PullResponse, TransportError> {
     Ok(PullResponse {
+        viewer_theme_id: None,
         generation: None,
         changes: vec![],
         next_cursor: since,
@@ -85,7 +86,9 @@ fn empty_pull(since: i64, _limit: u32) -> Result<PullResponse, TransportError> {
         gift_cards_scope: None,
         client_groups: None,
         booked_resource_ids: None,
+        appointment_deposit_status: None,
         calendar_scope: None,
+        viewer_edit_calendar: None,
         viewer_role: None,
         viewer_edit_catalogue: None,
         peak_prices: None,
@@ -98,8 +101,140 @@ fn empty_pull(since: i64, _limit: u32) -> Result<PullResponse, TransportError> {
         viewer_write_inventory: None,
         portfolio_uploads: None,
         viewer_read_inventory: None,
+        care: None,
+        care_editable: None,
         head_seq: since,
     })
+}
+
+#[test]
+fn repairs_an_unreadable_appointment_without_replaying_changes_or_local_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("replica.sqlite");
+    let mut store = Store::open(&path).unwrap();
+    let mut appointment = RawChange {
+        seq: 2,
+        entity: "appointment".into(),
+        id: "visit".into(),
+        op: "upsert".into(),
+        data: Some(json!({
+            "id": "visit", "staffId": "staff", "clientId": "client",
+            "startsAt": "2026-03-10T13:00:00.000Z", "endsAt": "2026-03-10T14:00:00.000Z",
+            "status": "booked", "notes": "server note", "version": 2, "services": [],
+            "createdAt": "2026-03-09T13:00:00.000Z", "updatedAt": "2026-03-09T13:00:00.000Z"
+        })),
+    };
+    store.apply_page(&[appointment.clone()], 5).unwrap();
+    let rejected = enqueue_clients(&mut store, 1).remove(0);
+    let sent = store.outbox(1).unwrap();
+    store
+        .apply_push_results(
+            &sent,
+            &[MutationResult::Rejected {
+                mutation_id: rejected.clone(),
+                reason: "version_conflict".into(),
+                message: "Synthetic local conflict".into(),
+                replayed: false,
+            }],
+        )
+        .unwrap();
+    let conflict = store.conflict(&rejected).unwrap().unwrap();
+    let queued = enqueue_clients(&mut store, 1);
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE appointment SET json = json_set(json, '$.notes', 42)",
+            [],
+        )
+        .unwrap();
+
+    let offline = Fake::new(
+        Box::new(|_| panic!("a calendar repair must be read-only")),
+        Box::new(|_, _| Err(TransportError::Offline("disconnected".into()))),
+    );
+    assert!(matches!(
+        CalendarRepair::new(&store)
+            .unwrap()
+            .run(&mut store, &offline),
+        Err(SyncError::Offline(_))
+    ));
+    assert!(store.appointment("visit").is_err());
+
+    for (server_version, server_generation, server_scope) in [
+        (2, Some("another-history"), None),
+        (2, None, Some("own")),
+        (1, None, None),
+    ] {
+        appointment.data.as_mut().unwrap()["version"] = json!(server_version);
+        let candidate = appointment.clone();
+        let peer = Fake::new(
+            Box::new(|_| panic!("a calendar repair must be read-only")),
+            Box::new(move |since, limit| {
+                assert_eq!(since, 0);
+                let mut page = empty_pull(since, limit)?;
+                page.generation = server_generation.map(str::to_owned);
+                page.calendar_scope = server_scope.map(str::to_owned);
+                page.next_cursor = 5;
+                page.head_seq = 5;
+                page.changes.push(candidate.clone());
+                Ok(page)
+            }),
+        );
+        CalendarRepair::new(&store)
+            .unwrap()
+            .run(&mut store, &peer)
+            .unwrap();
+        assert!(store.appointment("visit").is_err());
+    }
+
+    appointment.data.as_mut().unwrap()["version"] = json!(2);
+    let attempts = AtomicUsize::new(0);
+    let peer = Fake::new(
+        Box::new(|_| panic!("a calendar repair must be read-only")),
+        Box::new(move |since, limit| {
+            let mut page = empty_pull(since, limit)?;
+            page.head_seq = 5;
+            match (since, attempts.fetch_add(1, Ordering::SeqCst)) {
+                (0, 0) => {
+                    page.next_cursor = 1;
+                    page.has_more = true;
+                }
+                (1, 1) => return Err(TransportError::RateLimited(Some(Duration::from_secs(2)))),
+                (1, 2) => {
+                    page.next_cursor = 5;
+                    page.changes.push(appointment.clone());
+                }
+                unexpected => panic!("unexpected repair page: {unexpected:?}"),
+            }
+            Ok(page)
+        }),
+    );
+    let mut repair = CalendarRepair::new(&store).unwrap();
+    assert!(matches!(
+        repair.run(&mut store, &peer),
+        Err(SyncError::RateLimited(_))
+    ));
+    assert!(store.appointment("visit").is_err());
+    repair.run(&mut store, &peer).unwrap();
+    assert_eq!(peer.log(), ["pull:0", "pull:1", "pull:1"]);
+    assert_eq!(store.cursor().unwrap(), 5);
+    assert_eq!(store.outbox(1).unwrap()[0].mutation_id, queued[0]);
+    assert_eq!(store.conflict(&rejected).unwrap(), Some(conflict));
+    let repaired = store.appointment("visit").unwrap().unwrap();
+    assert_eq!(repaired.notes.as_deref(), Some("server note"));
+}
+
+#[test]
+fn queued_work_pushes_before_a_rate_limited_calendar_repair() {
+    let mut store = Store::open_in_memory().unwrap();
+    enqueue_clients(&mut store, 1);
+    let peer = Fake::new(Box::new(applied_all), Box::new(empty_pull));
+    let result = sync_cycle_before_pull(&mut store, &peer, |_, _| {
+        assert_eq!(peer.log(), ["push:1"]);
+        Err(SyncError::RateLimited(Some(Duration::from_secs(2))))
+    });
+    assert!(matches!(result, Err(SyncError::RateLimited(_))));
+    assert_eq!(store.outbox_len().unwrap(), 0);
 }
 
 #[test]
@@ -166,6 +301,66 @@ fn fresh_replica_repairs_name_only_allocations_after_its_api_is_upgraded() {
             .as_deref(),
         Some("room-1")
     );
+}
+
+#[test]
+fn an_existing_offline_replica_backfills_deposit_status_without_replaying_the_calendar() {
+    use crate::model::{AppointmentStatus, AttendanceProtectionBlock};
+
+    let mut store = Store::open_in_memory().unwrap();
+    let mut visit = RawChange {
+        seq: 1,
+        entity: "appointment".into(),
+        id: "visit".into(),
+        op: "upsert".into(),
+        data: Some(json!({
+            "id": "visit", "staffId": "staff", "clientId": "client",
+            "startsAt": "2026-03-10T13:00:00Z", "endsAt": "2026-03-10T14:00:00Z",
+            "status": "booked", "version": 1, "services": [],
+            "createdAt": "2026-03-09T13:00:00Z", "updatedAt": "2026-03-09T13:00:00Z"
+        })),
+    };
+    store.apply_page(&[visit.clone()], 1).unwrap();
+    assert_eq!(store.appointment_deposit_cursor().unwrap(), Some(0));
+    visit.data.as_mut().unwrap()["depositStatus"] = json!({
+        "state": "pending",
+        "expiresAt": "2026-03-09T13:15:00Z",
+        "cancellationCutoff": "2026-03-09T13:00:00Z",
+        "attendanceBlock": "pending_deposit"
+    });
+
+    let upgraded = Fake::new(
+        Box::new(applied_all),
+        Box::new(move |since, limit| {
+            let mut page = empty_pull(since, limit)?;
+            page.head_seq = 1;
+            page.next_cursor = 1;
+            page.appointment_deposit_status = Some(true);
+            if since == 0 {
+                page.changes.push(visit.clone());
+            }
+            Ok(page)
+        }),
+    );
+    pull_all(&mut store, &upgraded).unwrap();
+    assert_eq!(upgraded.log(), ["pull:1", "pull:0"]);
+    assert_eq!(store.cursor().unwrap(), 1);
+    assert_eq!(store.appointment_deposit_cursor().unwrap(), None);
+    assert_eq!(store.booking_notice_head().unwrap(), 0);
+
+    let result = crate::ops::set_appointment_status(
+        &mut store,
+        "visit",
+        AppointmentStatus::Completed,
+        "2026-03-10T15:00:00Z".parse().unwrap(),
+    );
+    assert!(matches!(
+        result,
+        Err(crate::error::CoreError::AttendanceProtected(
+            AttendanceProtectionBlock::PendingDeposit
+        ))
+    ));
+    assert!(store.outbox(10).unwrap().is_empty());
 }
 
 fn enqueue_clients(s: &mut Store, n: usize) -> Vec<String> {
@@ -509,6 +704,7 @@ fn a_retry_result_stops_the_push_and_leaves_the_rest_for_the_next_attempt() {
 
 fn page(from: i64, n: i64, has_more: bool) -> PullResponse {
     PullResponse {
+        viewer_theme_id: None,
         generation: None,
         changes: (from + 1..=from + n)
             .map(|seq| RawChange {
@@ -527,7 +723,9 @@ fn page(from: i64, n: i64, has_more: bool) -> PullResponse {
             gift_cards_scope: None,
             client_groups: None,
             booked_resource_ids: None,
+            appointment_deposit_status: None,
             calendar_scope: None,
+            viewer_edit_calendar: None,
             viewer_role: None,
             viewer_edit_catalogue: None,
             peak_prices: None,
@@ -540,6 +738,8 @@ fn page(from: i64, n: i64, has_more: bool) -> PullResponse {
             viewer_write_inventory: None,
             portfolio_uploads: None,
             viewer_read_inventory: None,
+            care: None,
+            care_editable: None,
         head_seq: 6,
     }
 }
@@ -615,6 +815,7 @@ fn pull_follows_has_more_and_stores_the_cursor_with_each_page() {
     assert_eq!(
         r,
         PullReport {
+            viewer_theme_id: None,
             pages: 3,
             changes: 6,
             cursor: 6,
@@ -624,6 +825,23 @@ fn pull_follows_has_more_and_stores_the_cursor_with_each_page() {
     assert_eq!(t.log(), ["pull:0", "pull:2", "pull:4"]);
     assert_eq!(s.cursor().unwrap(), 6);
     assert_eq!(s.clients().unwrap().len(), 6);
+}
+
+#[test]
+fn edit_permission_changes_even_when_there_are_no_new_calendar_rows() {
+    let mut store = Store::open_in_memory().unwrap();
+    for allowed in [true, false, true] {
+        let transport = Fake::new(
+            Box::new(applied_all),
+            Box::new(move |since, query| {
+                let mut response = empty_pull(since, query)?;
+                response.viewer_edit_calendar = Some(allowed);
+                Ok(response)
+            }),
+        );
+        pull_all(&mut store, &transport).unwrap();
+        assert_eq!(store.calendar_edits_allowed().unwrap(), allowed);
+    }
 }
 
 #[test]
@@ -651,6 +869,7 @@ fn client_visibility_change_purges_the_previous_replica_and_keeps_the_outbox() {
         Box::new(applied_all),
         Box::new(|_, _| {
             Ok(PullResponse {
+                viewer_theme_id: None,
                 generation: None,
                 changes: vec![],
                 next_cursor: 1,
@@ -662,7 +881,9 @@ fn client_visibility_change_purges_the_previous_replica_and_keeps_the_outbox() {
                 gift_cards_scope: None,
                 client_groups: None,
                 booked_resource_ids: None,
+                appointment_deposit_status: None,
                 calendar_scope: Some("staff".into()),
+                viewer_edit_calendar: None,
                 viewer_role: None,
                 viewer_edit_catalogue: None,
                 peak_prices: None,
@@ -675,6 +896,8 @@ fn client_visibility_change_purges_the_previous_replica_and_keeps_the_outbox() {
                 viewer_write_inventory: None,
                 portfolio_uploads: None,
                 viewer_read_inventory: None,
+                care: None,
+                care_editable: None,
             })
         }),
     );
@@ -718,6 +941,7 @@ fn tombstones_in_a_pull_remove_local_rows() {
         Box::new(applied_all),
         Box::new(|_since, _| {
             Ok(PullResponse {
+                viewer_theme_id: None,
                 generation: None,
                 changes: vec![RawChange {
                     seq: 3,
@@ -734,7 +958,9 @@ fn tombstones_in_a_pull_remove_local_rows() {
                 gift_cards_scope: None,
                 client_groups: None,
                 booked_resource_ids: None,
+                appointment_deposit_status: None,
                 calendar_scope: None,
+                viewer_edit_calendar: None,
                 viewer_role: None,
                 viewer_edit_catalogue: None,
                 peak_prices: None,
@@ -747,6 +973,8 @@ fn tombstones_in_a_pull_remove_local_rows() {
                 viewer_write_inventory: None,
                 portfolio_uploads: None,
                 viewer_read_inventory: None,
+                care: None,
+                care_editable: None,
                 head_seq: 3,
             })
         }),
@@ -808,6 +1036,7 @@ fn a_server_that_says_has_more_without_progress_cannot_spin_the_client() {
         Box::new(applied_all),
         Box::new(|since, _| {
             Ok(PullResponse {
+                viewer_theme_id: None,
                 generation: None,
                 changes: vec![],
                 next_cursor: since,
@@ -818,7 +1047,9 @@ fn a_server_that_says_has_more_without_progress_cannot_spin_the_client() {
                 gift_cards_scope: None,
                 client_groups: None,
                 booked_resource_ids: None,
+                appointment_deposit_status: None,
                 calendar_scope: None,
+                viewer_edit_calendar: None,
                 viewer_role: None,
                 viewer_edit_catalogue: None,
                 peak_prices: None,
@@ -831,6 +1062,8 @@ fn a_server_that_says_has_more_without_progress_cannot_spin_the_client() {
                 viewer_write_inventory: None,
                 portfolio_uploads: None,
                 viewer_read_inventory: None,
+                care: None,
+                care_editable: None,
                 head_seq: 9,
             })
         }),
@@ -848,6 +1081,7 @@ fn empty_pages_that_still_advance_the_cursor_are_followed() {
         Box::new(applied_all),
         Box::new(|since, _| {
             Ok(PullResponse {
+                viewer_theme_id: None,
                 generation: None,
                 changes: vec![],
                 next_cursor: since + 5,
@@ -858,7 +1092,9 @@ fn empty_pages_that_still_advance_the_cursor_are_followed() {
                 gift_cards_scope: None,
                 client_groups: None,
                 booked_resource_ids: None,
+                appointment_deposit_status: None,
                 calendar_scope: None,
+                viewer_edit_calendar: None,
                 viewer_role: None,
                 viewer_edit_catalogue: None,
                 peak_prices: None,
@@ -871,6 +1107,8 @@ fn empty_pages_that_still_advance_the_cursor_are_followed() {
                 viewer_write_inventory: None,
                 portfolio_uploads: None,
                 viewer_read_inventory: None,
+                care: None,
+                care_editable: None,
                 head_seq: 15,
             })
         }),
@@ -970,12 +1208,14 @@ fn offline_create_then_reconnect_applies_and_clears_the_pending_flag() {
     let id = create_appointment(
         &mut s,
         NewAppointment {
+            overbook: false,
             staff_id: ana.into(),
             service_ids: vec![cut.into()],
             starts_at: "2026-03-10T13:00:00Z".parse().unwrap(),
             client_id: lucia.into(),
             notes: None,
             override_notice: false,
+            client_message: None,
         },
     )
     .unwrap();
@@ -996,6 +1236,7 @@ fn offline_create_then_reconnect_applies_and_clears_the_pending_flag() {
         Box::new(applied_all),
         Box::new(move |since, _| {
             Ok(PullResponse {
+                viewer_theme_id: None,
                 generation: None,
                 changes: vec![RawChange {
                     seq: 4,
@@ -1014,7 +1255,9 @@ fn offline_create_then_reconnect_applies_and_clears_the_pending_flag() {
                 gift_cards_scope: None,
                 client_groups: None,
                 booked_resource_ids: None,
+                appointment_deposit_status: None,
                 calendar_scope: None,
+                viewer_edit_calendar: None,
                 viewer_role: None,
                 viewer_edit_catalogue: None,
                 peak_prices: None,
@@ -1027,6 +1270,8 @@ fn offline_create_then_reconnect_applies_and_clears_the_pending_flag() {
                 viewer_write_inventory: None,
                 portfolio_uploads: None,
                 viewer_read_inventory: None,
+                care: None,
+                care_editable: None,
                 head_seq: 4,
             })
         }),

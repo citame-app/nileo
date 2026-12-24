@@ -18,6 +18,7 @@ for (const scheme of ["light", "dark"] as const) {
         expect(created.ok()).toBe(true);
         const { staffId } = await created.json();
         await signInAs(page, OWNER_EMAIL, `/admin/staff?member=${staffId}`);
+        await page.getByRole("tab", { name: "Access and capacity", exact: true }).click();
         const role = page.getByRole("combobox", { name: "New account role" });
         const review = page.getByRole("button", { name: "Review role change" });
         const dialog = page.getByRole("dialog", { name: "Change account role" });
@@ -67,6 +68,7 @@ for (const scheme of ["light", "dark"] as const) {
         const { staffId } = await created.json();
         const accessPath = `/api/admin/staff/${staffId}/access/reviewed`;
         await signInAs(page, OWNER_EMAIL, `/admin/staff?member=${staffId}`);
+        await page.getByRole("tab", { name: "Access and capacity", exact: true }).click();
         await page
           .getByRole("combobox", { name: "Access profile", exact: true })
           .selectOption("restricted");

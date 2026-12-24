@@ -1,0 +1,454 @@
+_version: 2
+
+common.loading:
+  en: Loading…
+  es: Cargando…
+common.working:
+  en: One moment…
+  es: Un momento…
+common.retry:
+  en: Try again
+  es: Reintentar
+common.cancel:
+  en: Cancel
+  es: Cancelar
+common.more:
+  en: Show more
+  es: Ver más
+
+tabs.agenda:
+  en: Agenda
+  es: Agenda
+tabs.clients:
+  en: Clients
+  es: Clientes
+tabs.inbox:
+  en: Notices
+  es: Avisos
+tabs.more:
+  en: More
+  es: Más
+
+signIn.subtitle:
+  en: Your salon's agenda, wherever you are.
+  es: La agenda de tu salón, estés donde estés.
+signIn.address:
+  en: Your salon's Nileo address
+  es: Dirección de Nileo de tu salón
+signIn.addressPlaceholder:
+  en: salon.example.com
+  es: salon.ejemplo.com
+signIn.addressHint:
+  en: The address you open Nileo at in the browser. You'll sign in on that page.
+  es: La dirección con la que abres Nileo en el navegador. Iniciarás sesión en esa página.
+signIn.continue:
+  en: Continue
+  es: Continuar
+signIn.invalidAddress:
+  en: That doesn't look like a Nileo address. Check it and try again.
+  es: Esa dirección no parece de Nileo. Revísala y vuelve a intentarlo.
+signIn.waitingBrowser:
+  en: Finish signing in in your browser.
+  es: Termina de iniciar sesión en el navegador.
+signIn.errors.denied:
+  en: Access was not granted.
+  es: No se ha concedido el acceso.
+signIn.errors.network:
+  en: Couldn't reach that address. Check your connection and the address.
+  es: No se ha podido conectar con esa dirección. Revisa la conexión y la dirección.
+signIn.errors.not_staff:
+  en: This app is for the salon's team. Clients can book on the salon's website.
+  es: Esta app es para el equipo del salón. La clientela puede reservar en la web del salón.
+signIn.errors.server:
+  en: The salon's Nileo didn't answer as expected. Try again in a moment.
+  es: El Nileo del salón no ha respondido como se esperaba. Inténtalo de nuevo en un momento.
+signIn.errors.unavailable:
+  en: This device can't open the sign-in page.
+  es: Este dispositivo no puede abrir la página de inicio de sesión.
+signIn.errors.cancelled:
+  en: Sign-in cancelled.
+  es: Inicio de sesión cancelado.
+
+agenda.today:
+  en: Today
+  es: Hoy
+agenda.previousDay:
+  en: Previous day
+  es: Día anterior
+agenda.nextDay:
+  en: Next day
+  es: Día siguiente
+agenda.mine:
+  en: Mine
+  es: Mías
+agenda.everyone:
+  en: Everyone
+  es: Todo el equipo
+agenda.summaryNone:
+  en: No appointments
+  es: Sin citas
+agenda.summaryOne:
+  en: 1 appointment
+  es: 1 cita
+agenda.summaryOther:
+  en: "%{count} appointments"
+  es: "%{count} citas"
+agenda.emptyTitle:
+  en: A free day
+  es: Día libre
+agenda.emptyMessage:
+  en: No appointments on this day.
+  es: No hay citas este día.
+
+status.booked:
+  en: Booked
+  es: Reservada
+status.completed:
+  en: Done
+  es: Realizada
+status.cancelled:
+  en: Cancelled
+  es: Cancelada
+status.noShow:
+  en: No-show
+  es: No vino
+
+appointment.title:
+  en: Appointment
+  es: Cita
+appointment.when:
+  en: When
+  es: Cuándo
+appointment.until:
+  en: "Until %{time}"
+  es: "Hasta las %{time}"
+appointment.processing:
+  en: "Processing: %{from}–%{to}"
+  es: "Exposición: %{from}–%{to}"
+appointment.services:
+  en: Services
+  es: Servicios
+appointment.notes:
+  en: Notes
+  es: Notas
+appointment.complete:
+  en: Mark as done
+  es: Marcar como realizada
+appointment.noShow:
+  en: No-show
+  es: No vino
+appointment.cancel:
+  en: Cancel appointment
+  es: Cancelar cita
+appointment.keep:
+  en: Keep it
+  es: Mantener
+appointment.cancelTitle:
+  en: Cancel this appointment?
+  es: ¿Cancelar esta cita?
+appointment.cancelMessage:
+  en: "%{client} will be told the appointment is cancelled."
+  es: "Se avisará a %{client} de que la cita está cancelada."
+appointment.readOnlyImport:
+  en: Imported from Booksy for reference. It can't be changed here.
+  es: Importada de Booksy como consulta. No se puede cambiar aquí.
+
+approvals.tab:
+  en: "To confirm"
+  es: "Por confirmar"
+approvals.pending:
+  en: "Pending confirmation"
+  es: "Pendiente de confirmar"
+approvals.empty:
+  en: "No bookings are waiting for confirmation"
+  es: "No hay reservas pendientes de confirmar"
+approvals.lead:
+  en: "Online bookings wait here until someone accepts or rejects them. The time stays reserved meanwhile."
+  es: "Las reservas online esperan aquí hasta que alguien las acepte o las rechace. Mientras tanto, la hora queda reservada."
+approvals.comment:
+  en: "Client comment: %{comment}"
+  es: "Comentario de la reserva: %{comment}"
+approvals.expires:
+  en: "Rejected automatically on %{when}"
+  es: "Se rechaza automáticamente el %{when}"
+approvals.message:
+  en: "Message to the client (optional)"
+  es: "Mensaje para quien reserva (opcional)"
+approvals.messageHint:
+  en: "Sent with the confirmation or the rejection."
+  es: "Se envía con la confirmación o con el rechazo."
+approvals.accept:
+  en: "Accept"
+  es: "Aceptar"
+approvals.reject:
+  en: "Reject"
+  es: "Rechazar"
+approvals.overbooked:
+  en: "Overbooked"
+  es: "Sobrerreserva"
+approvals.group:
+  en: "Group booking"
+  es: "Reserva de grupo"
+inbox.open:
+  en: To review
+  es: Pendientes
+inbox.archived:
+  en: Archived
+  es: Archivados
+inbox.new:
+  en: New booking
+  es: Nueva reserva
+inbox.rescheduled:
+  en: Moved
+  es: Cambio de hora
+inbox.cancelled:
+  en: Cancelled
+  es: Cancelada
+inbox.archive:
+  en: Archive
+  es: Archivar
+inbox.unarchive:
+  en: Move back to review
+  es: Volver a pendientes
+inbox.emptyTitle:
+  en: All caught up
+  es: Todo al día
+inbox.emptyMessage:
+  en: New, moved and cancelled bookings show up here.
+  es: Aquí aparecen las reservas nuevas, cambiadas y canceladas.
+inbox.emptyArchived:
+  en: Nothing archived
+  es: Nada archivado
+
+more.notifications:
+  en: Notifications
+  es: Notificaciones
+more.theme:
+  en: Theme
+  es: Tema
+more.appearance:
+  en: Appearance
+  es: Apariencia
+more.language:
+  en: Language
+  es: Idioma
+more.system:
+  en: Device
+  es: Dispositivo
+more.light:
+  en: Light
+  es: Claro
+more.dark:
+  en: Dark
+  es: Oscuro
+more.account:
+  en: Account
+  es: Cuenta
+more.server:
+  en: Salon
+  es: Salón
+more.signOut:
+  en: Sign out
+  es: Cerrar sesión
+more.signOutTitle:
+  en: Sign out of this device?
+  es: ¿Cerrar sesión en este dispositivo?
+more.signOutMessage:
+  en: This device will be unlinked from your account and stop getting notifications.
+  es: Este dispositivo se desvinculará de tu cuenta y dejará de recibir notificaciones.
+
+roles.owner:
+  en: Owner
+  es: Titular
+roles.manager:
+  en: Manager
+  es: Responsable
+roles.receptionist:
+  en: Reception
+  es: Recepción
+roles.professional:
+  en: Professional
+  es: Profesional
+roles.restricted:
+  en: Limited access
+  es: Acceso limitado
+
+push.thisDevice:
+  en: Notifications on this device
+  es: Notificaciones en este dispositivo
+push.thisDeviceHint:
+  en: New, moved and cancelled bookings, as they happen.
+  es: Reservas nuevas, cambiadas y canceladas, al momento.
+push.kindNew:
+  en: New bookings
+  es: Reservas nuevas
+push.kindRescheduled:
+  en: Time changes
+  es: Cambios de hora
+push.kindCancelled:
+  en: Cancellations
+  es: Cancelaciones
+push.denied:
+  en: Notifications are turned off for Nileo in the device settings.
+  es: Las notificaciones de Nileo están desactivadas en los ajustes del dispositivo.
+push.openSettings:
+  en: Open settings
+  es: Abrir ajustes
+push.unavailable:
+  en: Notifications aren't available on this device yet.
+  es: Las notificaciones aún no están disponibles en este dispositivo.
+push.serverOff:
+  en: Your salon hasn't turned on app notifications. Ask the owner.
+  es: Tu salón no ha activado las notificaciones de la app. Pregunta a la persona titular.
+push.serverOffOwner:
+  en: Push notifications aren't set up on your Nileo server yet (see the push notifications guide).
+  es: Las notificaciones push aún no están configuradas en tu servidor de Nileo (consulta la guía de notificaciones push).
+
+errors.title:
+  en: Something went wrong
+  es: Algo ha fallado
+errors.offline:
+  en: No connection. Check your internet and try again.
+  es: Sin conexión. Revisa internet y vuelve a intentarlo.
+errors.conflict:
+  en: Someone changed this meanwhile. It now shows the latest.
+  es: Alguien lo ha cambiado mientras tanto. Ahora se muestra lo último.
+errors.forbidden:
+  en: Your access doesn't allow this.
+  es: Tu acceso no lo permite.
+errors.notFound:
+  en: It no longer exists.
+  es: Ya no existe.
+errors.rateLimited:
+  en: Too many attempts. Wait a moment.
+  es: Demasiados intentos. Espera un momento.
+errors.busy:
+  en: It is very busy right now. Nothing was saved, try again.
+  es: Ahora hay mucha actividad. No se ha guardado nada, inténtalo de nuevo.
+errors.other:
+  en: Try again in a moment.
+  es: Inténtalo de nuevo en un momento.
+
+more.work:
+  en: Work
+  es: Trabajo
+more.timeClock:
+  en: Time clock
+  es: Fichaje
+more.waitlist:
+  en: Waitlist
+  es: Lista de espera
+more.messages:
+  en: Messages
+  es: Mensajes
+agenda.newBooking:
+  en: New
+  es: Nueva cita
+appointment.reschedule:
+  en: Change time
+  es: Cambiar hora
+appointment.rebook:
+  en: Book again
+  es: Reservar de nuevo
+appointment.cancelReason:
+  en: Reason
+  es: Motivo
+appointment.cancelClientMessage:
+  en: Message for the client
+  es: Mensaje para quien tiene la cita
+appointment.cancelClientMessageHint:
+  en: "Included in the cancellation notice (optional)."
+  es: "Se incluye en el aviso de cancelación (opcional)."
+appointment.cancellation:
+  en: Cancellation reason
+  es: Motivo de la cancelación
+appointment.cancellationNote:
+  en: Message sent to the client
+  es: Mensaje enviado a quien tiene la cita
+appointment.reason.client_request:
+  en: At the client's request
+  es: A petición de quien reservó
+appointment.reason.salon_issue:
+  en: Illness or an issue at the salon
+  es: Enfermedad o imprevisto del centro
+appointment.reason.staff_unavailable:
+  en: Professional unavailable
+  es: Profesional no disponible
+appointment.reason.duplicate:
+  en: Duplicate or mistake
+  es: Duplicada o error
+appointment.reason.other:
+  en: Other
+  es: Otro
+
+tax.notSubject:
+  en: Not subject (N1)
+  es: No sujeta (N1)
+tax.exemption.E1:
+  en: Exempt (E1 · art. 20, health, education…)
+  es: Exenta (E1 · art. 20, sanidad, educación…)
+tax.exemption.E2:
+  en: Exempt (E2 · art. 21, exports)
+  es: Exenta (E2 · art. 21, exportaciones)
+tax.exemption.E3:
+  en: Exempt (E3 · art. 22)
+  es: Exenta (E3 · art. 22)
+tax.exemption.E4:
+  en: Exempt (E4 · arts. 23 and 24)
+  es: Exenta (E4 · arts. 23 y 24)
+tax.exemption.E5:
+  en: Exempt (E5 · art. 25, intra-EU)
+  es: Exenta (E5 · art. 25, intracomunitaria)
+tax.exemption.E6:
+  en: Exempt (E6 · other)
+  es: Exenta (E6 · otras)
+
+tax.line:
+  en: "base %{base} · tax %{tax}"
+  es: "base %{base} · cuota %{tax}"
+tax.lineZero:
+  en: "base %{base} · %{cause}"
+  es: "base %{base} · %{cause}"
+
+search.title:
+  en: Search
+  es: Buscar
+search.row:
+  en: Clients, services, team, products, passes, gift cards and pages
+  es: Clientela, servicios, equipo, productos, bonos, tarjetas regalo y secciones
+search.placeholder:
+  en: What are you looking for?
+  es: ¿Qué buscas?
+search.places:
+  en: Pages
+  es: Secciones
+search.clients:
+  en: Clients
+  es: Clientela
+search.services:
+  en: Services
+  es: Servicios
+search.team:
+  en: Team
+  es: Equipo
+search.inactive:
+  en: Inactive
+  es: Inactivo
+search.products:
+  en: Products
+  es: Productos
+search.passes:
+  en: Passes and memberships
+  es: Bonos y suscripciones
+search.giftCards:
+  en: Gift cards
+  es: Tarjetas regalo
+search.giftBalance:
+  en: "Balance %{amount}"
+  es: "Saldo %{amount}"
+search.empty:
+  en: Nothing found
+  es: No se ha encontrado nada
+search.emptyHint:
+  en: Type at least two letters of a name, a phone or a code.
+  es: Escribe al menos dos letras de un nombre, un teléfono o un código.

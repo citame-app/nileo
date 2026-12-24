@@ -1,0 +1,65 @@
+{
+  "name": "Nileo",
+  "id": "app.citame",
+  "version": "0.1.0",
+  "build": 1,
+  "icon": {
+    "ios": "assets/brand/icon.png",
+    "android": {
+      "foreground": "assets/brand/icon-foreground.png",
+      "background": "#07564f",
+      "monochrome": "assets/brand/icon-monochrome.png"
+    },
+    "macos": "assets/brand/icon-macos.png",
+    "windows": "assets/brand/icon-rounded.png",
+    "linux": "assets/brand/icon-rounded.png",
+    "web": "assets/brand/icon-rounded.png"
+  },
+  "theme": "theme.json",
+  "schemes": ["citame"],
+  "locales": ["es"],
+  "timeZones": ["Europe/Madrid", "Atlantic/Canary"],
+  "resolve": {
+    "alias": {
+      "@sob/contracts": "../../packages/contracts/src/index.ts",
+      "@sob/api-client": "../../packages/api-client/src/index.ts"
+    }
+  },
+  "dependencies": {
+    "citame-native": {
+      "path": "ext/citame-native"
+    },
+    "nsh-oauth2": {
+      "path": "ext/nsh-oauth2"
+    },
+    "nsh-extra": {
+      "path": "ext/nsh-extra",
+      "features": ["push"]
+    },
+    "citame-fcm": {
+      "path": "ext/citame-fcm"
+    }
+  },
+  "ios": {
+    "infoPlist": {
+      "ITSAppUsesNonExemptEncryption": false
+    },
+    "launchScreen": {
+      "background": {
+        "light": "#fbfaf6",
+        "dark": "#111d1b"
+      },
+      "image": "assets/brand/launch.png"
+    }
+  },
+  "android": {
+    "allowBackup": false,
+    "launchScreen": {
+      "background": {
+        "light": "#fbfaf6",
+        "dark": "#111d1b"
+      },
+      "image": "assets/brand/launch.png"
+    }
+  }
+}

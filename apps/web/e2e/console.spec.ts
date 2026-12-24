@@ -45,9 +45,7 @@ test("the Spanish time step hydrates without mismatches in the browser's own ICU
   });
   page.on("pageerror", (error) => problems.push(error.message));
   await page.goto("/book");
-  await page.getByRole("checkbox", { name: /Haircut/ }).check();
-  await page.getByRole("button", { name: "Continuar" }).click();
-  await page.getByRole("radio", { name: /Cualquier profesional disponible/ }).check();
+  await page.getByRole("checkbox", { name: /Corte de pelo/ }).check();
   await page.getByRole("button", { name: "Continuar" }).click();
   await expect(page.getByRole("main").getByRole("group").first()).toBeVisible();
   await page.reload();

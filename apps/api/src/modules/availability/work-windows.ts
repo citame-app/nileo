@@ -38,6 +38,20 @@ export function serviceWorkWindows(
   }
   return result;
 }
+/**
+ * Work windows of a home visit: the trip out joins the first window and the trip back the
+ * last one, so offsets may start below zero (before the arrival time).
+ */
+export function withTravel(windows: WorkWindow[], travelMinutes: number): WorkWindow[] {
+  if (!travelMinutes) return windows;
+  return windows.map((window, index) => ({
+    offsetMinutes: index === 0 ? window.offsetMinutes - travelMinutes : window.offsetMinutes,
+    endOffsetMinutes:
+      index === windows.length - 1
+        ? window.endOffsetMinutes + travelMinutes
+        : window.endOffsetMinutes,
+  }));
+}
 /** Reuses the pooled capacity sweep: old unit labels never hide a feasible future interval. */
 export function createStaffCapacityCalendar(
   capacity: number,

@@ -148,6 +148,7 @@ impl Root {
         form.error = None;
         cx.notify();
         let submitted = attempt.clone();
+        let locale = self.locale;
         cx.spawn(async move |root, cx| {
             let result = cx
                 .background_executor()
@@ -195,9 +196,11 @@ impl Root {
                     }
                     Err(TransportError::BadRequest(message)) => {
                         editor.attempt = None;
-                        form.error = Some(message);
+                        form.error = Some(sob_core::server_text::reason(locale, &message));
                     }
-                    Err(TransportError::Forbidden(message)) => form.error = Some(message),
+                    Err(TransportError::Forbidden(message)) => {
+                        form.error = Some(sob_core::server_text::reason(locale, &message))
+                    }
                     Err(_) => form.error = Some(pending.to_owned()),
                 }
                 cx.notify();
@@ -266,6 +269,7 @@ impl Root {
                             Kind::Ghost,
                             cx.listener(move |root, _, _, cx| root.open_stock_return(id, cx)),
                         )
+                        .self_start()
                     }))
                 },
             );

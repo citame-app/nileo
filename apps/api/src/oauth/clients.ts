@@ -1,6 +1,14 @@
-import { DESKTOP_CLIENT_ID, DESKTOP_SIGN_IN_SCOPE, MCP_SCOPES } from "@sob/contracts";
-import { type Database, oauthClient, oauthClientResource, oauthResource } from "@sob/db";
+import {
+  APP_CLIENT_ID,
+  APP_REDIRECT_URIS,
+  APP_SIGN_IN_SCOPE,
+  DESKTOP_CLIENT_ID,
+  DESKTOP_SIGN_IN_SCOPE,
+  MCP_SCOPES,
+} from "@sob/contracts";
+import { uuidv7, type Database, oauthClient, oauthClientResource, oauthResource } from "@sob/db";
 import type { AppConfig } from "../config";
+import { appResource } from "./app";
 import { desktopResource } from "./desktop";
 
 /**
@@ -11,49 +19,89 @@ import { desktopResource } from "./desktop";
  * first with ON CONFLICT, so concurrent API replicas never race the plugin's initializer.
  *
  * The desktop app is a native public client: no secret, PKCE required, and a loopback redirect
- * (RFC 8252 section 7.3) where Better Auth lets the port vary at request time. Consent is
- * still required: a link that opens the authorize URL must never mint a code silently.
+ * (RFC 8252 section 7.3) where Better Auth lets the port vary at request time. The Nileo app is
+ * the same kind of client and also registers the private-use scheme `citame://` (RFC 8252
+ * section 7.1), matched exactly. Consent is still required for both: a link that opens the
+ * authorize URL must never mint a code silently.
  */
 export async function ensureOAuthSeeds(db: Database, config: AppConfig): Promise<void> {
   const now = new Date();
   await db
     .insert(oauthResource)
     .values({
-      id: Bun.randomUUIDv7(),
+      id: uuidv7(),
       identifier: config.oauth.mcpResource,
-      name: "Sisters of Beauty MCP server",
+      name: "Nileo MCP server",
       allowedScopes: [...MCP_SCOPES],
       createdAt: now,
       updatedAt: now,
     })
     .onConflictDoUpdate({
       target: oauthResource.identifier,
-      set: { allowedScopes: [...MCP_SCOPES] },
+      set: { name: "Nileo MCP server", allowedScopes: [...MCP_SCOPES] },
     });
-  const resource = desktopResource(config.auth.baseURL);
+  // Each first-party native client gets its own audience, so a token for one is never valid
+  // for the other.
+  await seedNativeClient(db, now, {
+    clientId: DESKTOP_CLIENT_ID,
+    name: "Nileo Desktop",
+    resource: desktopResource(config.auth.baseURL),
+    resourceName: "Nileo Desktop",
+    redirectUris: ["http://127.0.0.1/callback"],
+    scopes: [DESKTOP_SIGN_IN_SCOPE, "offline_access"],
+    grantTypes: ["authorization_code", "refresh_token"],
+  });
+  // The Nileo app (ADR 0033) needs no refresh token: after enrollment it renews its access
+  // with a signed device proof. Phones come back through the custom scheme, desktops through
+  // a loopback port.
+  await seedNativeClient(db, now, {
+    clientId: APP_CLIENT_ID,
+    name: "Nileo app",
+    resource: appResource(config.auth.baseURL),
+    resourceName: "Nileo app",
+    redirectUris: [...APP_REDIRECT_URIS],
+    scopes: [APP_SIGN_IN_SCOPE],
+    grantTypes: ["authorization_code"],
+  });
+}
+
+async function seedNativeClient(
+  db: Database,
+  now: Date,
+  client: {
+    clientId: string;
+    name: string;
+    resource: string;
+    resourceName: string;
+    redirectUris: string[];
+    scopes: string[];
+    grantTypes: string[];
+  },
+) {
+  const { resource, scopes, grantTypes } = client;
   await db
     .insert(oauthResource)
     .values({
-      id: Bun.randomUUIDv7(),
+      id: uuidv7(),
       identifier: resource,
-      name: "Citame Desktop",
-      allowedScopes: [DESKTOP_SIGN_IN_SCOPE, "offline_access"],
+      name: client.resourceName,
+      allowedScopes: scopes,
       createdAt: now,
       updatedAt: now,
     })
     .onConflictDoUpdate({
       target: oauthResource.identifier,
-      set: { allowedScopes: [DESKTOP_SIGN_IN_SCOPE, "offline_access"] },
+      set: { name: client.resourceName, allowedScopes: scopes },
     });
   await db
     .insert(oauthClient)
     .values({
-      id: Bun.randomUUIDv7(),
-      clientId: DESKTOP_CLIENT_ID,
-      name: "Sisters of Beauty Desktop",
-      redirectUris: ["http://127.0.0.1/callback"],
-      scopes: [DESKTOP_SIGN_IN_SCOPE, "offline_access"],
-      grantTypes: ["authorization_code", "refresh_token"],
+      id: uuidv7(),
+      clientId: client.clientId,
+      name: client.name,
+      redirectUris: client.redirectUris,
+      scopes,
+      grantTypes,
       responseTypes: ["code"],
       tokenEndpointAuthMethod: "none",
       applicationType: "native",
@@ -65,18 +113,13 @@ export async function ensureOAuthSeeds(db: Database, config: AppConfig): Promise
     })
     .onConflictDoUpdate({
       target: oauthClient.clientId,
-      set: {
-        scopes: [DESKTOP_SIGN_IN_SCOPE, "offline_access"],
-        grantTypes: ["authorization_code", "refresh_token"],
-        requirePKCE: true,
-        skipConsent: false,
-      },
+      set: { name: client.name, scopes, grantTypes, requirePKCE: true, skipConsent: false },
     });
   await db
     .insert(oauthClientResource)
     .values({
-      id: Bun.randomUUIDv7(),
-      clientId: DESKTOP_CLIENT_ID,
+      id: uuidv7(),
+      clientId: client.clientId,
       resourceId: resource,
       createdAt: now,
     })

@@ -269,7 +269,7 @@ export function FinancialBreakdown({
         <>
           <section
             aria-labelledby={headingId}
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users must be able to scroll the table.
+            // Keyboard users must be able to scroll the table.
             tabIndex={0}
             className={`max-h-96 overflow-auto rounded-xl border border-line bg-surface focus-visible:outline-2 focus-visible:outline-ring ${stackWhenNarrow ? "hidden @lg:block" : ""}`}
           >

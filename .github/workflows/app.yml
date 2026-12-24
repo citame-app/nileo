@@ -1,0 +1,207 @@
+name: Nileo app
+
+# The Native Shell app (apps/app, ADR 0033): types, translations and headless tests on every change
+# to it or to what it imports, and on demand a signed Android App Bundle (docs/native-app.md#release).
+
+on:
+  pull_request:
+    paths:
+      - "apps/app/**"
+      - ".github/actions/setup-nsh/**"
+      - "bun.lock"
+      - "packages/contracts/**"
+      - "packages/api-client/**"
+      - ".github/workflows/app.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/app/**"
+      - ".github/actions/setup-nsh/**"
+      - "bun.lock"
+      - "packages/contracts/**"
+      - "packages/api-client/**"
+      - ".github/workflows/app.yml"
+  workflow_dispatch:
+    inputs:
+      android:
+        description: Build a signed Android App Bundle (needs the release secrets)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The NSH release the app is written for (nsh.json dependencies, nsh.lock).
+  NSH_VERSION: v0.10.1
+
+jobs:
+  check:
+    # The Linux runtime needs glibc 2.39 and GTK 4.14 (Ubuntu 24.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: apps/app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      # The app imports @sob/contracts and @sob/api-client from source, which need their packages.
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - uses: ./.github/actions/setup-nsh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.nsh/builds
+            ~/.nsh/nshms
+            apps/app/ext/*/target
+          key: app-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ hashFiles('apps/app/nsh.lock', 'apps/app/ext/*/Cargo.lock') }}
+          restore-keys: app-${{ runner.os }}-${{ env.NSH_VERSION }}-
+      - run: nsh --version
+      - run: bun scripts/theme.ts --check
+      # The Android libraries ext/citame-fcm lists are what its script resolves (POMs only).
+      - run: bun ext/citame-fcm/scripts/android-libs.ts --check
+      - run: nsh check
+      # Headless tests: the app's flows with the network and native modules stubbed.
+      # nsh test takes a single path.
+      - run: nsh test App.test.tsx
+      - run: nsh test src/logic.test.ts
+      - run: nsh test src/screens/settings/settings.test.tsx
+      - name: Rust tests of the app's crates
+        run: |
+          for crate in ext/citame-native ext/citame-fcm; do
+            (cd "$crate" && cargo test --locked)
+          done
+
+  android:
+    if: github.event_name == 'workflow_dispatch' && inputs.android && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: app-release
+    defaults:
+      run:
+        working-directory: apps/app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: ./.github/actions/setup-nsh
+      - name: Install Android Rust targets
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+      # Firebase's libraries and the configuration (the secret holds google-services.json).
+      - run: bun ext/citame-fcm/scripts/android-libs.ts
+        env:
+          CITAME_GOOGLE_SERVICES_JSON: ${{ secrets.CITAME_GOOGLE_SERVICES_JSON }}
+      - name: Signed App Bundle
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          NSH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          keystore="$RUNNER_TEMP/release.jks"
+          umask 077
+          trap 'rm -f "$keystore"' EXIT
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          nsh package App.tsx --target android --format aab \
+            --keystore "$keystore" --key-alias "$ANDROID_KEY_ALIAS" --build "$BUILD_NUMBER"
+
+      - name: Include license and source revision
+        working-directory: .
+        shell: bash
+        run: |
+          mkdir -p package
+          cp LICENSE apps/app/.nsh/out/*.aab package/
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" > package/SOURCE.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nileo-android
+          path: package/
+          if-no-files-found: error
+
+  package:
+    needs: check
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: android, runner: ubuntu-24.04, file: Nileo.apk }
+          - { target: linux, runner: ubuntu-24.04, file: Nileo.tar.gz }
+          - { target: windows, runner: windows-2025, file: Nileo.zip }
+          - { target: ios, runner: macos-15, file: Nileo.app.zip }
+          - { target: ios-simulator, runner: macos-15, file: Nileo.app.zip }
+          - { target: macos, runner: macos-15, file: Nileo.app.zip }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup-nsh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: nsh-${{ matrix.target }}-${{ env.NSH_VERSION }}-${{ hashFiles('apps/app/nsh.lock', 'apps/app/ext/*/Cargo.lock') }}
+      - if: matrix.target == 'android'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build test package
+        shell: bash
+        working-directory: apps/app
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          case "$TARGET" in
+            android)
+              rustup target add aarch64-linux-android armv7-linux-androideabi
+              export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+              bun ext/citame-fcm/scripts/android-libs.ts ;;
+            ios) rustup target add aarch64-apple-ios ;;
+            ios-simulator) rustup target add aarch64-apple-ios-sim ;;
+          esac
+          nsh package App.tsx --target "$TARGET" --out ci-out
+          if [[ $RUNNER_OS == macOS ]]; then
+            ditto -c -k --keepParent ci-out/Nileo.app ci-out/Nileo.app.zip
+          fi
+      - name: Include license and source revision
+        working-directory: .
+        shell: bash
+        run: |
+          mkdir -p package
+          cp LICENSE apps/app/ci-out/${{ matrix.file }} package/
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" > package/SOURCE.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nileo-app-${{ matrix.target }}-${{ runner.arch }}
+          path: package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import type { AppointmentProfitabilityRow, SalesReportQuery } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -6,7 +7,6 @@ import { TextField } from "~/components/ui/field";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { formatDateWithYear, formatMoney, formatTime, localDateOf } from "~/lib/format";
 import { UnsavedGuard } from "../unsaved-guard";
@@ -226,7 +226,8 @@ function CostEditor({
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const toast = useToast();
-  const inputValue = (value: number | null | undefined) => (value == null ? "" : centsInput(value));
+  const inputValue = (value: number | null | undefined) =>
+    value == null ? "" : centsInput(value, locale);
   const [baseline, setBaseline] = useState(() => ({
     labour: inputValue(initial.directCosts?.labourCents),
     materials: inputValue(initial.directCosts?.materialsCents),

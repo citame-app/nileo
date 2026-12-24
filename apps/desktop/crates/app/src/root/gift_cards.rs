@@ -318,7 +318,7 @@ impl Root {
         );
     }
 
-    fn open_gift_detail(&mut self, id: Uuid, cx: &mut Context<Self>) {
+    pub(super) fn open_gift_detail(&mut self, id: Uuid, cx: &mut Context<Self>) {
         let Some(desk) = self.gift_cards_desk() else {
             return;
         };
@@ -991,7 +991,7 @@ impl Root {
             .salon_settings()
             .ok()
             .flatten()
-            .map_or_else(|| "Citame".to_owned(), |salon| salon.name);
+            .map_or_else(|| "Nileo".to_owned(), |salon| salon.name);
         self.request_gift(
             Request::Print {
                 id,
@@ -1030,10 +1030,18 @@ impl Root {
         }
         let online = self.status.connectivity == Connectivity::Online;
         let ready = online && desk.cached_at.is_none() && desk.request.is_none();
-        let title = div()
-            .text_lg()
-            .font_weight(FontWeight::BOLD)
-            .child(self.t(Key::GiftCards));
+        let title = self.page_header(
+            self.t(Key::GiftCards),
+            div().when(desk.request.is_none(), |actions| {
+                actions.child(self.gift_button(
+                    "back-from-gifts",
+                    Key::Back,
+                    Kind::Ghost,
+                    Root::dismiss_gift_cards,
+                    cx,
+                ))
+            }),
+        );
         let content = match desk.view {
             View::List => self.render_gift_list(desk, ready, cx),
             View::Detail(id) => self.render_gift_detail(desk, id, ready, cx),
@@ -1088,16 +1096,7 @@ impl Root {
                     .min_h_0()
                     .overflow_y_scroll()
                     .child(content),
-            )
-            .when(desk.request.is_none(), |body| {
-                body.child(self.gift_button(
-                    "back-from-gifts",
-                    Key::Back,
-                    Kind::Ghost,
-                    Root::dismiss_gift_cards,
-                    cx,
-                ))
-            });
+            );
         self.modal_with_height(body, width, height, Some(cx))
     }
 
@@ -1135,78 +1134,79 @@ impl Root {
             )
         });
         let body = body.when(browse, |body| {
-            body.child(self.gift_button(
-                "gift-pending-online-orders",
-                if desk.pending_orders {
-                    Key::GiftAllCards
-                } else {
-                    Key::GiftPendingOrders
-                },
-                if desk.pending_orders {
-                    Kind::Primary
-                } else {
-                    Kind::Ghost
-                },
-                |root, cx| {
-                    if let Some(desk) = root.gift_cards_desk() {
-                        desk.pending_orders = !desk.pending_orders;
-                        desk.filter = None;
-                        desk.page = None;
-                        root.load_gift_list(1, cx);
-                    }
-                },
-                cx,
-            ))
-            .child(desk.search.clone())
+            body.child(
+                self.gift_button(
+                    "gift-pending-online-orders",
+                    if desk.pending_orders {
+                        Key::GiftAllCards
+                    } else {
+                        Key::GiftPendingOrders
+                    },
+                    if desk.pending_orders {
+                        Kind::Primary
+                    } else {
+                        Kind::Ghost
+                    },
+                    |root, cx| {
+                        if let Some(desk) = root.gift_cards_desk() {
+                            desk.pending_orders = !desk.pending_orders;
+                            desk.filter = None;
+                            desk.page = None;
+                            root.load_gift_list(1, cx);
+                        }
+                    },
+                    cx,
+                )
+                .self_start(),
+            )
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
+                    .items_center()
                     .gap_2()
+                    .child(div().flex_1().min_w_0().child(desk.search.clone()))
                     .child(self.gift_button(
                         "search-gift-cards",
-                        Key::GiftSearch,
+                        Key::SaleSearch,
                         Kind::Ghost,
                         |root, cx| root.load_gift_list(1, cx),
                         cx,
-                    ))
-                    .when(!desk.pending_orders, |filters| {
-                        filters.children(
-                            [
-                                None,
-                                Some(GiftStatus::Pending),
-                                Some(GiftStatus::Active),
-                                Some(GiftStatus::Void),
-                                Some(GiftStatus::Expired),
-                            ]
-                            .into_iter()
-                            .enumerate()
-                            .map(|(index, status)| {
-                                self.gift_button(
-                                    ("gift-status", index),
-                                    status.map_or(Key::SalesAllStatuses, gift_status_key),
-                                    if desk.filter == status {
-                                        Kind::Primary
-                                    } else {
-                                        Kind::Ghost
-                                    },
-                                    move |root, cx| {
-                                        if let Some(desk) = root.gift_cards_desk() {
-                                            desk.filter = status;
-                                            desk.page = None;
-                                            root.load_gift_list(1, cx);
-                                        }
-                                    },
-                                    cx,
-                                )
-                            }),
-                        )
-                    }),
+                    )),
             )
+            .child(div().flex().flex_wrap().gap_2().when(
+                !desk.pending_orders,
+                |filters| {
+                    filters.children(
+                        [
+                            None,
+                            Some(GiftStatus::Pending),
+                            Some(GiftStatus::Active),
+                            Some(GiftStatus::Void),
+                            Some(GiftStatus::Expired),
+                        ]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, status)| {
+                            self.chip(
+                                ("gift-status", index),
+                                self.t(status.map_or(Key::SalesAllStatuses, gift_status_key)),
+                                desk.filter == status,
+                                cx.listener(move |root, _, _, cx| {
+                                    if let Some(desk) = root.gift_cards_desk() {
+                                        desk.filter = status;
+                                        desk.page = None;
+                                        root.load_gift_list(1, cx);
+                                    }
+                                }),
+                            )
+                        }),
+                    )
+                },
+            ))
         });
         let Some(page) = &desk.page else { return body };
         let body = body.when(page.cards.is_empty(), |body| {
-            body.child(self.t(Key::GiftEmpty))
+            body.child(self.empty_state(ui::Icon::Cash, self.t(Key::GiftEmpty)))
         });
         let body = body.children(page.cards.iter().map(|card| {
             let id = card.id;
@@ -1508,10 +1508,10 @@ impl Root {
             .children(choices.into_iter().map(|(service, selected)| {
                 let id = service.id;
                 let name = &service.name;
-                self.button(
+                self.chip(
                     SharedString::from(format!("gift-service-{id}")),
-                    format!("{} {name}", if selected { "☑" } else { "☐" }),
-                    if selected { Kind::Primary } else { Kind::Ghost },
+                    name.clone(),
+                    selected,
                     cx.listener(move |root, _, _, cx| {
                         if let Some(desk) = root.gift_cards_desk() {
                             if selected {
@@ -1800,7 +1800,7 @@ fn gift_status_key(value: GiftStatus) -> Key {
     match value {
         GiftStatus::Pending => Key::GiftPending,
         GiftStatus::Active => Key::GiftActive,
-        GiftStatus::Void => Key::SalesStatusVoid,
+        GiftStatus::Void => Key::GiftVoid,
         GiftStatus::Expired => Key::GiftExpired,
     }
 }

@@ -5,6 +5,8 @@ import { InventoryView } from "./inventory-view";
 
 const realFetch = globalThis.fetch;
 const id = "0198f5a0-7b1c-7000-8000-000000000100";
+const faceId = "0198f5a0-7b1c-7000-8000-000000000101";
+const washId = "0198f5a0-7b1c-7000-8000-000000000102";
 let calls: Record<string, unknown>[];
 let queries: URLSearchParams[];
 let productTotal: number;
@@ -51,6 +53,17 @@ beforeEach(() => {
         return Response.json({ error: { code: stockError, message: stockError } }, { status: 409 });
       }
       return Response.json(path.endsWith("/movements") ? { ...product, version: 5 } : product);
+    }
+    if (path.endsWith("/classifications")) {
+      const defaults = { kind: "category", active: true, position: 0, version: 1, parentId: null };
+      return Response.json({
+        generation: "reviewed-stock",
+        entries: [
+          { ...defaults, id, name: "Hair" },
+          { ...defaults, id: faceId, name: "Face" },
+          { ...defaults, id: washId, name: "Wash", parentId: id },
+        ],
+      });
     }
     if (path.endsWith("/facets")) return Response.json({ categories: [], brands: [] });
     if (path.endsWith("/receipts"))
@@ -106,6 +119,7 @@ test("inventory separates available and reserved stock and staff have no editing
 
 test("inventory readers can inspect receipt history and cannot open the editors", async () => {
   renderApp(<InventoryView role="staff" accessPreset="receptionist" userId="receipt-reader" />);
+  fireEvent.click(screen.getByRole("button", { name: "Purchasing" }));
   fireEvent.click(screen.getByRole("button", { name: /^Stock receipts$/ }));
   expect((await screen.findAllByText("Stock receipt #19")).length).toBeGreaterThan(0);
   expect(screen.queryByRole("button", { name: "New stock receipt" })).toBeNull();
@@ -265,7 +279,7 @@ test("the stock CSV applies the visible filters without limiting export to the c
 
 test("the movements CSV uses the ledger's search and selected movement type", async () => {
   const view = renderApp(<InventoryView role="staff" />);
-  fireEvent.click(screen.getByRole("button", { name: "Stock movements" }));
+  fireEvent.click(screen.getByRole("button", { name: "Movements" }));
   fireEvent.change(screen.getByLabelText("Search movements"), { target: { value: "delivery" } });
   fireEvent.change(screen.getByLabelText("Stock movement"), { target: { value: "receive" } });
   await waitFor(() => {
@@ -315,4 +329,39 @@ test("the catalog resets pagination when the sort or page size changes", async (
   expect(csv.searchParams.get("sort")).toBe("updated_desc");
   expect(csv.searchParams.has("page")).toBe(false);
   expect(csv.searchParams.has("pageSize")).toBe(false);
+});
+
+test("a new product left without a VAT rate takes the salon default", async () => {
+  renderApp(<InventoryView role="owner" />);
+  await screen.findByText("Repair shampoo");
+  fireEvent.click(screen.getByRole("button", { name: "New product" }));
+  const tax = await screen.findByLabelText("Included tax (%)");
+  expect(tax).toHaveValue("");
+  fireEvent.change(screen.getByLabelText("Product name"), { target: { value: "Mascarilla" } });
+  fireEvent.change(screen.getByLabelText("Sale price (EUR)"), { target: { value: "12" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save product" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toMatchObject({ name: "Mascarilla", priceCents: 1200 });
+  expect(calls[0]).not.toHaveProperty("taxBasisPoints");
+});
+
+test("switching categories clears incompatible children and resetting filters keeps the search", async () => {
+  renderApp(<InventoryView role="owner" />);
+  const child = await screen.findByLabelText("Subcategory");
+  fireEvent.change(child, { target: { value: washId } });
+  fireEvent.change(screen.getByLabelText("Category"), {
+    target: { value: `id:${faceId}` },
+  });
+  expect(screen.queryByLabelText("Subcategory")).toBeNull();
+  const search = screen.getByLabelText("Search products");
+  fireEvent.change(search, { target: { value: "repair" } });
+  await waitFor(() => {
+    const url = screen.getByRole("link", { name: "Download stock CSV" }).getAttribute("href");
+    expect(url).toContain("categoryId=");
+    expect(url).not.toContain("subcategoryId=");
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(search).toHaveValue("repair");
+  expect(screen.getByLabelText("Subcategory")).toHaveValue("");
+  expect(screen.getByLabelText("Category")).toHaveValue("");
 });

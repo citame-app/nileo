@@ -7,7 +7,7 @@ import {
   clientProfile,
   type Database,
 } from "@sob/db";
-import { and, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { requireRole } from "../auth/policy";
 import type { Principal } from "../auth/principal";
 import { DomainError } from "../errors";
@@ -38,6 +38,8 @@ export async function calendarInbox(db: Database, p: Principal, query: CalendarI
   const where = and(
     visibleTo(p),
     query.kind ? eq(auditLog.action, actions[query.kind]) : undefined,
+    // People already know about the changes they made themselves.
+    or(isNull(auditLog.actorUserId), ne(auditLog.actorUserId, p.userId)),
     query.archived === "true"
       ? isNotNull(calendarNoticeArchive.auditId)
       : isNull(calendarNoticeArchive.auditId),

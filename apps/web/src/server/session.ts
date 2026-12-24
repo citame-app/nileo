@@ -1,5 +1,5 @@
+import { ApiError } from "@sob/api-client";
 import type { MeResponse } from "@sob/contracts";
-import { ApiError } from "../lib/api/client";
 
 /**
  * Who is signed in, from the API's `me` call. A 401 simply means "signed out". A 429 is NOT that:

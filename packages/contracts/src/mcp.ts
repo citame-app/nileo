@@ -86,6 +86,9 @@ export const mcpFindAvailabilityOutput = z.object({
 export const mcpQuoteAppointmentPriceInput = z.object({
   serviceIds: mcpFindAvailabilityInput.shape.serviceIds,
   startsAt: instantSchema.describe("Start instant from find_availability."),
+  staffId: idSchema
+    .optional()
+    .describe("The professional you will book with, who may charge their own price."),
 });
 export const mcpQuoteAppointmentPriceOutput = peakPriceQuoteSchema;
 

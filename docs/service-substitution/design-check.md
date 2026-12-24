@@ -80,9 +80,9 @@ This is an existing booking application, kind `place`, with the established ivor
 
 - **focus-visible**, `input#locale-es-AR`: The native transparent radio is stretched over its visible label. Playwright verifies keyboard focus draws a solid 3px outline on both associated labels in light and dark themes; the checker evaluates the transparent input alone.
 
-- **section-height**, `footer.closing.site-footer "Sisters of BeautyPeluquería, uñas y ceja"`: This existing booking application shares a compact navigation and illustration-credit footer across public, booking and account routes. Stretching it to a full viewport adds empty space without helping salon customers.
+- **section-height**, `footer.closing.site-footer "CitamePeluquería, uñas y ceja"`: This existing booking application shares a compact navigation and illustration-credit footer across public, booking and account routes. Stretching it to a full viewport adds empty space without helping salon customers.
 
-- **one-section**, `footer.closing.site-footer "Sisters of BeautyPeluquería, uñas y ceja"`: The shared application footer intentionally follows the closing brand section as a compact footer, rather than consuming another full marketing screen. Its links and provenance remain visible and accessible.
+- **one-section**, `footer.closing.site-footer "CitamePeluquería, uñas y ceja"`: The shared application footer intentionally follows the closing brand section as a compact footer, rather than consuming another full marketing screen. Its links and provenance remain visible and accessible.
 
 The existing text-only salon-close and synthetic hero-heading waivers do not match this booking route and were not applied.
 

@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { checkoutSchema, idempotencyKeySchema, moneyCentsSchema } from "./commerce";
-import { idSchema, instantSchema, pageInfoSchema, syncGenerationSchema } from "./common";
+import {
+  idSchema,
+  instantSchema,
+  localDateSchema,
+  pageInfoSchema,
+  syncGenerationSchema,
+} from "./common";
 import { giftCardCodeSchema } from "./gift-card-code";
 
 export { giftCardCodeSchema } from "./gift-card-code";
@@ -13,6 +19,19 @@ export type GiftEligibleService = z.infer<typeof eligibleGiftServiceSchema>;
 export type GiftEligibleCatalog = z.infer<typeof giftEligibleCatalogSchema>;
 export const maximumGiftServices = 50;
 export const giftOfferThemeSchema = z.enum(["rose", "sage", "ink"]);
+/** Who a gift is for. With an email, the voucher is sent to them once the purchase is paid. */
+export const giftDedicationSchema = z
+  .object({
+    recipientName: z.string().trim().min(1).max(80),
+    senderName: z.string().trim().max(80).optional(),
+    message: z.string().trim().max(300).optional(),
+    recipientEmail: z.email().max(254).optional(),
+    /** Salon date for the email; today or empty sends it as soon as it is paid. */
+    sendOn: localDateSchema.optional(),
+  })
+  .strict()
+  .refine((value) => !value.sendOn || value.recipientEmail, "A send date needs an email");
+export type GiftDedication = z.infer<typeof giftDedicationSchema>;
 export const giftCardPurchaseSchema = z
   .object({
     amountCents: moneyCentsSchema.positive(),
@@ -20,6 +39,7 @@ export const giftCardPurchaseSchema = z
     eligibleServiceIds: z.array(idSchema).max(maximumGiftServices).optional(),
     label: z.string().trim().max(120).default(""),
     buyerClientId: idSchema.optional(),
+    dedication: giftDedicationSchema.optional(),
     expiresAt: instantSchema.nullable().optional(),
     idempotencyKey: idempotencyKeySchema,
   })
@@ -30,6 +50,8 @@ export const giftCardQuerySchema = z.object({
   search: z.string().trim().max(100).default(""),
   status: giftCardStatusSchema.optional(),
   pendingOffer: z.literal("1").optional(),
+  /** Cards a client bought, received by email or spent on their receipts (the client profile). */
+  clientId: idSchema.optional(),
 });
 export const giftCardSchema = z.object({
   id: idSchema,
@@ -52,6 +74,9 @@ export const giftCardSchema = z.object({
   expiresAt: instantSchema.nullable(),
   version: z.number().int().positive(),
   createdAt: instantSchema,
+  dedication: giftDedicationSchema.optional(),
+  /** When the voucher was queued for the recipient's email. */
+  recipientNotifiedAt: instantSchema.optional(),
 });
 export const giftReplicaScopeSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const giftReplicaStampSchema = z.object({

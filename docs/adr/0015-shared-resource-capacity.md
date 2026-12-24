@@ -1,6 +1,6 @@
 # ADR 0015: Shared resources use transactional unit allocations
 
-Status: accepted for the single-location Sisters of Beauty installation.
+Status: accepted for the single-location Nileo installation.
 
 ## Decision
 

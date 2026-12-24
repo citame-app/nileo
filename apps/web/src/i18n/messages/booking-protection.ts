@@ -9,7 +9,18 @@ export const bookingProtectionEn = {
   "protection.window": "Free cancellation notice (minutes)",
   "protection.late": "Late cancellation fee (% of service price)",
   "protection.noShow": "No-show fee (% of service price)",
+  "protection.continuity": "Nileo Cloud continuity",
+  "protection.continuityHelp":
+    "Accept provisional requests during outages. Set the wait to 0 to disable. No charge until the salon reconnects.",
+  "protection.wait": "Maximum wait (0–24 hours)",
+  "protection.margin": "Minimum notice (1–24 hours)",
+  "protection.alerts": "Email the billing contact during outages",
+  "protection.cloudCash": "Accept cash at the salon for Nileo Cloud bookings",
+  "protection.cloudCashHint": "These bookings skip the deposit. Record payment at checkout.",
   "protection.trusted": "Exempt trusted customers",
+  "protection.trustedAfter": "Trusted after completed visits",
+  "protection.trustedAfterHint":
+    "Clients with at least this many completed visits count as trusted automatically. Leave empty to mark them by hand only.",
   "protection.save": "Save booking policy",
   "protection.saved": "Booking policy saved",
   "protection.error":
@@ -49,7 +60,7 @@ export const bookingProtectionEn = {
     "The accepted deposit policy applies. Free cancellation ends {date}; a later cancellation can retain up to {percent}% of the service price, capped at the deposit paid. A refund is processed by the salon.",
   "protection.feesReport": "Booking fees (net recognized in this period)",
 } as const;
-export const bookingProtectionEsAR: Record<keyof typeof bookingProtectionEn, string> = {
+export const bookingProtectionEsES: Record<keyof typeof bookingProtectionEn, string> = {
   "protection.title": "Señales y cancelación de reservas",
   "protection.enabled": "Exigir una señal al reservar",
   "protection.kind": "Cálculo de la señal",
@@ -60,21 +71,33 @@ export const bookingProtectionEsAR: Record<keyof typeof bookingProtectionEn, str
   "protection.window": "Antelación para cancelar gratis (minutos)",
   "protection.late": "Penalización por cancelación tardía (% del servicio)",
   "protection.noShow": "Penalización por ausencia (% del servicio)",
+  "protection.continuity": "Continuidad de Nileo Cloud",
+  "protection.continuityHelp":
+    "Admite solicitudes provisionales durante una caída. Usa 0 para desactivarlas. No se cobra hasta recuperar la conexión.",
+  "protection.wait": "Espera máxima (0–24 h)",
+  "protection.margin": "Antelación mínima (1–24 h)",
+  "protection.alerts": "Avisar por correo al contacto de facturación si se pierde la conexión",
+  "protection.cloudCash": "Aceptar efectivo en el centro para reservas de Nileo Cloud",
+  "protection.cloudCashHint":
+    "Estas reservas quedan exentas de señal. Registra el cobro en caja cuando el cliente pague.",
   "protection.trusted": "Eximir a clientes de confianza",
+  "protection.trustedAfter": "Cliente de confianza tras N citas completadas",
+  "protection.trustedAfterHint":
+    "Quien tenga al menos este número de citas completadas cuenta como cliente de confianza de forma automática. Déjalo vacío para marcarlo solo a mano.",
   "protection.save": "Guardar política de reservas",
   "protection.saved": "Política de reservas guardada",
   "protection.error":
-    "No pudimos guardar. Revisa los valores y recarga la política actual si ha cambiado.",
+    "No hemos podido guardar. Revisa los valores y recarga la política actual si ha cambiado.",
   "protection.reload": "Recargar política actual",
   "protection.policyChanged":
-    "Cambió la política de reservas. Recárgala para revisar tu borrador antes de guardar.",
+    "Ha cambiado la política de reservas. Recárgala para revisar tu borrador antes de guardar.",
   "protection.help":
     "Cada reserva conserva la política aceptada. Las penalizaciones se limitan a la señal pagada; no se cobra nada adicional automáticamente. Los servicios activos deben usar EUR. Configura el pago online antes de exigir señales a clientes.",
   "protection.accept": "Acepto esta política de señal y cancelación.",
   "protection.terms":
     "Paga una señal de {amount} en {minutes} minutos para confirmar. El resto se paga en la visita. Cancela con al menos {notice} minutos de antelación para recuperar toda la señal. Cancelación tardía: {late}% del servicio. Ausencia: {noShow}%. Cada penalización se limita a la señal pagada.",
   "protection.termsExemption":
-    "El salón puede eximir a clientes de confianza. Las visitas de bonos requieren que el salón exima la señal antes de reservar; consulta si vas a usar un bono.",
+    "El centro puede eximir a clientes de confianza. Las visitas con bono requieren que el centro exima la señal antes de reservar; consulta si vas a usar un bono.",
   "protection.changed": "Revisa y acepta la política actual antes de confirmar.",
   "protection.pendingTitle": "Completa tu reserva",
   "protection.pendingLead": "El horario se mantiene mientras la señal está pendiente de pago.",
@@ -95,7 +118,7 @@ export const bookingProtectionEsAR: Record<keyof typeof bookingProtectionEn, str
   "protection.notDue": "No hay ningún pago pendiente antes de tu visita.",
   "protection.waiver": "Motivo de exención de señal (solo responsables)",
   "protection.waiverHelp":
-    "Si las señales están activadas, un responsable debe eximirlas expresamente en una reserva creada por el salón. Los clientes aceptan y pagan online. Los clientes de confianza pueden estar exentos.",
+    "Si las señales están activadas, una persona responsable debe eximirlas expresamente en una reserva creada por el salón. La clientela acepta y paga online. Las personas de confianza pueden estar exentos.",
   "protection.cancelWarning":
     "Se aplica la política de señal aceptada. La cancelación gratuita termina el {date}; después se puede retener hasta un {percent}% del servicio, limitado a la señal pagada. El salón tramita la devolución.",
   "protection.feesReport": "Penalizaciones de reservas (neto reconocido en el periodo)",

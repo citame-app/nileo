@@ -46,7 +46,7 @@ describe("Redsys hosted checkout", () => {
     );
   });
   test("builds a hosted form with server-chosen return and notification URLs", () => {
-    const form = gateway.checkout({
+    const form = gateway.form({
       order: "1234567890",
       amountCents: 999,
       currency: "EUR",
@@ -73,7 +73,7 @@ describe("Redsys hosted checkout", () => {
     );
   });
   test("Bizum uses the same signed form and live mode uses only the official endpoint", () => {
-    const form = new RedsysGateway({ ...config, environment: "live" }).checkout({
+    const form = new RedsysGateway({ ...config, environment: "live" }).form({
       order: "12345678ABCD",
       amountCents: 1250,
       currency: "EUR",
@@ -88,14 +88,14 @@ describe("Redsys hosted checkout", () => {
   test("rejects invalid amounts, currencies, orders and merchant configuration", () => {
     for (const amountCents of [0, -1, 1.2, Number.NaN, 1e12])
       expect(() =>
-        gateway.checkout({ order: "1234567890", amountCents, currency: "EUR", method: "card" }),
+        gateway.form({ order: "1234567890", amountCents, currency: "EUR", method: "card" }),
       ).toThrow();
     for (const order of ["abc12345", "1234<script>", "1234567890123", "123"])
       expect(() =>
-        gateway.checkout({ order, amountCents: 999, currency: "EUR", method: "card" }),
+        gateway.form({ order, amountCents: 999, currency: "EUR", method: "card" }),
       ).toThrow();
     expect(() =>
-      gateway.checkout({ order: "1234567890", amountCents: 999, currency: "ARS", method: "card" }),
+      gateway.form({ order: "1234567890", amountCents: 999, currency: "ARS", method: "card" }),
     ).toThrow("currency");
     expect(
       () =>

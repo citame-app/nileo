@@ -5,6 +5,7 @@ import {
   type AppointmentSeriesInput,
   type AppointmentSeriesPreview,
   appointmentSeriesInputSchema,
+  withStaffPrices,
 } from "@sob/contracts";
 import {
   appointment,
@@ -59,7 +60,10 @@ async function previewInTransaction(
 ): Promise<AppointmentSeriesPreview> {
   const settings = await getSalonSettings(tx);
   assertOnlineBookingEnabled(settings, role);
-  const services = await getBookableServices(tx, input.serviceIds, input.serviceQuotes);
+  const services = withStaffPrices(
+    await getBookableServices(tx, input.serviceIds, input.serviceQuotes),
+    input.professionalPreference === "any" ? null : input.staffId,
+  );
   if (!(await staffQualifiedFor(tx, input.serviceIds)).includes(input.staffId))
     throw new DomainError(
       "validation_error",

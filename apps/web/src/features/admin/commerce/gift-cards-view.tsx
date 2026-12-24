@@ -1,3 +1,5 @@
+import type { CommerceMode } from "@sob/api-client";
+import { ApiError } from "@sob/api-client";
 import {
   type GiftCard,
   type GiftCardPurchaseInput,
@@ -13,22 +15,28 @@ import { useId, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
+import { Sheet } from "~/components/ui/sheet";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { clientsQuery } from "~/lib/admin-queries";
-import { ApiError } from "~/lib/api/client";
-import type { CommerceMode } from "~/lib/api/commerce-endpoints";
 import { api } from "~/lib/api/instance";
 import { formatMoney, localDateOf } from "~/lib/format";
+import { salonQuery } from "~/lib/queries";
 import { localDayBounds } from "~/lib/zoned";
 import { CheckoutPanel } from "./checkout-panel";
 import { GiftBalanceChecker } from "./gift-balance-checker";
+import { emptyDedication, GiftDedicationFields, readDedication } from "./gift-dedication";
 import { GiftOfferOrderForm } from "./gift-offer-order";
 import { GiftOffersView } from "./gift-offers-view";
 import { GiftServicePicker } from "./gift-service-picker";
 import { printGiftVoucher } from "./gift-voucher";
 import { invalidateCommerce } from "./invalidate";
-import { inputCents } from "./money";
+import { centsInput, inputCents } from "./money";
+
+const PENDING_ONLINE = "pending-online";
+
+/** One-tap amounts for the most common gift cards. */
+const QUICK_AMOUNTS = [2500, 5000, 10000];
 export type GiftNavigation = {
   review?: { actorId: string; offerId: string };
   cardId?: string;
@@ -40,11 +48,14 @@ export function GiftCardsView({
   role,
   accessPreset,
   giftNavigation,
+  embedded,
 }: {
   mode: CommerceMode;
   role: UserRole;
   accessPreset?: StaffAccessPreset | null;
   giftNavigation?: GiftNavigation;
+  /** Inside "Gifts and passes": the section switcher already names it, so skip the title. */
+  embedded?: boolean;
 }) {
   const { t, locale } = useI18n();
   const [page, setPage] = useState(1);
@@ -96,31 +107,60 @@ export function GiftCardsView({
         <GiftDetail id={selected} mode={mode} role={role} accessPreset={accessPreset} />
       </div>
     );
+  // A client without gift cards has nothing to search or filter.
+  const nothingToFilter =
+    mode === "client" &&
+    !searchInput &&
+    !status &&
+    cards.isSuccess &&
+    cards.data.pagination.total === 0;
   return (
     <section aria-label={t("gift.title")} className="space-y-5">
-      <div className="flex flex-wrap justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-heading">{t("gift.title")}</h2>
+          {!embedded && <h2 className="text-heading">{t("gift.title")}</h2>}
           <p className="text-muted">{t("gift.lead")}</p>
         </div>
-        <Button
-          disabled={purchaseLocked || unavailable || (mode === "client" && !capabilities.isSuccess)}
-          onClick={() => setCreating(!creating)}
-        >
-          {t(mode === "admin" ? "gift.new" : "gift.buy")}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {mode === "admin" && canEditOffers && (
+            <Button
+              variant="secondary"
+              disabled={purchaseLocked}
+              onClick={() => setShowOffers(true)}
+            >
+              {t("gift.storefront.templates")}
+            </Button>
+          )}
+          <Button
+            disabled={
+              purchaseLocked || unavailable || (mode === "client" && !capabilities.isSuccess)
+            }
+            onClick={() => setCreating(!creating)}
+          >
+            {t(mode === "admin" ? "gift.new" : "gift.buy")}
+          </Button>
+        </div>
       </div>
       {unavailable && <p className="text-sm text-muted">{t("gift.purchaseUnavailable")}</p>}
-      {creating && (
-        <GiftPurchaseForm
-          mode={mode}
-          onLockChange={setPurchaseLocked}
-          onCreated={(id) => {
-            setCreating(false);
-            setSelected(id);
-          }}
-        />
-      )}
+      <Sheet
+        open={creating}
+        onOpenChange={(open) => {
+          if (!open && !purchaseLocked) setCreating(false);
+        }}
+        title={t(mode === "admin" ? "gift.new" : "gift.buy")}
+        size="lg"
+      >
+        {creating && (
+          <GiftPurchaseForm
+            mode={mode}
+            onLockChange={setPurchaseLocked}
+            onCreated={(id) => {
+              setCreating(false);
+              setSelected(id);
+            }}
+          />
+        )}
+      </Sheet>
       {mode === "client" && giftNavigation?.review && (
         <GiftOfferOrderForm
           key={giftNavigation.review.offerId}
@@ -131,75 +171,64 @@ export function GiftCardsView({
           }}
         />
       )}
-      {mode === "admin" && (
-        <fieldset className="flex flex-wrap gap-2">
-          <legend className="sr-only">{t("gift.title")}</legend>
-          <Button
-            variant={pendingOffer ? "secondary" : "primary"}
-            aria-pressed={!pendingOffer}
-            onClick={() => {
-              setPendingOffer(false);
-              setPage(1);
-            }}
-          >
-            {t("gift.title")}
-          </Button>
-          <Button
-            variant={pendingOffer ? "primary" : "secondary"}
-            aria-pressed={pendingOffer}
-            onClick={() => {
-              setPendingOffer(true);
-              setStatus(undefined);
-              setPage(1);
-            }}
-          >
-            {t("gift.storefront.pending")}
-          </Button>
-          {canEditOffers && (
-            <Button
-              variant="secondary"
-              disabled={purchaseLocked}
-              onClick={() => setShowOffers(true)}
-            >
-              {t("gift.storefront.templates")}
-            </Button>
-          )}
-        </fieldset>
-      )}
       <GiftBalanceChecker mode={mode} />
-      <TextField
-        label={t("gift.search")}
-        value={searchInput}
-        onChange={(event) => {
-          const value = event.target.value;
-          const code = giftCardCodeSchema.safeParse(value);
-          setSearchInput(code.success ? code.data.slice(-4) : value);
-          setPage(1);
-        }}
-      />
-      {!pendingOffer && (
-        <SelectField
-          label={t("inventory.filter")}
-          value={status ?? ""}
-          options={[
-            { value: "", label: t("pos.allStatuses") },
-            ...giftCardStatusSchema.options.map((value) => ({
-              value,
-              label: t(`gift.status.${value}`),
-            })),
-          ]}
-          onChange={(v) => {
-            setStatus(v ? (v as GiftCard["status"]) : undefined);
-            setPage(1);
-          }}
-        />
+      {!nothingToFilter && (
+        <>
+          <TextField
+            label={t("gift.search")}
+            value={searchInput}
+            onChange={(event) => {
+              const value = event.target.value;
+              const code = giftCardCodeSchema.safeParse(value);
+              setSearchInput(code.success ? code.data.slice(-4) : value);
+              setPage(1);
+            }}
+          />
+          {/* One filter instead of a third row of tabs: sold cards by status, or the online
+          orders still waiting for payment. */}
+          <SelectField
+            label={t("gift.filter")}
+            value={pendingOffer ? PENDING_ONLINE : (status ?? "")}
+            options={[
+              {
+                value: "",
+                label: t(mode === "admin" ? "gift.storefront.sold" : "pos.allStatuses"),
+              },
+              ...giftCardStatusSchema.options.map((value) => ({
+                value,
+                label: t(`gift.status.${value}`),
+              })),
+              ...(mode === "admin"
+                ? [{ value: PENDING_ONLINE, label: t("gift.storefront.pending") }]
+                : []),
+            ]}
+            onChange={(v) => {
+              setPendingOffer(v === PENDING_ONLINE);
+              setStatus(v && v !== PENDING_ONLINE ? (v as GiftCard["status"]) : undefined);
+              setPage(1);
+            }}
+          />
+        </>
       )}
       {cards.isPending ? (
         <Skeleton className="h-48" />
       ) : cards.isError ? (
         <ErrorState error={cards.error} onRetry={() => void cards.refetch()} />
       ) : cards.data.cards.length === 0 ? (
-        <EmptyState title={t("gift.empty")} description={t("gift.emptyHelp")} />
+        <EmptyState
+          title={t(search || status ? "gift.noMatch" : "gift.empty")}
+          description={
+            search || status
+              ? undefined
+              : t(mode === "admin" ? "gift.emptyHelp" : "gift.clientEmptyHelp")
+          }
+        >
+          {mode === "admin" && !search && !status && !pendingOffer && !unavailable && (
+            <Button variant="secondary" disabled={purchaseLocked} onClick={() => setCreating(true)}>
+              {t("gift.new")}
+            </Button>
+          )}
+        </EmptyState>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2">
           {cards.data.cards.map((card) => (
@@ -239,6 +268,7 @@ function Pages({
   onChange: (page: number) => void;
 }) {
   const { t } = useI18n();
+  if (page === 1 && total <= 20) return null;
   return (
     <div className="flex flex-wrap gap-3">
       <Button variant="secondary" disabled={page === 1} onClick={() => onChange(page - 1)}>
@@ -260,10 +290,11 @@ function GiftPurchaseForm({
   onLockChange: (locked: boolean) => void;
   onCreated: (id: string) => void;
 }) {
-  const { t, timeZone } = useI18n();
+  const { t, timeZone, locale } = useI18n();
   const online = useOnline();
   const queries = useQueryClient();
   const [amount, setAmount] = useState("");
+  const [buyerName, setBuyerName] = useState("");
   const [price, setPrice] = useState("");
   const [validating, setValidating] = useState(false);
   const formTitle = useId();
@@ -278,6 +309,8 @@ function GiftPurchaseForm({
   const [search, setSearch] = useState("");
   const [uncertain, setUncertain] = useState(false);
   const packet = useRef<GiftCardPurchaseInput | null>(null);
+  const [draft, setDraft] = useState(emptyDedication);
+  const dedication = readDedication(draft);
   const clients = useQuery({
     ...clientsQuery({ search, pageSize: 20, sort: "name", order: "asc" }),
     enabled: mode === "admin" && search.trim().length > 0,
@@ -303,7 +336,7 @@ function GiftPurchaseForm({
   return (
     <form
       aria-labelledby={formTitle}
-      className="grid gap-4 rounded-xl border border-line bg-surface p-4 sm:grid-cols-2"
+      className="grid gap-4 sm:grid-cols-2"
       onSubmit={(event) => {
         event.preventDefault();
         setValidating(true);
@@ -315,8 +348,9 @@ function GiftPurchaseForm({
           if (first instanceof HTMLInputElement) first.focus();
           return;
         }
-        if (amountCents === null) return;
+        if (amountCents === null || (!uncertain && dedication === null)) return;
         packet.current ??= {
+          ...(dedication ? { dedication } : {}),
           amountCents,
           label: label.trim() || t("gift.title"),
           idempotencyKey: crypto.randomUUID(),
@@ -337,9 +371,39 @@ function GiftPurchaseForm({
         save.mutate(packet.current);
       }}
     >
-      <h3 id={formTitle} className="font-semibold sm:col-span-2">
+      <h3 id={formTitle} className="sr-only">
         {t("gift.new")}
       </h3>
+      <div className="gift-preview sm:col-span-2" aria-hidden="true">
+        <span className="text-xs uppercase tracking-wide opacity-80">
+          {label.trim() || t("gift.title")}
+        </span>
+        <strong className="text-3xl">
+          {amountCents && amountCents > 0 ? formatMoney(amountCents, "EUR", locale) : "—"}
+        </strong>
+        {draft.recipientName.trim() && (
+          <span className="text-sm">
+            {t("gift.previewFor", { name: draft.recipientName.trim() })}
+          </span>
+        )}
+      </div>
+      <fieldset className="flex flex-wrap gap-2 sm:col-span-2" disabled={locked}>
+        <legend className="mb-1.5 text-sm font-medium">{t("gift.quickAmounts")}</legend>
+        {QUICK_AMOUNTS.map((cents) => (
+          <Button
+            key={cents}
+            type="button"
+            variant={amountCents === cents ? "primary" : "secondary"}
+            aria-pressed={amountCents === cents}
+            onClick={() => {
+              setAmount(centsInput(cents, locale));
+              save.reset();
+            }}
+          >
+            {formatMoney(cents, "EUR", locale)}
+          </Button>
+        ))}
+      </fieldset>
       <TextField
         label={t("gift.amount")}
         name="gift-value"
@@ -397,38 +461,83 @@ function GiftPurchaseForm({
               save.reset();
             }}
           />
-          <TextField
-            label={t("gift.searchBuyer")}
-            value={search}
-            disabled={locked}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setBuyer("");
-              save.reset();
-            }}
-          />
-          {clients.isError ? (
-            <ErrorState error={clients.error} onRetry={() => void clients.refetch()} />
-          ) : (
-            <SelectField
-              label={t("gift.buyer")}
-              value={buyer}
-              disabled={locked}
-              options={[
-                { value: "", label: t("gift.walkIn") },
-                ...(clients.data?.clients ?? []).map((client) => ({
-                  value: client.id,
-                  label: client.name,
-                })),
-              ]}
-              onChange={(value) => {
-                setBuyer(value);
-                save.reset();
-              }}
-            />
-          )}
+          <div className="space-y-2 sm:col-span-2">
+            {buyer ? (
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line p-3">
+                <span className="text-sm">{t("gift.buyerChosen", { name: buyerName })}</span>
+                <Button
+                  variant="ghost"
+                  disabled={locked}
+                  onClick={() => {
+                    setBuyer("");
+                    setBuyerName("");
+                    save.reset();
+                  }}
+                >
+                  {t("gift.buyerChange")}
+                </Button>
+              </div>
+            ) : (
+              <>
+                <TextField
+                  label={t("gift.searchBuyer")}
+                  hint={t("gift.walkIn")}
+                  type="search"
+                  value={search}
+                  disabled={locked}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setBuyer("");
+                    save.reset();
+                  }}
+                />
+                {clients.isError ? (
+                  <ErrorState error={clients.error} onRetry={() => void clients.refetch()} />
+                ) : (
+                  search.trim() &&
+                  clients.data && (
+                    <ul className="divide-y divide-line rounded-lg border border-line">
+                      {clients.data.clients.slice(0, 6).map((client) => (
+                        <li key={client.id}>
+                          <button
+                            type="button"
+                            className="flex min-h-11 w-full flex-col justify-center px-3 py-2 text-left hover:bg-sunken"
+                            disabled={locked}
+                            onClick={() => {
+                              setBuyer(client.id);
+                              setBuyerName(client.name);
+                              save.reset();
+                            }}
+                          >
+                            <span className="text-sm font-medium">{client.name}</span>
+                            {(client.phone || client.email) && (
+                              <span className="text-xs text-muted">
+                                {client.phone ?? client.email}
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      ))}
+                      {!clients.data.clients.length && (
+                        <li className="px-3 py-2 text-sm text-muted">{t("gift.noBuyer")}</li>
+                      )}
+                    </ul>
+                  )
+                )}
+              </>
+            )}
+          </div>
         </>
       )}
+      <GiftDedicationFields
+        draft={draft}
+        disabled={locked}
+        invalid={validating && dedication === null}
+        onChange={(next) => {
+          setDraft(next);
+          save.reset();
+        }}
+      />
       {save.isError && (
         <p role="alert" className="text-danger-fg">
           {t(uncertain ? "gift.purchaseUncertain" : "gift.error")}
@@ -474,6 +583,21 @@ function GiftDetail({
       <h2 className="text-heading">{current.label || t("gift.title")}</h2>
       <p role="status">{t(`gift.status.${current.status}`)}</p>
       <div className="rounded-xl border border-line bg-surface p-4">
+        {current.dedication && (
+          <>
+            <p className="font-medium">
+              {t("gift.for.to", { name: current.dedication.recipientName })}
+            </p>
+            {current.dedication.message && <p>{current.dedication.message}</p>}
+            {current.dedication.recipientEmail && (
+              <p className="text-sm text-muted">
+                {t(current.recipientNotifiedAt ? "gift.for.sent" : "gift.for.willSend", {
+                  email: current.dedication.recipientEmail,
+                })}
+              </p>
+            )}
+          </>
+        )}
         <p>{t("gift.value", { amount: money(current.amountCents) })}</p>
         {!!current.eligibleServices?.length && (
           <p>
@@ -542,6 +666,7 @@ function GiftDetail({
 }
 function GiftCode({ card, mode }: { card: GiftCard; mode: CommerceMode }) {
   const { t, locale, timeZone } = useI18n();
+  const salon = useQuery(salonQuery);
   const online = useOnline();
   const [visible, setVisible] = useState(false);
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
@@ -584,7 +709,16 @@ function GiftCode({ card, mode }: { card: GiftCard; mode: CommerceMode }) {
             </Button>
             <Button
               variant="secondary"
-              onClick={() => printGiftVoucher(card, reveal.data.code, locale, t, timeZone)}
+              onClick={() =>
+                printGiftVoucher(
+                  card,
+                  reveal.data.code,
+                  locale,
+                  t,
+                  timeZone,
+                  salon.data?.name ?? null,
+                )
+              }
             >
               {t("gift.print")}
             </Button>

@@ -20,6 +20,7 @@ test("a numbered stock receipt survives an interrupted response without recordin
       productIds.set(name, (await created.json()).id);
     }
     await signInAs(page, OWNER_EMAIL, "/admin/commerce?view=inventory");
+    await page.getByRole("button", { name: "Purchasing", exact: true }).click();
     await page.getByRole("button", { name: "Suppliers", exact: true }).click();
     await page.getByRole("button", { name: "New supplier", exact: true }).click();
     const supplier = `Care Lab ${tag}`;
@@ -229,7 +230,7 @@ test("warehouse transfers survive lost responses and keep checkout stock in the 
       sellableAvailable: 2,
     });
 
-    await page.getByRole("button", { name: "Stock movements", exact: true }).click();
+    await page.getByRole("button", { name: "Movements", exact: true }).click();
     await page.getByLabel("Stock movement", { exact: true }).selectOption("transfer");
     await page.getByLabel("Warehouse", { exact: true }).selectOption(destinationId);
     const ledgerItem = page.getByRole("listitem").filter({ hasText: productName });
@@ -239,7 +240,7 @@ test("warehouse transfers survive lost responses and keep checkout stock in the 
     await expect(page.getByText(`Main warehouse → ${name}`, { exact: true })).toBeVisible();
     await expectNoHorizontalScroll(page);
 
-    await page.getByRole("button", { name: "Stock receipts", exact: true }).click();
+    await page.getByRole("button", { name: "Purchasing", exact: true }).click();
     await page.getByRole("button", { name: "New stock receipt", exact: true }).click();
     await page.getByLabel("Receive into", { exact: true }).selectOption(destinationId);
     await page.getByLabel("Search products", { exact: true }).fill(productName);
@@ -347,7 +348,7 @@ test("stock movement pages stay in place until the operator loads the latest ent
     for (let index = 1; index <= 26; index++) await receive(index);
 
     await signInAs(page, OWNER_EMAIL, "/admin/commerce?view=inventory");
-    await page.getByRole("button", { name: "Stock movements", exact: true }).click();
+    await page.getByRole("button", { name: "Movements", exact: true }).click();
     const search = page.getByLabel("Search movements", { exact: true });
     await search.fill(name);
     await page.getByLabel("Stock movement", { exact: true }).selectOption("receive");
@@ -523,15 +524,20 @@ for (const scheme of ["light", "dark"] as const) {
       );
       await expectNoHorizontalScroll(page);
       await expectNoSeriousA11yViolations(page, `inventory catalog ${scheme}`);
-      await page.getByRole("button", { name: "Back to sales", exact: true }).click();
+      await page
+        .getByRole("navigation", { name: "Sales & register" })
+        .getByRole("button", { name: "New sale", exact: true })
+        .click();
       await page.getByRole("button", { name: "New sale", exact: true }).click();
       await addCatalogProduct(page, name, unique);
       await page.getByLabel("Quantity", { exact: true }).fill("2");
       await reviewReceipt(page);
       const receipt = page.getByRole("region", { name: "Receipt", exact: true });
-      await expect(receipt.getByText(name)).toBeVisible();
-      await receipt.getByLabel("Payment method", { exact: true }).selectOption("external_card");
-      await receipt.getByRole("button", { name: "Record payment", exact: true }).click();
+      await expect(receipt.getByText(name).first()).toBeVisible();
+      await receipt
+        .getByRole("radio", { name: "Card (terminal)", exact: true })
+        .check({ force: true });
+      await receipt.getByRole("button", { name: /^Charge / }).click();
       await expect(receipt.getByRole("status").filter({ hasText: /^Paid$/ })).toBeVisible();
       await receipt.getByText("Return product to stock", { exact: true }).first().click();
       await receipt.getByLabel("Reason", { exact: true }).fill("Unopened customer return");
@@ -570,10 +576,15 @@ test("reception can inspect product history from the catalog and ledger with rea
     });
     expect(account.ok(), await account.text()).toBe(true);
     const { staffId } = await account.json();
-    const accessPath = `/api/admin/staff/${staffId}/access`;
-    const access = await (await owner.get(accessPath)).json();
+    const accessPath = `/api/admin/staff/${staffId}/access/reviewed`;
+    const reviewed = await (await owner.get(accessPath)).json();
     const role = await owner.put(accessPath, {
-      data: { preset: "receptionist", version: access.version },
+      data: {
+        preset: "receptionist",
+        accountId: reviewed.accountId,
+        generation: reviewed.generation,
+        version: reviewed.access.version,
+      },
     });
     expect(role.ok(), await role.text()).toBe(true);
     const created = await owner.post("/api/admin/inventory/products", {
@@ -606,7 +617,7 @@ test("reception can inspect product history from the catalog and ledger with rea
     await expect(open).toBeFocused();
     await expect(search).toHaveValue(unique);
 
-    await page.getByRole("button", { name: "Stock movements", exact: true }).click();
+    await page.getByRole("button", { name: "Movements", exact: true }).click();
     const ledgerSearch = page.getByLabel("Search movements");
     await ledgerSearch.fill(unique);
     await open.click();
@@ -850,7 +861,7 @@ test("inventory categories, subcategories and brands can be assigned and filtere
   await submit.click();
   await expect(page.getByText(brand, { exact: true })).toBeVisible();
 
-  await page.getByRole("button", { name: "Product catalog", exact: true }).click();
+  await page.getByRole("button", { name: "Products", exact: true }).click();
   await page.getByRole("button", { name: "New product", exact: true }).click();
   await page.getByLabel("Product name", { exact: true }).fill(product);
   await page.getByLabel("Sale price (EUR)", { exact: true }).fill("15");
@@ -862,9 +873,11 @@ test("inventory categories, subcategories and brands can be assigned and filtere
   await page.getByRole("button", { name: "Save product", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Product details", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Back to inventory", exact: true }).click();
-  await page
-    .getByLabel("Subcategory", { exact: true })
-    .selectOption({ label: `${parent} / ${child}` });
+  // Phones keep the filters behind a "Filters" button.
+  const subcategory = page.getByLabel("Subcategory", { exact: true });
+  if (!(await subcategory.isVisible()))
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+  await subcategory.selectOption({ label: `${parent} / ${child}` });
   await expect(page.getByRole("heading", { name: product, exact: true })).toBeVisible();
   await expectNoHorizontalScroll(page);
 });

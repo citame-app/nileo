@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,30}$"
+    },
+    "name": {
+      "type": "object",
+      "properties": {
+        "es": {
+          "type": "string",
+          "minLength": 1
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "es",
+        "en"
+      ],
+      "additionalProperties": false
+    },
+    "fonts": {
+      "type": "object",
+      "properties": {
+        "display": {
+          "type": "string",
+          "enum": [
+            "nunito-sans",
+            "lora",
+            "inter",
+            "playfair-display"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "enum": [
+            "nunito-sans",
+            "lora",
+            "inter",
+            "playfair-display"
+          ]
+        },
+        "baseSize": {
+          "type": "integer",
+          "minimum": 14,
+          "maximum": 18
+        },
+        "displayWeight": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 700
+        }
+      },
+      "additionalProperties": false
+    },
+    "radius": {
+      "type": "object",
+      "properties": {
+        "sm": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        },
+        "md": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        },
+        "lg": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        },
+        "xl": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32
+        }
+      },
+      "additionalProperties": false
+    },
+    "light": {
+      "type": "object",
+      "properties": {
+        "bg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "fg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "surfaceSunken": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "borderStrong": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "fgMuted": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accentHover": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accentFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accentText": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accentSoft": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accentSoftFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "ring": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "dangerSoft": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "dangerFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "successSoft": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "successFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "warningSoft": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "warningFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "rail": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "railFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "railMuted": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "railActive": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        }
+      },
+      "required": [
+        "bg",
+        "fg",
+        "accent"
+      ],
+      "additionalProperties": false
+    },
+    "dark": {
+      "type": "object",
+      "properties": {
+        "bg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "fg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "surface": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "surfaceSunken": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "border": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "borderStrong": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "fgMuted": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accentHover": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accentFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accentText": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accentSoft": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "accentSoftFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "ring": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "dangerSoft": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "dangerFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "successSoft": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "successFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "warningSoft": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "warningFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "rail": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "railFg": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "railMuted": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "railActive": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        }
+      },
+      "required": [
+        "bg",
+        "fg",
+        "accent"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "id",
+    "name"
+  ],
+  "additionalProperties": false
+}

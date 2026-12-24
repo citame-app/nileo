@@ -5,9 +5,10 @@ import type { AppDeps } from "../../app";
 import { requireRole } from "../../auth/policy";
 import type { AppEnv } from "../../auth/principal";
 import { DomainError } from "../../errors";
-import { parseOrThrow, readJson } from "../../http";
+import { parseOrThrow, readJsonBatch, validJsonText } from "../../http";
 import { BearerError, type TokenVerifier } from "../../mcp/verify";
 import { isDesktopDeviceBearer } from "../../oauth/desktop-devices";
+import { getAppearance } from "../me/service";
 import type { SyncHub } from "./hub";
 import { headSeq, pullChanges } from "./pull";
 import { pushMutations } from "./push";
@@ -33,7 +34,9 @@ export function syncRoutes(
         await next();
       })
       .post("/push", async (c) => {
-        const request = parseOrThrow(syncPushRequestSchema, await readJson(c));
+        const request = parseOrThrow(syncPushRequestSchema, await readJsonBatch(c));
+        if (!validJsonText(request.deviceId))
+          throw new DomainError("validation_error", "Invalid device ID");
         if ((request.generation ?? initialSyncGeneration) !== generation) {
           throw new DomainError(
             "sync_generation_changed",
@@ -54,16 +57,33 @@ export function syncRoutes(
         const response = await pullChanges(db, c.get("principal"), query);
         metrics?.syncPull.inc();
         metrics?.syncPullChanges.inc({}, response.changes.length);
-        return c.json({ ...response, generation }, 200, { "Cache-Control": "private, no-store" });
+        const viewerThemeId = query.appearance
+          ? (await getAppearance(db, c.get("principal"))).themeId
+          : undefined;
+        return c.json({ ...response, generation, viewerThemeId }, 200, {
+          "Cache-Control": "private, no-store",
+        });
       })
       // Server-sent events: a nudge carries only the head seq; the client then calls /sync/pull.
       .get("/stream", streamLimit, (c) => {
+        const device = c.get("desktopDevice");
+        const session = c.get("browserSessionId");
+        if (c.req.header("upgrade")?.toLowerCase() === "websocket") {
+          if (!hub.upgrade) return c.body(null, 426);
+          if (device && !c.req.header("origin")) return hub.upgrade({ device });
+          if (!session || c.req.header("origin") !== new URL(config.auth.baseURL).origin)
+            throw new DomainError("forbidden", "A same-origin browser session is required");
+          return hub.upgrade({ session });
+        }
         c.header("X-Accel-Buffering", "no");
         const bearer = c.req.header("authorization");
+        const access = device ? { device } : session ? { session } : undefined;
         const response = streamSSE(c, async (stream) => {
           let lastSent: number | undefined;
           let queued = 0;
-          const send = (seq: number) => {
+          const send = async (seq: number) => {
+            if (stream.closed || stream.aborted) return;
+            if (access && hub.active && !hub.active(access)) return stream.close();
             if (lastSent === undefined) {
               queued = Math.max(queued, seq);
               return;
@@ -78,7 +98,7 @@ export function syncRoutes(
           };
           // Subscribe before reading the head so a write in between cannot be missed.
           const unsubscribe = await hub.subscribe(
-            (seq) => void send(seq)?.catch(() => {}),
+            (seq) => void send(seq).catch(() => {}),
             () => void stream.close(),
           );
           stream.onAbort(unsubscribe);
@@ -97,6 +117,8 @@ export function syncRoutes(
                   throw error;
                 }
               }
+              if (hub.checkHeadOnHeartbeat) await send(await headSeq(db));
+              if (stream.aborted || stream.closed) break;
               await stream.write(": ping\n\n");
             }
           } finally {

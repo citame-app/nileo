@@ -4,9 +4,14 @@ import {
   BOOKING_INVITATION_MAX_CONTACTS,
   type Campaign,
   type CampaignCreate,
+  type CampaignDetailQuery,
+  type CampaignEmailLayout,
   type CampaignQuery,
   type CampaignQueue,
   type CampaignUpdate,
+  campaignEmailHasBookingLink,
+  campaignEmailLayoutSchema,
+  campaignEmailLayoutText,
   campaignSchema,
 } from "@sob/contracts";
 import {
@@ -16,19 +21,38 @@ import {
   marketingCampaign,
   marketingDelivery,
 } from "@sob/db";
-import { and, count, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { requirePermission } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
 import type { NotificationConfig } from "../../config";
 import { DomainError } from "../../errors";
 import type { Tx } from "../../tx";
-import { campaignAudience, marketingCapabilities } from "./audience";
+import { normalizeClientPhoto } from "../clients/photo-image";
+import { getSalonSettings } from "../settings/service";
+import { alignToSendWindow, campaignAudience, marketingCapabilities } from "./audience";
 
 type Connection = Database | Tx;
 export type CampaignRow = typeof marketingCampaign.$inferSelect;
 const editablePurpose = () =>
   inArray(marketingCampaign.purpose, ["campaign", "booking_invitation"]);
+
+function normalizeEmail(fields: Omit<CampaignCreate, "id">) {
+  if (!fields.emailLayout) return fields;
+  if (fields.channel === "sms")
+    throw new DomainError("validation_error", "Formatted content requires an email channel");
+  return { ...fields, emailBody: campaignEmailLayoutText(fields.emailLayout) };
+}
+
+async function normalizedHeader(
+  layout: CampaignEmailLayout,
+  existing?: CampaignEmailLayout["headerImage"],
+): Promise<CampaignEmailLayout> {
+  const { headerImage } = layout;
+  if (!headerImage || existing?.imageBase64 === headerImage.imageBase64) return layout;
+  const { image } = await normalizeClientPhoto(headerImage.imageBase64);
+  return { ...layout, headerImage: { ...headerImage, imageBase64: image.toString("base64") } };
+}
 
 function draftPurpose(fields: Pick<CampaignCreate, "audience" | "trigger">) {
   if (!fields.audience.selectedClientIds) return "campaign";
@@ -73,7 +97,12 @@ async function campaignCounts(db: Connection, ids: string[]) {
   }
   return totals;
 }
-export async function campaignViews(db: Connection, rows: CampaignRow[]): Promise<Campaign[]> {
+export async function campaignViews(
+  db: Connection,
+  rows: (CampaignRow & { hasHeaderImage?: boolean })[],
+  includeEmailLayout = false,
+  includeHeaderImage = false,
+): Promise<Campaign[]> {
   const totals = await campaignCounts(
     db,
     rows.map((row) => row.id),
@@ -93,9 +122,25 @@ export async function campaignViews(db: Connection, rows: CampaignRow[]): Promis
     : [];
   const contactNames = new Map(contacts.map(({ id, name }) => [id, name]));
   return rows.map((row) => {
-    const { createdBy: _, requestDigest: __, evaluatedAt: ___, purpose: ____, ...visible } = row;
+    const {
+      createdBy: _,
+      requestDigest: __,
+      evaluatedAt: ___,
+      purpose: ____,
+      emailLayout,
+      hasHeaderImage,
+      ...visible
+    } = row;
+    const layout = includeEmailLayout
+      ? campaignEmailLayoutSchema.nullable().parse(emailLayout)
+      : undefined;
+    const { headerImage, ...textLayout } = layout ?? {};
     return campaignSchema.parse({
       ...visible,
+      ...(includeEmailLayout && {
+        emailLayout: layout && (includeHeaderImage ? layout : textLayout),
+      }),
+      ...(includeHeaderImage && hasHeaderImage ? { hasHeaderImage: true } : {}),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       scheduledFor: row.scheduledFor?.toISOString() ?? null,
@@ -109,12 +154,28 @@ export async function campaignViews(db: Connection, rows: CampaignRow[]): Promis
     });
   });
 }
-export async function getCampaign(db: Database, id: string, p: Principal) {
+export async function getCampaign(
+  db: Database,
+  id: string,
+  p: Principal,
+  query: CampaignDetailQuery,
+) {
   requirePermission(p, "editCatalog");
-  return db.transaction(async (tx) => (await campaignViews(tx, [await campaignRow(tx, id)]))[0]!, {
-    isolationLevel: "repeatable read",
-    accessMode: "read only",
-  });
+  return db.transaction(
+    async (tx) =>
+      (
+        await campaignViews(
+          tx,
+          [await campaignRow(tx, id)],
+          query.emailLayout === "1",
+          query.headerImages === "1",
+        )
+      )[0]!,
+    {
+      isolationLevel: "repeatable read",
+      accessMode: "read only",
+    },
+  );
 }
 export async function compareCampaigns(db: Database, ids: string[], p: Principal) {
   requirePermission(p, "editCatalog");
@@ -155,14 +216,20 @@ export async function listCampaigns(db: Database, q: CampaignQuery, p: Principal
     async (tx) => {
       const [total] = await tx.select({ n: count() }).from(marketingCampaign).where(where);
       const rows = await tx
-        .select()
+        .select({
+          ...getTableColumns(marketingCampaign),
+          emailLayout: sql<
+            CampaignRow["emailLayout"]
+          >`${marketingCampaign.emailLayout} - 'headerImage'`,
+          hasHeaderImage: sql<boolean>`coalesce(jsonb_typeof(${marketingCampaign.emailLayout}->'headerImage') = 'object', false)`,
+        })
         .from(marketingCampaign)
         .where(where)
         .orderBy(desc(marketingCampaign.createdAt), desc(marketingCampaign.id))
         .limit(q.pageSize)
         .offset((q.page - 1) * q.pageSize);
       return {
-        campaigns: await campaignViews(tx, rows),
+        campaigns: await campaignViews(tx, rows, q.emailLayout === "1", q.headerImages === "1"),
         pagination: { page: q.page, pageSize: q.pageSize, total: total?.n ?? 0 },
         bookingInvitations: q.bookingInvitations ? true : undefined,
       };
@@ -172,25 +239,40 @@ export async function listCampaigns(db: Database, q: CampaignQuery, p: Principal
 }
 export async function createCampaign(db: Database, input: CampaignCreate, p: Principal) {
   requirePermission(p, "editCatalog");
-  const { id, ...fields } = input;
+  const { id, ...draft } = input;
+  const fields = normalizeEmail(draft);
+  const includeEmailLayout = fields.emailLayout !== undefined;
+  const includeHeaderImage = fields.emailLayout?.headerImage !== undefined;
   const purpose = draftPurpose(fields);
   const digest = createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+  async function replay(connection: Connection) {
+    const [previous] = await connection
+      .select()
+      .from(marketingCampaign)
+      .where(eq(marketingCampaign.id, id));
+    if (!previous) return;
+    if (previous.createdBy !== p.userId || previous.requestDigest !== digest)
+      throw new DomainError("invalid_state", "Campaign request already used");
+    return (
+      await campaignViews(connection, [previous], includeEmailLayout, includeHeaderImage)
+    )[0]!;
+  }
+  if (fields.emailLayout?.headerImage) {
+    const previous = await replay(db);
+    if (previous) return previous;
+  }
+  const emailLayout = fields.emailLayout
+    ? await normalizedHeader(fields.emailLayout)
+    : fields.emailLayout;
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`campaign-create:${id}`},0))`,
     );
-    const [previous] = await tx
-      .select()
-      .from(marketingCampaign)
-      .where(eq(marketingCampaign.id, id));
-    if (previous) {
-      if (previous.createdBy !== p.userId || previous.requestDigest !== digest)
-        throw new DomainError("invalid_state", "Campaign request already used");
-      return (await campaignViews(tx, [previous]))[0]!;
-    }
+    const previous = await replay(tx);
+    if (previous) return previous;
     const [row] = await tx
       .insert(marketingCampaign)
-      .values({ id, ...fields, purpose, createdBy: p.userId, requestDigest: digest })
+      .values({ id, ...fields, emailLayout, purpose, createdBy: p.userId, requestDigest: digest })
       .returning();
     if (!row) throw Error("Campaign insert failed");
     await recordAudit(tx, {
@@ -199,7 +281,7 @@ export async function createCampaign(db: Database, input: CampaignCreate, p: Pri
       entity: "marketing_campaign",
       entityId: id,
     });
-    return (await campaignViews(tx, [row]))[0]!;
+    return (await campaignViews(tx, [row], includeEmailLayout, includeHeaderImage))[0]!;
   });
 }
 export async function updateCampaign(
@@ -210,30 +292,58 @@ export async function updateCampaign(
   allowIdenticalReplay = false,
 ) {
   requirePermission(p, "editCatalog");
+  const { version, ...draft } = input;
+  const fields = normalizeEmail(draft);
+  const includeEmailLayout = fields.emailLayout !== undefined;
+  const includeHeaderImage = fields.emailLayout?.headerImage !== undefined;
+  // Image conversion can call an external service. Recheck the version under
+  // lock before applying the prepared pixels or inheriting a stored header.
+  if (fields.emailLayout?.headerImage) {
+    const snapshot = await campaignRow(db, id);
+    const existing = campaignEmailLayoutSchema.nullable().parse(snapshot.emailLayout);
+    fields.emailLayout = await normalizedHeader(fields.emailLayout, existing?.headerImage);
+  }
   return db.transaction(async (tx) => {
     const current = await campaignRow(tx, id, true);
-    const { version, ...fields } = input;
     if (draftPurpose(fields) !== current.purpose)
       throw new DomainError(
         "invalid_state",
         "Keep the reviewed type and audience of this campaign",
       );
-    if (
-      allowIdenticalReplay &&
+    const mayReplay =
+      (allowIdenticalReplay || includeHeaderImage) &&
       current.status === "draft" &&
-      (current.version === version || current.version === version + 1) &&
-      Object.entries(fields).every(([key, value]) =>
-        isDeepStrictEqual(current[key as keyof typeof fields], value),
-      )
-    ) {
-      return (await campaignViews(tx, [current]))[0]!;
-    }
-    if (current.version !== version)
+      current.version === version + 1;
+    if (current.version !== version && !mayReplay)
       throw new DomainError("version_conflict", "Campaign changed; reload before editing");
     if (current.status !== "draft")
       throw new DomainError(
         "invalid_state",
         "Only a draft can be edited; cancel or duplicate this campaign",
+      );
+    if (fields.emailLayout && !includeHeaderImage) {
+      const existing = campaignEmailLayoutSchema.nullable().parse(current.emailLayout);
+      if (existing?.headerImage !== undefined)
+        fields.emailLayout = { ...fields.emailLayout, headerImage: existing.headerImage };
+    }
+    if (
+      (allowIdenticalReplay || mayReplay) &&
+      Object.entries(fields).every(([key, value]) =>
+        isDeepStrictEqual(current[key as keyof typeof fields], value),
+      )
+    ) {
+      return (await campaignViews(tx, [current], includeEmailLayout, includeHeaderImage))[0]!;
+    }
+    if (current.version !== version)
+      throw new DomainError("version_conflict", "Campaign changed; reload before editing");
+    if (
+      current.emailLayout &&
+      !includeEmailLayout &&
+      (fields.emailBody !== current.emailBody || fields.channel === "sms")
+    )
+      throw new DomainError(
+        "invalid_state",
+        "Open the formatted campaign editor to change its email content",
       );
     const [row] = await tx
       .update(marketingCampaign)
@@ -247,7 +357,7 @@ export async function updateCampaign(
       entity: "marketing_campaign",
       entityId: id,
     });
-    return (await campaignViews(tx, [row]))[0]!;
+    return (await campaignViews(tx, [row], includeEmailLayout, includeHeaderImage))[0]!;
   });
 }
 function requireContent(row: CampaignRow) {
@@ -260,7 +370,11 @@ function requireContent(row: CampaignRow) {
     throw new DomainError("validation_error", "SMS needs a message");
   if (
     row.purpose === "booking_invitation" &&
-    ((row.channel !== "sms" && !row.emailBody.includes("{{booking_url}}")) ||
+    ((row.channel !== "sms" &&
+      !campaignEmailHasBookingLink(
+        row.emailBody,
+        campaignEmailLayoutSchema.nullable().parse(row.emailLayout),
+      )) ||
       (row.channel !== "email" && !row.smsBody.includes("{{booking_url}}")))
   )
     throw new DomainError(
@@ -294,6 +408,7 @@ export async function previewCampaign(
         email: audience.recipients.filter((row) => row.channel === "email").length,
         sms: audience.recipients.filter((row) => row.channel === "sms").length,
         excluded: audience.excluded,
+        exclusions: audience.exclusions,
         sample: audience.recipients
           .slice(0, row.purpose === "booking_invitation" ? BOOKING_INVITATION_MAX_CONTACTS : 10)
           .map(({ clientId, name, channel }) => ({ clientId, name, channel })),
@@ -379,6 +494,9 @@ export async function queueCampaign(
         "No clients have permission and a configured delivery channel",
       );
     if (row.trigger === "manual") {
+      const deliverAt = row.sendWindow
+        ? alignToSendWindow(scheduled, row.sendWindow, (await getSalonSettings(tx)).timezone)
+        : scheduled;
       for (let offset = 0; offset < audience.recipients.length; offset += 500)
         await tx
           .insert(marketingDelivery)
@@ -388,7 +506,7 @@ export async function queueCampaign(
               clientId: recipient.clientId,
               channel: recipient.channel,
               occurrence: recipient.occurrence,
-              scheduledFor: scheduled,
+              scheduledFor: deliverAt,
             })),
           )
           .onConflictDoNothing();

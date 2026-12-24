@@ -1,0 +1,71 @@
+_version: 2
+
+messages.title:
+  en: Messages
+  es: Mensajes
+messages.all:
+  en: All
+  es: Todos
+messages.unread:
+  en: Unread
+  es: Sin leer
+messages.unreadCount:
+  en: "%{count} unread"
+  es: "%{count} sin leer"
+messages.emptyTitle:
+  en: No messages yet
+  es: Aún no hay mensajes
+messages.emptyMessage:
+  en: When a client writes from their account, the conversation shows up here.
+  es: Cuando alguien te escriba desde su cuenta, la conversación aparecerá aquí.
+messages.emptyUnread:
+  en: All caught up
+  es: Todo al día
+messages.emptyUnreadMessage:
+  en: There are no messages waiting for an answer.
+  es: No hay mensajes pendientes de leer.
+messages.you:
+  en: "You: "
+  es: "Tú: "
+messages.today:
+  en: Today
+  es: Hoy
+messages.yesterday:
+  en: Yesterday
+  es: Ayer
+messages.conversation:
+  en: Conversation
+  es: Conversación
+messages.emptyThread:
+  en: No messages yet
+  es: Aún no hay mensajes
+messages.emptyThreadMessage:
+  en: Write the first one. The client will get an email telling them there's a new message.
+  es: Escribe el primero. Le llegará un email avisando de que tiene un mensaje nuevo.
+messages.loadEarlier:
+  en: Show earlier messages
+  es: Ver mensajes anteriores
+messages.placeholder:
+  en: Write a message
+  es: Escribe un mensaje
+messages.send:
+  en: Send
+  es: Enviar
+messages.sending:
+  en: Sending…
+  es: Enviando…
+messages.tooLong:
+  en: "%{count} characters too many"
+  es: "Sobran %{count} caracteres"
+messages.charactersLeft:
+  en: "%{count} left"
+  es: "Quedan %{count}"
+messages.readOnly:
+  en: You can read this conversation but not answer it.
+  es: Puedes leer esta conversación, pero no responder.
+messages.sendFailed:
+  en: "The message wasn't sent. %{reason}"
+  es: "No se ha enviado el mensaje. %{reason}"
+messages.staffMessage:
+  en: "%{name}, %{time}"
+  es: "%{name}, %{time}"

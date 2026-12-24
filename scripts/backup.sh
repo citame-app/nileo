@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Logical backup of the Sisters of Beauty database: `pg_dump` in custom format (compressed,
+# Logical backup of the Nileo database: `pg_dump` in custom format (compressed,
 # restorable table by table) plus a SHA-256 checksum file.
 #
 #   scripts/backup.sh [output-file]

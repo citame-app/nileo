@@ -15,6 +15,18 @@ pub struct PortraitStaff {
     pub portrait_absence_version: Option<String>,
     #[serde(default)]
     pub portrait_published: bool,
+    /// Public job title, e.g. "Estilista sénior".
+    #[serde(default)]
+    pub job_title: Option<String>,
+    /// Public description shown on the booking page.
+    #[serde(default)]
+    pub bio: Option<String>,
+    /// Absent on older servers: shown in the agenda.
+    #[serde(default)]
+    pub calendar_visible: Option<bool>,
+    /// Absent on older servers: bookable online.
+    #[serde(default)]
+    pub online_bookable: Option<bool>,
 }
 
 impl PortraitStaff {

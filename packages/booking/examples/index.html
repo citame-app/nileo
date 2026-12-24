@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Reserva tu cita · Estudio Lino</title>
+    <script type="module" src="../dist/booking.js"></script>
+    <style>
+      body { margin: 0; padding: clamp(12px, 5vw, 72px); background: #f6f1ed; }
+      nileo-booking {
+        --nileo-accent: #693954;
+        --nileo-text: #38252d;
+        --nileo-muted: #705962;
+        --nileo-border: #e6d9df;
+        --nileo-tint: #faf4f6;
+        --nileo-radius: 1.25rem;
+        --nileo-width: 38rem;
+        margin: auto;
+      }
+      nileo-booking::part(price) { font-variant-numeric: tabular-nums; }
+      [slot="brand"] { letter-spacing: .12em; text-transform: uppercase; }
+      [slot="footer"] { font-size: .9rem; color: var(--nileo-muted); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <nileo-booking base-url="https://agenda.example.com" locale="es">
+        <strong slot="brand">Estudio Lino</strong>
+        <span slot="intro">Elige un servicio para ver los horarios disponibles.</span>
+        <span slot="footer">¿Necesitas ayuda? Escríbenos a citas@example.com</span>
+      </nileo-booking>
+    </main>
+  </body>
+</html>

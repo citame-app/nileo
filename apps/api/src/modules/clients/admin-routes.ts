@@ -1,7 +1,11 @@
 import {
   type AdminClient,
+  bodyMarkInputSchema,
+  careItemDeleteQuerySchema,
+  careProfileInputSchema,
   clientControlsInputSchema,
   clientExportQuerySchema,
+  clientIdsQuerySchema,
   clientImportInputSchema,
   clientImportPreviewInputSchema,
   clientListQuerySchema,
@@ -10,8 +14,11 @@ import {
   clientPhotoDeleteQuerySchema,
   clientPhotoUpdateSchema,
   clientPhotoUploadSchema,
+  clientSegmentCountsQuerySchema,
   createClientRequestSchema,
   idSchema,
+  iplSessionInputSchema,
+  permissionsFor,
   updateClientRequestSchema,
 } from "@sob/contracts";
 import { Hono } from "hono";
@@ -25,8 +32,17 @@ import {
   deleteClient,
   getClientDetail,
   listClients,
+  searchFilter,
   updateClient,
 } from "./admin";
+import {
+  readClientCare,
+  removeBodyMark,
+  removeIplSession,
+  saveBodyMark,
+  saveCareProfile,
+  saveIplSession,
+} from "./care";
 import { getClientControls, updateClientControls } from "./controls";
 import { clientDuplicates } from "./duplicates";
 import { mergeClients, previewClientMerge } from "./merge";
@@ -37,6 +53,14 @@ import {
   updateClientPhoto,
   uploadClientPhoto,
 } from "./photos";
+import { clientLifetime, clientSegmentCounts, filteredClientIds } from "./segments";
+
+/** The list query plus a check that a booking range is not reversed. */
+const clientListRequestSchema = clientListQuerySchema.refine(
+  (q) => !q.bookedFrom || !q.bookedTo || q.bookedFrom <= q.bookedTo,
+  { path: ["bookedTo"], message: "End date precedes start date" },
+);
+
 import { exportClients, importClients, previewClientImport } from "./transfer";
 
 /** Client directory, mounted at `/admin/clients` behind `requireAuth`. */
@@ -94,6 +118,28 @@ export function clientAdminRoutes({ db, now = () => new Date(), booksyConsultati
       authorizeClientAccess(c.get("principal"));
       return c.json(await clientGroups(db));
     })
+    .get("/segments", async (c) => {
+      authorizeClientAccess(c.get("principal"));
+      const query = parseOrThrow(clientSegmentCountsQuerySchema, c.req.query());
+      c.header("cache-control", "private, no-store");
+      return c.json(await clientSegmentCounts(db, now(), query.lapsedDays));
+    })
+    .get("/ids", async (c) => {
+      authorizeClientAccess(c.get("principal"));
+      const query = parseOrThrow(clientIdsQuerySchema, c.req.query());
+      c.header("cache-control", "private, no-store");
+      return c.json(await filteredClientIds(db, query, now(), searchFilter));
+    })
+    .get("/:id/lifetime", async (c) => {
+      const principal = c.get("principal");
+      authorizeClientAccess(principal);
+      const id = parseOrThrow(idSchema, c.req.param("id"));
+      const permissions = permissionsFor(principal.role, principal.accessPreset);
+      c.header("cache-control", "private, no-store");
+      return c.json(
+        await clientLifetime(db, id, permissions.financialReports && permissions.allCalendars),
+      );
+    })
     .get("/export", async (c) => {
       const principal = c.get("principal");
       authorizeClientDelete(principal);
@@ -127,7 +173,7 @@ export function clientAdminRoutes({ db, now = () => new Date(), booksyConsultati
     )
     .get("/", async (c) => {
       authorizeClientAccess(c.get("principal"));
-      const query = parseOrThrow(clientListQuerySchema, c.req.query());
+      const query = parseOrThrow(clientListRequestSchema, c.req.query());
       const sortedCopy = booksyConsultation && query.sort === "lastVisitAt";
       const data = await listClients(
         db,
@@ -139,6 +185,7 @@ export function clientAdminRoutes({ db, now = () => new Date(), booksyConsultati
               sort: "name",
             }
           : query,
+        now(),
       );
       let clients = data.clients.map(withSourceStats);
       if (sortedCopy) {
@@ -157,6 +204,83 @@ export function clientAdminRoutes({ db, now = () => new Date(), booksyConsultati
       return c.json(
         await clientDuplicates(db, parseOrThrow(idSchema, c.req.param("id")), c.get("principal")),
       );
+    })
+    .get("/:id/care", async (c) => {
+      c.header("cache-control", "private, no-store");
+      return c.json(
+        await readClientCare(db, parseOrThrow(idSchema, c.req.param("id")), c.get("principal")),
+      );
+    })
+    .put("/:id/care/profile", async (c) => {
+      const id = parseOrThrow(idSchema, c.req.param("id"));
+      const { expectedUpdatedAt, ...input } = parseOrThrow(
+        careProfileInputSchema,
+        await readJson(c),
+      );
+      await saveCareProfile(db, id, input, c.get("principal"), {
+        mode: "checked",
+        at: now(),
+        expectedUpdatedAt,
+      });
+      c.header("cache-control", "private, no-store");
+      return c.json(await readClientCare(db, id, c.get("principal")));
+    })
+    .put("/:id/care/marks/:markId", async (c) => {
+      const id = parseOrThrow(idSchema, c.req.param("id"));
+      const { expectedUpdatedAt, ...input } = parseOrThrow(bodyMarkInputSchema, await readJson(c));
+      await saveBodyMark(
+        db,
+        id,
+        parseOrThrow(idSchema, c.req.param("markId")),
+        input,
+        c.get("principal"),
+        { mode: "checked", at: now(), expectedUpdatedAt },
+      );
+      c.header("cache-control", "private, no-store");
+      return c.json(await readClientCare(db, id, c.get("principal")));
+    })
+    .delete("/:id/care/marks/:markId", async (c) => {
+      const id = parseOrThrow(idSchema, c.req.param("id"));
+      const { updatedAt } = parseOrThrow(careItemDeleteQuerySchema, c.req.query());
+      await removeBodyMark(
+        db,
+        id,
+        parseOrThrow(idSchema, c.req.param("markId")),
+        c.get("principal"),
+        { mode: "checked", at: now(), expectedUpdatedAt: updatedAt },
+      );
+      c.header("cache-control", "private, no-store");
+      return c.json(await readClientCare(db, id, c.get("principal")));
+    })
+    .put("/:id/care/ipl/:sessionId", async (c) => {
+      const id = parseOrThrow(idSchema, c.req.param("id"));
+      const { expectedUpdatedAt, ...input } = parseOrThrow(
+        iplSessionInputSchema,
+        await readJson(c),
+      );
+      await saveIplSession(
+        db,
+        id,
+        parseOrThrow(idSchema, c.req.param("sessionId")),
+        input,
+        c.get("principal"),
+        { mode: "checked", at: now(), expectedUpdatedAt },
+      );
+      c.header("cache-control", "private, no-store");
+      return c.json(await readClientCare(db, id, c.get("principal")));
+    })
+    .delete("/:id/care/ipl/:sessionId", async (c) => {
+      const id = parseOrThrow(idSchema, c.req.param("id"));
+      const { updatedAt } = parseOrThrow(careItemDeleteQuerySchema, c.req.query());
+      await removeIplSession(
+        db,
+        id,
+        parseOrThrow(idSchema, c.req.param("sessionId")),
+        c.get("principal"),
+        { mode: "checked", at: now(), expectedUpdatedAt: updatedAt },
+      );
+      c.header("cache-control", "private, no-store");
+      return c.json(await readClientCare(db, id, c.get("principal")));
     })
     .get("/:id/photos", async (c) => {
       c.header("cache-control", "private, no-store");
@@ -240,7 +364,7 @@ export function clientAdminRoutes({ db, now = () => new Date(), booksyConsultati
     .get("/:id", async (c) => {
       authorizeClientAccess(c.get("principal"));
       const id = parseOrThrow(idSchema, c.req.param("id"));
-      const detail = await getClientDetail(db, id);
+      const detail = await getClientDetail(db, id, now());
       return c.json({
         ...detail,
         client: withSourceStats(detail.client),
@@ -255,7 +379,7 @@ export function clientAdminRoutes({ db, now = () => new Date(), booksyConsultati
       authorizeClientAccess(principal);
       const id = parseOrThrow(idSchema, c.req.param("id"));
       const body = parseOrThrow(updateClientRequestSchema, await readJson(c));
-      return c.json(await updateClient(db, id, body, principal));
+      return c.json(await updateClient(db, id, body, principal, body.expectedUpdatedAt));
     })
     .delete("/:id", async (c) => {
       const principal = c.get("principal");

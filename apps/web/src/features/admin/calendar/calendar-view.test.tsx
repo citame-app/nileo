@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { CalendarAppointment } from "@sob/contracts";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { CalendarAppointment, CalendarResponse } from "@sob/contracts";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { renderApp } from "../../../../test/render";
+import { isLocalCalendarWrite } from "./appointment-writes";
 import { CalendarView } from "./calendar-view";
 
 const ANA = "0198f5a0-7b1c-7000-8000-000000000201";
@@ -39,12 +41,16 @@ let stored: CalendarAppointment;
 let additionalAppointments: CalendarAppointment[];
 let requests: string[];
 let patches: unknown[];
+let holdPatch: Promise<void> | undefined;
+let holdCalendar: Promise<void> | undefined;
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 beforeEach(() => {
   requests = [];
   patches = [];
+  holdPatch = undefined;
+  holdCalendar = undefined;
   stored = lucia;
   additionalAppointments = [];
   patchReply = {
@@ -60,6 +66,7 @@ beforeEach(() => {
     const url = new URL(String(input), "http://localhost");
     requests.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`);
     if (url.pathname === "/api/appointments/calendar") {
+      await holdCalendar;
       return json({
         timezone: "America/Argentina/Buenos_Aires",
         from: url.searchParams.get("from"),
@@ -99,6 +106,7 @@ beforeEach(() => {
       return json({ clients: [], page: 1, pageSize: 8, total: 0 });
     if (init?.method === "PATCH") {
       patches.push(JSON.parse(String(init.body)));
+      await holdPatch;
       if (patchReply.status === 200) stored = patchReply.body as CalendarAppointment;
       return json(patchReply.body, patchReply.status);
     }
@@ -123,6 +131,25 @@ const open = (props: Partial<Parameters<typeof CalendarView>[0]> = {}) => {
   );
   return { ...view, onSearchChange };
 };
+
+function RemountingCalendar() {
+  const [key, setKey] = useState(1);
+  return (
+    <>
+      <button type="button" onClick={() => setKey(key + 1)}>
+        Remount
+      </button>
+      <CalendarView
+        key={key}
+        search={{ view: "day", date: "2026-03-09" }}
+        onSearchChange={() => {}}
+        role="owner"
+        ownStaffId={null}
+        now={NOW}
+      />
+    </>
+  );
+}
 
 describe("CalendarView", () => {
   test("booked resources with the same name filter by ID and clear independently", async () => {
@@ -158,12 +185,100 @@ describe("CalendarView", () => {
     expect(within(agenda).getByRole("button", { name: /Nora/ })).toBeInTheDocument();
   });
 
+  test("filters by several statuses, by payment and by who chose the professional", async () => {
+    const badge = {
+      servicePosition: 0,
+      invoiced: false,
+      billingSource: null,
+      internalNote: false,
+      customerComment: false,
+    };
+    stored = { ...lucia, serviceBadges: [{ ...badge, paid: true, requested: true }] };
+    additionalAppointments = [
+      {
+        ...lucia,
+        id: "0198f5a0-7b1c-7000-8000-0000000000a2",
+        clientName: "Marta",
+        serviceBadges: [{ ...badge, paid: false, requested: false }],
+      },
+      {
+        ...lucia,
+        id: "0198f5a0-7b1c-7000-8000-0000000000a3",
+        clientName: "Nora",
+        status: "cancelled",
+      },
+      {
+        ...lucia,
+        id: "0198f5a0-7b1c-7000-8000-0000000000a4",
+        clientName: "Olga",
+        status: "completed",
+      },
+    ];
+    open({ search: { date: "2026-03-09", view: "list" } });
+    const agenda = await screen.findByRole("region", { name: "List" });
+    expect(within(agenda).queryByRole("button", { name: /Nora/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Cancelled" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Completed" }));
+    expect(within(agenda).getByRole("button", { name: /Nora/ })).toBeInTheDocument();
+    expect(within(agenda).getByRole("button", { name: /Olga/ })).toBeInTheDocument();
+    expect(within(agenda).queryByRole("button", { name: /Lucia|Marta/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Payment" }), {
+      target: { value: "unpaid" },
+    });
+    expect(within(agenda).getByRole("button", { name: /Marta/ })).toBeInTheDocument();
+    expect(within(agenda).queryByRole("button", { name: /Lucia/ })).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "Payment" }), {
+      target: { value: "all" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Professional" }), {
+      target: { value: "requested" },
+    });
+    expect(within(agenda).getByRole("button", { name: /Lucia/ })).toBeInTheDocument();
+    expect(within(agenda).queryByRole("button", { name: /Marta/ })).toBeNull();
+  });
+
+  test("book again from the drawer opens a new appointment for the same client", async () => {
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: /Lucia/ }));
+    const drawer = await screen.findByRole("dialog", { name: "Lucia" });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Book again" }));
+    expect(await screen.findByText("Selected: Lucia")).toBeInTheDocument();
+  });
+
+  test("rebooking from a client's history opens a new appointment and clears the link", async () => {
+    const base = globalThis.fetch;
+    globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === `/api/appointments/${lucia.id}/calendar-entry`) return json(lucia);
+      return base(input, init);
+    }) as unknown as typeof fetch;
+    const { onSearchChange } = open({
+      search: { view: "day", date: "2026-03-10", rebook: lucia.id },
+    });
+    expect(await screen.findByText("Selected: Lucia")).toBeInTheDocument();
+    expect(onSearchChange).toHaveBeenCalledWith(
+      expect.not.objectContaining({ rebook: expect.anything() }),
+    );
+  });
+
+  test("calendar preferences are saved for the person", async () => {
+    open();
+    await screen.findByRole("group", { name: /Schedule for Ana/ });
+    fireEvent.change(screen.getByRole("combobox", { name: "Row density" }), {
+      target: { value: "compact" },
+    });
+    await waitFor(() => expect(requests).toContain("PUT /api/me/calendar-preferences"));
+  });
+
   test("the week shows every professional and drills down to a professional's day", async () => {
     const { onSearchChange } = open({ search: { date: "2026-03-09", view: "week" } });
     const week = await screen.findByRole("region", { name: "Week" });
     expect(within(week).getByText("Ana")).toBeInTheDocument();
     expect(within(week).getByText("Bea")).toBeInTheDocument();
-    fireEvent.click(within(week).getByRole("button", { name: "Ana, 2026-03-09: Show all (1)" }));
+    fireEvent.click(within(week).getByRole("button", { name: "Ana, 2026-03-09: Open day" }));
     expect(onSearchChange).toHaveBeenCalledWith(
       expect.objectContaining({ view: "day", date: "2026-03-09", staff: ANA }),
     );
@@ -255,7 +370,7 @@ describe("CalendarView", () => {
   test("clicking an empty spot opens the new-appointment sheet for that column and time", async () => {
     open();
     const column = await screen.findByRole("group", { name: /Schedule for Bea/ });
-    fireEvent.click(within(column).getByTestId("slot-surface"), { clientY: 160 });
+    fireEvent.click(within(column).getByTestId("slot-surface"), { clientY: 115 });
     expect(await screen.findByRole("dialog", { name: "New appointment" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Team member")).toHaveValue(BEA);
     expect(screen.getByLabelText("Start time")).toHaveValue("09:45");
@@ -267,6 +382,21 @@ describe("CalendarView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add to calendar" }));
     fireEvent.click(await screen.findByRole("button", { name: "New appointment" }));
     expect(await screen.findByRole("dialog", { name: "New appointment" })).toBeInTheDocument();
+  });
+
+  test("a booking for today starts at the next quarter hour, another day at opening", async () => {
+    // NOW is 12:20 in the salon timezone of these tests.
+    open();
+    await screen.findByRole("group", { name: /Schedule for Ana/ });
+    fireEvent.click(screen.getByRole("button", { name: "Add to calendar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New appointment" }));
+    expect(await screen.findByLabelText("Start time")).toHaveValue("12:30");
+    cleanup();
+    open({ search: { view: "day", date: "2026-03-10" } });
+    await screen.findByRole("group", { name: /Schedule for Ana/ });
+    fireEvent.click(screen.getByRole("button", { name: "Add to calendar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New appointment" }));
+    expect(await screen.findByLabelText("Start time")).toHaveValue("09:00");
   });
 
   test("clicking an appointment opens its drawer", async () => {
@@ -303,6 +433,111 @@ describe("CalendarView", () => {
     fireEvent.click(within(banner).getByRole("button", { name: "Open appointment" }));
     expect(await screen.findByRole("dialog", { name: "Lucia" })).toBeInTheDocument();
   });
+
+  test("an in-flight move stays visible and locked when the calendar remounts", async () => {
+    const response = Promise.withResolvers<void>();
+    holdPatch = response.promise;
+    const { queryClient } = renderApp(<RemountingCalendar />);
+    const original = await screen.findByRole("button", { name: /Lucia/ });
+    try {
+      fireEvent.keyDown(original, { key: "ArrowDown", altKey: true });
+      await waitFor(() => expect(patches).toHaveLength(1));
+      expect(
+        isLocalCalendarWrite(
+          queryClient,
+          {
+            ...lucia,
+            version: 3,
+            startsAt: "2026-03-09T13:15:00Z",
+          },
+          "rescheduled",
+        ),
+      ).toBe(true);
+      expect(
+        isLocalCalendarWrite(
+          queryClient,
+          {
+            ...lucia,
+            version: 4,
+            startsAt: "2026-03-09T13:15:00Z",
+          },
+          "rescheduled",
+        ),
+      ).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Remount" }));
+      const current = await screen.findByRole("button", { name: /Lucia/ });
+      expect(current).not.toBe(original);
+      expect(current).toHaveTextContent("10:15");
+      fireEvent.keyDown(current, { key: "ArrowDown", altKey: true });
+      response.resolve();
+      expect(await screen.findByText("Appointment moved")).toBeVisible();
+      expect(patches).toHaveLength(1);
+    } finally {
+      response.resolve();
+    }
+  });
+
+  for (const movedElsewhere of [false, true]) {
+    test(`a rejected move preserves live refreshes (same appointment updated: ${movedElsewhere})`, async () => {
+      const other = {
+        ...lucia,
+        id: crypto.randomUUID(),
+        clientName: "Synthetic second appointment",
+      };
+      additionalAppointments = [other];
+      const patch = Promise.withResolvers<void>();
+      const refresh = Promise.withResolvers<void>();
+      holdPatch = patch.promise;
+      patchReply = { status: 409, body: { error: { code: "slot_taken", message: "taken" } } };
+      const { queryClient } = open();
+      const filters = { queryKey: ["admin", "calendar"] };
+      const read = () => queryClient.getQueriesData<CalendarResponse>(filters)[0]?.[1];
+      try {
+        const block = await screen.findByRole("button", { name: /Lucia/ });
+        fireEvent.keyDown(block, { key: "ArrowDown", altKey: true });
+        await waitFor(() => expect(patches).toHaveLength(1));
+        expect(block).toHaveTextContent("10:15");
+        expect(read()?.appointments[0]?.startsAt).toBe(lucia.startsAt);
+        fireEvent.keyDown(block, { key: "ArrowDown", altKey: true });
+        expect(patches).toHaveLength(1);
+        fireEvent.click(block);
+        const drawer = await screen.findByRole("dialog", { name: "Lucia" });
+        expect(within(drawer).getByRole("button", { name: "Reschedule" })).toBeDisabled();
+        fireEvent.click(within(drawer).getByRole("button", { name: "More" }));
+        expect(within(drawer).getByRole("button", { name: "Mark no-show" })).toBeDisabled();
+        fireEvent.click(within(drawer).getByRole("button", { name: "Close panel" }));
+
+        if (movedElsewhere)
+          stored = {
+            ...lucia,
+            version: 3,
+            startsAt: "2026-03-09T16:00:00.000Z",
+            endsAt: "2026-03-09T17:00:00.000Z",
+          };
+        additionalAppointments = [{ ...other, version: 3, clientName: "Updated in Desktop" }];
+        await act(() => queryClient.invalidateQueries(filters));
+        await waitFor(() =>
+          expect(screen.getByRole("button", { name: /Lucia/ })).toHaveTextContent(
+            movedElsewhere ? "1:00" : "10:15",
+          ),
+        );
+        holdCalendar = refresh.promise;
+        patch.resolve();
+        await screen.findByRole("alert");
+        expect(read()?.appointments[0]).toMatchObject({
+          version: stored.version,
+          startsAt: stored.startsAt,
+        });
+        expect(read()?.appointments[1]).toMatchObject({
+          version: 3,
+          clientName: "Updated in Desktop",
+        });
+      } finally {
+        patch.resolve();
+        refresh.resolve();
+      }
+    });
+  }
 });
 test("read-only calendar access hides create and mutation controls including keyboard creation", async () => {
   renderApp(

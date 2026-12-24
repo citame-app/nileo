@@ -93,7 +93,7 @@ for (const scheme of ["light", "dark"] as const) {
         });
         await receipt.getByRole("button", { name: "Continue to payment", exact: true }).click();
         await receipt
-          .getByRole("button", { name: "Pay securely with Redsys", exact: true })
+          .getByRole("button", { name: "Continue to secure payment", exact: true })
           .click();
         await expect(page).toHaveURL(/\/payments\//);
         await expect(

@@ -189,6 +189,9 @@ pub struct DeliveryLine {
     pub product_id: Uuid,
     pub quantity: u32,
     pub version: u32,
+    /// Unit purchase price without tax; without it Nileo keeps the reference cost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit_cost_cents: Option<i64>,
 }
 
 impl DeliveryLine {
@@ -209,11 +212,18 @@ impl DeliveryLine {
             product_id: product.id,
             quantity,
             version: product.version,
+            unit_cost_cents: None,
         };
         if !line.matches_review(product, generation, linked) {
             return Err(invalid());
         }
         Ok(line)
+    }
+
+    /// Adds the unit purchase price typed on the line; an empty field states none.
+    pub fn with_cost(mut self, cost: &str) -> Result<Self> {
+        self.unit_cost_cents = parse_cost(cost)?;
+        Ok(self)
     }
 
     pub(crate) fn matches_review(&self, product: &Product, generation: &str, linked: bool) -> bool {
@@ -262,10 +272,14 @@ impl Delivery {
             || self.actor_user_id.encode_utf16().count() > 200
             || !(1..=MAX_LINES).contains(&self.lines.len())
             || distinct.len() != self.lines.len()
-            || self
-                .lines
-                .iter()
-                .any(|line| line.quantity == 0 || line.quantity > MAX_STOCK || line.version == 0)
+            || self.lines.iter().any(|line| {
+                line.quantity == 0
+                    || line.quantity > MAX_STOCK
+                    || line.version == 0
+                    || line
+                        .unit_cost_cents
+                        .is_some_and(|cost| !(0..=i64::from(MAX_STOCK)).contains(&cost))
+            })
         {
             return Err(invalid());
         }
@@ -317,6 +331,23 @@ impl DocumentProposal {
     }
 }
 
+/// Parses an optional unit cost typed in euros ("12,50"); an empty field means no cost.
+pub fn parse_cost(value: &str) -> Result<Option<i64>> {
+    let value = trim_like_javascript(value);
+    if value.is_empty() {
+        return Ok(None);
+    }
+    crate::product_editor::ProductDraft::money(value)
+        .map(|cents| Some(i64::from(cents)))
+        .ok_or_else(invalid)
+}
+
+/// Text for a cost field, with the decimal comma used in Spanish.
+pub fn cost_field_text(cents: i64, decimal_comma: bool) -> String {
+    let separator = if decimal_comma { ',' } else { '.' };
+    format!("{}{separator}{:02}", cents / 100, cents.rem_euclid(100))
+}
+
 pub(crate) fn invalid() -> CoreError {
     CoreError::Invalid("Invalid inventory document fields".into())
 }
@@ -336,4 +367,33 @@ pub(crate) fn clean_text(value: Option<String>, max: usize) -> Result<Option<Str
         valid_text(text, max)?;
     }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delivery_line_costs_are_optional_euro_amounts() {
+        assert_eq!(parse_cost("  ").unwrap(), None);
+        assert_eq!(parse_cost("12,50").unwrap(), Some(1250));
+        assert_eq!(parse_cost("7.05 €").unwrap(), Some(705));
+        assert!(parse_cost("-1").is_err() && parse_cost("abc").is_err());
+        assert_eq!(cost_field_text(1250, true), "12,50");
+        assert_eq!(cost_field_text(705, false), "7.05");
+        let line = DeliveryLine {
+            product_id: Uuid::nil(),
+            quantity: 2,
+            version: 1,
+            unit_cost_cents: None,
+        };
+        assert!(
+            serde_json::to_value(&line)
+                .unwrap()
+                .get("unitCostCents")
+                .is_none()
+        );
+        let priced = line.with_cost("9,00").unwrap();
+        assert_eq!(serde_json::to_value(&priced).unwrap()["unitCostCents"], 900);
+    }
 }

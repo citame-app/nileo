@@ -31,11 +31,14 @@ export const clientProfile = pgTable(
       .notNull()
       .default(sql`'{}'::jsonb`),
     detailsVersion: integer().notNull().default(1),
-    tags: text().array().notNull().default(sql`'{}'::text[]`),
+    tags: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     bookingAccess: text().notNull().default("normal"),
     bookingAccessReason: text(),
     controlsVersion: integer().notNull().default(1),
-    /** Preferred language for messages (`en` or `es-AR`); null falls back to the salon default. */
+    /** Preferred language for messages (`en` or `es-ES`; legacy `es-AR` is migrated); null falls back to the salon default. */
     locale: text(),
     /** Login account of this client, if any (walk-in clients have none). */
     userId: text().references(() => user.id, { onDelete: "set null" }),

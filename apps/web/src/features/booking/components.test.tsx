@@ -24,7 +24,7 @@ describe("ServiceChoice", () => {
     renderApp(<ServiceChoice service={haircut} selected={false} onToggle={onChange} />);
     const box = screen.getByRole("checkbox", { name: /Haircut/ });
     expect(box).not.toBeChecked();
-    expect(screen.getByText("45m")).toBeInTheDocument();
+    expect(screen.getByText("45 min")).toBeInTheDocument();
     expect(screen.getByText(/15,000/)).toBeInTheDocument();
     fireEvent.click(box);
     expect(onChange).toHaveBeenCalledWith(haircut.id);
@@ -168,7 +168,7 @@ describe("TimeSlotGrid", () => {
     [
       slot("2026-03-09T12:00:00.000Z"),
       slot("2026-03-09T15:30:00.000Z"),
-      slot("2026-03-09T21:00:00.000Z"),
+      slot("2026-03-09T23:30:00.000Z"),
     ],
     TZ,
   );
@@ -182,7 +182,7 @@ describe("TimeSlotGrid", () => {
     expect(screen.getByRole("group", { name: "Evening" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /9:00/ })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /12:30/ })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /6:00/ })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /8:30/ })).toBeInTheDocument();
   });
 
   test("selecting a time reports the whole slot and checks it", () => {

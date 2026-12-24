@@ -101,6 +101,7 @@ impl Root {
         form.busy = true;
         form.error = None;
         cx.notify();
+        let locale = self.locale;
         cx.spawn(async move |root, cx| {
             let result = cx
                 .background_executor()
@@ -145,7 +146,7 @@ impl Root {
                         form.error = Some(if saved.request.attempt.pass_selection().is_some() {
                             quote_failed.to_owned()
                         } else {
-                            error
+                            sob_core::server_text::reason(locale, &error)
                         });
                     }
                     Err(_) => form.error = Some(unconfirmed.to_owned()),
@@ -330,7 +331,7 @@ mod tests {
                 "id": id, "currency":"EUR", "status":"paid", "canRefund":true,
                 "refundReviewGeneration":generation, "totalCents":1400, "paidCents":1400,
                 "balanceCents":0, "discountCents":0, "payments":[{
-                    "id":payment, "status":"succeeded", "method":"redsys_card", "amountCents":1400,
+                    "id":payment, "status":"succeeded", "method":"online_card", "amountCents":1400,
                     "order":"1234567890"
                 }],
             }))

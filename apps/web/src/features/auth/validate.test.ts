@@ -3,7 +3,7 @@ import { createTranslator } from "~/i18n";
 import { validateAuth, validateProfile } from "./validate";
 
 const en = createTranslator("en");
-const es = createTranslator("es-AR");
+const es = createTranslator("es-ES");
 
 describe("sign in validation", () => {
   test("accepts a valid email and any non-empty password, trimming the email", () => {
@@ -59,7 +59,7 @@ describe("sign up validation", () => {
   test("messages are localized", () => {
     const result = validateAuth("sign-up", { name: "", email: "x", password: "" }, es);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.name).toBe("Ingresa tu nombre");
+    if (!result.ok) expect(result.errors.name).toBe("Introduce tu nombre");
   });
 });
 

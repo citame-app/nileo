@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import { passwordSchema } from "@sob/contracts";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -5,7 +6,6 @@ import { Button, buttonClasses } from "~/components/ui/button";
 import { PasswordField, TextField } from "~/components/ui/field";
 import { ErrorState } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 
 function useCooldown() {
   const [cooldown, setCooldown] = useState(0);

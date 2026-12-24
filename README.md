@@ -1,12 +1,37 @@
-# Sisters of Beauty
+<img src="apps/web/public/favicon.svg" width="56" height="56" alt="" />
 
-Open-source booking and salon-management platform (a Booksy alternative): online booking for clients, calendar and CRM for the salon, reminders, and an offline-capable desktop client for the front desk. Self-hosted with Docker.
+# Nileo
 
-The project is built in phases. See [docs/PLAN.md](docs/PLAN.md) for scope, architecture, phase status and roadmap, and [docs/adr](docs/adr) for decision records. Running it for a real salon: [docs/self-hosting.md](docs/self-hosting.md) and the [environment reference](docs/env-reference.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md). Licensed under the [MIT License](LICENSE).
+Source-available booking and salon-management platform (a Booksy alternative): online booking for clients, calendar and CRM for the salon, reminders, and an offline-capable desktop client for the front desk. Self-hosted with Docker.
+
+The project is built in phases. See [docs/PLAN.md](docs/PLAN.md) for scope, architecture, phase status and roadmap, and [docs/adr](docs/adr) for decision records. Running it for a real salon: [docs/self-hosting.md](docs/self-hosting.md) and the [environment reference](docs/env-reference.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md).
+
+[Update Nileo](docs/updates.md) from Desktop or configure owner-managed updates for Docker, Coolify, Dokploy, Portainer, Komodo and Cloudflare Workers.
+
+## License
+
+[Nileo Community License 1.0](LICENSE) permits commercial use only for groups with **less than USD 200,000 in worldwide gross revenue** in their last completed financial year. Every modification, including internal-only work, must be published free of charge under the same license within 30 days or before external distribution or access, whichever comes first.
+
+This is a source-available license with a commercial restriction. The [last MIT revision](https://github.com/citame-app/nileo/tree/73706438c664edb6d9d59d20128287f407f9c2d9) and earlier MIT grants retain their original terms. Separately licensed components keep their own terms.
+
+Build your own booking frontend with [@nileo/booking](packages/booking/README.md), a Lit component and typed client for hosted payments and cash bookings.
+
+Nileo also runs on [Cloudflare Workers with SQLite](docs/cloudflare-workers.md). Each salon has its own Durable Object. Run `bun run cloudflare:check` to build and test locally. For an existing salon, review the [rollout checklist](docs/plan-workers-sqlite.md) and [two-way transfer procedure](apps/worker/src/transfer/README.md) before switching. The Docker quickstart below remains unchanged.
+
+## Deploy Nileo
+
+[![Docker](https://img.shields.io/badge/Download-Docker-2496ED)](https://github.com/citame-app/nileo/actions/workflows/docker.yml)
+[![Cloudflare Workers](https://img.shields.io/badge/Deploy-Cloudflare%20Workers-F38020)](https://github.com/citame-app/nileo/actions/workflows/deploy-cloudflare.yml)
+[![Coolify](https://img.shields.io/badge/Deploy-Coolify-6B46C1)](https://github.com/citame-app/nileo/actions/workflows/deploy-coolify.yml)
+[![Dokploy](https://img.shields.io/badge/Deploy-Dokploy-202020)](https://github.com/citame-app/nileo/actions/workflows/deploy-dokploy.yml)
+[![Portainer BE](https://img.shields.io/badge/Deploy-Portainer%20BE-087A95)](https://github.com/citame-app/nileo/actions/workflows/deploy-portainer.yml)
+[![Komodo](https://img.shields.io/badge/Deploy-Komodo-336746)](https://github.com/citame-app/nileo/actions/workflows/deploy-komodo.yml)
+
+[First-time setup and platform requirements](docs/deploy-actions.md). These buttons open GitHub Actions. Choose **Run workflow** on `main` after setting up the target. For a fork, use its own Actions tab. [Native app packages](https://github.com/citame-app/nileo/actions/workflows/app.yml) are available separately.
 
 ## Quickstart
 
-Requirements: [Bun](https://bun.sh) 1.4+, Docker with Compose.
+Requirements: [Bun](https://bun.sh) 1.5.0, Docker with Compose.
 
 ```sh
 bun install
@@ -54,6 +79,17 @@ Anonymous `POST /appointments` is rejected with `401 unauthorized`: guest bookin
 | GET          | `/staff`                                                   | public                                  | Active staff and the services they perform                                                                                                                                                                                                                                                                |
 | GET          | `/availability?serviceIds=a,b&staffId=&date=YYYY-MM-DD`    | public                                  | Bookable slots (`staffId` optional)                                                                                                                                                                                                                                                                       |
 | GET/POST     | `/api/auth/*`                                              | public, strictly rate limited           | Better Auth: sign-up, sign-in, sign-out, session                                                                                                                                                                                                                                                          |
+| GET          | `/api/auth/oauth2/authorize?client_id=sob-app&…`           | signed in (browser)                     | Nileo app sign-in: PKCE S256, scope `app:sign-in`, resource `<BETTER_AUTH_URL>/api/auth/app`, redirect `citame://oauth/callback` or `http://127.0.0.1:<port>/callback`; consent required                                                                                                                 |
+| POST         | `/api/auth/app/link`                                       | `sob-app` OAuth bearer (owner, staff)   | Link a device: `{ label, publicKey }` (Ed25519, base64url) returns `{ deviceId }`; one device per code exchange                                                                                                                                                                                           |
+| POST         | `/api/auth/app/token`                                      | signed device proof                     | `{ deviceId, issuedAt, nonce, signature }` returns a `ca1.` access token (at most 15 min); each proof is single use                                                                                                                                                                                       |
+| POST         | `/api/auth/app/revoke`                                     | signed device proof                     | The device disconnects itself (204)                                                                                                                                                                                                                                                                       |
+| GET          | `/me/desktop-devices`                                      | staff, owner                            | Linked Nileo Desktop and Nileo app devices with their `kind`                                                                                                                                                                                                                                            |
+| DELETE       | `/me/desktop-devices/:id`                                  | staff, owner                            | Disconnect a device; its tokens stop working at once                                                                                                                                                                                                                                                      |
+| GET          | `/me/push-status`                                          | staff, owner                            | Push providers configured on the server: `{ fcm, apns }` (both false: push is off). See [push notifications](docs/push-notifications.md) |
+| GET          | `/me/push-devices`                                         | staff, owner                            | `{ devices }` registered for push (the token is never returned) |
+| PUT          | `/me/push-devices/:id`                                     | staff, owner                            | Register or refresh a device (`:id` is the app's UUID): `{ platform, provider, token, locale }`; 201 created, 200 updated, re-enables a disabled device; 409 when the provider is not configured |
+| DELETE       | `/me/push-devices/:id`                                     | staff, owner                            | Stop pushing to that device (204, idempotent) |
+| GET/PUT      | `/me/push-preferences`                                     | staff, owner                            | `{ kinds: { new, rescheduled, cancelled } }`: which inbox notices reach the user's devices (all on by default); PUT accepts any subset |
 | GET/PATCH    | `/me`                                                      | signed in                               | Role, linked profile ids and phone / edit your name and phone                                                                                                                                                                                                                                             |
 | GET/PATCH    | `/me/notification-preferences`                             | client                                  | Message language and per channel/category switches (SMS is opt-in)                                                                                                                                                                                                                                        |
 | GET/POST     | `/notifications/opt-out?token=`                            | public (signed link)                    | GET describes, POST switches email reminders off; accepts RFC 8058 one-click                                                                                                                                                                                                                              |
@@ -100,7 +136,7 @@ Errors look like `{ "error": { "code", "message" } }` with codes `validation_err
 | `RATE_LIMIT_AUTH_MAX`, `..._WINDOW_SECONDS`                         | `10`, `60`                              | Per client, sign-in and sign-up.                                                                                                                                                                                  |
 | `SYNC_STREAM_RATE_LIMIT_MAX`, `..._WINDOW_SECONDS`                  | `30`, `60`                              | New `/sync/stream` connections per caller.                                                                                                                                                                        |
 | `NOTIFY_WORKER_ENABLED`                                             | `false`                                 | Run the reminder worker inside the API process (or use `bun run worker`). See [docs/notifications.md](docs/notifications.md).                                                                                     |
-| `NOTIFY_EMAIL_PROVIDER` / `SMTP_URL`                                | `none` / unset                          | `smtp` sends email through `SMTP_URL`; nothing is sent while it is `none`.                                                                                                                                        |
+| `NOTIFY_EMAIL_PROVIDER` / `SMTP_URL` / `RESEND_API_KEY`             | `none` / unset                          | Choose `smtp` with `SMTP_URL`, `resend` with `RESEND_API_KEY` and a verified sender, or `none` to disable server email.                                                                                                                                        |
 | `NOTIFY_SMS_PROVIDER` / `TWILIO_*`                                  | `none` / unset                          | `twilio` enables SMS (consent required, see the regulatory notes). Other `NOTIFY_*` keys: [docs/notifications.md](docs/notifications.md).                                                                         |
 | `MCP_RESOURCE_URL`                                                  | `<BETTER_AUTH_URL>/mcp`                 | Public URL of the MCP endpoint; it is the OAuth resource and token audience.                                                                                                                                      |
 | `OAUTH_ACCESS_TOKEN_TTL_SECONDS`, `OAUTH_REFRESH_TOKEN_TTL_SECONDS` | `900`, `1209600`                        | Access (JWT) and refresh token lifetimes.                                                                                                                                                                         |
@@ -117,6 +153,8 @@ Errors look like `{ "error": { "code", "message" } }` with codes `validation_err
 
 ## MCP server and OAuth 2.1
 
+Integrations without a person behind them (a phone assistant such as Vapi or Grok voice, a website, an automation) use an owner-managed API key against `<origin>/api/integrations/v1` or the same `/mcp`: prices, free times, booking and cancelling under the online booking rules. See [the integration guide](docs/integrations.md).
+
 AI assistants connect to `<origin>/mcp` over stateless Streamable HTTP. The API issues audience-bound OAuth 2.1 tokens through authorization code with mandatory PKCE `S256`, web consent and rotating refresh tokens. Assistants can book appointments and use centre management tools for the calendar, waitlist, clients, team, catalogue, stock, sales, cash, loyalty, notifications and settings. Staff tools require explicit scopes and use the same permissions as the web API. Each user can revoke access under **My account → Profile → Connected apps**. See the [connection guide and tool catalogue](docs/mcp.md) and [OAuth and MCP decisions](docs/adr/0009-oauth-and-mcp.md).
 
 Tests: `apps/api/src/oauth` (flow, PKCE, refresh rotation, CORS, rate limits, audit), `apps/api/src/mcp` (authorization matrix, booking rules, concurrency, token expiry, and an end-to-end test that runs the official MCP TypeScript SDK client against a live server through discovery, registration, PKCE and tool calls) in a dedicated `sob_test_mcp*` database, and `apps/web/e2e/oauth-consent.spec.ts` for the browser leg.
@@ -131,7 +169,7 @@ The desktop client syncs through three endpoints: `POST /sync/push` (idempotent 
 
 ## Web app
 
-`apps/web` is a TanStack Start (SSR) app: the public booking flow (services, professional, date and time, sign in or up inline, confirmation with an .ics download), sign in and sign up, the client account (upcoming and past appointments, optimistic cancel, reschedule, profile) and the staff and owner dashboard under `/admin` (today, calendar with drag and keyboard rescheduling, clients, services, team hours and time off, reports with CSV export, settings), role-based navigation, responsive from 360px. English and Spanish (es-AR), light and dark. Decisions: [ADR 0005](docs/adr/0005-web-app.md) (app, design system) and [ADR 0006](docs/adr/0006-admin-dashboard.md) (dashboard).
+`apps/web` is a TanStack Start (SSR) app: the public booking flow (services, professional, date and time, sign in or up inline, confirmation with an .ics download), sign in and sign up, the client account (upcoming and past appointments, optimistic cancel, reschedule, profile) and the staff and owner dashboard under `/admin` (today, calendar with drag and keyboard rescheduling, clients, services, team hours and time off, reports with CSV export, settings), role-based navigation, responsive from 360px. English and Spanish (es-ES), light and dark. Decisions: [ADR 0005](docs/adr/0005-web-app.md) (app, design system) and [ADR 0006](docs/adr/0006-admin-dashboard.md) (dashboard).
 
 The browser only talks to the web origin; the web server proxies `/api/*` to the API (`/api/auth/*` unchanged, `/api/<path>` becomes `/<path>`), so cookies are first-party and there is no CORS.
 
@@ -173,7 +211,7 @@ Email verification, password reset (rate limited, no user enumeration) and staff
 
 ### Notifications and reminders
 
-Confirmation, reminder (24 h and 2 h by default, owner-configurable), reschedule and cancellation messages by email and optionally SMS, in English or Spanish (es-AR) with the time in the salon timezone, an `.ics` entry on confirmations, and a login-free unsubscribe link on reminders. Scheduling is written in the same transaction as the appointment change (REST, desktop sync, MCP); a Postgres-backed worker (`SKIP LOCKED` claims, retries with backoff, dead letter, graceful shutdown) delivers them. Off by default: nothing is sent until you set a provider and enable the worker. Local mail catcher: `docker compose --profile mail up -d mailpit`. Operator guide and SMS regulatory notes: [docs/notifications.md](docs/notifications.md). Decisions and delivery guarantees: [ADR 0010](docs/adr/0010-notifications-and-reminders.md). Integration tests use `sob_test_notify*` databases and an in-memory fake provider (plus a real local SMTP server for the adapter); no real message is ever sent.
+Confirmation, reminder (24 h and 2 h by default, owner-configurable), reschedule and cancellation messages by email and optionally SMS, in English or Spanish (es-ES) with the time in the salon timezone, an `.ics` entry on confirmations, and a login-free unsubscribe link on reminders. Scheduling is written in the same transaction as the appointment change (REST, desktop sync, MCP); a Postgres-backed worker (`SKIP LOCKED` claims, retries with backoff, dead letter, graceful shutdown) delivers them. Off by default: nothing is sent until you set a provider and enable the worker. Local mail catcher: `docker compose --profile mail up -d mailpit`. Operator guide and SMS regulatory notes: [docs/notifications.md](docs/notifications.md). Decisions and delivery guarantees: [ADR 0010](docs/adr/0010-notifications-and-reminders.md). Integration tests use `sob_test_notify*` databases and an in-memory fake provider (plus a real local SMTP server for the adapter); no real message is ever sent.
 
 ## Release preparation
 
@@ -204,16 +242,28 @@ export POSTGRES_PASSWORD="$(openssl rand -hex 32)" BETTER_AUTH_SECRET="$(openssl
 docker compose -f compose.prod.yaml up -d --build --wait
 OWNER_EMAIL=you@salon.example OWNER_PASSWORD='a long passphrase' \
   docker compose -f compose.prod.yaml --profile setup run --rm bootstrap-owner
-SITE_ADDRESS=salon.example docker compose -f compose.prod.yaml --profile tls up -d   # optional HTTPS
+SITE_ADDRESS=salon.example docker compose -f compose.prod.yaml --profile tls up -d --wait --wait-timeout 90   # optional HTTPS
 ```
 
 See [docs/operations.md](docs/operations.md).
 
+## Native executables
+
+With Bun 1.5.0, run `bun run build:aot` from the repository root. This produces
+`.release/aot/nileo-api` and `.release/aot/nileo-worker` for the current host.
+Both include the migration files used to verify the database. Run migrations
+separately before starting either executable. Pass configuration through the
+environment. The binaries use experimental AOT compilation with `--trim`.
+The Docker deployment keeps the standard runtime until the compiled services
+have been tested with each production integration and its native libraries.
+
 ## Common commands
 
 ```sh
-bun run typecheck   # tsc across workspaces (via Turborepo)
-bun run lint        # Biome
+bun check           # typecheck + lint (format included) across workspaces, via Turborepo
+bun run typecheck   # tsc across workspaces
+bun run lint        # Bun lint and formatting checks
+bun fmt             # Format workspace source files with Bun
 bun run test        # bun test; integration tests need the compose postgres and valkey
 bun run db:generate # drizzle-kit: generate a migration from schema changes
 bun run bootstrap:owner   # idempotent first owner from OWNER_EMAIL / OWNER_PASSWORD
@@ -229,8 +279,10 @@ Integration tests create their own `sob_test_*` databases on the server in `DATA
 ## Layout
 
 - `apps/api`: Hono API on Bun (`src/modules/*`: services, staff, availability, appointments, clients, reports, admin, me; `src/auth`: Better Auth, principal, policy, accounts)
+- `apps/worker` runs the web and API together on Cloudflare. It includes the SQLite schema, job scheduler, migration tools and [operator guide](docs/cloudflare-workers.md).
 - `apps/web`: TanStack Start web app (`src/routes`, `src/features/{booking,account,auth,admin}`, `src/components/ui`, `src/i18n`, `src/server` BFF proxy and web server, `e2e`)
 - `apps/desktop`: Rust workspace, not part of the Bun workspaces or Turborepo (`crates/core` store, outbox, sync, auth; `crates/app` GPUI shell)
 - `packages/contracts`: shared Zod schemas and the error shape
+- `packages/api-client`: the typed API client (`createApiClient`, `createEndpoints`, `ApiError`) shared by the web and the app; cookie or bearer authentication, no DOM or Node APIs
 - `packages/db`: Drizzle schema (domain, Better Auth tables, audit log), migrations (including the hand-written exclusion constraint), seed
 - `packages/config`: shared TypeScript config

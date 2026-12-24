@@ -6,11 +6,18 @@ import {
   PermanentProviderError,
   type SendResult,
   TransientProviderError,
+  UnknownDeliveryError,
 } from "./types";
 
-/** SMTP codes: 5xx is a verdict about the message or recipient, 4xx and I/O errors are retryable. */
+/** SMTP codes: 5xx is a verdict about the message or recipient, 4xx is a temporary rejection. */
 function classify(error: unknown): Error {
-  const { responseCode, code } = (error as { responseCode?: number; code?: string } | null) ?? {};
+  const { responseCode, code, syscall, timeoutType } =
+    (error as {
+      responseCode?: number;
+      code?: string;
+      syscall?: string;
+      timeoutType?: string;
+    } | null) ?? {};
   if (code === "EAUTH") return new PermanentProviderError("smtp_authentication_failed");
   if (responseCode && responseCode >= 500 && responseCode <= 599) {
     return new PermanentProviderError(`smtp_rejected_${responseCode}`);
@@ -18,7 +25,15 @@ function classify(error: unknown): Error {
   if (responseCode && responseCode >= 400 && responseCode <= 499) {
     return new TransientProviderError(`smtp_temporary_${responseCode}`);
   }
-  return new TransientProviderError("smtp_delivery_failed");
+  if (
+    code === "EDNS" ||
+    syscall === "connect" ||
+    timeoutType === "CONNECT_TIMEOUT" ||
+    timeoutType === "GREETING_TIMEOUT" ||
+    timeoutType === "UPGRADE_TIMEOUT"
+  )
+    return new TransientProviderError("smtp_delivery_failed");
+  return new UnknownDeliveryError("smtp_delivery_failed");
 }
 
 /**
@@ -45,8 +60,7 @@ function smtpConnectionUrl(input?: string) {
 
 /**
  * SMTP through nodemailer. SMTP has no idempotency key: the deterministic `Message-ID` lets a
- * receiving server or the operator spot a duplicate, but a crash between "server accepted" and
- * "row marked sent" can still deliver twice (at-least-once, see ADR 0010).
+ * receiving server or the operator identify a message after a lost response.
  */
 export function createSmtpProvider(
   options: { from: string; timeouts?: typeof SMTP_TIMEOUTS } & SmtpConnection,
@@ -58,7 +72,7 @@ export function createSmtpProvider(
     url: smtpConnectionUrl(connection.url),
     pool: true,
     maxConnections: 2,
-    // Let Citame record the failed attempt before performing a retry.
+    // Let Nileo record the failed attempt before performing a retry.
     maxRequeues: 0,
     connectionTimeout: timeouts.connectionMs,
     greetingTimeout: timeouts.greetingMs,
@@ -66,6 +80,7 @@ export function createSmtpProvider(
   });
   const domain = options.from.match(/@([^>\s]+)>?\s*$/)?.[1] ?? "localhost";
   return {
+    requiresDispatchMarker: true,
     async send(message: EmailMessage): Promise<SendResult> {
       try {
         const info = await transport.sendMail({
@@ -76,15 +91,27 @@ export function createSmtpProvider(
           html: message.html,
           messageId: `<${message.idempotencyKey}@${domain}>`,
           headers: message.headers,
-          attachments: message.ics
-            ? [
-                {
-                  filename: "invite.ics",
-                  content: message.ics,
-                  contentType: "text/calendar; charset=utf-8; method=PUBLISH",
-                },
-              ]
-            : undefined,
+          attachments: [
+            ...(message.ics
+              ? [
+                  {
+                    filename: "invite.ics",
+                    content: message.ics,
+                    contentType: "text/calendar; charset=utf-8; method=PUBLISH",
+                  },
+                ]
+              : []),
+            ...(message.inlineJpeg
+              ? [
+                  {
+                    filename: "campaign-header.jpg",
+                    content: Buffer.from(message.inlineJpeg.imageBase64, "base64"),
+                    contentType: "image/jpeg",
+                    cid: message.inlineJpeg.cid,
+                  },
+                ]
+              : []),
+          ],
         });
         return { messageId: info.messageId };
       } catch (error) {

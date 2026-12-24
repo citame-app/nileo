@@ -25,6 +25,13 @@ export type PublicProfileImage = z.infer<typeof publicProfileImageSchema>;
 export const publicProfileImagesSchema = z
   .array(publicProfileImageSchema)
   .max(PROFILE_MEDIA_GALLERY_LIMIT + 2);
+/** The salon logo shown in the web admin and on Desktop; `null` keeps the Nileo mark. */
+export const appBrandSchema = z.object({
+  logo: z
+    .object({ id: idSchema, version: idSchema, width: dimension, height: dimension })
+    .nullable(),
+});
+export type AppBrand = z.infer<typeof appBrandSchema>;
 export const profileMediaSnapshotSchema = z.object({
   generation: syncGenerationSchema,
   revision: instantSchema,

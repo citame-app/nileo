@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
+import { ApiError, NetworkError } from "@sob/api-client";
 import type { MeResponse } from "@sob/contracts";
-import { ApiError, NetworkError } from "../lib/api/client";
 import { resolveSession } from "./session";
 
 const me = { user: { id: "u1", role: "client" } } as unknown as MeResponse;

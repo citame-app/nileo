@@ -1,3 +1,4 @@
+import { ApiError, NetworkError, ResponseShapeError } from "@sob/api-client";
 import {
   type CombinationCreate,
   type CombinationUpdate,
@@ -10,6 +11,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
@@ -17,14 +19,12 @@ import { Sheet } from "~/components/ui/sheet";
 import { CatalogChoices } from "~/features/booking/catalog-choices";
 import { combinationAvailable } from "~/features/booking/combination-choices";
 import { useI18n } from "~/i18n/react";
-import { ApiError, NetworkError, ResponseShapeError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { centsInput, inputCents } from "../commerce/money";
 import { UnsavedGuard } from "../unsaved-guard";
 
 type Packet =
-  | { kind: "create"; input: CombinationCreate }
-  | { kind: "update"; input: CombinationUpdate };
+  { kind: "create"; input: CombinationCreate } | { kind: "update"; input: CombinationUpdate };
 export function CombinationEditor({
   initial,
   catalog,
@@ -38,7 +38,7 @@ export function CombinationEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const previous = initial === "new" ? undefined : initial;
   const original = {
     name: previous?.name ?? "",
@@ -56,7 +56,7 @@ export function CombinationEditor({
     amounts: Object.fromEntries(
       (previous?.fixedTerms ? previous.serviceIds : []).map((id, index) => [
         id,
-        centsInput(previous?.fixedTerms?.pricesCents[index] ?? 0),
+        centsInput(previous?.fixedTerms?.pricesCents[index] ?? 0, locale),
       ]),
     ) as Record<string, string>,
   };
@@ -99,10 +99,10 @@ export function CombinationEditor({
   const removingInternalTerms = previous?.fixedTerms?.onlineBooking === false && !values.fixed;
   const unchangedTerms = Boolean(
     previous?.fixedTerms &&
-      values.visibility === original.visibility &&
-      JSON.stringify(values.scope) === JSON.stringify(original.scope) &&
-      unchangedIds &&
-      pricesCents.every((price, index) => price === previous.fixedTerms?.pricesCents[index]),
+    values.visibility === original.visibility &&
+    JSON.stringify(values.scope) === JSON.stringify(original.scope) &&
+    unchangedIds &&
+    pricesCents.every((price, index) => price === previous.fixedTerms?.pricesCents[index]),
   );
 
   const priceErrors =
@@ -252,8 +252,7 @@ export function CombinationEditor({
             }}
           />
           <label className="flex min-h-11 items-center gap-3">
-            <input
-              type="checkbox"
+            <Checkbox
               name="active"
               checked={values.active}
               disabled={disabled || removingInternalTerms}
@@ -285,8 +284,7 @@ export function CombinationEditor({
             }}
           />
           <label className="flex min-h-12 items-center gap-3">
-            <input
-              type="checkbox"
+            <Checkbox
               name="fixed"
               checked={values.fixed}
               disabled={disabled}
@@ -331,8 +329,7 @@ export function CombinationEditor({
                 <legend className="text-sm font-medium">{t("combinations.fixedStaff")}</legend>
                 {staffChoices.map((member) => (
                   <label key={member.id} className="flex min-h-12 items-center gap-3">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       name="staff"
                       aria-invalid={staffError || undefined}
                       aria-describedby={staffError ? `${form}-staff-error` : undefined}

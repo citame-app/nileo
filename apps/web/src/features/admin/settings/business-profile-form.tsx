@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import {
   applyOpeningScheduleEdits,
   BUSINESS_AMENITIES,
@@ -10,13 +11,14 @@ import {
 } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
+import { TextAreaField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { describeProblem } from "../problems";
 import { UnsavedGuard } from "../unsaved-guard";
@@ -25,8 +27,8 @@ import { OpeningHoursEditor } from "./opening-hours-editor";
 const queryKey = ["admin", "settings", "profile"] as const;
 const fields = [
   { key: "category", maxLength: 80 },
-  { key: "description", maxLength: 600 },
   { key: "address", maxLength: 240, autoComplete: "address-line1" },
+  { key: "mapPin", maxLength: 64 },
   { key: "phone", maxLength: 32, type: "tel", autoComplete: "tel" },
   { key: "email", maxLength: 254, type: "email", autoComplete: "email" },
   { key: "website", maxLength: 500, type: "url" },
@@ -72,6 +74,7 @@ function ProfileEditor({ latest }: { latest: Snapshot }) {
   const toast = useToast();
   const queries = useQueryClient();
   const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [errors, setErrors] = useState<Set<string>>(() => new Set());
   const base = draft?.base ?? latest;
@@ -127,6 +130,7 @@ function ProfileEditor({ latest }: { latest: Snapshot }) {
   if (!base.businessProfile) return <p role="status">{t("settings.profile.unavailable")}</p>;
   return (
     <form
+      ref={formRef}
       className="max-w-2xl space-y-5"
       aria-labelledby="business-profile-heading"
       noValidate
@@ -136,12 +140,15 @@ function ProfileEditor({ latest }: { latest: Snapshot }) {
         const normalized = Object.fromEntries(
           Object.entries(draft.changes).map(([key, value]) => [
             key,
-            typeof value === "string" ? value.trim() || null : value,
+            typeof value === "string" && key !== "description" ? value.trim() || null : value,
           ]),
         );
         const parsed = businessProfileSchema.partial().safeParse(normalized);
         if (!parsed.success) {
           setErrors(new Set(parsed.error.issues.map((issue) => String(issue.path[0]))));
+          queueMicrotask(() =>
+            formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+          );
           return;
         }
         setErrors(new Set());
@@ -155,12 +162,21 @@ function ProfileEditor({ latest }: { latest: Snapshot }) {
       }}
     >
       <UnsavedGuard dirty={!!draft} preserveOnSearchChange />
-      <h2 id="business-profile-heading" className="text-heading">
+      <h2 id="business-profile-heading" className="sr-only">
         {t("settings.profile.title")}
       </h2>
       <p className="text-sm text-muted">{t("settings.profile.help")}</p>
       <fieldset disabled={save.isPending || reload.isPending} className="space-y-4">
         <legend className="sr-only">{t("settings.profile.title")}</legend>
+        <TextAreaField
+          name="description"
+          label={t("settings.profile.description")}
+          value={form.description ?? ""}
+          rows={6}
+          hint={t("settings.profile.descriptionLimit")}
+          error={errors.has("description") ? t("settings.profile.descriptionInvalid") : undefined}
+          onChange={(event) => edit("description", event.currentTarget.value || null)}
+        />
         {fields.map((field) => (
           <TextField
             key={field.key}
@@ -168,6 +184,8 @@ function ProfileEditor({ latest }: { latest: Snapshot }) {
             label={t(`settings.profile.${field.key}`)}
             value={form[field.key] ?? ""}
             maxLength={field.maxLength}
+            hint={field.key === "mapPin" ? t("settings.profile.mapPinHint") : undefined}
+            placeholder={field.key === "mapPin" ? "40.4168, -3.7038" : undefined}
             type={"type" in field ? field.type : undefined}
             autoComplete={"autoComplete" in field ? field.autoComplete : undefined}
             error={errors.has(field.key) ? t("settings.profile.invalid") : undefined}
@@ -178,8 +196,7 @@ function ProfileEditor({ latest }: { latest: Snapshot }) {
           <legend className="mb-2 text-sm font-medium">{t("settings.profile.amenities")}</legend>
           {BUSINESS_AMENITIES.map((item) => (
             <label key={item} className="flex min-h-11 items-center gap-2 text-sm">
-              <input
-                type="checkbox"
+              <Checkbox
                 name={item}
                 checked={form.amenities.includes(item)}
                 onChange={(event) =>
@@ -205,8 +222,7 @@ function ProfileEditor({ latest }: { latest: Snapshot }) {
         />
         {(["mobileService", "published"] as const).map((key) => (
           <label key={key} className="flex min-h-11 items-center gap-2 text-sm">
-            <input
-              type="checkbox"
+            <Checkbox
               name={key}
               checked={form[key]}
               onChange={(event) => edit(key, event.currentTarget.checked)}

@@ -1,0 +1,86 @@
+_version: 2
+
+whatsapp.title:
+  en: WhatsApp Business
+  es: WhatsApp Business
+whatsapp.entryHint:
+  en: Automatic messages and how the latest went
+  es: Mensajes automáticos y cómo han ido los últimos
+whatsapp.close:
+  en: Close
+  es: Cerrar
+whatsapp.notConnected:
+  en: Not connected
+  es: Sin conectar
+whatsapp.connectInSettings:
+  en: Connect the salon's number in Nileo on the web, under Settings → WhatsApp Business.
+  es: Conecta el número del salón en Nileo web, en Ajustes → WhatsApp Business.
+whatsapp.notSetUp:
+  en: WhatsApp isn't set up on this server yet.
+  es: WhatsApp aún no está configurado en este servidor.
+whatsapp.connected:
+  en: Connected
+  es: Conectado
+whatsapp.expires:
+  en: "The connection expires %{date}"
+  es: "La conexión caduca el %{date}"
+whatsapp.automations:
+  en: Sent by WhatsApp
+  es: Se envían por WhatsApp
+whatsapp.noAutomations:
+  en: No automatic message goes by WhatsApp yet.
+  es: Aún no se envía ningún mensaje automático por WhatsApp.
+whatsapp.latest:
+  en: Latest sends
+  es: Últimos envíos
+whatsapp.noDeliveries:
+  en: Nothing sent by WhatsApp yet.
+  es: Aún no se ha enviado nada por WhatsApp.
+whatsapp.uncertainHint:
+  en: "“Unconfirmed”: Meta didn't answer in time, so the message may or may not have gone. It isn't sent again."
+  es: "«Sin confirmar»: Meta no respondió a tiempo, así que puede que el mensaje saliera o no. No se reenvía."
+whatsapp.manage:
+  en: The connection and which template each message uses are managed in Settings.
+  es: La conexión y la plantilla de cada mensaje se gestionan en Ajustes.
+whatsapp.kind.confirmation:
+  en: Booking confirmation
+  es: Confirmación de cita
+whatsapp.kind.reminder_24h:
+  en: Reminder the day before
+  es: Recordatorio del día anterior
+whatsapp.kind.reminder_2h:
+  en: Reminder 2 hours before
+  es: Recordatorio 2 horas antes
+whatsapp.kind.rescheduled:
+  en: Appointment moved
+  es: Cita cambiada
+whatsapp.kind.cancellation:
+  en: Appointment cancelled
+  es: Cita cancelada
+whatsapp.state.pending:
+  en: Scheduled
+  es: Programado
+whatsapp.state.processing:
+  en: Sending
+  es: Enviando
+whatsapp.state.sent:
+  en: Sent
+  es: Enviado
+whatsapp.state.delivered:
+  en: Delivered
+  es: Entregado
+whatsapp.state.read:
+  en: Read
+  es: Leído
+whatsapp.state.skipped:
+  en: Skipped
+  es: Omitido
+whatsapp.state.cancelled:
+  en: Cancelled
+  es: Cancelado
+whatsapp.state.failed:
+  en: Failed
+  es: Falló
+whatsapp.state.uncertain:
+  en: Unconfirmed
+  es: Sin confirmar

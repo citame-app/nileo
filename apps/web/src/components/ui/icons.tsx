@@ -2,6 +2,13 @@ import type { SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement>;
 
+export const MonitorIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2" y="3" width="20" height="14" rx="2" />
+    <path d="M8 21h8M12 17v4" />
+  </Icon>
+);
+
 export const BellIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4M2 8a10 10 0 0 1 2-5M22 8a10 10 0 0 0-2-5" />
@@ -134,7 +141,7 @@ export const Spinner = (p: IconProps) => (
     height="18"
     fill="none"
     aria-hidden="true"
-    className="animate-spin"
+    className="animate-spin motion-reduce:animate-[spin_2s_linear_infinite]"
     {...p}
   >
     <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
@@ -232,6 +239,13 @@ export const ArrowUpDownIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const TicketIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6Z" />
+    <path d="M14 5v3M14 11v2M14 16v3" />
+  </Icon>
+);
+
 export const CreditCardIcon = (p: IconProps) => (
   <Icon {...p}>
     <rect x="3" y="5" width="18" height="14" rx="3" />
@@ -242,5 +256,57 @@ export const CreditCardIcon = (p: IconProps) => (
 export const MegaphoneIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="m3 10 15-6v16L3 14zM18 8h2a2 2 0 0 1 0 8h-2M6 15l1 6h4l-2-5" />
+  </Icon>
+);
+
+export const ChatIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12Z" />
+  </Icon>
+);
+
+export const StarIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9Z" />
+  </Icon>
+);
+
+export const BanknoteIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="2" y="6" width="20" height="12" rx="2" />
+    <circle cx="12" cy="12" r="2.5" />
+    <path d="M6 12h.01M18 12h.01" />
+  </Icon>
+);
+
+export const CardTerminalIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="6" y="2" width="12" height="20" rx="2.5" />
+    <path d="M9 6h6v4H9zM9.5 14h.01M12 14h.01M14.5 14h.01M9.5 18h.01M12 18h.01M14.5 18h.01" />
+  </Icon>
+);
+
+export const SmartphoneIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="6" y="2" width="12" height="20" rx="2.5" />
+    <path d="M11 18h2" />
+  </Icon>
+);
+
+export const GiftIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 11h16v10H4zM3 7h18v4H3zM12 7v14M12 7H8a2 2 0 1 1 2-3zM12 7h4a2 2 0 1 0-2-3z" />
+  </Icon>
+);
+
+export const BankIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="m3 9 9-6 9 6zM5 9v9M10 9v9M14 9v9M19 9v9M3 21h18" />
+  </Icon>
+);
+
+export const WalletIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M19 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6M16 14h.01" />
   </Icon>
 );

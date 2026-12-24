@@ -60,3 +60,7 @@ test("all four views and the working-team filter survive URL validation", () => 
   }
   expect(validateCalendarSearch({ working: "false" }, TODAY).working).toBeUndefined();
 });
+test('"all" keeps professionals hidden from the agenda in view', () => {
+  expect(validateCalendarSearch({ staff: "all" }, TODAY).staff).toBe("all");
+  expect(validateCalendarSearch({ staff: "everyone" }, TODAY).staff).toBeUndefined();
+});

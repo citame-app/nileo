@@ -25,6 +25,16 @@ impl CalendarMode {
         matches!(self, Self::Month | Self::List)
     }
 
+    pub(super) fn from_preference(view: sob_core::calendar_filters::CalendarView) -> Self {
+        use sob_core::calendar_filters::CalendarView;
+        match view {
+            CalendarView::Day => Self::Day,
+            CalendarView::Week => Self::Week,
+            CalendarView::Month => Self::Month,
+            CalendarView::List => Self::List,
+        }
+    }
+
     pub(super) fn route_name(self) -> &'static str {
         match self {
             Self::Day => "day",
@@ -115,7 +125,17 @@ pub(super) struct ResourceOption {
 
 impl Root {
     pub(super) fn includes_calendar_staff(&self, id: &str) -> bool {
-        self.overview_staff.is_empty() || self.overview_staff.contains(id)
+        if self.overview_staff.is_empty() {
+            return !self.hidden_from_calendar(id);
+        }
+        self.overview_staff.contains(id)
+    }
+
+    /// Professionals marked "not visible in the agenda" only show when picked in the filter.
+    fn hidden_from_calendar(&self, id: &str) -> bool {
+        self.staff
+            .iter()
+            .any(|member| member.id == id && !member.calendar_visible)
     }
 
     pub(super) fn includes_calendar_resource(&self, appointment: &Appointment) -> bool {
@@ -221,31 +241,21 @@ impl Root {
                         .text_color(theme::muted())
                         .child(self.t(Key::CalendarBookedResource)),
                 )
-                .child(div().flex_none().child(self.button(
+                .child(div().flex_none().child(self.chip(
                     "calendar-all-resources",
                     self.t(Key::CalendarAllResources),
-                    if self.calendar_resource.is_none() {
-                        Kind::Primary
-                    } else {
-                        Kind::Ghost
-                    },
+                    self.calendar_resource.is_none(),
                     cx.listener(|root, _, _, cx| root.select_calendar_resource(None, cx)),
                 )))
                 .children(options.iter().map(|ResourceOption { id, name, label }| {
                     let selection = (id.clone(), name.clone());
                     div().flex_none().child(
-                        self.button(
+                        self.chip(
                             SharedString::from(format!("calendar-resource-{id}")),
                             label.clone(),
-                            if self
-                                .calendar_resource
+                            self.calendar_resource
                                 .as_ref()
-                                .is_some_and(|(selected, _)| selected == id)
-                            {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                                .is_some_and(|(selected, _)| selected == id),
                             cx.listener(move |root, _, _, cx| {
                                 root.select_calendar_resource(Some(selection.clone()), cx)
                             }),
@@ -275,18 +285,16 @@ impl Root {
         div()
             .flex()
             .flex_wrap()
+            .items_center()
             .gap_2()
             .px_4()
-            .py_2()
+            .pt_3()
+            .pb_2()
             .bg(theme::panel())
-            .child(self.button(
+            .child(self.chip(
                 "overview-all-staff",
                 self.t(Key::CalendarAllStaff),
-                if self.overview_staff.is_empty() {
-                    Kind::Primary
-                } else {
-                    Kind::Ghost
-                },
+                self.overview_staff.is_empty(),
                 cx.listener(|root, _, _, cx| {
                     root.overview_staff.clear();
                     root.calendar_layout.take();
@@ -305,14 +313,10 @@ impl Root {
                     })
                     .map(|member| {
                         let id = member.id.clone();
-                        self.button(
+                        self.chip(
                             SharedString::from(format!("overview-staff-{id}")),
                             member.display_name.clone(),
-                            if self.overview_staff.contains(&id) {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                            self.overview_staff.contains(&id),
                             cx.listener(move |root, _, _, cx| {
                                 if !root.overview_staff.remove(&id) {
                                     root.overview_staff.insert(id.clone());
@@ -327,13 +331,6 @@ impl Root {
     }
 
     pub(super) fn render_overview_filter(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let statuses = [
-            (None, Key::SalesAllStatuses),
-            (Some(AppointmentStatus::Booked), Key::ReportBooked),
-            (Some(AppointmentStatus::Completed), Key::Completed),
-            (Some(AppointmentStatus::NoShow), Key::NoShow),
-            (Some(AppointmentStatus::Cancelled), Key::CalendarCancelled),
-        ];
         div()
             .flex()
             .flex_col()
@@ -345,47 +342,16 @@ impl Root {
                     .items_center()
                     .gap_2()
                     .px_4()
-                    .pb_2()
-                    .child(div().w(px(225.)).child(self.overview_search.clone()))
-                    .children(
-                        statuses
-                            .into_iter()
-                            .enumerate()
-                            .filter(|(_, (status, _))| {
-                                self.overview_show_cancelled
-                                    || *status != Some(AppointmentStatus::Cancelled)
-                            })
-                            .map(|(index, (status, label))| {
-                                self.button(
-                                    ("overview-status", index),
-                                    self.t(label),
-                                    if self.overview_status == status {
-                                        Kind::Primary
-                                    } else {
-                                        Kind::Ghost
-                                    },
-                                    cx.listener(move |root, _, _, cx| {
-                                        root.overview_status = status;
-                                        cx.notify();
-                                    }),
-                                )
-                            }),
-                    )
-                    .child(self.button(
+                    .pb_3()
+                    .border_b_1()
+                    .border_color(theme::line_soft())
+                    .child(div().w(px(240.)).child(self.overview_search.clone()))
+                    .child(self.chip(
                         "overview-show-cancelled",
-                        self.t(if self.overview_show_cancelled {
-                            Key::CalendarHideCancelled
-                        } else {
-                            Key::CalendarShowCancelled
-                        }),
-                        Kind::Ghost,
+                        self.t(Key::CalendarShowCancelled),
+                        self.overview_show_cancelled,
                         cx.listener(|root, _, _, cx| {
                             root.overview_show_cancelled = !root.overview_show_cancelled;
-                            if !root.overview_show_cancelled
-                                && root.overview_status == Some(AppointmentStatus::Cancelled)
-                            {
-                                root.overview_status = None;
-                            }
                             cx.notify();
                         }),
                     )),
@@ -395,9 +361,10 @@ impl Root {
     pub(super) fn overview_filter(&self, cx: &App) -> calendar::OverviewFilter {
         calendar::OverviewFilter::new(
             self.overview_search.read(cx).text(),
-            self.overview_status,
+            None,
             self.overview_show_cancelled,
         )
+        .with_agenda(self.agenda_filter.clone())
     }
 
     pub(super) fn render_calendar_overview(&self, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
@@ -458,16 +425,27 @@ impl Root {
         emphasis: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        self.button(
-            SharedString::from(format!("overview-day-{day}")),
-            label,
-            if emphasis { Kind::Primary } else { Kind::Ghost },
-            cx.listener(move |root, _, _, cx| {
+        div()
+            .id(SharedString::from(format!("overview-day-{day}")))
+            .h(px(30.))
+            .px_2()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::radius_md())
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .cursor_pointer()
+            .when(emphasis, |day| {
+                day.bg(theme::accent()).text_color(theme::on_accent())
+            })
+            .when(!emphasis, |day| day.hover(|s| s.bg(theme::line_soft())))
+            .on_click(cx.listener(move |root, _, _, cx| {
                 if matches!(root.overlay, Overlay::None) {
                     root.open_overview_day(day, cx);
                 }
-            }),
-        )
+            }))
+            .child(label)
     }
 
     pub(super) fn open_overview_day(&mut self, day: NaiveDate, cx: &mut Context<Self>) {
@@ -482,6 +460,9 @@ impl Root {
         filter: &calendar::OverviewFilter,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
+        // The whole month fits the window when its days are not full.
+        let weeks = self.period_views.len().div_ceil(7).max(1) as f32;
+        let week_height = ((self.modal_viewport.height - px(280.)) / weeks).max(px(80.));
         div()
             .min_w(px(875.))
             .flex()
@@ -530,7 +511,7 @@ impl Root {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .min_h(px(187.))
+                            .min_h(week_height)
                             .flex()
                             .flex_col()
                             .border_r_1()
@@ -547,7 +528,7 @@ impl Root {
                                     .take(3)
                                     .map(|(_, item)| self.overview_appointment(date, item, cx)),
                             )
-                            .child(
+                            .children((!rows.is_empty()).then(|| {
                                 div()
                                     .id(SharedString::from(format!("overview-count-{date}")))
                                     .debug_selector(|| format!("overview-count-{date}"))
@@ -562,8 +543,8 @@ impl Root {
                                             root.set_calendar_mode(CalendarMode::List, cx);
                                         }
                                     }))
-                                    .child(count_label),
-                            )
+                                    .child(count_label)
+                            }))
                     }))
             }))
     }
@@ -595,7 +576,7 @@ impl Root {
                 div()
                     .flex()
                     .flex_col()
-                    .rounded_md()
+                    .rounded(crate::theme::radius_md())
                     .border_1()
                     .border_color(theme::line())
                     .p_3()
@@ -691,7 +672,7 @@ impl Root {
             .flex_1()
             .min_w_0()
             .w_full()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_l_4()
             .border_color(border)
             .bg(background)
@@ -809,6 +790,31 @@ mod tests {
             assert_eq!(root.calendar_mode, CalendarMode::Day);
             assert_eq!(root.calendar_columns().len(), 1);
             assert_eq!(root.calendar_columns()[0].1.staff.id, other);
+        });
+    }
+
+    #[gpui::test]
+    async fn staff_hidden_from_the_agenda_only_show_when_picked(cx: &mut TestAppContext) {
+        let (_directory, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.run_until_parked();
+        root.update(cx, |root, _| {
+            let hidden = root
+                .staff
+                .iter_mut()
+                .find(|member| member.display_name == "Bea")
+                .unwrap();
+            hidden.calendar_visible = false;
+            let hidden = hidden.id.clone();
+            assert!(!root.includes_calendar_staff(&hidden));
+            assert!(
+                root.staff
+                    .iter()
+                    .filter(|member| member.id != hidden)
+                    .all(|member| root.includes_calendar_staff(&member.id))
+            );
+            root.overview_staff.insert(hidden.clone());
+            assert!(root.includes_calendar_staff(&hidden));
         });
     }
 

@@ -2,8 +2,8 @@ use super::*;
 use sob_core::billing::parse_reviewed_amount;
 use sob_core::promotions::PromotionWriteError;
 use sob_core::promotions::{
-    Discount, Eligible, LIVE_TOPIC, Promotion, PromotionsPage, SavePromotion, Terms, Timing,
-    local_input, parse_instant, parse_minute,
+    Discount, Eligible, LIVE_TOPIC, MAX_TIMING_WINDOWS, Promotion, PromotionsPage, SavePromotion,
+    Terms, Timing, TimingWindow, local_input, parse_instant, parse_minute,
 };
 use sob_core::reports::decimal_amount;
 use std::collections::BTreeSet;
@@ -70,6 +70,8 @@ struct Editor {
     timed: bool,
     kinds: BTreeSet<Eligible>,
     weekdays: BTreeSet<u8>,
+    /// Happy-hour windows after the first one (which uses the main fields).
+    extra_windows: Vec<ExtraWindow>,
     service_ids: BTreeSet<Uuid>,
     service_search: Entity<TextField>,
     pending: Option<SavePromotion>,
@@ -100,9 +102,42 @@ fn input(text: &str, placeholder: &'static str, cx: &mut Context<Root>) -> Entit
     })
 }
 
+/// Days plus "from", "before" and discount fields of one additional weekly window.
+struct ExtraWindow {
+    weekdays: BTreeSet<u8>,
+    fields: [Entity<TextField>; 3],
+}
+
+impl ExtraWindow {
+    fn new(window: Option<&TimingWindow>, cx: &mut Context<Root>) -> Self {
+        Self {
+            weekdays: window
+                .map(|w| w.weekdays.iter().copied().collect())
+                .unwrap_or_default(),
+            fields: [
+                window.map(|w| i18n::promotion_clock(w.start_minute)),
+                window.map(|w| i18n::promotion_clock(w.end_minute)),
+                window.map(|w| decimal_amount(u64::from(w.value))),
+            ]
+            .map(|value| input(&value.unwrap_or_default(), "", cx)),
+        }
+    }
+
+    fn packet(&self, cx: &App) -> Option<TimingWindow> {
+        let field = |index: usize| self.fields[index].read(cx).text();
+        Some(TimingWindow {
+            weekdays: self.weekdays.iter().copied().collect(),
+            start_minute: parse_minute(field(0), false)?,
+            end_minute: parse_minute(field(1), true)?,
+            value: parse_reviewed_amount(field(2).trim())?,
+        })
+    }
+}
+
 impl Editor {
     fn new(
         initial: Option<Promotion>,
+        locale: Locale,
         tz: chrono_tz::Tz,
         generation: String,
         service_placeholder: &'static str,
@@ -123,8 +158,8 @@ impl Editor {
                 .unwrap_or_default(),
             number(terms.and_then(|t| t.usage_limit)),
             number(terms.map_or(Some(1), |t| t.per_client_limit)),
-            local_input(tz, terms.and_then(|t| t.starts_at)),
-            local_input(tz, terms.and_then(|t| t.ends_at)),
+            local_input(locale, tz, terms.and_then(|t| t.starts_at)),
+            local_input(locale, tz, terms.and_then(|t| t.ends_at)),
             timing
                 .map(|t| i18n::promotion_clock(t.start_minute))
                 .unwrap_or_default(),
@@ -153,6 +188,16 @@ impl Editor {
             weekdays: timing
                 .map(|t| t.weekdays.iter().copied().collect())
                 .unwrap_or_default(),
+            extra_windows: timing
+                .and_then(|t| t.windows.as_ref())
+                .map(|windows| {
+                    windows
+                        .iter()
+                        .skip(1)
+                        .map(|window| ExtraWindow::new(Some(window), cx))
+                        .collect()
+                })
+                .unwrap_or_default(),
             service_ids: terms
                 .map(|t| t.service_ids.iter().copied().collect())
                 .unwrap_or_default(),
@@ -169,14 +214,25 @@ impl Editor {
         let field = |index: usize| self.fields[index].read(cx).text().trim();
         let initial = self.initial.as_ref();
         let timing = if self.timed {
-            Some(Timing {
+            let first = TimingWindow {
                 weekdays: self.weekdays.iter().copied().collect(),
                 start_minute: parse_minute(field(9), false)?,
                 end_minute: parse_minute(field(10), true)?,
+                value: parse_reviewed_amount(field(2))?,
+            };
+            let mut windows = vec![first.clone()];
+            for window in &self.extra_windows {
+                windows.push(window.packet(cx)?);
+            }
+            Some(Timing {
+                weekdays: first.weekdays,
+                start_minute: first.start_minute,
+                end_minute: first.end_minute,
                 last_minute_hours: optional_number(field(11))?
                     .map(u16::try_from)
                     .transpose()
                     .ok()?,
+                windows: Some(windows),
             })
         } else {
             None
@@ -367,6 +423,7 @@ impl Root {
     }
 
     fn edit_promotion(&mut self, id: Option<Uuid>, cx: &mut Context<Self>) {
+        let locale = self.locale;
         let zone = self.tz;
         let generation = self.svc.store.verified_reviewed_generation().ok();
         let service_placeholder = self.t(Key::AssignmentSearch);
@@ -392,6 +449,7 @@ impl Root {
         }
         desk.editor = Some(Editor::new(
             initial,
+            locale,
             zone,
             generation,
             service_placeholder,
@@ -591,16 +649,16 @@ impl Root {
             let id = promotion.id;
             let terms = &promotion.terms;
             let amount = if terms.kind == Discount::Percent {
-                format!("{}%", decimal_amount(u64::from(terms.value)))
+                self.tax_rate(terms.value)
             } else {
-                format!("{} EUR", decimal_amount(u64::from(terms.value)))
+                self.amount_label(terms.value.into(), "EUR").to_string()
             };
             div()
                 .flex()
                 .flex_col()
                 .gap_1()
                 .p_3()
-                .rounded_lg()
+                .rounded(crate::theme::radius_lg())
                 .border_1()
                 .border_color(theme::line())
                 .child(
@@ -625,6 +683,19 @@ impl Root {
                         timing,
                         &self.tz.to_string(),
                     ))
+                    .children(timing.windows.iter().flatten().skip(1).map(|window| {
+                        i18n::promotion_timing_label(
+                            self.locale,
+                            &Timing {
+                                weekdays: window.weekdays.clone(),
+                                start_minute: window.start_minute,
+                                end_minute: window.end_minute,
+                                last_minute_hours: None,
+                                windows: None,
+                            },
+                            &self.tz.to_string(),
+                        )
+                    }))
                     .when_some(timing.last_minute_hours, |card, hours| {
                         card.child(format!("{} · {hours}", self.t(Key::PromoLead)))
                     })
@@ -665,6 +736,80 @@ impl Root {
                     }),
             )
         })
+    }
+
+    fn render_extra_window(
+        &self,
+        slot: usize,
+        window: &ExtraWindow,
+        kind: Discount,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let labels = [
+            Key::PromoFromTime,
+            Key::PromoBeforeTime,
+            if kind == Discount::Percent {
+                Key::PromoPercentValue
+            } else {
+                Key::PromoValue
+            },
+        ];
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .pt_2()
+            .border_t_1()
+            .border_color(theme::line())
+            .child(self.label(Key::PromoWindow))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .children(DAYS.into_iter().enumerate().map(|(index, day)| {
+                        let n = index as u8 + 1;
+                        self.promo_toggle(
+                            SharedString::from(format!("promo-window-{slot}-day-{index}")),
+                            i18n::weekday_short(self.locale, day),
+                            window.weekdays.contains(&n),
+                            move |editor| {
+                                if let Some(window) = editor.extra_windows.get_mut(slot) {
+                                    flip(&mut window.weekdays, n);
+                                }
+                            },
+                            cx,
+                        )
+                    })),
+            )
+            .child(
+                div().flex().flex_wrap().gap_2().children(
+                    labels
+                        .into_iter()
+                        .zip(&window.fields)
+                        .map(|(label, field)| {
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .min_w(px(160.))
+                                .flex_1()
+                                .child(self.label(label))
+                                .child(field.clone())
+                        }),
+                ),
+            )
+            .child(self.promo_toggle(
+                SharedString::from(format!("promo-window-{slot}-remove")),
+                self.t(Key::PromoRemoveWindow),
+                false,
+                move |editor| {
+                    if slot < editor.extra_windows.len() {
+                        editor.extra_windows.remove(slot);
+                    }
+                },
+                cx,
+            ))
     }
 
     fn promo_toggle(
@@ -810,6 +955,38 @@ impl Root {
                             .flex_wrap()
                             .gap_2()
                             .children((9..12).map(&field)),
+                    )
+                    .children(
+                        editor
+                            .extra_windows
+                            .iter()
+                            .enumerate()
+                            .map(|(slot, window)| {
+                                self.render_extra_window(slot, window, editor.kind, cx)
+                            }),
+                    )
+                    .when(
+                        editor.extra_windows.len() + 1 < MAX_TIMING_WINDOWS,
+                        |body| {
+                            body.child(
+                                self.button(
+                                    "promo-add-window",
+                                    self.t(Key::PromoAddWindow),
+                                    Kind::Ghost,
+                                    cx.listener(|root, _, _, cx| {
+                                        let window = ExtraWindow::new(None, cx);
+                                        if let Some(editor) = root
+                                            .promotion_desk()
+                                            .and_then(|desk| desk.editor.as_mut())
+                                        {
+                                            editor.extra_windows.push(window);
+                                            cx.notify();
+                                        }
+                                    }),
+                                )
+                                .debug_selector(|| "promo-add-window".to_owned()),
+                            )
+                        },
                     )
             })
             .when(!editor.timed, |body| {

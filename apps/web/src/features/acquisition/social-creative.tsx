@@ -1,12 +1,14 @@
+import { ApiError } from "@sob/api-client";
+import type { ReviewPrivate } from "@sob/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { priceLabel } from "~/features/booking/service-price";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { formatDuration } from "~/lib/format";
 import { servicesQuery, staffQuery } from "~/lib/queries";
@@ -32,19 +34,22 @@ export function SocialCreative({
   salonName,
   origin,
   renderer = renderCreative,
+  initialReview,
 }: {
   salonName: string;
   origin?: string;
   renderer?: CreativeRenderer;
+  /** "Compartir reseña": opens on this review instead of a service. */
+  initialReview?: ReviewPrivate;
 }) {
   const { t, locale, timeZone } = useI18n();
   const client = useQueryClient();
   const services = useQuery(servicesQuery);
   const staff = useQuery(staffQuery);
-  const [kind, setKind] = useState<CreativeSource["kind"]>("service");
+  const [kind, setKind] = useState<CreativeSource["kind"]>(initialReview ? "review" : "service");
   const [serviceId, setServiceId] = useState("");
   const [promotionId, setPromotionId] = useState("");
-  const [reviewId, setReviewId] = useState("");
+  const [reviewId, setReviewId] = useState(initialReview?.id ?? "");
   const [promotionPage, setPromotionPage] = useState(1);
   const [promotionSearch, setPromotionSearch] = useState("");
   const [reviewBefore, setReviewBefore] = useState<string>();
@@ -82,7 +87,9 @@ export function SocialCreative({
   });
   const service = services.data?.find((row) => row.id === serviceId);
   const promotion = promotions.data?.promotions.find((row) => row.id === promotionId);
-  const review = reviews.data?.reviews.find((row) => row.id === reviewId);
+  const review =
+    reviews.data?.reviews.find((row) => row.id === reviewId) ??
+    (initialReview?.id === reviewId ? initialReview : undefined);
   const publicServices = (services.data ?? []).filter(
     (row) =>
       row.catalog?.kind !== "addon" &&
@@ -124,7 +131,7 @@ export function SocialCreative({
     siteOrigin,
     sourceReady,
   ]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a changed source/options tuple invalidates the reviewed preview and pending render.
+  // a changed source/options tuple invalidates the reviewed preview and pending render.
   useEffect(() => {
     activity.current.generation++;
     setPreview(undefined);
@@ -217,7 +224,7 @@ export function SocialCreative({
               );
         const link = document.createElement("a");
         link.href = url;
-        link.download = `sisters-${kind}-${format}-${locale}.${action === "png" ? "png" : "txt"}`;
+        link.download = `nileo-${kind}-${format}-${locale}.${action === "png" ? "png" : "txt"}`;
         link.click();
         if (action === "caption") window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         setFeedback("download");
@@ -479,8 +486,7 @@ export function SocialCreative({
                 rows={8}
               />
               <label className="flex min-h-11 items-start gap-3">
-                <input
-                  type="checkbox"
+                <Checkbox
                   className="mt-1.5"
                   checked={reviewed}
                   disabled={busy}

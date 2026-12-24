@@ -3,11 +3,13 @@ import {
   appointmentProfitabilitySchema,
   checkoutSchema,
   commissionPayoutSchema,
+  commissionPolicySchema,
   reviewedCommissionPolicySchema,
   salesReportSchema,
   syncPullResponseSchema,
 } from "@sob/contracts";
-import { appointment, appointmentService, clientProfile } from "@sob/db";
+import { appointment, appointmentService, clientProfile, service } from "@sob/db";
+import { sql } from "drizzle-orm";
 import { type Actor, actor, json, seedFixtures, setupApiTest } from "../../../test/helpers";
 
 let t: Awaited<ReturnType<typeof setupApiTest>>;
@@ -138,6 +140,45 @@ test("settlement snapshots discounted service commission, excludes tips and reve
     earnedCents: 1125,
     accruals: [expect.objectContaining({ originalCents: 2250, adjustedCents: 1125 })],
   });
+});
+test("commissions round a retained half-cent up even after a partial refund", async () => {
+  await policy(5000, 0);
+  const checkout = await sale({ discountCents: 9800, tipCents: 0 });
+  const payment = await settle(checkout.id, 200);
+  const refund = await call(owner, `/admin/commerce/payments/${payment.id}/refunds`, "POST", {
+    amountCents: 171,
+    reason: "Partial refund",
+    idempotencyKey: key(),
+  });
+  expect(refund.status).toBe(201);
+  expect(await statement()).toMatchObject({
+    earnedCents: 15,
+    outstandingCents: 15,
+    accruals: [expect.objectContaining({ originalCents: 100, adjustedCents: 15 })],
+  });
+  const payout = await call(owner, `/admin/accounting/staff/${staff.staffId}/payouts`, "POST", {
+    amountCents: 15,
+    reference: "Final balance after refund",
+    idempotencyKey: key(),
+  });
+  expect(payout.status).toBe(201);
+  expect((await statement()).outstandingCents).toBe(0);
+});
+test("staff UUID spelling cannot change the commission statement or the payout balance", async () => {
+  await policy();
+  const checkout = await sale();
+  await settle(checkout.id, 9500);
+  const path = `/admin/accounting/staff/${staff.staffId!.toUpperCase()}`;
+  const read = async () => (await call(owner, path + "/statement")).json();
+  expect(await read()).toMatchObject({
+    earnedCents: 2250,
+    outstandingCents: 2250,
+    accruals: [expect.objectContaining({ adjustedCents: 2250 })],
+  });
+  const payout = { amountCents: 2250, reference: "Staff statement", idempotencyKey: key() };
+  expect((await call(owner, path + "/payouts", "POST", payout)).status).toBe(201);
+  expect(await read()).toMatchObject({ paidCents: 2250, outstandingCents: 0 });
+  expect((await statement()).outstandingCents).toBe(0);
 });
 test("payout records are idempotent and later refunds carry a negative balance forward", async () => {
   await policy();
@@ -677,4 +718,83 @@ test("unconfigured sales do not invent earnings, and a staff seller cannot imper
   expect((await call(owner, "/admin/accounting/sales?from=2026-03-10&to=2026-03-01")).status).toBe(
     400,
   );
+});
+test("gift cards and packages earn commission from team defaults unless the professional overrides them", async () => {
+  await t.db.execute(sql`update service set currency = 'EUR'`);
+  const defaults = await call(owner, "/admin/accounting/commission-defaults", "PUT", {
+    serviceBasisPoints: 1000,
+    productBasisPoints: 500,
+    giftCardBasisPoints: 300,
+    packageBasisPoints: 700,
+    membershipBasisPoints: 200,
+    version: null,
+  });
+  expect(defaults.status, await defaults.clone().text()).toBe(200);
+  expect(
+    (
+      await call(staff, "/admin/accounting/commission-defaults", "PUT", {
+        serviceBasisPoints: 0,
+        productBasisPoints: 0,
+        giftCardBasisPoints: 0,
+        packageBasisPoints: 0,
+        membershipBasisPoints: 0,
+        version: 1,
+      })
+    ).status,
+  ).toBe(403);
+  // Only the package rate is personal; the rest follow the team.
+  const own = await call(owner, `/admin/accounting/staff/${staff.staffId}/policy`, "PUT", {
+    serviceBasisPoints: null,
+    productBasisPoints: null,
+    packageBasisPoints: 2000,
+    version: null,
+  });
+  expect(own.status, await own.clone().text()).toBe(200);
+  expect(commissionPolicySchema.parse(await own.json())).toMatchObject({
+    serviceBasisPoints: null,
+    packageBasisPoints: 2000,
+    effective: { serviceBasisPoints: 1000, giftCardBasisPoints: 300, packageBasisPoints: 2000 },
+  });
+  const plan = await call(owner, "/admin/benefit-plans", "POST", {
+    name: "Bono cinco cortes",
+    kind: "package",
+    priceCents: 10000,
+    includedUses: 5,
+    serviceIds: [(await t.db.select().from(service))[0]?.id],
+    idempotencyKey: key(),
+  });
+  expect(plan.status, await plan.clone().text()).toBe(201);
+  const bought = await call(owner, "/admin/passes", "POST", {
+    planId: ((await plan.json()) as { id: string }).id,
+    clientId: client.clientId,
+    staffId: staff.staffId,
+    idempotencyKey: key(),
+  });
+  expect(bought.status, await bought.clone().text()).toBe(201);
+  await settle(((await bought.json()) as { checkout: { id: string } }).checkout.id, 10000);
+  const gift = await call(owner, "/admin/gift-cards", "POST", {
+    amountCents: 5000,
+    idempotencyKey: key(),
+  });
+  expect(gift.status, await gift.clone().text()).toBe(201);
+  const giftSale = checkoutSchema.parse(((await gift.json()) as { checkout: unknown }).checkout);
+  const assigned = await call(
+    owner,
+    `/admin/commerce/checkouts/${giftSale.id}/attribution`,
+    "PUT",
+    {
+      lines: giftSale.lines.map((line) => ({ id: line.id, staffId: staff.staffId })),
+    },
+  );
+  expect(assigned.status, await assigned.clone().text()).toBe(200);
+  await settle(giftSale.id, 5000);
+  const kinds = (await statement()).accruals as unknown as {
+    kind: string;
+    rateBasisPoints: number;
+    originalCents: number;
+  }[];
+  expect(kinds.map((a) => [a.kind, a.rateBasisPoints, a.originalCents]).sort()).toEqual([
+    ["gift_card", 300, 150],
+    ["package_purchase", 2000, 2000],
+  ]);
 });

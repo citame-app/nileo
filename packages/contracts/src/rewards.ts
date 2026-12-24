@@ -169,6 +169,10 @@ export const promotionInputSchema = z
     path: ["value"],
     message: "Percentage exceeds 100%",
   })
+  .refine((p) => p.kind !== "percent" || (p.timing?.windows ?? []).every((w) => w.value <= 10000), {
+    path: ["timing", "windows"],
+    message: "Percentage exceeds 100%",
+  })
   .refine((p) => !p.timing || p.eligibleKinds.every((kind) => kind === "service"), {
     path: ["eligibleKinds"],
     message: "Timed promotions apply only to appointment services",
@@ -199,6 +203,20 @@ export const publicFlashOfferSchema = z.object({
   endsAt: instantSchema,
   allServices: z.boolean(),
   services: z.array(z.object({ id: idSchema, name: z.string() })),
+  /**
+   * Current price and lowest price of the 30 days before the offer started, per covered
+   * service (Spanish retail law art. 20). `lowestPriceCents` is null without price history.
+   */
+  referencePrices: z
+    .array(
+      z.object({
+        serviceId: idSchema,
+        name: z.string(),
+        priceCents: money,
+        lowestPriceCents: money.nullable(),
+      }),
+    )
+    .default([]),
 });
 export const publicFlashOffersSchema = z.object({ offers: z.array(publicFlashOfferSchema) });
 export type PublicFlashOffer = z.infer<typeof publicFlashOfferSchema>;

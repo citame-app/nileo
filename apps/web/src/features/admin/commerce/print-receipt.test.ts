@@ -94,3 +94,65 @@ test("printed rewards preserve redeemed and returned points and render coupon na
     expect(printed.querySelector("svg, script, form, input")).toBeNull();
   }
 });
+
+test("the printed receipt names each payment method and ends with the salon footer", () => {
+  const id = "0198f5a0-7b1c-7000-8000-000000000101";
+  const sale = checkoutSchema.parse({
+    id,
+    appointmentId: null,
+    clientId: null,
+    currency: "EUR",
+    status: "paid",
+    subtotalCents: 3000,
+    discountCents: 0,
+    tipCents: 0,
+    taxCents: 0,
+    totalCents: 3000,
+    paidCents: 3000,
+    refundedCents: 0,
+    balanceCents: 0,
+    lines: [
+      {
+        id,
+        kind: "custom",
+        description: "Peinado",
+        quantity: 1,
+        unitAmountCents: 3000,
+        taxBasisPoints: 0,
+      },
+    ],
+    payments: [
+      {
+        id,
+        method: "external_other",
+        methodLabel: "Bizum al móvil",
+        amountCents: 2000,
+        status: "succeeded",
+        order: null,
+        createdAt: "2026-03-09T12:00:00.000Z",
+      },
+      {
+        id: "0198f5a0-7b1c-7000-8000-000000000102",
+        method: "cash",
+        amountCents: 1000,
+        status: "succeeded",
+        order: null,
+        createdAt: "2026-03-09T12:00:00.000Z",
+      },
+    ],
+    createdAt: "2026-03-09T12:00:00.000Z",
+  });
+  const result = printableReceipt(
+    document,
+    sale,
+    "es-ES",
+    createTranslator("es-ES"),
+    "UTC",
+    "Gracias por tu visita",
+    "Peluquería Lola",
+  );
+  expect(result.querySelector("h1")?.textContent).toBe("Peluquería Lola");
+  expect(result.textContent).toContain("Bizum al móvil");
+  expect(result.textContent).toContain("Efectivo");
+  expect(result.lastElementChild?.textContent).toBe("Gracias por tu visita");
+});

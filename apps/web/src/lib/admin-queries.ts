@@ -1,11 +1,34 @@
-import type { ClientListQuery, ReportSummaryQuery, ResourceOccupancy } from "@sob/contracts";
-import { queryOptions } from "@tanstack/react-query";
+import type {
+  ClientListQuery,
+  MeResponse,
+  ReportSummaryQuery,
+  ResourceOccupancy,
+} from "@sob/contracts";
+import { scheduleAccessScope } from "@sob/contracts";
+import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { api } from "./api/instance";
+import { clearPrivateQueryData } from "./private-queries";
 
 /** SSE refreshes the web calendar; focus/interval remain the fallback when disconnected. */
 export const CALENDAR_POLL_MS = 30_000;
 
+export function calendarScope(session: MeResponse) {
+  return scheduleAccessScope({
+    userId: session.user.id,
+    role: session.user.role,
+    accessPreset: session.accessPreset,
+    staffId: session.staffId,
+    clientId: session.clientId,
+  });
+}
+
 export const calendarResourceQueryKey = ["admin", "calendar", "resources"] as const;
+export const calendarInboxQueryKey = ["calendar-inbox"] as const;
+export const calendarInboxUserKey = (userId: string) => [...calendarInboxQueryKey, userId] as const;
+
+export function clearCalendarInbox(queries: QueryClient, userId: string, failingKey?: QueryKey) {
+  return clearPrivateQueryData(queries, calendarInboxUserKey(userId), failingKey);
+}
 
 const resourceSnapshotReceipts = new WeakMap<ResourceOccupancy, number>();
 
@@ -48,6 +71,23 @@ export const calendarQuery = (params: CalendarParams, endpoints = api) =>
     refetchOnWindowFocus: true,
   });
 
+export const calendarEntryQueryKey = (id?: string) =>
+  id ? (["admin", "calendar-entry", id] as const) : (["admin", "calendar-entry"] as const);
+
+export const calendarEntryQuery = (id: string, accessScope?: string) =>
+  queryOptions({
+    queryKey: [...calendarEntryQueryKey(id), accessScope],
+    queryFn: ({ signal }) => api().appointments.calendarEntry(id, signal),
+    refetchInterval: CALENDAR_POLL_MS,
+  });
+
+/** How the signed-in person likes the calendar to open (`/me/calendar-preferences`). */
+export const calendarPreferencesQuery = queryOptions({
+  queryKey: ["me", "calendar-preferences"] as const,
+  queryFn: ({ signal }) => api().calendarPreferences.get(signal),
+  staleTime: 5 * 60_000,
+});
+
 export const staffQuery = (endpoints = api) =>
   queryOptions({
     queryKey: ["admin", "staff"],
@@ -57,17 +97,6 @@ export const staffQuery = (endpoints = api) =>
 export const adminStaffQuery = staffQuery();
 
 export const teamShiftWeekKey = ["admin", "team-shifts"] as const;
-
-export const calendarWaitlistQuery = (
-  range: { fromDate: string; toDate: string },
-  endpoints = api,
-) =>
-  queryOptions({
-    queryKey: ["waitlist", "calendar-count", range],
-    queryFn: async () =>
-      (await endpoints().waitlist.list("admin", { ...range, active: "true", pageSize: 1 })).total,
-    refetchInterval: 15_000,
-  });
 
 export const adminServicesQuery = queryOptions({
   queryKey: ["admin", "services"],

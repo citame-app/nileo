@@ -27,7 +27,7 @@ The entire rendered message is encrypted using AES-256-GCM with a domain-separat
 
 The API polls whenever an email provider is configured; the standalone notification worker can also drain the queue. `SKIP LOCKED`, renewable visibility leases and fenced updates allow multiple processes. Delivery is at least once: SMTP acceptance followed by a crash before acknowledgement can duplicate a message. The stable message idempotency key helps a supporting provider deduplicate; it cannot make SMTP exactly once. Retries use the existing notification backoff/attempt settings, expired links are skipped, and shutdown waits for active work. Pending encrypted rows survive a restart; terminal retention uses the existing reminder/dead-letter windows. Rotating the secret makes queued payloads unreadable: drain first when possible, or let people request fresh links after rotation.
 
-Language still comes from `sob_locale`, then `Accept-Language`, then `NOTIFY_DEFAULT_LOCALE`. Templates remain in `notifications/auth-emails.ts` (English and es-AR).
+Language still comes from `sob_locale`, then `Accept-Language`, then `NOTIFY_DEFAULT_LOCALE`. Templates remain in `notifications/auth-emails.ts` (English and es-ES).
 
 ### Staff invitations reuse the reset-token mechanism
 

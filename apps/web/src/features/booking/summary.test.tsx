@@ -36,7 +36,7 @@ describe("BookingSummary", () => {
     expect(screen.getByText("Blow dry")).toBeInTheDocument();
     // The compact bar and the desktop panel each show the total; CSS displays one of them.
     expect(screen.getAllByText("$50").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/1h 15m/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/1 hr 15 min/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/2 services/).length).toBeGreaterThanOrEqual(1);
   });
 
@@ -44,7 +44,9 @@ describe("BookingSummary", () => {
     renderApp(
       <BookingSummary {...base} services={[]} totals={bookingTotals([], [])} ctaDisabled />,
     );
-    expect(screen.getByText("Pick at least one service to continue")).toBeInTheDocument();
+    // Once in the phone bar and once in the details panel; CSS shows one of them.
+    expect(screen.getAllByText("Pick at least one service to continue")).toHaveLength(2);
+    expect(screen.getByText(/^Details/).closest("button")).not.toBeVisible();
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
   });
 

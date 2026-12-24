@@ -1,5 +1,6 @@
 import { needsFinalPrice, type Service } from "@sob/contracts";
 import { useState } from "react";
+import { Checkbox } from "~/components/ui/checkbox";
 import { useI18n } from "~/i18n/react";
 export function usePriceTerms(
   services: Pick<Service, "id" | "priceCents" | "priceType" | "currency" | "quoteHash">[],
@@ -32,8 +33,7 @@ export function PriceTermsConsent({
   if (!state.required) return null;
   return (
     <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-line p-4 text-sm">
-      <input
-        type="checkbox"
+      <Checkbox
         className="mt-1 size-5 shrink-0 accent-accent"
         checked={state.accepted}
         disabled={disabled}

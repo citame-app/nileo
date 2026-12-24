@@ -152,7 +152,8 @@ async function claimRenewal(db: Database, settings: RecurringPaymentSettings, no
         .insert(checkoutPayment)
         .values({
           checkoutId: line.checkoutId,
-          method: "redsys_card",
+          method: "online_card",
+          provider: "redsys",
           status: "pending",
           amountCents: period.priceCents,
           bankOrder: order,

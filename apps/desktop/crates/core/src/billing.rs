@@ -3,6 +3,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub mod connections;
+pub mod counter;
+pub mod visit_payment;
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnpaidRow {
@@ -150,10 +154,15 @@ pub struct AppointmentCheckout {
     pub id: String,
     pub appointment_id: Option<String>,
     client_id: Option<Uuid>,
+    /// The professional credited with the lines that name nobody else.
+    pub staff_id: Option<Uuid>,
     pub currency: String,
     pub status: String,
     pub total_cents: u32,
     pub discount_cents: u32,
+    /// The part of the discount typed by hand; the rest comes from the client's own.
+    #[serde(default)]
+    pub manual_discount_cents: u32,
     pub paid_cents: u64,
     pub created_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -224,6 +233,11 @@ impl AppointmentCheckout {
                 .any(|line| matches!(line.kind.as_str(), "service" | "product" | "custom")))
         .then_some(self.client_id)
         .flatten()
+    }
+
+    /// The client the sale belongs to, when there is one.
+    pub fn client(&self) -> Option<Uuid> {
+        self.client_id
     }
 
     pub fn can_return_points(&self) -> bool {
@@ -415,6 +429,14 @@ impl AppointmentCheckout {
                 .all(|payment| payment.status == "failed")
     }
 
+    /// Only an appointment receipt nobody has started to pay can change what it charges.
+    pub fn can_revise(&self) -> bool {
+        self.can_void()
+            && self.appointment_id.is_some()
+            && self.reward.is_none()
+            && self.external_balance.is_none()
+    }
+
     pub fn can_review_prices(&self) -> bool {
         self.status == "open"
             && self.external_balance.is_none()
@@ -441,10 +463,14 @@ impl AppointmentCheckout {
             .then_some(PaymentAttention::Pending)
     }
 
+    pub fn contains_payment(&self, id: Uuid) -> bool {
+        self.payments.iter().any(|payment| payment.id == Some(id))
+    }
+
     pub(crate) fn contains_bank_payment(&self, id: Uuid, attempt: &PaymentAttempt) -> bool {
         let method = match attempt.method {
-            ReceiptTender::RedsysCard => "redsys_card",
-            ReceiptTender::RedsysBizum => "redsys_bizum",
+            ReceiptTender::OnlineCard => "online_card",
+            ReceiptTender::OnlineBizum => "online_bizum",
             _ => return false,
         };
         self.payments.iter().any(|payment| {
@@ -469,8 +495,8 @@ impl AppointmentCheckout {
         }
         self.payments.iter().find_map(|payment| {
             let method = match payment.method.as_deref()? {
-                "redsys_card" => ReceiptTender::RedsysCard,
-                "redsys_bizum" => ReceiptTender::RedsysBizum,
+                "online_card" => ReceiptTender::OnlineCard,
+                "online_bizum" => ReceiptTender::OnlineBizum,
                 _ => return None,
             };
             if payment.status != "pending"
@@ -488,11 +514,25 @@ impl AppointmentCheckout {
     pub fn bank_generation(&self, tender: ReceiptTender) -> Option<&str> {
         let capability = self.bank_tenders.as_ref()?;
         let enabled = match tender {
-            ReceiptTender::RedsysCard => capability.card,
-            ReceiptTender::RedsysBizum => capability.bizum,
+            ReceiptTender::OnlineCard => capability.card,
+            ReceiptTender::OnlineBizum => capability.bizum,
             _ => false,
         };
         enabled.then_some(capability.generation.as_str())
+    }
+
+    /// Succeeded payments with the stored method and, for counter methods, the name used then.
+    pub fn collected_payments(&self) -> impl Iterator<Item = (&str, Option<&str>, u32)> + '_ {
+        self.payments
+            .iter()
+            .filter(|payment| payment.status == "succeeded")
+            .filter_map(|payment| {
+                Some((
+                    payment.method.as_deref()?,
+                    payment.method_label.as_deref(),
+                    payment.amount_cents,
+                ))
+            })
     }
 
     pub fn collectible_cents(&self) -> u32 {
@@ -523,23 +563,41 @@ impl AppointmentCheckout {
 pub struct CheckoutPriceLine {
     pub id: Uuid,
     #[serde(default)]
-    kind: String,
-    product_id: Option<Uuid>,
+    pub kind: String,
+    pub product_id: Option<Uuid>,
+    /// Added at the desk rather than booked in the appointment.
+    #[serde(default)]
+    pub extra: bool,
+    /// The booked price, when the desk changed it on this receipt.
+    pub adjusted_from_cents: Option<u32>,
     pass_period_id: Option<Uuid>,
+    /// The service a service line charges, so a pass can name its own visits for it.
+    #[serde(default)]
+    pub service_id: Option<Uuid>,
     pub description: String,
     pub quantity: u32,
     pub unit_amount_cents: u32,
+    /// The professional credited with this line.
+    #[serde(default)]
+    pub staff_id: Option<Uuid>,
     #[serde(default)]
     pub price_pending: bool,
     #[serde(default)]
     pub minimum_unit_amount_cents: u32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckoutFinalPrice {
     pub id: Uuid,
     pub unit_amount_cents: u32,
+}
+
+impl CheckoutPriceLine {
+    /// A booked service with a set price: the only kind the desk can charge at another price.
+    pub fn can_reprice(&self) -> bool {
+        self.kind == "service" && !self.extra && !self.price_pending
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -576,17 +634,24 @@ pub enum SaleItem {
         quantity: u32,
         #[serde(skip_serializing_if = "Option::is_none")]
         catalog_price_review: Option<CatalogPriceReview>,
+        /// Professional credited with the line; none credits the sale's seller.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        staff_id: Option<Uuid>,
     },
     Product {
         product_id: Uuid,
         quantity: u32,
         #[serde(skip_serializing_if = "Option::is_none")]
         catalog_price_review: Option<CatalogPriceReview>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        staff_id: Option<Uuid>,
     },
     Custom {
         description: String,
         unit_amount_cents: u32,
         quantity: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        staff_id: Option<Uuid>,
     },
 }
 
@@ -603,6 +668,19 @@ pub struct WalkInSale {
     pub use_client_discount: Option<bool>,
     pub discount_cents: u32,
     pub tip_cents: u32,
+}
+
+/// What an unpaid appointment receipt charges from now on: the booked services stay, with the
+/// prices listed here, and the rest is replaced by `lines`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckoutRevision {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub booked: Vec<CheckoutFinalPrice>,
+    pub lines: Vec<SaleItem>,
+    pub discount_cents: u32,
+    pub tip_cents: u32,
+    pub idempotency_key: Uuid,
 }
 
 #[derive(Debug, Deserialize)]
@@ -675,6 +753,9 @@ struct CheckoutProtection {
 struct CheckoutPayment {
     id: Option<Uuid>,
     method: Option<String>,
+    /// The counter method's name when it was taken, so renames never rewrite history.
+    #[serde(default)]
+    method_label: Option<String>,
     #[serde(default)]
     amount_cents: u32,
     status: String,
@@ -694,8 +775,8 @@ pub enum BankPaymentMethod {
 impl BankPaymentMethod {
     fn from_api(method: &str) -> Option<Self> {
         match method {
-            "redsys_card" => Some(Self::Card),
-            "redsys_bizum" => Some(Self::Bizum),
+            "online_card" => Some(Self::Card),
+            "online_bizum" => Some(Self::Bizum),
             _ => None,
         }
     }
@@ -940,8 +1021,10 @@ struct BankTenders {
 pub enum ReceiptTender {
     Cash,
     ExternalCard,
-    RedsysCard,
-    RedsysBizum,
+    /// Transfer, Bizum on the salon's phone, PayPal… named by the salon.
+    ExternalOther,
+    OnlineCard,
+    OnlineBizum,
     GiftCard,
     Package,
     Membership,
@@ -949,7 +1032,7 @@ pub enum ReceiptTender {
 
 impl ReceiptTender {
     pub fn is_bank(self) -> bool {
-        matches!(self, Self::RedsysCard | Self::RedsysBizum)
+        matches!(self, Self::OnlineCard | Self::OnlineBizum)
     }
 }
 
@@ -961,6 +1044,25 @@ pub struct EligiblePassUse {
     pub name: String,
     pub description: String,
     pub amount_cents: u32,
+    /// Visits left for this line's service in the pass period, when the server sends them.
+    pub remaining_uses: Option<u32>,
+}
+
+/// One pool of visits of a pass period, shared by its services.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PassPeriodLine {
+    #[serde(default)]
+    pub service_ids: Vec<Uuid>,
+    pub uses: u32,
+    pub available_uses: u32,
+}
+
+/// Visits left for a service: its own line when the pass has one, else the shared pool.
+pub fn pass_uses_left(lines: &[PassPeriodLine], service_id: Option<Uuid>, pool: u32) -> u32 {
+    service_id
+        .and_then(|id| lines.iter().find(|line| line.service_ids.contains(&id)))
+        .map_or(pool, |line| line.available_uses)
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -975,6 +1077,8 @@ pub struct PaymentAttempt {
     pass_period_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) checkout_line_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) counter_method_id: Option<Uuid>,
     #[serde(skip)]
     pub(crate) bank_generation: Option<String>,
 }
@@ -988,8 +1092,20 @@ impl PaymentAttempt {
             gift_card_code: None,
             pass_period_id: None,
             checkout_line_id: None,
+            counter_method_id: None,
             bank_generation: None,
         }
+    }
+
+    /// A payment taken with one of the salon's counter methods.
+    pub fn for_counter(choice: &counter::CounterChoice, amount_cents: u32) -> Self {
+        let mut attempt = Self::new(choice.tender, amount_cents);
+        attempt.counter_method_id = choice.id;
+        attempt
+    }
+
+    pub fn counter_method(&self) -> Option<Uuid> {
+        self.counter_method_id
     }
 
     pub fn for_bank(
@@ -1065,6 +1181,14 @@ pub struct CashSession {
     pub counted_cents: Option<u32>,
     pub difference_cents: Option<i64>,
     pub movements: Vec<CashMovement>,
+    /// The drawer's name when the salon runs several at once.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The professional the drawer belongs to, when drawers are per professional.
+    #[serde(default)]
+    pub staff_name: Option<String>,
+    #[serde(default)]
+    pub reopen_count: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1093,6 +1217,7 @@ pub enum CashCommand {
         id: uuid::Uuid,
         counted_cents: u32,
         reviewed_expected_cents: i64,
+        reopen_count: u32,
     },
     Adjust {
         id: uuid::Uuid,
@@ -1116,6 +1241,7 @@ impl CashCommand {
             id: session.id,
             counted_cents,
             reviewed_expected_cents: session.expected_cents,
+            reopen_count: session.reopen_count,
         }
     }
 
@@ -1138,6 +1264,35 @@ impl CashCommand {
 /// Convert the labelled EUR amount without float rounding or ambiguous thousands separators.
 pub fn parse_reviewed_amount(text: &str) -> Option<u32> {
     let text = text.trim();
+    // Staff often type the currency: `45 €`, `45€`, `€45` or `45 EUR` mean the same amount.
+    let text = text
+        .strip_suffix('€')
+        .or_else(|| text.strip_prefix('€'))
+        .or_else(|| {
+            let cut = text.len().checked_sub(3)?;
+            (text.is_char_boundary(cut) && text[cut..].eq_ignore_ascii_case("eur"))
+                .then(|| &text[..cut])
+        })
+        .unwrap_or(text)
+        .trim_matches(|c: char| c.is_whitespace());
+    // A Spanish amount with thousands grouping and decimals (`1.234,50`) is unambiguous; a lone
+    // `1.234` is not, so it still needs a decimal comma.
+    let grouped;
+    let text = match text.split_once(',') {
+        Some((units, decimals)) if units.contains('.') => {
+            let mut groups = units.split('.');
+            let first = groups.next()?;
+            if !(1..=3).contains(&first.len())
+                || !groups.all(|group| group.len() == 3)
+                || decimals.contains(['.', ','])
+            {
+                return None;
+            }
+            grouped = format!("{},{decimals}", units.replace('.', ""));
+            grouped.as_str()
+        }
+        _ => text,
+    };
     let (whole, decimals) = text.split_once(['.', ',']).unwrap_or((text, "00"));
     if !(1..=7).contains(&whole.len())
         || !(1..=2).contains(&decimals.len())
@@ -1184,8 +1339,54 @@ mod tests {
         assert_eq!(parse_reviewed_amount(" 36.5 "), Some(3650));
         assert_eq!(parse_reviewed_amount("0"), Some(0));
         assert_eq!(parse_reviewed_amount("9999999,99"), Some(999999999));
-        for invalid in ["", "1,", "1.234", "3,50.00", "-1", "10000000", "1e2"] {
+        assert_eq!(parse_reviewed_amount("45 €"), Some(4500));
+        assert_eq!(parse_reviewed_amount("45,5€"), Some(4550));
+        assert_eq!(parse_reviewed_amount("€ 12"), Some(1200));
+        assert_eq!(parse_reviewed_amount("12,90 EUR"), Some(1290));
+        assert_eq!(parse_reviewed_amount("1.234,50"), Some(123450));
+        assert_eq!(parse_reviewed_amount("1.234.567,8 €"), Some(123456780));
+        for invalid in [
+            "",
+            "1,",
+            "1.234",
+            "3,50.00",
+            "-1",
+            "10000000",
+            "1e2",
+            "€",
+            "1.23,50",
+            "12.345.6,00",
+            "1.234,5,0",
+            "45 $",
+        ] {
             assert_eq!(parse_reviewed_amount(invalid), None, "{invalid}");
         }
+    }
+}
+
+#[cfg(test)]
+mod pass_line_tests {
+    use super::*;
+
+    #[test]
+    fn a_service_uses_its_own_line_or_the_shared_pool() {
+        let a = Uuid::from_u128(1);
+        let b = Uuid::from_u128(2);
+        let lines = vec![
+            PassPeriodLine {
+                service_ids: vec![a],
+                uses: 5,
+                available_uses: 3,
+            },
+            PassPeriodLine {
+                service_ids: vec![b],
+                uses: 5,
+                available_uses: 5,
+            },
+        ];
+        assert_eq!(pass_uses_left(&lines, Some(a), 8), 3);
+        assert_eq!(pass_uses_left(&lines, Some(b), 8), 5);
+        assert_eq!(pass_uses_left(&lines, Some(Uuid::from_u128(3)), 8), 8);
+        assert_eq!(pass_uses_left(&[], None, 4), 4);
     }
 }

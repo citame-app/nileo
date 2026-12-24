@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "citame-fcm",
+      "version": "0.1.0",
+      "path": "ext/citame-fcm",
+      "module": "citame-fcm"
+    },
+    {
+      "name": "citame-native",
+      "version": "0.1.0",
+      "path": "ext/citame-native",
+      "module": "citame-native"
+    },
+    {
+      "name": "nsh-extra",
+      "version": "0.10.1",
+      "path": "ext/nsh-extra",
+      "module": "nsh-extra"
+    },
+    {
+      "name": "nsh-oauth2",
+      "version": "0.2.0",
+      "path": "ext/nsh-oauth2",
+      "module": "nsh-oauth2"
+    }
+  ]
+}

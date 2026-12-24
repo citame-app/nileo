@@ -2,7 +2,9 @@ import { idSchema } from "@sob/contracts";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { PageHeading } from "~/components/pages";
 import {
+  COMMERCE_REWARDS_TABS,
   COMMERCE_VIEWS,
+  type CommerceRewardsTab,
   CommerceView,
   type CommerceViewName,
 } from "~/features/admin/commerce/commerce-view";
@@ -20,6 +22,8 @@ export const Route = createFileRoute("/admin/commerce")({
     checkout?: string;
     bankPayment?: string;
     rewardClient?: string;
+    giftCard?: string;
+    rewardsTab?: CommerceRewardsTab;
   } => ({
     view: COMMERCE_VIEWS.includes(search.view as CommerceViewName)
       ? (search.view as CommerceViewName)
@@ -34,6 +38,12 @@ export const Route = createFileRoute("/admin/commerce")({
       : {}),
     ...(search.view === "rewards" && idSchema.safeParse(search.rewardClient).success
       ? { rewardClient: String(search.rewardClient) }
+      : {}),
+    ...(search.view === "rewards" && idSchema.safeParse(search.giftCard).success
+      ? { giftCard: String(search.giftCard) }
+      : {}),
+    ...(search.view === "rewards" && COMMERCE_REWARDS_TABS.includes(search.rewardsTab as never)
+      ? { rewardsTab: search.rewardsTab as CommerceRewardsTab }
       : {}),
     ...(search.view === "inventory" ? parseInventoryNavigation(search) : {}),
   }),
@@ -58,6 +68,14 @@ function SalesPage() {
         checkoutId={search.checkout}
         bankPaymentId={search.bankPayment}
         rewardClientId={search.rewardClient}
+        rewardsTab={search.rewardsTab}
+        giftCardId={search.giftCard}
+        onGiftCardChange={(id) =>
+          void navigate({
+            search: { view: "rewards", ...(id ? { giftCard: id } : {}) },
+            replace: true,
+          })
+        }
         inventoryNavigation={search}
         onInventoryNavigation={(next, replace) =>
           void navigate({ search: { view: "inventory", ...next }, replace })

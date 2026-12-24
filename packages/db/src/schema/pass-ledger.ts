@@ -11,6 +11,8 @@ export const passUnit = pgTable(
       .notNull()
       .references(() => passPeriod.id),
     ordinal: integer().notNull(),
+    /** Index into the contract's lines; only services of that line may use this visit. */
+    lineIndex: integer().notNull().default(0),
     allocatedCents: integer().notNull(),
     taxCents: integer().notNull(),
     status: text().notNull().default("available"),
@@ -20,6 +22,7 @@ export const passUnit = pgTable(
   },
   (t) => [
     unique("pass_unit_period_ordinal_unique").on(t.periodId, t.ordinal),
+    check("pass_unit_line_index_valid", sql`${t.lineIndex} between 0 and 49`),
     check(
       "pass_unit_valid",
       sql`${t.status} in ('available','used','held','retired') and ${t.ordinal}>=0 and ${t.allocatedCents} between 1 and 999999999 and ${t.taxCents} between 0 and ${t.allocatedCents}`,

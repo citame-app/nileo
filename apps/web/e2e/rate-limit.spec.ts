@@ -129,13 +129,13 @@ test.describe("SSR under a low global rate limit", () => {
     await context.close();
   });
 
-  test("the notice is in the visitor's language (es-AR)", async ({ browser }) => {
+  test("the notice is in the visitor's language (es-ES)", async ({ browser }) => {
     const context = await browser.newContext({
       baseURL: WEB,
-      locale: "es-AR",
+      locale: "es-ES",
       extraHTTPHeaders: {
         "x-forwarded-for": visitorAddress(),
-        "accept-language": "es-AR,es;q=0.9",
+        "accept-language": "es-ES,es;q=0.9",
       },
     });
     const page = await context.newPage();
@@ -143,9 +143,9 @@ test.describe("SSR under a low global rate limit", () => {
     const response = await page.goto("/book");
     expect(response?.status()).toBe(429);
     expect(response?.headers()["retry-after"]).toBeTruthy();
-    await expect(page.locator("html")).toHaveAttribute("lang", "es-AR");
+    await expect(page.locator("html")).toHaveAttribute("lang", "es-ES");
     await expect(page.getByRole("heading", { name: "Demasiados intentos" })).toBeVisible();
-    await expect(page.getByText(/Espera \d+ segundos? e intenta nuevamente/)).toBeVisible();
+    await expect(page.getByText(/Espera \d+ segundos? e inténtalo de nuevo/)).toBeVisible();
     await context.close();
   });
 

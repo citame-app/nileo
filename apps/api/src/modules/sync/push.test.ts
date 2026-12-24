@@ -315,6 +315,47 @@ test("native service configuration commits the service and its performers togeth
   expect(await details()).toMatchObject({ version: 4, priceCents: 8300, staffIds: [f.anaId] });
 });
 
+test("the desktop sets what each professional charges and the replica pulls it", async () => {
+  const id = f.haircutId;
+  const details = async () =>
+    listAdminServicesResponseSchema
+      .parse(await (await json(t.app, "/admin/services", "GET", undefined, owner.cookie)).json())
+      .services.find((row) => row.id === id);
+  const before = await details();
+  if (!before?.version) throw new Error("missing service");
+  const { version } = before;
+  const team = before.staffIds;
+  const priced = mutation("service.configure", {
+    id,
+    version,
+    assignment: {
+      reviewedStaffIds: team,
+      staffIds: team,
+      staffPrices: [{ staffId: f.anaId, priceCents: 5200 }],
+    },
+  });
+  expect((await push(t, owner, [priced])).body.results[0]).toMatchObject({ status: "applied" });
+  const after = await details();
+  expect(after).toMatchObject({
+    version: version + 1,
+    priceCents: before.priceCents,
+    staffPrices: [{ staffId: f.anaId, priceCents: 5200 }],
+  });
+  const replica = (await pullAll(t, owner)).changes.findLast(
+    (change) => change.entity === "service" && change.id === id && change.op === "upsert",
+  );
+  expect(replica?.data).toMatchObject({ staffPrices: [{ staffId: f.anaId, priceCents: 5200 }] });
+
+  // An empty list goes back to the catalogue price for everyone.
+  const cleared = mutation("service.configure", {
+    id,
+    version: version + 1,
+    assignment: { reviewedStaffIds: team, staffIds: team, staffPrices: [] },
+  });
+  expect((await push(t, owner, [cleared])).body.results[0]).toMatchObject({ status: "applied" });
+  expect((await details())?.staffPrices).toBeUndefined();
+});
+
 test("native service configuration applies option terms with other edits in one transaction", async () => {
   const addon = await json(
     t.app,
@@ -852,13 +893,56 @@ describe("authorization and envelope", () => {
 });
 
 describe("idempotency", () => {
-  test("replaying a mutation returns the stored result and never applies twice", async () => {
+  test("a legacy applied receipt cannot confirm an unverifiable replay", async () => {
     const m = createAppt();
+    await t.db.insert(syncMutation).values({
+      mutationId: m.mutationId,
+      deviceId: "legacy",
+      userId: owner.userId,
+      kind: m.kind,
+      status: "applied",
+    });
+    expect((await push(t, owner, [m])).body.results[0]).toMatchObject({
+      status: "rejected",
+      reason: "invalid",
+      replayed: false,
+    });
+    expect(await t.db.select().from(appointment)).toHaveLength(0);
+  });
+
+  test("a mutation id cannot acknowledge another appointment or operator", async () => {
+    const original = createAppt();
+    const changed = { ...createAppt({ startsAt: MONDAY_1400 }), mutationId: original.mutationId };
+    const otherOperator = { ...original, operatorStaffId: f.anaId };
+    const { body } = await push(t, owner, [original, changed, otherOperator, original]);
+    expect(body.results).toEqual([
+      expect.objectContaining({ status: "applied", replayed: false }),
+      expect.objectContaining({ status: "rejected", reason: "invalid", replayed: false }),
+      expect.objectContaining({ status: "rejected", reason: "invalid", replayed: false }),
+      expect.objectContaining({ status: "applied", replayed: true }),
+    ]);
+    expect(await t.db.select().from(appointment)).toHaveLength(1);
+  });
+
+  test("concurrent different mutations sharing an id only acknowledge the winning write", async () => {
+    const a = createAppt();
+    const b = { ...createAppt({ startsAt: MONDAY_1400 }), mutationId: a.mutationId };
+    const responses = await Promise.all([a, b].map((m) => push(t, owner, [m])));
+    expect(responses.map((r) => r.body.results[0]?.status).sort()).toEqual(["applied", "rejected"]);
+    expect(await t.db.select().from(appointment)).toHaveLength(1);
+  });
+
+  test("replaying a mutation with an uppercase UUID returns its original sequence and applies once", async () => {
+    const m = { ...createAppt(), mutationId: "0198F5A0-7B1C-7000-8000-00000000CAFE" };
     const first = await push(t, owner, [m]);
     const second = await push(t, owner, [m]);
     const a = first.body.results[0];
     const b = second.body.results[0];
-    expect(a).toMatchObject({ status: "applied", replayed: false });
+    expect(a).toMatchObject({
+      mutationId: m.mutationId.toLowerCase(),
+      status: "applied",
+      replayed: false,
+    });
     expect(b).toMatchObject({ status: "applied", replayed: true });
     if (a?.status !== "applied" || b?.status !== "applied") throw new Error("unexpected");
     expect(b.appliedSeq).toBe(a.appliedSeq);
@@ -1085,6 +1169,47 @@ describe("appointments are server-authoritative", () => {
     expect(body.results[2]).toMatchObject({ status: "rejected", reason: "invalid_state" });
   });
 
+  test("an appointment note syncs once, with calendar permissions and a reviewed version", async () => {
+    const create = createAppt();
+    const { id } = create.payload;
+    expect((await push(t, owner, [create])).body.results[0]?.status).toBe("applied");
+    const notes = (version: number, text: string) =>
+      mutation("appointment.set_notes", { id, version, notes: text });
+    expect((await push(t, bea, [notes(1, "Out of scope")])).body.results[0]).toMatchObject({
+      status: "rejected",
+      reason: "forbidden",
+    });
+    const proposal = notes(1, "Confirm shade on arrival");
+    expect((await push(t, ana, [proposal])).body.results[0]?.status).toBe("applied");
+    expect((await push(t, ana, [proposal])).body.results[0]).toMatchObject({
+      status: "applied",
+      replayed: true,
+    });
+    const web = await json(
+      t.app,
+      `/appointments/${id}`,
+      "PATCH",
+      { version: 2, notes: "Web confirmed shade" },
+      owner.cookie,
+    );
+    expect(web.status).toBe(200);
+    expect((await push(t, ana, [notes(2, "Stale draft")])).body.results[0]).toMatchObject({
+      status: "rejected",
+      reason: "conflict",
+    });
+    const read = async () =>
+      (await t.db.select().from(appointment).where(eq(appointment.id, id)))[0];
+    expect(await read()).toMatchObject({
+      staffId: f.anaId,
+      startsAt: new Date(MONDAY_0900),
+      status: "booked",
+      version: 3,
+      notes: "Web confirmed shade",
+    });
+    expect((await push(t, ana, [notes(3, "")])).body.results[0]?.status).toBe("applied");
+    expect(await read()).toMatchObject({ version: 4, notes: "" });
+  });
+
   test("an appointment cannot be marked completed before it starts", async () => {
     const create = createAppt();
     await push(t, owner, [create]);
@@ -1096,6 +1221,30 @@ describe("appointments are server-authoritative", () => {
       }),
     ]);
     expect(body.results[0]).toMatchObject({ status: "rejected", reason: "invalid_state" });
+  });
+
+  test("attendance corrections sync only for staff who can edit all calendars", async () => {
+    const create = createAppt();
+    const id = create.payload.id;
+    expect((await push(t, owner, [create])).body.results[0]?.status).toBe("applied");
+    await t.db.update(appointment).set({ status: "completed" }).where(eq(appointment.id, id));
+
+    const correction = (version: number, status: "completed" | "no_show") =>
+      mutation("appointment.set_status", { id, version, status });
+    const denied = await push(t, ana, [correction(1, "no_show")]);
+    expect(denied.body.results[0]).toMatchObject({ status: "rejected", reason: "forbidden" });
+
+    await t.db
+      .update(staffProfile)
+      .set({ accessPreset: "receptionist" })
+      .where(eq(staffProfile.id, f.anaId));
+    const { headSeq } = await pull(t, owner);
+    const corrected = await push(t, ana, [correction(1, "no_show"), correction(2, "completed")]);
+    expect(corrected.body.results.map((result) => result.status)).toEqual(["applied", "applied"]);
+    const { changes } = await pull(t, owner, { since: headSeq });
+    expect(
+      changes.find((change) => change.entity === "appointment" && change.id === id),
+    ).toMatchObject({ op: "upsert", data: { status: "completed", version: 3 } });
   });
 
   test("an unknown appointment is not_found", async () => {
@@ -1155,6 +1304,27 @@ describe("clients and last-writer-wins", () => {
   }
   const clientRow = async (id: string) =>
     (await t.db.select().from(clientProfile).where(eq(clientProfile.id, id)))[0];
+
+  test("unsupported Unicode rejects only its mutation and preserves an escaped literal on replay", async () => {
+    const invalid = uuid(),
+      valid = uuid();
+    const notes = "Entrada\\u0000Salida\n🧴";
+    const edits = [
+      mutation("client.create", { id: invalid, name: "One", notes: "Entrada\0Salida" }),
+      { mutationId: mid(), kind: "client.\0create", payload: {} },
+      mutation("client.create", { id: valid, name: "Two", notes }),
+    ];
+    for (const replayed of [false, true]) {
+      const { body } = await push(t, owner, edits);
+      expect(body.results).toMatchObject([
+        { status: "rejected", reason: "invalid", replayed },
+        { status: "rejected", reason: "invalid", replayed },
+        { status: "applied", replayed },
+      ]);
+    }
+    expect(await clientRow(invalid)).toBeUndefined();
+    expect((await clientRow(valid))?.notes).toBe(notes);
+  });
 
   test("create then edit notes", async () => {
     const id = uuid();

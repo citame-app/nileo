@@ -4,6 +4,19 @@ import { z } from "zod";
 import { checkoutSchema, idempotencyKeySchema, moneyCentsSchema } from "./commerce";
 import { idSchema, instantSchema, pageInfoSchema } from "./common";
 
+const uniqueIds = z
+  .array(idSchema)
+  .min(1)
+  .max(100)
+  .refine((ids) => new Set(ids).size === ids.length, "Services must be unique");
+/**
+ * One pool of visits shared by its services. A single line over every service is the classic
+ * shared pool; several lines give each service (or group of services) its own count, e.g. 5×A + 5×B.
+ */
+export const benefitPlanLineSchema = z
+  .object({ serviceIds: uniqueIds, uses: z.number().int().min(1).max(1000) })
+  .strict();
+export type BenefitPlanLine = z.infer<typeof benefitPlanLineSchema>;
 const fields = {
   name: z.string().trim().min(1).max(160),
   description: z.string().trim().max(1000).nullable(),
@@ -12,11 +25,11 @@ const fields = {
   taxBasisPoints: z.number().int().min(0).max(10000),
   includedUses: z.number().int().min(0).max(1000),
   discountBasisPoints: z.number().int().min(0).max(10000),
-  serviceIds: z
-    .array(idSchema)
-    .min(1)
-    .max(100)
-    .refine((ids) => new Set(ids).size === ids.length, "Services must be unique"),
+  serviceIds: uniqueIds,
+  /** Empty means one shared pool of `includedUses` over every service in `serviceIds`. */
+  lines: z.array(benefitPlanLineSchema).max(20),
+  /** Staff-only note; never shown to clients. */
+  internalNote: z.string().trim().min(1).max(1000).nullable(),
   validityDays: z.number().int().min(1).max(3650).nullable(),
   periodMonths: z.number().int().min(1).max(12).nullable(),
   active: z.boolean(),
@@ -41,6 +54,21 @@ function validatePlan(value: z.infer<typeof core>, ctx: z.RefinementCtx) {
       code: "custom",
       message: "Memberships require a billing interval and visits or a membership discount",
     });
+  if (value.lines.length) {
+    const services = new Set(value.serviceIds);
+    if (value.lines.reduce((sum, line) => sum + line.uses, 0) !== value.includedUses)
+      ctx.addIssue({
+        code: "custom",
+        path: ["lines"],
+        message: "Line visits must add up to the included visits",
+      });
+    if (value.lines.some((line) => line.serviceIds.some((id) => !services.has(id))))
+      ctx.addIssue({
+        code: "custom",
+        path: ["lines"],
+        message: "Each line may only use the plan's services",
+      });
+  }
   if (value.includedUses > value.priceCents)
     ctx.addIssue({
       code: "custom",
@@ -51,6 +79,8 @@ export const benefitPlanTermsSchema = core.superRefine(validatePlan);
 export const createBenefitPlanSchema = core
   .extend({
     description: fields.description.default(null),
+    lines: fields.lines.default([]),
+    internalNote: fields.internalNote.default(null),
     taxBasisPoints: fields.taxBasisPoints.default(0),
     discountBasisPoints: fields.discountBasisPoints.default(0),
     validityDays: fields.validityDays.default(null),
@@ -65,6 +95,9 @@ export const updateBenefitPlanSchema = core
   .extend({ version: z.number().int().positive() })
   .refine((value) => Object.keys(value).some((key) => key !== "version"), "Provide a plan change");
 export const benefitPlanSchema = core.extend({
+  lines: fields.lines.default([]),
+  /** Absent in the public catalogue. */
+  internalNote: fields.internalNote.optional(),
   id: idSchema,
   currency: z.literal("EUR"),
   version: z.number().int().positive(),
@@ -77,6 +110,8 @@ export const benefitPurchaseSchema = z
     planId: idSchema,
     planVersion: z.number().int().positive().optional(),
     clientId: idSchema.optional(),
+    /** Professional credited with the sale (and its commission); staff sales only. */
+    staffId: idSchema.optional(),
     renewalMode: z.enum(["manual", "automatic"]).default("manual"),
     acceptRecurring: z.boolean().default(false),
     consentVersion: z.string().trim().max(80).optional(),
@@ -111,6 +146,18 @@ export const passPeriodSchema = z.object({
   heldUses: z.number().int().nonnegative(),
   returnedUses: z.number().int().nonnegative(),
   remainingAllocationCents: moneyCentsSchema,
+  /** Visits per line, so clients see what remains for each service. */
+  lines: z
+    .array(
+      z.object({
+        serviceIds: z.array(idSchema),
+        uses: z.number().int().nonnegative(),
+        availableUses: z.number().int().nonnegative(),
+        usedUses: z.number().int().nonnegative(),
+        heldUses: z.number().int().nonnegative(),
+      }),
+    )
+    .default([]),
   version: z.number().int().positive(),
 });
 export const passContractSchema = z.object({
@@ -125,6 +172,7 @@ export const passContractSchema = z.object({
   includedUses: z.number().int().nonnegative(),
   discountBasisPoints: z.number().int().nonnegative(),
   serviceIds: z.array(idSchema),
+  lines: z.array(benefitPlanLineSchema).default([]),
   periodMonths: z.number().int().positive().nullable(),
   validityDays: z.number().int().positive().nullable(),
   timezone: z.string(),
@@ -175,6 +223,7 @@ export const passEligibilitySchema = z.object({
     }),
   ),
 });
+export type PassEligibility = z.infer<typeof passEligibilitySchema>;
 export type CreateBenefitPlanInput = z.infer<typeof createBenefitPlanSchema>;
 export type UpdateBenefitPlanInput = z.infer<typeof updateBenefitPlanSchema>;
 export type BenefitPlanTerms = z.infer<typeof benefitPlanTermsSchema>;

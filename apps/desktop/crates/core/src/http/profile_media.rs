@@ -48,7 +48,27 @@ pub enum ProfileImageAction {
     },
 }
 
+/// The salon logo the whole team sees in the app.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AppLogo {
+    pub id: Uuid,
+    pub version: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AppBrand {
+    pub logo: Option<AppLogo>,
+}
+
 impl HttpTransport {
+    pub fn app_brand(&self) -> Result<AppBrand, TransportError> {
+        read_response(self.get(&self.agent, "/admin/settings/brand", None)?, false)
+    }
+
+    pub fn app_logo(&self, logo: &AppLogo) -> Result<Vec<u8>, TransportError> {
+        self.read_private_jpeg(&format!("/admin/settings/brand/logo/{}", logo.version))
+    }
+
     pub fn profile_images(&self) -> Result<ProfileImageSnapshot, TransportError> {
         read_response(self.get(&self.agent, PATH, None)?, false)
     }

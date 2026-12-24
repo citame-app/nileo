@@ -6,7 +6,7 @@ import { addCustomItem, reviewReceipt } from "./pos-helpers";
 
 async function openRewards(page: Page) {
   await page.goto("/admin/commerce");
-  await page.getByRole("button", { name: "Gift cards & rewards", exact: true }).click();
+  await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
   await page.getByRole("button", { name: "Loyalty & promotions", exact: true }).click();
 }
 async function newCustomerSale(page: Page, description: string, clientId: string) {
@@ -76,7 +76,7 @@ for (const scheme of ["light", "dark"] as const) {
           ).ok(),
         ).toBe(true);
         await signInThroughUi(page, fixture.ownerEmail, "/admin/commerce");
-        await page.getByRole("button", { name: "Gift cards & rewards", exact: true }).click();
+        await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
         await page.getByRole("button", { name: "Loyalty & promotions", exact: true }).click();
         await page.getByLabel("Discount value per point (EUR)", { exact: true }).fill("0.10");
         await page
@@ -96,7 +96,10 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(page.getByText("Point adjustment recorded", { exact: true })).toBeVisible();
         await expectNoHorizontalScroll(page);
         await expectNoSeriousA11yViolations(page, `loyalty program ${scheme}`);
-        await page.getByRole("button", { name: "Back to sales", exact: true }).click();
+        await page
+          .getByRole("navigation", { name: "Sales & register" })
+          .getByRole("button", { name: "New sale", exact: true })
+          .click();
         const description = `Loyalty visit ${crypto.randomUUID()}`;
         const saleId = await newCustomerSale(page, description, client.id);
         created.push(saleId);
@@ -108,8 +111,10 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(receipt.getByText("Save €10 · New total €90", { exact: true })).toBeVisible();
         await receipt.getByRole("button", { name: "Apply this discount", exact: true }).click();
         await expect(receipt.getByText("Points used: 100", { exact: true })).toBeVisible();
-        await receipt.getByLabel("Payment method", { exact: true }).selectOption("external_card");
-        await receipt.getByRole("button", { name: "Record payment", exact: true }).click();
+        await receipt
+          .getByRole("radio", { name: "Card (terminal)", exact: true })
+          .check({ force: true });
+        await receipt.getByRole("button", { name: /^Charge / }).click();
         await expect(receipt.getByRole("status").filter({ hasText: /^Paid$/ })).toBeVisible();
         await page.request.post("/api/auth/sign-out", {
           headers: { origin: fixture.baseURL },
@@ -169,7 +174,10 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(page.getByText("Promotion saved", { exact: true })).toBeVisible();
         await expectNoHorizontalScroll(page);
         await expectNoSeriousA11yViolations(page, `promotion editor ${scheme}`);
-        await page.getByRole("button", { name: "Back to sales", exact: true }).click();
+        await page
+          .getByRole("navigation", { name: "Sales & register" })
+          .getByRole("button", { name: "New sale", exact: true })
+          .click();
         const promoSale = await newCustomerSale(
           page,
           `Promotion visit ${crypto.randomUUID()}`,

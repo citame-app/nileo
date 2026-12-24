@@ -12,6 +12,7 @@ describe("loadConfig", () => {
     expect(config.port).toBe(3000);
     expect(config.http).toEqual({ idleTimeoutSeconds: 30, maxRequestBodyBytes: 1_048_576 });
     expect(config.valkeyKeyPrefix).toBe("sob:");
+    expect(config.notifications.defaultLocale).toBe("es-ES");
     expect(config.trustProxy).toBe(false);
     expect(config.auth.trustedOrigins).toEqual([]);
     expect(config.auth.secureCookies).toBe(false);
@@ -66,6 +67,18 @@ describe("loadConfig", () => {
         SMTP_URL: "smtp://mail:25",
       }).auth.requireEmailVerification,
     ).toBe(true);
+  });
+
+  test("the HTTP email provider needs its own credential", () => {
+    const options = {
+      BETTER_AUTH_SECRET: SECRET,
+      NODE_ENV: "production",
+      NOTIFY_EMAIL_PROVIDER: "resend",
+      SMTP_URL: "smtp://unused",
+    };
+    expect(() => loadConfig(options)).toThrow(/RESEND_API_KEY/);
+    const { notifications } = loadConfig({ ...options, RESEND_API_KEY: "mail-key" });
+    expect(notifications.email).toMatchObject({ provider: "resend", resendApiKey: "mail-key" });
   });
 
   test("maintenance defaults to daily with the documented retention windows", () => {

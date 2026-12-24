@@ -69,4 +69,13 @@ describe("buildWalkInRequest", () => {
       override: true,
     });
   });
+
+  test("sends a trimmed message to the client only when one is written", () => {
+    expect(buildWalkInRequest({ ...base, clientMessage: "  Come early " }).clientMessage).toBe(
+      "Come early",
+    );
+    expect(buildWalkInRequest({ ...base, clientMessage: "   " })).not.toHaveProperty(
+      "clientMessage",
+    );
+  });
 });

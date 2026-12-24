@@ -1,11 +1,22 @@
+import { migrateCertificate } from "./modules/fiscal/vault";
 import { assertNotBooksyReviewDatabase, createDb } from "@sob/db";
 import { RedisClient } from "bun";
 import { createApp } from "./app";
+import { OAuthSigningKeyError } from "./auth/signing-readiness";
 import { loadConfig } from "./config";
+import { startCloudEvents } from "./integrations/cloud-events";
 import { startMaintenance } from "./maintenance";
+import { startApprovalExpiry } from "./modules/appointments/approval";
 import { startBookingExpiry } from "./modules/booking-protection/runtime";
+import { startCalendarImport } from "./modules/calendar-import/runtime";
+import { startChainRefresh } from "./modules/chain/runtime";
+import { startPaymentHooks } from "./modules/commerce/payment-hooks";
+import { startFiscalInvoicing } from "./modules/fiscal/runtime";
+import { startGiftDelivery } from "./modules/gift-cards/delivery";
+import { startLowStockAlerts } from "./modules/inventory/low-stock-alerts";
 import { startInventoryExpiry } from "./modules/inventory/runtime";
 import { startMembershipBilling } from "./modules/passes/runtime";
+import { startAutomaticReviewRequests } from "./modules/reputation/review-email";
 import { startRewardsExpiry } from "./modules/rewards/runtime";
 import { startWaitlist } from "./modules/waitlist/runtime";
 import { createProviders } from "./notifications/providers";
@@ -20,6 +31,7 @@ const config = loadConfig();
 assertNotBooksyReviewDatabase(config.databaseUrl);
 const { db, close: closeDb } = createDb(config.databaseUrl);
 await checkServiceDatabase(db);
+await migrateCertificate();
 const valkey = new RedisClient(config.valkeyUrl);
 await valkey.send("PING", []);
 await ensureOAuthSeeds(db, config);
@@ -27,11 +39,27 @@ await ensureOAuthSeeds(db, config);
 // Account emails (verification, reset, invitation) use the same provider settings as reminders.
 const emailProvider = createProviders(config.notifications).email;
 const app = createApp({ db, valkey, config, emailProvider });
-await app.ready();
+try {
+  await app.ready();
+} catch (error) {
+  rootLogger.error("api startup checks failed", {
+    reason: error instanceof OAuthSigningKeyError ? error.message : "Unable to initialize the API",
+  });
+  process.exit(1);
+}
 const inventoryExpiry = startInventoryExpiry(db);
+const approvalExpiry = startApprovalExpiry(db);
+const lowStockAlerts = startLowStockAlerts({ db, config });
+const reviewRequests = startAutomaticReviewRequests({ db, config });
+const giftDelivery = startGiftDelivery({ db, config });
 const bookingExpiry = startBookingExpiry(db);
 const rewardsExpiry = startRewardsExpiry(db);
 const waitlist = startWaitlist(db);
+const calendarImport = startCalendarImport(db, config.auth.secret);
+const cloudEvents = startCloudEvents(db);
+const paymentHooks = startPaymentHooks({ db, config });
+const chainRefresh = startChainRefresh(db, config.auth.secret, config.auth.baseURL);
+const fiscalInvoicing = startFiscalInvoicing(db);
 
 // Optional in-process notification worker (NOTIFY_WORKER_ENABLED). `bun run worker` runs the same code alone.
 const notifications = startNotificationRuntime({ db, config });
@@ -74,9 +102,18 @@ async function shutdown(signal: string) {
       notifications?.stop(),
       maintenance?.stop(),
       inventoryExpiry.stop(),
+      approvalExpiry.stop(),
+      lowStockAlerts.stop(),
+      reviewRequests.stop(),
+      giftDelivery.stop(),
       bookingExpiry.stop(),
       rewardsExpiry.stop(),
       waitlist.stop(),
+      calendarImport.stop(),
+      chainRefresh.stop(),
+      paymentHooks.stop(),
+      cloudEvents.stop(),
+      fiscalInvoicing.stop(),
       membershipBilling?.stop(),
     ]);
     await closeDb();

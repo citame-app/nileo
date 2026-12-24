@@ -23,6 +23,7 @@ import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as WidgetRouteImport } from './routes/widget'
 import { Route as AccountIndexRouteImport } from './routes/account.index'
+import { Route as AccountMessagesRouteImport } from './routes/account.messages'
 import { Route as AccountNotificationsRouteImport } from './routes/account.notifications'
 import { Route as AccountProfileRouteImport } from './routes/account.profile'
 import { Route as AccountReviewsRouteImport } from './routes/account.reviews'
@@ -32,6 +33,7 @@ import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminCalendarRouteImport } from './routes/admin.calendar'
 import { Route as AdminCommerceRouteImport } from './routes/admin.commerce'
 import { Route as AdminMarketingRouteImport } from './routes/admin.marketing'
+import { Route as AdminMessagesRouteImport } from './routes/admin.messages'
 import { Route as AdminReportsRouteImport } from './routes/admin.reports'
 import { Route as AdminReputationRouteImport } from './routes/admin.reputation'
 import { Route as AdminServicesRouteImport } from './routes/admin.services'
@@ -122,6 +124,11 @@ const AccountIndexRoute = AccountIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AccountRoute,
 } as any)
+const AccountMessagesRoute = AccountMessagesRouteImport.update({
+  id: '/messages',
+  path: '/messages',
+  getParentRoute: () => AccountRoute,
+} as any)
 const AccountNotificationsRoute = AccountNotificationsRouteImport.update({
   id: '/notifications',
   path: '/notifications',
@@ -165,6 +172,11 @@ const AdminCommerceRoute = AdminCommerceRouteImport.update({
 const AdminMarketingRoute = AdminMarketingRouteImport.update({
   id: '/marketing',
   path: '/marketing',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminMessagesRoute = AdminMessagesRouteImport.update({
+  id: '/messages',
+  path: '/messages',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminReportsRoute = AdminReportsRouteImport.update({
@@ -280,6 +292,7 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof SignUpRoute
   '/verify-email': typeof VerifyEmailRoute
   '/widget': typeof WidgetRoute
+  '/account/messages': typeof AccountMessagesRoute
   '/account/notifications': typeof AccountNotificationsRoute
   '/account/profile': typeof AccountProfileRoute
   '/account/reviews': typeof AccountReviewsRoute
@@ -288,6 +301,7 @@ export interface FileRoutesByFullPath {
   '/admin/calendar': typeof AdminCalendarRoute
   '/admin/commerce': typeof AdminCommerceRoute
   '/admin/marketing': typeof AdminMarketingRoute
+  '/admin/messages': typeof AdminMessagesRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/reputation': typeof AdminReputationRoute
   '/admin/services': typeof AdminServicesRoute
@@ -321,6 +335,7 @@ export interface FileRoutesByTo {
   '/sign-up': typeof SignUpRoute
   '/verify-email': typeof VerifyEmailRoute
   '/widget': typeof WidgetRoute
+  '/account/messages': typeof AccountMessagesRoute
   '/account/notifications': typeof AccountNotificationsRoute
   '/account/profile': typeof AccountProfileRoute
   '/account/reviews': typeof AccountReviewsRoute
@@ -329,6 +344,7 @@ export interface FileRoutesByTo {
   '/admin/calendar': typeof AdminCalendarRoute
   '/admin/commerce': typeof AdminCommerceRoute
   '/admin/marketing': typeof AdminMarketingRoute
+  '/admin/messages': typeof AdminMessagesRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/reputation': typeof AdminReputationRoute
   '/admin/services': typeof AdminServicesRoute
@@ -366,6 +382,7 @@ export interface FileRoutesById {
   '/sign-up': typeof SignUpRoute
   '/verify-email': typeof VerifyEmailRoute
   '/widget': typeof WidgetRoute
+  '/account/messages': typeof AccountMessagesRoute
   '/account/notifications': typeof AccountNotificationsRoute
   '/account/profile': typeof AccountProfileRoute
   '/account/reviews': typeof AccountReviewsRoute
@@ -374,6 +391,7 @@ export interface FileRoutesById {
   '/admin/calendar': typeof AdminCalendarRoute
   '/admin/commerce': typeof AdminCommerceRoute
   '/admin/marketing': typeof AdminMarketingRoute
+  '/admin/messages': typeof AdminMessagesRoute
   '/admin/reports': typeof AdminReportsRoute
   '/admin/reputation': typeof AdminReputationRoute
   '/admin/services': typeof AdminServicesRoute
@@ -412,6 +430,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/verify-email'
     | '/widget'
+    | '/account/messages'
     | '/account/notifications'
     | '/account/profile'
     | '/account/reviews'
@@ -420,6 +439,7 @@ export interface FileRouteTypes {
     | '/admin/calendar'
     | '/admin/commerce'
     | '/admin/marketing'
+    | '/admin/messages'
     | '/admin/reports'
     | '/admin/reputation'
     | '/admin/services'
@@ -453,6 +473,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/verify-email'
     | '/widget'
+    | '/account/messages'
     | '/account/notifications'
     | '/account/profile'
     | '/account/reviews'
@@ -461,6 +482,7 @@ export interface FileRouteTypes {
     | '/admin/calendar'
     | '/admin/commerce'
     | '/admin/marketing'
+    | '/admin/messages'
     | '/admin/reports'
     | '/admin/reputation'
     | '/admin/services'
@@ -497,6 +519,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/verify-email'
     | '/widget'
+    | '/account/messages'
     | '/account/notifications'
     | '/account/profile'
     | '/account/reviews'
@@ -505,6 +528,7 @@ export interface FileRouteTypes {
     | '/admin/calendar'
     | '/admin/commerce'
     | '/admin/marketing'
+    | '/admin/messages'
     | '/admin/reports'
     | '/admin/reputation'
     | '/admin/services'
@@ -647,6 +671,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AccountIndexRouteImport
       parentRoute: typeof AccountRoute
     }
+    '/account/messages': {
+      id: '/account/messages'
+      path: '/messages'
+      fullPath: '/account/messages'
+      preLoaderRoute: typeof AccountMessagesRouteImport
+      parentRoute: typeof AccountRoute
+    }
     '/account/notifications': {
       id: '/account/notifications'
       path: '/notifications'
@@ -708,6 +739,13 @@ declare module '@tanstack/react-router' {
       path: '/marketing'
       fullPath: '/admin/marketing'
       preLoaderRoute: typeof AdminMarketingRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/messages': {
+      id: '/admin/messages'
+      path: '/messages'
+      fullPath: '/admin/messages'
+      preLoaderRoute: typeof AdminMessagesRouteImport
       parentRoute: typeof AdminRoute
     }
     '/admin/reports': {
@@ -847,6 +885,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AccountRouteChildren {
+  AccountMessagesRoute: typeof AccountMessagesRoute
   AccountNotificationsRoute: typeof AccountNotificationsRoute
   AccountProfileRoute: typeof AccountProfileRoute
   AccountReviewsRoute: typeof AccountReviewsRoute
@@ -857,6 +896,7 @@ interface AccountRouteChildren {
 }
 
 const AccountRouteChildren: AccountRouteChildren = {
+  AccountMessagesRoute: AccountMessagesRoute,
   AccountNotificationsRoute: AccountNotificationsRoute,
   AccountProfileRoute: AccountProfileRoute,
   AccountReviewsRoute: AccountReviewsRoute,
@@ -873,6 +913,7 @@ interface AdminRouteChildren {
   AdminCalendarRoute: typeof AdminCalendarRoute
   AdminCommerceRoute: typeof AdminCommerceRoute
   AdminMarketingRoute: typeof AdminMarketingRoute
+  AdminMessagesRoute: typeof AdminMessagesRoute
   AdminReportsRoute: typeof AdminReportsRoute
   AdminReputationRoute: typeof AdminReputationRoute
   AdminServicesRoute: typeof AdminServicesRoute
@@ -889,6 +930,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminCalendarRoute: AdminCalendarRoute,
   AdminCommerceRoute: AdminCommerceRoute,
   AdminMarketingRoute: AdminMarketingRoute,
+  AdminMessagesRoute: AdminMessagesRoute,
   AdminReportsRoute: AdminReportsRoute,
   AdminReputationRoute: AdminReputationRoute,
   AdminServicesRoute: AdminServicesRoute,

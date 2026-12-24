@@ -44,8 +44,8 @@ impl Scrollbar {
         let viewport = self.handle.bounds();
         let max = self.handle.max_offset();
         let (track, range) = match axis {
-            Axis::Horizontal => (viewport.size.width, max.width),
-            Axis::Vertical => (viewport.size.height, max.height),
+            Axis::Horizontal => (viewport.size.width, max.x),
+            Axis::Vertical => (viewport.size.height, max.y),
         };
         if range <= px(0.) || track <= px(0.) {
             return None;
@@ -137,18 +137,21 @@ impl Scrollbar {
                     |_, _, _| (),
                     move |bounds, (), window, _| {
                         if let Some(thumb) = paint.thumb(axis) {
-                            window.paint_quad(fill(bounds, theme::line_soft()));
+                            // A slim rounded thumb on a clear track; the whole strip stays
+                            // the hit area.
                             let knob = match axis {
                                 Axis::Horizontal => Bounds::new(
-                                    point(thumb.start, bounds.top() + px(3.)),
-                                    size(thumb.length, px(8.)),
+                                    point(thumb.start, bounds.top() + px(4.)),
+                                    size(thumb.length, px(6.)),
                                 ),
                                 Axis::Vertical => Bounds::new(
-                                    point(bounds.left() + px(3.), thumb.start),
-                                    size(px(8.), thumb.length),
+                                    point(bounds.left() + px(4.), thumb.start),
+                                    size(px(6.), thumb.length),
                                 ),
                             };
-                            window.paint_quad(fill(knob, theme::muted()));
+                            window.paint_quad(
+                                fill(knob, theme::alpha(theme::muted(), 0.45)).corner_radii(px(3.)),
+                            );
                         }
                     },
                 )

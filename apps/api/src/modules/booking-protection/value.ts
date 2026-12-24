@@ -23,18 +23,37 @@ import { DomainError } from "../../errors";
 import { closeAppointment, scheduleNewAppointment } from "../../notifications/outbox";
 import { lockScheduling, type Tx } from "../../tx";
 import type { Actor } from "../appointments/service";
+import { travelFeeLine } from "../home-visits/service";
 import { membershipDiscounts } from "../passes/value";
 import { releaseCheckoutReward } from "../rewards/value";
-import { getBookingPolicy } from "./policy";
+import { includedTaxCents, serviceTaxRates } from "../services/tax";
+import { recordCancellationFee } from "./cancellation-fees";
+import { getBookingPolicy, isTrustedClient } from "./policy";
+
+const TRUSTED_WAIVER = "Trusted customer exemption";
 
 type Connection = Database | Tx;
 type Booking = typeof appointment.$inferSelect;
 const terminal = (state: string) => ["cancelled", "expired", "no_show"].includes(state);
+export function attendanceProtectionBlock(state: BookingProtection["state"]) {
+  if (state === "pending") return "pending_deposit" as const;
+  if (terminal(state) || state === "completed") return "closed_protection" as const;
+}
+
+export function appointmentDepositStatus({
+  state,
+  expiresAt,
+  cancellationCutoff,
+}: Pick<BookingProtection, "state" | "expiresAt" | "cancellationCutoff">) {
+  const attendanceBlock = attendanceProtectionBlock(state);
+  return { state, expiresAt, cancellationCutoff, ...(attendanceBlock ? { attendanceBlock } : {}) };
+}
+
 async function funds(db: Connection, checkoutId: string) {
   const [r] = await db.execute<{ paid: string; refunded: string; held: string }>(sql`select
-    (select coalesce(sum(p.amount_cents),0) from checkout_payment p where p.checkout_id=${checkoutId} and p.status in ('succeeded','reconciliation'))::text as paid,
-    (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=${checkoutId} and r.status='succeeded')::text as refunded,
-    (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=${checkoutId} and r.status in ('requested','dispatched','reconciliation'))::text as held`);
+    (select coalesce(sum(p.amount_cents),0) from checkout_payment p where p.checkout_id=${checkoutId}::uuid and p.status in ('succeeded','reconciliation'))::text as paid,
+    (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=${checkoutId}::uuid and r.status='succeeded')::text as refunded,
+    (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=${checkoutId}::uuid and r.status in ('requested','dispatched','reconciliation'))::text as held`);
   return {
     paid: Number(r?.paid ?? 0),
     refunded: Number(r?.refunded ?? 0),
@@ -129,6 +148,7 @@ export async function createProtection(
   request: CreateAppointmentRequest,
   actor: Actor | undefined,
   now: Date,
+  cloud = false,
 ) {
   const policy = await getBookingPolicy(tx);
   if (!policy.enabled) return null;
@@ -144,19 +164,20 @@ export async function createProtection(
           .from(staffProfile)
           .where(and(eq(staffProfile.userId, caller.id), isNull(staffProfile.deletedAt)))
       : [];
-  const trusted = policy.trustedExempt && client?.bookingAccess === "trusted";
+  const trusted = policy.trustedExempt && (await isTrustedClient(tx, policy, client));
   const explicitWaiver = Boolean(
     request.protectionWaiverReason &&
-      caller &&
-      permissionsFor(caller.role, staff?.accessPreset).refunds,
+    caller &&
+    permissionsFor(caller.role, staff?.accessPreset).refunds,
   );
   if (request.protectionWaiverReason && !explicitWaiver)
     throw new DomainError("forbidden", "Only managers may waive a booking deposit");
   const waived = trusted || explicitWaiver;
   if (
     !waived &&
-    (caller?.role !== "client" ||
-      client?.userId !== caller.id ||
+    ((cloud
+      ? caller?.role !== "owner"
+      : caller?.role !== "client" || client?.userId !== caller.id) ||
       request.protectionAcceptedVersion !== policy.version)
   )
     throw new DomainError(
@@ -229,43 +250,63 @@ export async function createProtection(
       "invalid_state",
       "Review and accept the exact fixed deposit for this variable-price service",
     );
+  // The deposit is worked out on the services; the travel fee is paid with the balance.
+  const rates = await serviceTaxRates(
+    tx,
+    snapshots.map((s) => s.serviceId),
+  );
+  const travel = request.promotion ? null : travelFeeLine(booking, rates.fallback);
+  const travelCents = travel?.unitAmountCents ?? 0;
   let sale = promotionalSale;
   if (!sale) {
+    let provisionalAssigned = false;
+    const lines = snapshots.map((s, index) => {
+      const extra = s.priceType === "variable" && !provisionalAssigned ? provisionalExtra : 0;
+      if (s.priceType === "variable") provisionalAssigned = true;
+      const unitAmountCents = s.priceCents + extra;
+      const discount = discounts[index]?.amountCents ?? 0;
+      const taxBasisPoints = rates.of(s.serviceId);
+      return {
+        kind: "service",
+        serviceId: s.serviceId,
+        description: s.name,
+        quantity: 1,
+        unitAmountCents,
+        pricePending: needsFinalPrice(s.priceType),
+        minimumUnitAmountCents: s.priceType === "from" ? s.priceCents : 0,
+        discountCents: discount,
+        membershipPeriodId: discounts[index]?.periodId,
+        taxBasisPoints,
+        taxCents: includedTaxCents(unitAmountCents - discount, taxBasisPoints),
+      };
+    });
+    const travelLine = travel && {
+      ...travel,
+      taxCents: includedTaxCents(travel.unitAmountCents, travel.taxBasisPoints),
+    };
+    const taxCents =
+      lines.reduce((sum, line) => sum + line.taxCents, 0) + (travelLine?.taxCents ?? 0);
     const [created] = await tx
       .insert(checkout)
       .values({
         appointmentId: booking.id,
         clientId: booking.clientId,
         staffId: booking.staffId,
-        subtotalCents: receiptSubtotalCents,
+        subtotalCents: receiptSubtotalCents + travelCents,
         discountCents,
-        totalCents,
-        status: totalCents === 0 && !pendingPrices ? "paid" : "open",
+        totalCents: totalCents + travelCents,
+        taxCents,
+        status: totalCents + travelCents === 0 && !pendingPrices ? "paid" : "open",
         createdBy: actor?.userId,
         idempotencyKey: `booking-${booking.id}`,
         requestHash: createHash("sha256").update(`booking:${booking.id}`).digest("hex"),
       })
       .returning();
     if (!created) throw new Error("Protected receipt insert failed");
-    let provisionalAssigned = false;
-    await tx.insert(checkoutLine).values(
-      snapshots.map((s, index) => {
-        const extra = s.priceType === "variable" && !provisionalAssigned ? provisionalExtra : 0;
-        if (s.priceType === "variable") provisionalAssigned = true;
-        return {
-          checkoutId: created.id,
-          kind: "service",
-          serviceId: s.serviceId,
-          description: s.name,
-          quantity: 1,
-          unitAmountCents: s.priceCents + extra,
-          pricePending: needsFinalPrice(s.priceType),
-          minimumUnitAmountCents: s.priceType === "from" ? s.priceCents : 0,
-          discountCents: discounts[index]?.amountCents ?? 0,
-          membershipPeriodId: discounts[index]?.periodId,
-        };
-      }),
-    );
+    await tx
+      .insert(checkoutLine)
+      .values(lines.map((line) => ({ checkoutId: created.id, ...line })));
+    if (travelLine) await tx.insert(checkoutLine).values({ checkoutId: created.id, ...travelLine });
     sale = created;
   }
   const expiresAt = new Date(
@@ -282,13 +323,9 @@ export async function createProtection(
     cancellationCutoff: new Date(
       booking.startsAt.getTime() - policy.cancellationWindowMinutes * 60000,
     ),
-    acceptedBy: !waived ? actor?.userId : null,
+    acceptedBy: !waived && !cloud ? actor?.userId : null,
     acceptedAt: !waived ? now : null,
-    waiverReason: explicitWaiver
-      ? request.protectionWaiverReason
-      : trusted
-        ? "Trusted customer exemption"
-        : null,
+    waiverReason: explicitWaiver ? request.protectionWaiverReason : trusted ? TRUSTED_WAIVER : null,
   });
   await recordAudit(tx, {
     actorUserId: actor?.userId ?? null,
@@ -297,6 +334,7 @@ export async function createProtection(
     entityId: booking.id,
     metadata: {
       depositCents,
+      ...(cloud ? { source: "cloud" } : {}),
       policyVersion: policy.version,
       expiresAt: expiresAt.toISOString(),
       ...(explicitWaiver ? { reason: request.protectionWaiverReason } : {}),
@@ -424,7 +462,8 @@ export async function syncProtectionPayment(tx: Tx, checkoutId: string, now = ne
       .set({ version: sql`${appointment.version} + 1` })
       .where(and(eq(appointment.id, p.appointmentId), eq(appointment.status, "booked")))
       .returning();
-    if (a) await scheduleNewAppointment(tx, a, now);
+    // A booking still waiting for the salon is confirmed to the client when it is accepted.
+    if (a && a.approvalState !== "pending") await scheduleNewAppointment(tx, a, now);
     await recordAudit(tx, {
       actorUserId: null,
       action: "booking.deposit_confirmed",
@@ -449,18 +488,22 @@ export async function finishProtection(
   if (!p || terminal(p.state)) return;
   const money = await funds(tx, p.checkoutId);
   const [sale] = await tx.select().from(checkout).where(eq(checkout.id, p.checkoutId));
+  // A deposit waived for a trusted client also exempts the fee. A deposit waived by the team
+  // (a phone or counter booking) still owes the fee: it stays pending in "Por cobrar".
+  const trustedExemption = p.state === "waived" && p.waiverReason === TRUSTED_WAIVER;
   const rate =
-    forceWaive || p.state === "waived" || target === "expired"
+    forceWaive || trustedExemption || target === "expired" || booking.approvalState === "rejected"
       ? 0
       : target === "no_show"
         ? p.terms.noShowBasisPoints
         : now >= p.cancellationCutoff
           ? p.terms.lateCancellationBasisPoints
           : 0;
+  const wholeFeeCents = Math.min(999999999, Math.floor(((sale?.totalCents ?? 0) * rate) / 10000));
   const feeCents = Math.min(
-    p.depositCents,
+    p.state === "waived" ? 0 : p.depositCents,
     Math.max(0, money.paid - money.refunded),
-    Math.floor(((sale?.totalCents ?? 0) * rate) / 10000),
+    wholeFeeCents,
   );
   await tx
     .update(bookingProtection)
@@ -482,6 +525,8 @@ export async function finishProtection(
     entityId: booking.id,
     metadata: { feeCents, policyVersion: p.policyVersion },
   });
+  if (target !== "expired")
+    await recordCancellationFee(tx, booking, target, wholeFeeCents, feeCents, actorUserId);
 }
 export async function updateProtection(
   tx: Tx,
@@ -495,14 +540,18 @@ export async function updateProtection(
     .from(bookingProtection)
     .where(eq(bookingProtection.appointmentId, after.id));
   if (!p) return;
-  if ((terminal(p.state) || p.state === "completed") && after.status !== before.status)
+  const attendanceBlock = attendanceProtectionBlock(p.state);
+  if (attendanceBlock === "closed_protection" && after.status !== before.status)
     throw new DomainError(
       "invalid_state",
       "A closed protected booking cannot be reopened; create a new appointment",
     );
-  if (p.state === "pending" && p.expiresAt <= now && after.status !== "cancelled")
+  if (p.state === "pending" && p.expiresAt <= now) {
+    if (after.status === "cancelled")
+      return finishProtection(tx, after, "expired", now, actor?.userId ?? null);
     throw new DomainError("invalid_state", "The deposit hold has expired");
-  if (["completed", "no_show"].includes(after.status) && p.state === "pending")
+  }
+  if (["completed", "no_show"].includes(after.status) && attendanceBlock === "pending_deposit")
     throw new DomainError(
       "invalid_state",
       "Confirm the required deposit or cancel the unpaid hold",

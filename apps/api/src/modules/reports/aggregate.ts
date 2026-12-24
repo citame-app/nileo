@@ -62,7 +62,7 @@ function noShowRate(counts: StatusCounts): number | null {
 
 function* localDates(from: string, to: string) {
   const end = Temporal.PlainDate.from(to);
-  for (let day = Temporal.PlainDate.from(from); Temporal.PlainDate.compare(day, end) <= 0; ) {
+  for (let day = Temporal.PlainDate.from(from); Temporal.PlainDate.compare(day, end) <= 0;) {
     yield day.toString();
     day = day.add({ days: 1 });
   }

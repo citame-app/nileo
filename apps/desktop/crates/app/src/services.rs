@@ -7,10 +7,10 @@ use std::thread::JoinHandle;
 use sob_core::auth::{
     AuthProvider, BetterAuthSession, FileTokenStore, Session, SessionHandle, TokenStore,
 };
-use sob_core::error::Result;
+use sob_core::error::{CoreError, Result};
 use sob_core::http::{HttpTransport, spawn_stream_listener};
 use sob_core::runner::{RunnerCore, SharedStatus, SyncRunner, SyncStatus, Wake};
-use sob_core::store::Store;
+use sob_core::store::{Store, backup};
 
 use crate::config::Config;
 
@@ -26,10 +26,14 @@ pub struct Services {
     pub config: Config,
     pub auth: Arc<BetterAuthSession>,
     pub session: SessionHandle,
+    /// Front-desk mode: whoever unlocked the app; every request and queued change acts as them.
+    pub desk_operator: sob_core::desk::OperatorHandle,
     pub tokens: Arc<FileTokenStore>,
     /// The UI's own connection; the worker has another one on the same WAL database.
     pub store: Store,
     sync: Option<Sync>,
+    /// Set when the replica was damaged at sign-in and had to be recovered.
+    pub recovery: Option<backup::Recovery>,
 }
 
 impl Services {
@@ -38,10 +42,12 @@ impl Services {
         Ok(Self {
             auth: Arc::new(BetterAuthSession::new(&config.network_origin())),
             session: Arc::new(RwLock::new(None)),
+            desk_operator: Default::default(),
             tokens: Arc::new(FileTokenStore::new(config.session_path())),
             store,
             config,
             sync: None,
+            recovery: None,
         })
     }
 
@@ -55,12 +61,36 @@ impl Services {
                 .mode(0o700)
                 .create(path.parent().expect("replica directory"))?;
         }
-        let store = Store::open(&path)?;
+        let (store, recovery) = backup::open_or_recover(&path, chrono::Utc::now())?;
+        self.recovery = recovery;
         self.session.write().expect("session lock").take();
         self.stop_sync();
         self.session = Arc::new(RwLock::new(Some(session)));
         self.store = store;
         Ok(())
+    }
+
+    /// Local snapshots of the open replica, newest first.
+    pub fn backups(&self) -> Vec<backup::BackupInfo> {
+        self.store
+            .file_path()
+            .map(|path| backup::list(&backup::backup_dir(&path)))
+            .unwrap_or_default()
+    }
+
+    /// Replaces the open replica with `snapshot`, keeping unsent work, then resumes sync.
+    pub fn restore_backup(&mut self, snapshot: &std::path::Path) -> Result<backup::RestoreReport> {
+        let session = self
+            .current_session()
+            .ok_or_else(|| CoreError::Invalid("No open session".into()))?;
+        let path = self.config.db_path(&session);
+        self.stop_sync();
+        // Release the UI connection while the file is replaced.
+        self.store = Store::open_in_memory()?;
+        let restored = backup::restore(&path, snapshot, chrono::Utc::now());
+        self.store = Store::open(&path)?;
+        self.start_sync()?;
+        restored
     }
 
     pub fn current_session(&self) -> Option<Session> {
@@ -80,7 +110,8 @@ impl Services {
                 self.session.clone(),
                 self.auth.clone() as Arc<dyn AuthProvider>,
             )
-            .with_token_store(self.tokens.clone()),
+            .with_token_store(self.tokens.clone())
+            .with_operator(self.desk_operator.clone()),
         );
         let status: SharedStatus = Default::default();
         let core = RunnerCore::new(
@@ -138,7 +169,16 @@ impl Services {
         }
     }
 
+    /// Who works at the front desk from now on; `None` locks it.
+    pub fn set_desk_operator(&self, staff_id: Option<&str>) {
+        *self.desk_operator.write().expect("operator lock") = staff_id.map(str::to_owned);
+        if let Err(error) = self.store.set_desk_operator(staff_id) {
+            eprintln!("could not record the front-desk operator: {error}");
+        }
+    }
+
     pub fn sign_out(&mut self) -> Option<Session> {
+        self.set_desk_operator(None);
         self.stop_sync();
         if let Err(error) = self.store.clear_gift_register() {
             eprintln!("could not clear the offline gift register: {error}");

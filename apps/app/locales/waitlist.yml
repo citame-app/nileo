@@ -1,0 +1,122 @@
+_version: 2
+
+waitlist.title:
+  en: Waitlist
+  es: Lista de espera
+waitlist.active:
+  en: Open
+  es: Abiertas
+waitlist.all:
+  en: All
+  es: Todas
+waitlist.disabled:
+  en: The waitlist is turned off, so free slots aren't offered automatically.
+  es: La lista de espera está desactivada; los huecos libres no se ofrecen solos.
+waitlist.emptyTitle:
+  en: Nobody is waiting
+  es: Nadie está esperando
+waitlist.emptyMessage:
+  en: When a client asks for a full day, they'll show up here.
+  es: Cuando alguien pida un día completo, aparecerá aquí.
+waitlist.emptyAll:
+  en: No waitlist requests yet
+  es: Aún no hay solicitudes en la lista de espera
+waitlist.client:
+  en: Client
+  es: Cliente
+waitlist.waiting:
+  en: Waiting
+  es: Esperando
+waitlist.offered:
+  en: Slot offered
+  es: Hueco ofrecido
+waitlist.booked:
+  en: Booked
+  es: Reservada
+waitlist.cancelled:
+  en: Cancelled
+  es: Cancelada
+waitlist.expired:
+  en: Expired
+  es: Caducada
+waitlist.unavailable:
+  en: Unavailable
+  es: No disponible
+waitlist.offerExpired:
+  en: Offer expired
+  es: Oferta caducada
+waitlist.dateRange:
+  en: "%{from} – %{to}"
+  es: "Del %{from} al %{to}"
+waitlist.wanted:
+  en: "%{dates} · %{from}–%{to}"
+  es: "%{dates} · de %{from} a %{to}"
+waitlist.offerSlot:
+  en: "Free slot: %{when}"
+  es: "Hueco libre: %{when}"
+waitlist.offerUntil:
+  en: "holds until %{time}"
+  es: "reservado hasta las %{time}"
+waitlist.bookedFor:
+  en: "Booked for %{when} ›"
+  es: "Cita el %{when} ›"
+waitlist.accept:
+  en: Book this slot
+  es: Reservar este hueco
+waitlist.acceptTitle:
+  en: Book this slot?
+  es: ¿Reservar este hueco?
+waitlist.acceptMessage:
+  en: "%{client} gets an appointment on %{when}%{staff} (%{price})."
+  es: "%{client} tendrá cita el %{when}%{staff} (%{price})."
+waitlist.withStaff:
+  en: " with %{staff}"
+  es: " con %{staff}"
+waitlist.waiverMessage:
+  en: "This slot asks for a deposit. To book %{client} on %{when} (%{price}) without one, write why."
+  es: "Este hueco pide señal. Para reservar a %{client} el %{when} (%{price}) sin ella, escribe el motivo."
+waitlist.waiverPlaceholder:
+  en: Reason (at least 8 characters)
+  es: Motivo (mínimo 8 caracteres)
+waitlist.waiverTooShort:
+  en: Write a reason of at least 8 characters to book without a deposit.
+  es: Escribe un motivo de al menos 8 caracteres para reservar sin señal.
+waitlist.depositNeeded:
+  en: This slot asks for a deposit; someone who can waive deposits has to book it.
+  es: Este hueco pide señal; debe reservarlo alguien que pueda eximirla.
+waitlist.decline:
+  en: Decline offer
+  es: Rechazar oferta
+waitlist.declineTitle:
+  en: Decline this slot?
+  es: ¿Rechazar este hueco?
+waitlist.declineMessage:
+  en: "The slot is freed and %{client} keeps waiting for another one."
+  es: "El hueco queda libre y %{client} sigue esperando otro."
+waitlist.newBooking:
+  en: New appointment
+  es: Nueva cita
+waitlist.cancel:
+  en: Cancel request
+  es: Cancelar solicitud
+waitlist.cancelTitle:
+  en: Cancel this request?
+  es: ¿Cancelar esta solicitud?
+waitlist.cancelMessage:
+  en: "%{client} leaves the waitlist and won't get offers for it."
+  es: "%{client} sale de la lista de espera y no recibirá ofertas por ella."
+waitlist.keep:
+  en: Keep it
+  es: Mantener
+waitlist.back:
+  en: Back
+  es: Volver
+waitlist.intakeRequired:
+  en: These services need forms filled in first. Book it from the web.
+  es: Estos servicios piden rellenar formularios antes. Resérvalo desde la web.
+waitlist.offerGone:
+  en: This offer has expired.
+  es: Esta oferta ha caducado.
+waitlist.changed:
+  en: This request had changed. It's up to date now.
+  es: Esta solicitud había cambiado. Ya está actualizada.

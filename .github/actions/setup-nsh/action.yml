@@ -1,0 +1,38 @@
+name: Install Native Shell
+description: Install the pinned NSH release and native build dependencies
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+    - shell: bash
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64)
+            asset=nsh-linux-x86_64.tar.gz
+            sha=2db39dbf996459f477d34d7ab95e730ec4af1902965fd0b6cb9ea34bc1a18ed6 ;;
+          macOS-ARM64)
+            asset=nsh-macos-arm64.tar.gz
+            sha=cc5d47a2b914517ccf87d1077562daf8c4f1849ae2bd5a885290642f1aa50678 ;;
+          Windows-X64)
+            asset=nsh-windows-x86_64.zip
+            sha=85f8fd4be215834b92863a0fe882bab6fd4a35873017730331e6d3f253d0b896 ;;
+          *) exit 1 ;;
+        esac
+        cd "$RUNNER_TEMP"
+        curl -fsSL --retry 3 "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/$asset" -o "$asset"
+        if [[ $RUNNER_OS == macOS ]]; then
+          echo "$sha  $asset" | shasum -a 256 -c -
+        else
+          echo "$sha  $asset" | sha256sum -c -
+        fi
+        if [[ $RUNNER_OS == Windows ]]; then
+          pwsh -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$asset' -DestinationPath ."
+        else
+          tar xzf "$asset"
+        fi
+        ./nsh/bin/nsh --version
+        echo "$RUNNER_TEMP/nsh/bin" >> "$GITHUB_PATH"

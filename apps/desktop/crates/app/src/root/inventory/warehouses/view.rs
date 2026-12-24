@@ -134,14 +134,14 @@ impl Root {
                 })
                 .child(self.label(Key::InventoryWarehouseName))
                 .child(name.clone())
-                .child(self.button(
+                .child(self.chip(
                     "warehouse-toggle-active",
                     self.t(if active {
                         Key::InventoryWarehouseActive
                     } else {
                         Key::InventoryWarehouseArchived
                     }),
-                    if active { Kind::Primary } else { Kind::Ghost },
+                    active,
                     cx.listener(|root, _, _, cx| {
                         if let Some(panel) = root.warehouse_panel()
                             && let Some(Draft::Location { warehouse, .. }) = &mut panel.draft
@@ -185,14 +185,10 @@ impl Root {
                             .enumerate()
                             .map(|(index, row)| {
                                 let location = row.id;
-                                self.button(
+                                self.chip(
                                     ("warehouse-destination", index),
                                     self.warehouse_name(row).to_owned(),
-                                    if *destination == Some(location) {
-                                        Kind::Primary
-                                    } else {
-                                        Kind::Ghost
-                                    },
+                                    *destination == Some(location),
                                     cx.listener(move |root, _, _, cx| {
                                         if let Some(panel) = root.warehouse_panel()
                                             && let Some(Draft::Transfer { destination, .. }) =
@@ -259,14 +255,10 @@ impl Root {
                                         self.t(Key::InventoryWarehouseArchived)
                                     )
                                 };
-                                self.button(
+                                self.chip(
                                     ("warehouse-location", index),
                                     label,
-                                    if panel.query.location == location {
-                                        Kind::Primary
-                                    } else {
-                                        Kind::Ghost
-                                    },
+                                    panel.query.location == location,
                                     cx.listener(move |root, _, _, cx| {
                                         root.choose_warehouse(location, cx)
                                     }),
@@ -367,7 +359,7 @@ impl Root {
                         div()
                             .px_3()
                             .py_2()
-                            .rounded_md()
+                            .rounded(crate::theme::radius_md())
                             .border_1()
                             .border_color(theme::line())
                             .child(details)

@@ -17,6 +17,8 @@ export interface ProxyLike {
 export interface WebServerOptions {
   /** Directory with the built client assets (`dist/client`). */
   clientDir: string;
+  assets?: (request: Request) => Promise<Response | null>;
+  api?: ServerRequestContext["api"];
   /** The TanStack Start server entry's fetch handler. */
   ssr: (request: Request) => Response | Promise<Response>;
   proxy: ProxyLike;
@@ -38,8 +40,7 @@ const BASELINE_HEADERS: Record<string, string> = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
   "x-frame-options": "DENY",
-  "permissions-policy":
-    "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
+  "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
   "cross-origin-opener-policy": "same-origin",
 };
 
@@ -58,6 +59,8 @@ function redactPath(path: string): string {
 /** A small, dependency-free production server: health, API proxy, static files, then SSR. */
 export function createWebServer({
   clientDir,
+  assets,
+  api,
   ssr,
   proxy,
   hsts = false,
@@ -107,6 +110,7 @@ export function createWebServer({
   }
 
   function compress(request: Request, response: Response): Response {
+    if (assets) return response;
     const type = response.headers.get("content-type") ?? "";
     if (
       !response.body ||
@@ -120,7 +124,7 @@ export function createWebServer({
     }
     const headers = new Headers(response.headers);
     headers.set("content-encoding", "gzip");
-    headers.set("vary", "Accept-Encoding");
+    headers.append("vary", "Accept-Encoding");
     headers.delete("content-length");
     return new Response(response.body.pipeThrough(new CompressionStream("gzip")), {
       status: response.status,
@@ -175,11 +179,12 @@ export function createWebServer({
     if (proxy.matches(url)) {
       return compress(request, await proxy.handle(request, client?.address ?? null));
     }
-    const asset = await staticFile(request, url.pathname);
+    const asset = assets ? await assets(request) : await staticFile(request, url.pathname);
     if (asset) return asset;
     // SSR calls the API from this container: carry the visitor's address so the API rate-limits
     // each visitor on their own instead of lumping every render into the web container's bucket.
     const context: ServerRequestContext = {
+      api,
       visitorIp: visitorAddress(request, client?.address ?? null, trustProxy),
       requestId: request.headers.get("x-request-id") ?? "",
     };

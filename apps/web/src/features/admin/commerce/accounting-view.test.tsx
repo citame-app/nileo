@@ -219,3 +219,74 @@ test("a client report rejects a server response with no client scope", async () 
   expect(screen.queryByRole("table", { name: "Settled amounts by sale family" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Export financial summary (CSV)" })).toBeNull();
 });
+test("team commission rates cover gift cards, packages and memberships and staff fields may follow them", async () => {
+  const puts: { path: string; body: Record<string, unknown> }[] = [];
+  const base = globalThis.fetch;
+  globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (init?.method === "PUT") {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      puts.push({ path, body });
+      return Response.json(
+        path.endsWith("/commission-defaults")
+          ? { ...body, version: 1 }
+          : { staffId: id, ...body, version: 2 },
+      );
+    }
+    if (path === "/api/admin/accounting/commission-defaults")
+      return Response.json({
+        serviceBasisPoints: 1000,
+        productBasisPoints: 500,
+        giftCardBasisPoints: 0,
+        packageBasisPoints: 0,
+        membershipBasisPoints: 0,
+        version: null,
+      });
+    return base(input, init);
+  }) as unknown as typeof fetch;
+  renderApp(<AccountingView role="owner" section="commissions" />);
+  const team = await screen.findByRole("form", { name: "Team commission rates" });
+  fireEvent.change(within(team).getByLabelText("Gift card commission (%)"), {
+    target: { value: "3" },
+  });
+  fireEvent.change(within(team).getByLabelText("Package commission (%)"), {
+    target: { value: "7,5" },
+  });
+  fireEvent.click(within(team).getByRole("button", { name: "Save commission rates" }));
+  await waitFor(() =>
+    expect(puts).toContainEqual({
+      path: "/api/admin/accounting/commission-defaults",
+      body: {
+        serviceBasisPoints: 1000,
+        productBasisPoints: 500,
+        giftCardBasisPoints: 300,
+        packageBasisPoints: 750,
+        membershipBasisPoints: 0,
+        version: null,
+      },
+    }),
+  );
+  renderApp(<CommissionPanel staffId={id} role="owner" />);
+  await waitFor(() =>
+    expect(screen.getAllByLabelText("Membership commission (%)")).toHaveLength(2),
+  );
+  const own = screen.getAllByLabelText("Membership commission (%)").at(-1);
+  if (!own) throw new Error("Missing staff rate field");
+  fireEvent.change(own, { target: { value: "2" } });
+  fireEvent.click(
+    screen.getAllByRole("button", { name: "Save commission rates" }).at(-1) as HTMLElement,
+  );
+  await waitFor(() =>
+    expect(puts).toContainEqual({
+      path: `/api/admin/accounting/staff/${id}/policy`,
+      body: {
+        serviceBasisPoints: 2500,
+        productBasisPoints: 1000,
+        giftCardBasisPoints: null,
+        packageBasisPoints: null,
+        membershipBasisPoints: 200,
+        version: 1,
+      },
+    }),
+  );
+});

@@ -1,4 +1,5 @@
 import { permissionsFor } from "@sob/contracts";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AlertIcon } from "~/components/ui/icons";
 import { CalendarView } from "~/features/admin/calendar/calendar-view";
@@ -6,11 +7,17 @@ import { rangeFor } from "~/features/admin/calendar/logic";
 import { type CalendarSearch, validateCalendarSearch } from "~/features/admin/calendar/search";
 import { adminHead } from "~/features/admin/route-head";
 import { useI18n } from "~/i18n/react";
-import { calendarQuery, calendarWaitlistQuery, staffQuery } from "~/lib/admin-queries";
+import {
+  calendarPreferencesQuery,
+  calendarQuery,
+  calendarScope,
+  staffQuery,
+} from "~/lib/admin-queries";
 import { localDateOf } from "~/lib/format";
+import { calendarWaitlistQuery } from "~/lib/waitlist-queries";
 import { routeEndpoints } from "~/server/request";
 
-type RawSearch = Partial<CalendarSearch> & { notice?: "forbidden" };
+type RawSearch = Partial<CalendarSearch> & { panel?: "theme"; notice?: "forbidden" };
 
 export const Route = createFileRoute("/admin/calendar")({
   // The default date is "today in the salon timezone", which is only known with the salon: the
@@ -18,12 +25,16 @@ export const Route = createFileRoute("/admin/calendar")({
   validateSearch: (raw: Record<string, unknown>): RawSearch => {
     const parsed = validateCalendarSearch(raw, "");
     return {
-      view: parsed.view,
+      // Day is the default view: like the date, it stays out of the URL until someone picks one.
+      view: parsed.view === raw.view ? parsed.view : undefined,
       // The router retains raw keys that a validator omits, including unsupported date aliases.
       date: parsed.date || undefined,
       ...(parsed.staff ? { staff: parsed.staff } : {}),
       ...(parsed.working ? { working: true } : {}),
       ...(parsed.appointment ? { appointment: parsed.appointment } : {}),
+      ...(parsed.rebook ? { rebook: parsed.rebook } : {}),
+      ...(parsed.client ? { client: parsed.client } : {}),
+      ...(raw.panel === "theme" ? { panel: "theme" } : {}),
       ...(raw.notice === "forbidden" ? { notice: "forbidden" } : {}),
     };
   },
@@ -53,6 +64,7 @@ export const Route = createFileRoute("/admin/calendar")({
         ? [
             context.queryClient.prefetchQuery(
               calendarWaitlistQuery(
+                { userId: user.id, accessScope },
                 { fromDate: dates[0] ?? date, toDate: dates.at(-1) ?? date },
                 routeEndpoints,
               ),
@@ -65,20 +77,13 @@ export const Route = createFileRoute("/admin/calendar")({
   component: CalendarPage,
 });
 
-function calendarScope(session: NonNullable<ReturnType<typeof Route.useRouteContext>["session"]>) {
-  return JSON.stringify([
-    session.user.id,
-    session.user.role,
-    session.accessPreset,
-    session.staffId,
-  ]);
-}
-
 function CalendarPage() {
   const { t, timeZone } = useI18n();
   const { session } = Route.useRouteContext();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
+  // Without a view in the URL the calendar opens on the person's saved default.
+  const preferences = useQuery({ ...calendarPreferencesQuery, enabled: Boolean(session) });
   if (!session) return null;
   const permissions = permissionsFor(session.user.role, session.accessPreset);
   const accessScope = calendarScope(session);
@@ -99,14 +104,15 @@ function CalendarPage() {
         accessScope={accessScope}
         userId={session.user.id}
         search={{
-          view:
-            search.view === "resources" && !permissions.allCalendars
-              ? "day"
-              : (search.view ?? "day"),
+          view: ((view) => (view === "resources" && !permissions.allCalendars ? "day" : view))(
+            search.view ?? preferences.data?.defaultView ?? "day",
+          ),
           date,
           ...(search.staff ? { staff: search.staff } : {}),
           ...(search.working ? { working: true } : {}),
           ...(search.appointment ? { appointment: search.appointment } : {}),
+          ...(search.rebook ? { rebook: search.rebook } : {}),
+          ...(search.client ? { client: search.client } : {}),
         }}
         onSearchChange={(next) => void navigate({ search: next, replace: true })}
         role={permissions.allCalendars ? "owner" : session.user.role}

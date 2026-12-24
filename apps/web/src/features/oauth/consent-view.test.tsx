@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { ApiError } from "@sob/api-client";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { ApiError } from "~/lib/api/client";
 import { renderApp } from "../../../test/render";
 import { ConsentView } from "./consent-view";
 import { type OAuthRequest, parseOAuthRequest } from "./logic";
@@ -13,7 +13,7 @@ const request: OAuthRequest = parsed;
 
 const client = { client_id: "abc", client_name: "Claude Desktop" };
 
-function view(overrides: Partial<Parameters<typeof ConsentView>[0]> = {}, locale?: "en" | "es-AR") {
+function view(overrides: Partial<Parameters<typeof ConsentView>[0]> = {}, locale?: "en" | "es-ES") {
   const decide = mock(async (_d: { accept: true; scopes: string[] }) => ({
     url: "http://127.0.0.1:8976/callback?code=c",
   }));
@@ -140,8 +140,8 @@ describe("ConsentView", () => {
     expect(screen.getByRole("button", { name: "Allow access" })).toBeEnabled();
   });
 
-  test("uses the app's neutral Spanish when the locale is es-AR", () => {
-    view({}, "es-AR");
+  test("uses the app's neutral Spanish when the locale is es-ES", () => {
+    view({}, "es-ES");
     expect(screen.getByRole("button", { name: "Permitir acceso" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Rechazar" })).toBeVisible();
   });

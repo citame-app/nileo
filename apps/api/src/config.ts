@@ -1,8 +1,27 @@
 import { readFileSync } from "node:fs";
 import { initialSyncGeneration, syncGenerationSchema } from "@sob/contracts";
 import { z } from "zod";
+import { type PushConfig, parsePushConfig } from "./modules/push/config";
+import type { AddonConfig } from "./payments/addon";
 import { paymentEncryptionKey } from "./payments/mandate-vault";
-import { type RedsysConfig, RedsysGateway } from "./payments/redsys";
+import type { RedsysConfig } from "./payments/redsys";
+import { buildGateway, type PaymentProvidersConfig } from "./payments/registry";
+import type { StripeConfig } from "./payments/stripe";
+
+function updateConfig(raw?: string, token?: string) {
+  if (!raw && !token) return;
+  const url = raw && URL.parse(raw);
+  if (
+    !url ||
+    !token ||
+    !/^[!-~]{32,}$/.test(token) ||
+    (url.protocol !== "https:" &&
+      !["http://updater:8788", "http://127.0.0.1:8788"].includes(url.origin)) ||
+    ![url.origin, url.origin + "/", url.origin + "/updates"].includes(raw)
+  )
+    throw new Error("Invalid NILEO_UPDATE_URL or NILEO_UPDATE_TOKEN");
+  return { endpoint: url.origin + "/updates", token };
+}
 
 const positiveInt = z.coerce.number().int().positive();
 
@@ -21,6 +40,8 @@ const envSchema = z.object({
   /** Largest request body in bytes; bigger ones are answered 413. Default 1 MiB. */
   HTTP_MAX_BODY_BYTES: positiveInt.default(1_048_576),
   NODE_ENV: z.string().optional(),
+  NILEO_UPDATE_URL: z.string().optional(),
+  NILEO_UPDATE_TOKEN: z.string().optional(),
 
   /** Better Auth signing/encryption secret. 32+ characters; generate with `openssl rand -base64 32`. */
   BETTER_AUTH_SECRET: z
@@ -33,8 +54,11 @@ const envSchema = z.object({
    * book). On by default; turning it off is for local development without a mail server.
    */
   AUTH_REQUIRE_EMAIL_VERIFICATION: z.stringbool().default(true),
+  NILEO_DISABLE_PUBLIC_SIGNUP: z.stringbool().default(false),
   /** Comma-separated origins allowed to call the auth endpoints from a browser (the web app). */
   TRUSTED_ORIGINS: z.string().default(""),
+  /** Only the cookie-free booking API, independent of trusted session origins. */
+  NILEO_BOOKING_ORIGINS: z.string().default(""),
 
   /**
    * Bearer token Prometheus presents to `/metrics`. Unset: `/metrics` answers only requests that
@@ -84,7 +108,8 @@ const envSchema = z.object({
   RATE_LIMIT_MCP_MAX: positiveInt.default(120),
   RATE_LIMIT_MCP_WINDOW_SECONDS: positiveInt.default(60),
 
-  PAYMENT_PROVIDER: z.enum(["none", "redsys"]).default("none"),
+  /** Provider for new online payments. Others with full credentials keep refunding their own. */
+  PAYMENT_PROVIDER: z.enum(["none", "redsys", "stripe", "addon"]).default("none"),
   REDSYS_MERCHANT_CODE: z.string().optional(),
   REDSYS_TERMINAL: z.string().optional(),
   REDSYS_SECRET_KEY: z.string().optional(),
@@ -92,6 +117,18 @@ const envSchema = z.object({
   REDSYS_BIZUM_ENABLED: z.stringbool().default(false),
   REDSYS_RECURRING_ENABLED: z.stringbool().default(false),
   PAYMENT_TOKEN_ENCRYPTION_KEY: z.string().optional(),
+  STRIPE_PUBLISHABLE_KEY: z.string().optional(),
+  STRIPE_LINK_ENABLED: z.stringbool().default(false),
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  ADDON_MERCHANT_ID: z.string().optional(),
+  ADDON_ACCOUNT: z.string().default("internet"),
+  ADDON_SHARED_SECRET: z.string().optional(),
+  ADDON_REBATE_PASSWORD: z.string().optional(),
+  ADDON_ENVIRONMENT: z.enum(["test", "live"]).default("test"),
+
+  /** Lets payment hooks and terminals use http and addresses of the salon's own network. */
+  PAYMENT_HOOKS_ALLOW_PRIVATE: z.stringbool().default(false),
 
   /** Runs the notification worker inside the API process (see also `bun run worker`). */
   NOTIFY_WORKER_ENABLED: z.stringbool().default(false),
@@ -123,17 +160,24 @@ const envSchema = z.object({
     .regex(/^v\d{2}\.0$/)
     .default("v27.0"),
 
-  /** `smtp` sends through SMTP_URL; `none` skips every email (rows are marked skipped). */
-  NOTIFY_EMAIL_PROVIDER: z.enum(["none", "smtp"]).default("none"),
+  NOTIFY_EMAIL_PROVIDER: z.enum(["none", "smtp", "resend"]).default("none"),
   /** `smtp://user:pass@host:587` or `smtps://...`. Never logged. */
   SMTP_URL: z.string().optional(),
-  NOTIFY_EMAIL_FROM: z.string().min(3).default("Sisters of Beauty <no-reply@localhost>"),
+  RESEND_API_KEY: z.string().trim().optional(),
+  NOTIFY_EMAIL_FROM: z.string().min(3).default("Nileo <no-reply@localhost>"),
   /** `twilio` uses the Twilio REST adapter; `none` (default) skips every SMS. */
   NOTIFY_SMS_PROVIDER: z.enum(["none", "twilio"]).default("none"),
   TWILIO_ACCOUNT_SID: z.string().optional(),
   TWILIO_AUTH_TOKEN: z.string().optional(),
   /** Sender number or messaging service id, E.164 or `MG...`. */
   TWILIO_FROM: z.string().optional(),
+  NOTIFY_CAMPAIGN_TEST_SMS_TO: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z
+      .string()
+      .regex(/^\+[1-9]\d{7,14}$/)
+      .optional(),
+  ),
   NOTIFY_POLL_INTERVAL_MS: positiveInt.default(5000),
   NOTIFY_BATCH_SIZE: positiveInt.default(10),
   /** How long a claimed job stays invisible to other workers before it is retried. */
@@ -149,11 +193,16 @@ const envSchema = z.object({
   DEAD_LETTER_RETENTION_DAYS: positiveInt.default(180),
   OAUTH_TOKEN_GRACE_DAYS: positiveInt.default(7),
   OAUTH_IDLE_CLIENT_DAYS: positiveInt.default(30),
-  /** Language of messages for clients without a stored preference: `en` or `es-AR`. */
-  NOTIFY_DEFAULT_LOCALE: z.enum(["en", "es-AR"]).default("en"),
+  /** Language of messages for clients without a stored preference: `en` or `es-ES`. */
+  NOTIFY_DEFAULT_LOCALE: z
+    .enum(["en", "es-ES", "es-AR"])
+    .default("es-ES")
+    .transform((locale) => (locale === "es-AR" ? "es-ES" : locale)),
   /** Public origin of the web app used in links; defaults to BETTER_AUTH_URL. */
   NOTIFY_PUBLIC_URL: z.union([z.url(), z.literal("").transform(() => undefined)]).optional(),
 });
+
+export const apiSettingNames: ReadonlySet<string> = new Set(Object.keys(envSchema.shape));
 
 export interface RateLimitRule {
   max: number;
@@ -172,19 +221,28 @@ export interface NotificationConfig {
   whatsapp?: WhatsAppConfig;
   workerEnabled: boolean;
   externalWorkerEnabled?: boolean;
-  email: { provider: "none" | "smtp"; smtpUrl?: string; from: string };
+  email: {
+    provider: "none" | "smtp" | "resend";
+    smtpAvailable?: boolean;
+    smtpUrl?: string;
+    resendApiKey?: string;
+    from: string;
+  };
   sms: { provider: "none" | "twilio"; accountSid?: string; authToken?: string; from?: string };
+  campaignTestSmsTo?: string;
   pollIntervalMs: number;
   batchSize: number;
   visibilityTimeoutSeconds: number;
   maxAttempts: number;
   backoffBaseSeconds: number;
   backoffMaxSeconds: number;
-  defaultLocale: "en" | "es-AR";
+  defaultLocale: "en" | "es-ES";
   /** Origin of the web app, no trailing slash. */
   publicUrl: string;
   /** HMAC key for opt-out links, derived from the auth secret. */
   signingSecret: string;
+  /** Push providers of the Nileo app (FCM, APNs); absent or empty means push is off. */
+  push?: PushConfig;
 }
 
 export interface MaintenanceConfig {
@@ -201,9 +259,8 @@ export interface MaintenanceConfig {
 
 export interface AppConfig {
   syncReplicaGeneration: string;
-  payments: {
-    provider: "none" | "redsys";
-    redsys: RedsysConfig | null;
+  paymentHooksAllowPrivate: boolean;
+  payments: PaymentProvidersConfig & {
     bizumEnabled: boolean;
     recurringEnabled: boolean;
     tokenEncryptionKey: string | null;
@@ -211,6 +268,7 @@ export interface AppConfig {
   databaseUrl: string;
   valkeyUrl: string;
   valkeyKeyPrefix: string;
+  bookingOrigins: string[];
   port: number;
   workerHealthPort?: number;
   http: { idleTimeoutSeconds: number; maxRequestBodyBytes: number };
@@ -223,6 +281,7 @@ export interface AppConfig {
     /** Cookies carry the Secure attribute over https and in production. */
     secureCookies: boolean;
     requireEmailVerification: boolean;
+    disablePublicSignup: boolean;
   };
   oauth: {
     /** Resource identifier and audience of every access token this API accepts at `/mcp`. */
@@ -235,6 +294,7 @@ export interface AppConfig {
   maintenance: MaintenanceConfig;
   trustProxy: boolean;
   metricsToken?: string;
+  updates?: { endpoint: string; token: string };
   shutdownGraceMs: number;
   rateLimit: {
     global: RateLimitRule;
@@ -253,11 +313,18 @@ const FILE_BACKED = [
   "DATABASE_URL",
   "BETTER_AUTH_SECRET",
   "SMTP_URL",
+  "RESEND_API_KEY",
   "TWILIO_AUTH_TOKEN",
   "METRICS_TOKEN",
   "REDSYS_SECRET_KEY",
+  "STRIPE_SECRET_KEY",
+  "STRIPE_WEBHOOK_SECRET",
+  "ADDON_SHARED_SECRET",
+  "ADDON_REBATE_PASSWORD",
   "META_WHATSAPP_APP_SECRET",
   "META_WHATSAPP_VERIFY_TOKEN",
+  "FCM_SERVICE_ACCOUNT",
+  "APNS_KEY",
 ] as const;
 
 function readSecretFile(name: string, path: string) {
@@ -277,6 +344,27 @@ function withSecretFiles(env: Record<string, string | undefined>) {
     resolved[name] = readSecretFile(name, path);
   }
   return resolved;
+}
+
+export function bookingOrigins(raw: string, production: boolean) {
+  const origins = new Set<string>();
+  for (const entry of raw.split(",")) {
+    const value = entry.trim();
+    if (!value) continue;
+    const url = URL.parse(value);
+    const local = url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (
+      !url ||
+      !/^https?:\/\/[^\s\\/?#@*%]+\/?$/i.test(value) ||
+      (url.protocol !== "https:" && (production || !local))
+    ) {
+      throw new Error(
+        "Invalid environment configuration:\n  - NILEO_BOOKING_ORIGINS: list exact HTTPS origins without paths, wildcards or credentials (HTTP loopback only in development)",
+      );
+    }
+    origins.add(url.origin);
+  }
+  return [...origins];
 }
 
 /** Parses and validates the environment once, failing fast with every problem listed. */
@@ -321,6 +409,9 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
       "Set all four META_WHATSAPP_APP_ID, META_WHATSAPP_CONFIG_ID, META_WHATSAPP_APP_SECRET and META_WHATSAPP_VERIFY_TOKEN or leave all unset",
     );
   }
+  if (e.NOTIFY_EMAIL_PROVIDER === "resend" && !e.RESEND_API_KEY) {
+    throw new Error("RESEND_API_KEY is required when NOTIFY_EMAIL_PROVIDER=resend");
+  }
   if (e.NOTIFY_EMAIL_PROVIDER === "smtp" && !e.SMTP_URL) {
     throw new Error(
       "Invalid environment configuration:\n  - SMTP_URL: required when NOTIFY_EMAIL_PROVIDER=smtp",
@@ -333,7 +424,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
   ) {
     throw new Error(
       "Invalid environment configuration:\n  - AUTH_REQUIRE_EMAIL_VERIFICATION: clients could never confirm their address. " +
-        "Set NOTIFY_EMAIL_PROVIDER=smtp (and SMTP_URL), or AUTH_REQUIRE_EMAIL_VERIFICATION=false to opt out explicitly",
+        "Configure smtp (SMTP_URL) or resend (RESEND_API_KEY), or set AUTH_REQUIRE_EMAIL_VERIFICATION=false to opt out explicitly",
     );
   }
   if (
@@ -355,34 +446,71 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
     paymentEncryptionKey(key);
     tokenEncryptionKey = key;
   }
-  let redsys: RedsysConfig | null = null;
-  if (e.PAYMENT_PROVIDER === "redsys") {
-    if (!e.REDSYS_MERCHANT_CODE || !e.REDSYS_TERMINAL || !e.REDSYS_SECRET_KEY)
-      throw new Error(
-        "REDSYS_MERCHANT_CODE, REDSYS_TERMINAL and REDSYS_SECRET_KEY are required for Redsys",
-      );
-    redsys = {
-      merchantCode: e.REDSYS_MERCHANT_CODE,
-      terminal: e.REDSYS_TERMINAL,
-      secret: e.REDSYS_SECRET_KEY,
-      environment: e.REDSYS_ENVIRONMENT,
-      publicURL: e.NOTIFY_PUBLIC_URL || e.BETTER_AUTH_URL,
-      recurringEnabled: e.REDSYS_RECURRING_ENABLED,
-    };
-    new RedsysGateway(redsys); // Validate before accepting traffic; never performs a bank request.
-  }
+  const publicURL = e.NOTIFY_PUBLIC_URL || e.BETTER_AUTH_URL;
+  const required = (provider: string, names: [string, string | undefined][]) => {
+    const missing = names.filter(([, value]) => !value).map(([name]) => name);
+    if (e.PAYMENT_PROVIDER === provider && missing.length > 0)
+      throw new Error(`${missing.join(", ")} required when PAYMENT_PROVIDER=${provider}`);
+    return missing.length === 0;
+  };
+  // Each provider is built when its credentials are complete, so switching the active one
+  // still lets earlier payments be refunded and late notifications be settled.
+  const redsys: RedsysConfig | null = required("redsys", [
+    ["REDSYS_MERCHANT_CODE", e.REDSYS_MERCHANT_CODE],
+    ["REDSYS_TERMINAL", e.REDSYS_TERMINAL],
+    ["REDSYS_SECRET_KEY", e.REDSYS_SECRET_KEY],
+  ])
+    ? {
+        merchantCode: e.REDSYS_MERCHANT_CODE ?? "",
+        terminal: e.REDSYS_TERMINAL ?? "",
+        secret: e.REDSYS_SECRET_KEY ?? "",
+        environment: e.REDSYS_ENVIRONMENT,
+        publicURL,
+        recurringEnabled: e.REDSYS_RECURRING_ENABLED && e.PAYMENT_PROVIDER === "redsys",
+        bizumEnabled: e.REDSYS_BIZUM_ENABLED,
+      }
+    : null;
+  const stripe: StripeConfig | null = required("stripe", [
+    ["STRIPE_SECRET_KEY", e.STRIPE_SECRET_KEY],
+    ["STRIPE_WEBHOOK_SECRET", e.STRIPE_WEBHOOK_SECRET],
+  ])
+    ? {
+        publishableKey: e.STRIPE_PUBLISHABLE_KEY,
+        linkEnabled: e.STRIPE_LINK_ENABLED,
+        secretKey: e.STRIPE_SECRET_KEY ?? "",
+        webhookSecret: e.STRIPE_WEBHOOK_SECRET ?? "",
+        publicURL,
+      }
+    : null;
+  const addon: AddonConfig | null = required("addon", [
+    ["ADDON_MERCHANT_ID", e.ADDON_MERCHANT_ID],
+    ["ADDON_SHARED_SECRET", e.ADDON_SHARED_SECRET],
+  ])
+    ? {
+        merchantId: e.ADDON_MERCHANT_ID ?? "",
+        account: e.ADDON_ACCOUNT,
+        sharedSecret: e.ADDON_SHARED_SECRET ?? "",
+        rebatePassword: e.ADDON_REBATE_PASSWORD || null,
+        environment: e.ADDON_ENVIRONMENT,
+        publicURL,
+      }
+    : null;
+  const providers = { provider: e.PAYMENT_PROVIDER, redsys, stripe, addon };
+  // Validate every configured provider before accepting traffic; never performs a request.
+  for (const provider of ["redsys", "stripe", "addon"] as const) buildGateway(provider, providers);
   return {
     syncReplicaGeneration: e.SYNC_REPLICA_GENERATION,
+    paymentHooksAllowPrivate: e.PAYMENT_HOOKS_ALLOW_PRIVATE,
     payments: {
-      provider: e.PAYMENT_PROVIDER,
-      redsys,
-      bizumEnabled: e.REDSYS_BIZUM_ENABLED,
+      ...providers,
+      bizumEnabled: e.REDSYS_BIZUM_ENABLED && e.PAYMENT_PROVIDER === "redsys",
       recurringEnabled: e.REDSYS_RECURRING_ENABLED,
       tokenEncryptionKey,
     },
     databaseUrl: e.DATABASE_URL,
     valkeyUrl: e.VALKEY_URL,
     valkeyKeyPrefix: e.VALKEY_KEY_PREFIX,
+    bookingOrigins: bookingOrigins(e.NILEO_BOOKING_ORIGINS, e.NODE_ENV === "production"),
     port: e.PORT,
     workerHealthPort: e.WORKER_HEALTH_PORT,
     http: {
@@ -397,6 +525,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
         .filter((origin) => origin.length > 0),
       secureCookies: e.NODE_ENV === "production" || e.BETTER_AUTH_URL.startsWith("https://"),
       requireEmailVerification: e.AUTH_REQUIRE_EMAIL_VERIFICATION,
+      disablePublicSignup: e.NILEO_DISABLE_PUBLIC_SIGNUP,
     },
     oauth: {
       mcpResource,
@@ -422,13 +551,19 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
           : undefined,
       workerEnabled: e.NOTIFY_WORKER_ENABLED,
       externalWorkerEnabled: e.NOTIFY_EXTERNAL_WORKER_ENABLED,
-      email: { provider: e.NOTIFY_EMAIL_PROVIDER, smtpUrl: e.SMTP_URL, from: e.NOTIFY_EMAIL_FROM },
+      email: {
+        provider: e.NOTIFY_EMAIL_PROVIDER,
+        smtpUrl: e.SMTP_URL,
+        resendApiKey: e.RESEND_API_KEY,
+        from: e.NOTIFY_EMAIL_FROM,
+      },
       sms: {
         provider: e.NOTIFY_SMS_PROVIDER,
         accountSid: e.TWILIO_ACCOUNT_SID,
         authToken: e.TWILIO_AUTH_TOKEN,
         from: e.TWILIO_FROM,
       },
+      campaignTestSmsTo: e.NOTIFY_CAMPAIGN_TEST_SMS_TO,
       pollIntervalMs: e.NOTIFY_POLL_INTERVAL_MS,
       batchSize: e.NOTIFY_BATCH_SIZE,
       visibilityTimeoutSeconds: e.NOTIFY_VISIBILITY_TIMEOUT_SECONDS,
@@ -438,6 +573,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
       defaultLocale: e.NOTIFY_DEFAULT_LOCALE,
       publicUrl: (e.NOTIFY_PUBLIC_URL ?? e.BETTER_AUTH_URL).replace(/\/+$/, ""),
       signingSecret: `sob.notifications.v1:${e.BETTER_AUTH_SECRET}`,
+      push: parsePushConfig(env),
     },
     maintenance: {
       enabled: e.MAINTENANCE_ENABLED,
@@ -452,6 +588,7 @@ export function loadConfig(input: Record<string, string | undefined> = process.e
     },
     trustProxy: e.TRUST_PROXY,
     metricsToken: e.METRICS_TOKEN,
+    updates: updateConfig(e.NILEO_UPDATE_URL, e.NILEO_UPDATE_TOKEN),
     shutdownGraceMs: e.SHUTDOWN_GRACE_MS,
     rateLimit: {
       global: { max: e.RATE_LIMIT_GLOBAL_MAX, windowSeconds: e.RATE_LIMIT_GLOBAL_WINDOW_SECONDS },

@@ -3,9 +3,9 @@ use sob_core::staff_portrait_image::prepare_photo;
 
 type Image = Arc<gpui::RenderImage>;
 type PreparedImage = Option<(Vec<u8>, Image)>;
-pub(super) type Preview = Entity<Image>;
+pub(in crate::root) type Preview = Entity<Image>;
 
-pub(super) fn tracked_image(image: Image, cx: &mut Context<Root>) -> Preview {
+pub(in crate::root) fn tracked_image(image: Image, cx: &mut Context<Root>) -> Preview {
     cx.new(|cx| {
         cx.on_release(|image: &mut Image, app| app.drop_image(image.clone(), None))
             .detach();
@@ -13,7 +13,7 @@ pub(super) fn tracked_image(image: Image, cx: &mut Context<Root>) -> Preview {
     })
 }
 
-pub(super) fn pick_inventory_image(
+pub(in crate::root) fn pick_inventory_image(
     cx: &mut Context<Root>,
     prompt: SharedString,
 ) -> impl Future<Output = Result<PreparedImage, Key>> + use<> {

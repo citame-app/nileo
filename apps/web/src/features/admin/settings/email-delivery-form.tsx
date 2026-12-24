@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import { type EmailDeliverySettings, emailDeliveryInputSchema } from "@sob/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
@@ -6,7 +7,6 @@ import { PasswordField, TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { UnsavedGuard } from "../unsaved-guard";
 
@@ -218,8 +218,12 @@ function DeliveryFields({
             value={provider}
             options={[
               { value: "inherit", label: t("emailDelivery.inherit") },
-              { value: "smtp", label: "SMTP" },
-              { value: "gmail", label: "Gmail / Google Workspace" },
+              ...(initial.smtpAvailable === false
+                ? []
+                : [
+                    { value: "smtp", label: "SMTP" },
+                    { value: "gmail", label: "Gmail / Google Workspace" },
+                  ]),
               { value: "resend", label: "Resend" },
               { value: "disabled", label: t("emailDelivery.disabled") },
             ]}

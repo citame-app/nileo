@@ -1,0 +1,8 @@
+{
+  "$schema": "./theme.schema.json",
+  "id": "ciruela",
+  "name": { "es": "Ciruela", "en": "Plum" },
+  "fonts": { "display": "playfair-display", "text": "inter", "displayWeight": 500 },
+  "radius": { "sm": 6, "md": 10, "lg": 14, "xl": 18 },
+  "dark": { "bg": "#1a1320", "fg": "#f1e7f4", "accent": "#d690dc" }
+}

@@ -1,0 +1,254 @@
+_version: 2
+
+booking.newTitle:
+  en: New booking
+  es: Nueva cita
+booking.rescheduleTitle:
+  en: Change time
+  es: Cambiar hora
+booking.client:
+  en: Client
+  es: Cliente
+booking.existingClient:
+  en: Existing
+  es: Ya tiene ficha
+booking.newClient:
+  en: New client
+  es: Ficha nueva
+booking.searchClient:
+  en: Search by name, phone or email
+  es: Busca por nombre, teléfono o email
+booking.noClients:
+  en: Nobody matches
+  es: No hay nadie con ese nombre
+booking.noClientsHint:
+  en: Check the spelling, or add a new client.
+  es: Revisa cómo se escribe o añade una ficha nueva.
+booking.clientName:
+  en: Name and surname
+  es: Nombre y apellidos
+booking.clientPhone:
+  en: Phone (optional)
+  es: Teléfono (opcional)
+booking.change:
+  en: Change
+  es: Cambiar
+booking.services:
+  en: Services
+  es: Servicios
+booking.filterServices:
+  en: Find a service
+  es: Busca un servicio
+booking.noServices:
+  en: No services to book.
+  es: No hay servicios para reservar.
+booking.professional:
+  en: Professional
+  es: Profesional
+booking.noStaff:
+  en: Nobody offers all these services together. Choose fewer.
+  es: Nadie hace todos estos servicios a la vez. Elige menos.
+booking.pickStaffFirst:
+  en: Choose a professional to see the free times.
+  es: Elige profesional para ver las horas libres.
+booking.when:
+  en: Day and time
+  es: Día y hora
+booking.today:
+  en: Today
+  es: Hoy
+booking.tomorrow:
+  en: Tomorrow
+  es: Mañana
+booking.noSlots:
+  en: No free times this day.
+  es: No quedan horas libres este día.
+booking.nextDay:
+  en: See the next day
+  es: Ver el día siguiente
+booking.current:
+  en: Now
+  es: Actual
+booking.notes:
+  en: Notes
+  es: Notas
+booking.notesPlaceholder:
+  en: Allergies, preferences… (optional)
+  es: Alergias, preferencias… (opcional)
+booking.summary:
+  en: Summary
+  es: Resumen
+booking.at:
+  en: "%{day} at %{time}"
+  es: "%{day} a las %{time}"
+booking.with:
+  en: "With %{name}"
+  es: "Con %{name}"
+booking.duration:
+  en: "%{duration} in total"
+  es: "%{duration} en total"
+booking.peakIncluded:
+  en: Includes the peak-hour price
+  es: Incluye el precio de hora punta
+booking.book:
+  en: Book
+  es: Reservar
+booking.missingClient:
+  en: Choose who the appointment is for.
+  es: Elige para quién es la cita.
+booking.missingServices:
+  en: Choose at least one service.
+  es: Elige al menos un servicio.
+booking.missingStaff:
+  en: Choose a professional.
+  es: Elige profesional.
+booking.missingTime:
+  en: Choose a free time.
+  es: Elige una hora libre.
+booking.slotGone:
+  en: That time was just taken. Here are the times still free.
+  es: Esa hora se acaba de ocupar. Aquí tienes las que siguen libres.
+booking.priceChanged:
+  en: The price for this time has changed. Check the total and try again.
+  es: El precio de esta hora ha cambiado. Revisa el total y vuelve a intentarlo.
+booking.intakeRequired:
+  en: These services need forms filled in first. Book them from the web.
+  es: Estos servicios piden rellenar formularios antes. Resérvalos desde la web.
+booking.currently:
+  en: Now
+  es: Ahora
+booking.newTime:
+  en: New time
+  es: Nueva hora
+booking.movesTo:
+  en: It moves to
+  es: Pasa a
+booking.confirmMove:
+  en: Confirm change
+  es: Confirmar cambio
+booking.cannotMoveTitle:
+  en: This appointment can't be moved here
+  es: Esta cita no se puede mover desde aquí
+booking.cannotMoveMessage:
+  en: Only booked appointments with services from the catalogue can change time in the app.
+  es: Solo se pueden mover en la app las citas reservadas con servicios del catálogo.
+booking.forWhom:
+  en: "Who is it for?"
+  es: "¿Para quién es?"
+booking.bookedBy:
+  en: "Booked by %{name}"
+  es: "Reserva de %{name}"
+booking.combinations:
+  en: "Fixed-price combinations"
+  es: "Combinaciones a precio fijo"
+booking.orServices:
+  en: "Or choose services"
+  es: "O elige servicios"
+booking.comboSummary:
+  en: "Combination: %{name}"
+  es: "Combinación: %{name}"
+booking.otherTime:
+  en: "Another time"
+  es: "Otra hora"
+booking.freeTimes:
+  en: "Back to the free times"
+  es: "Volver a las horas libres"
+booking.otherTimePlaceholder:
+  en: "hh:mm"
+  es: "hh:mm"
+booking.otherTimeHint:
+  en: "Books even inside the minimum notice. Working hours and other appointments still apply."
+  es: "Reserva aunque falte menos del aviso mínimo. El horario y las demás citas se respetan igual."
+booking.otherTimeInvalid:
+  en: "Enter a valid time for this day, e.g. 10:30."
+  es: "Elige una hora válida para ese día, p. ej. 10:30."
+booking.overrideSummary:
+  en: "Inside the minimum notice"
+  es: "Dentro del aviso mínimo"
+booking.repeat:
+  en: "Repeat"
+  es: "Repetir"
+booking.repeatTitle:
+  en: "Repeat this appointment"
+  es: "Repetir esta cita"
+booking.repeatOn:
+  en: "Same time, several visits"
+  es: "Misma hora, varias visitas"
+booking.repeatOff:
+  en: "A single visit"
+  es: "Una sola visita"
+booking.weekly:
+  en: "Weekly"
+  es: "Semanal"
+booking.monthly:
+  en: "Monthly"
+  es: "Mensual"
+booking.every:
+  en: "How often"
+  es: "Cada cuánto"
+booking.everyWeek:
+  en: "Every week"
+  es: "Cada semana"
+booking.everyWeeks:
+  en: "Every %{count} weeks"
+  es: "Cada %{count} semanas"
+booking.everyMonth:
+  en: "Every month"
+  es: "Cada mes"
+booking.everyMonths:
+  en: "Every %{count} months"
+  es: "Cada %{count} meses"
+booking.visits:
+  en: "Visits"
+  es: "Visitas"
+booking.dateFree:
+  en: "Free"
+  es: "Libre"
+booking.dateTaken:
+  en: "Taken"
+  es: "Ocupada"
+booking.datesTaken:
+  en: "Dates taken: %{count}. Change the time, the day or the visits."
+  es: "Fechas ocupadas: %{count}. Cambia la hora, el día o las visitas."
+booking.seriesSummary:
+  en: "Visits: %{count}, at this price each"
+  es: "Visitas: %{count}, cada una a este precio"
+booking.clientMessage:
+  en: Message for the client
+  es: Mensaje para quien tiene la cita
+booking.clientMessagePlaceholder:
+  en: "Included in the confirmation (optional)"
+  es: "Se incluye en la confirmación (opcional)"
+booking.group.title:
+  en: "Group booking"
+  es: "Reserva de grupo"
+booking.group.help:
+  en: "More people at the same time, for example friends who come together. Each one gets their own appointment, with the same services or others."
+  es: "Más personas a la misma hora, por ejemplo amistades que vienen a la vez. Cada persona tiene su propia cita, con los mismos servicios u otros."
+booking.group.person:
+  en: "Person %{number}"
+  es: "Persona %{number}"
+booking.group.phone:
+  en: "Phone (optional)"
+  es: "Teléfono (opcional)"
+booking.group.add:
+  en: "Add person"
+  es: "Añadir persona"
+booking.group.remove:
+  en: "Remove"
+  es: "Quitar"
+booking.group.incomplete:
+  en: "Give every person a name, a professional and at least one service."
+  es: "Indica el nombre, el profesional y al menos un servicio de cada persona."
+booking.group.services:
+  en: "Services"
+  es: "Servicios"
+booking.group.sameServices:
+  en: "Same as person 1"
+  es: "Los mismos que la persona 1"
+booking.overbook.body:
+  en: "Booking conflict: the professional already has an appointment at this time. You can book anyway; both appointments will overlap and the overbooking is recorded."
+  es: "Conflicto de reserva: el profesional ya tiene una cita a esta hora. Puedes reservar igualmente; las dos citas se solaparán y la sobrerreserva quedará registrada."
+booking.overbook.confirm:
+  en: "Book anyway"
+  es: "Reservar igualmente"

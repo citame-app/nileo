@@ -7,7 +7,7 @@ const event = {
   endsAt: "2026-03-09T13:00:00.000Z",
   summary: "Haircut, Blow dry",
   description: "With Stylist A\nTotal: $25,000",
-  location: "Sisters of Beauty",
+  location: "Nileo",
   now: new Date("2026-03-01T10:20:30.000Z"),
 };
 
@@ -17,7 +17,7 @@ describe("buildIcs", () => {
     expect(ics.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
     expect(ics.endsWith("END:VCALENDAR\r\n")).toBe(true);
     expect(ics).toContain("VERSION:2.0\r\n");
-    expect(ics).toContain("PRODID:-//Sisters of Beauty//Booking//EN\r\n");
+    expect(ics).toContain("PRODID:-//Nileo//Booking//EN\r\n");
     expect(ics).toContain(`UID:${event.uid}@sistersofbeauty\r\n`);
     expect(ics).toContain("DTSTAMP:20260301T102030Z\r\n");
     expect(ics).toContain("DTSTART:20260309T120000Z\r\n");

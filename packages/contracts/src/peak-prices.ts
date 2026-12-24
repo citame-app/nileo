@@ -37,6 +37,8 @@ export const peakPriceQuerySchema = z.object({
     .pipe(z.array(idSchema).min(1).max(24)),
   startsAt: instantSchema,
   combinationId: idSchema.optional(),
+  /** The chosen professional, to price with their own rates. */
+  staffId: idSchema.optional(),
 });
 
 export const peakPriceQuoteSchema = z.object({

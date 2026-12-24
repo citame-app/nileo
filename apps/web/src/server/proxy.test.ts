@@ -36,6 +36,39 @@ describe("route mapping", () => {
     expect(proxy.matches(new URL("http://web/book"))).toBe(false);
   });
 
+  test("every API path written in the desktop client reaches the API", async () => {
+    // A route missing here fails only in the shipped app, as a screen that never loads.
+    const core = new URL("../../../desktop/crates/core/src/", import.meta.url).pathname;
+    const id = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+    // Bases the client extends, a page opened in the browser, and paths whose last part is a word.
+    const partial = [
+      "/admin/calendar",
+      "/admin/rewards/stamps",
+      "/admin/staff",
+      `/admin/intake-forms/${id}/${id}`,
+      `/admin/reports/${id}`,
+      `/admin/reviews/${id}/${id}`,
+      `/admin/commerce/refunds/${id}/${id}`,
+      `/admin/commerce/terminal-charges/${id}/${id}`,
+      `/admin/commerce/payouts/${id}/transactions`,
+      `/admin/commerce/checkouts/${id}/reward${id}`,
+    ];
+    const { proxy } = proxyWith();
+    const missing = new Set<string>();
+    for await (const file of new Bun.Glob("**/*.rs").scan(core)) {
+      if (file.endsWith("tests.rs")) continue;
+      const source = (await Bun.file(core + file).text()).split("#[cfg(test)]")[0] ?? "";
+      for (const [, found = ""] of source.matchAll(
+        /"(\/(?:admin|me|sync|intake|appointments)\/[^"\s?]*)/g,
+      )) {
+        const path = found.replace(/\{[^}]*\}/g, id);
+        if (path.startsWith("/admin/chain/") || partial.includes(path)) continue;
+        if (!proxy.matches(new URL(`http://web${path}`))) missing.add(`${file}: ${path}`);
+      }
+    }
+    expect([...missing]).toEqual([]);
+  });
+
   test("the native desktop routes reach the guarded API and other root paths stay private", async () => {
     const { proxy, seen } = proxyWith();
     const paths = [
@@ -50,6 +83,14 @@ describe("route mapping", () => {
       "/appointments/desktop-series",
       "/appointments/desktop-visits/preview",
       "/appointments/desktop-visits",
+      "/admin/fiscal/settings",
+      "/admin/fiscal/certificate",
+      "/admin/fiscal/invoices?page=2",
+      "/admin/fiscal/checkouts/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa",
+      "/admin/fiscal/checkouts/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/full",
+      "/admin/chain/overview?from=2026-03-01&to=2026-03-31",
+      "/admin/chain/settlement?from=2026-03-01&to=2026-03-31",
+      "/admin/chain/centres",
       "/admin/rewards/stamps/program",
       "/admin/rewards/stamps/notices?summary=true",
       "/admin/rewards/stamps/notices/read",
@@ -67,6 +108,7 @@ describe("route mapping", () => {
       "/admin/marketing/campaigns/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/queue",
       "/admin/marketing/campaigns/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/cancel",
       "/admin/marketing/campaigns/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/test-email",
+      "/admin/marketing/campaigns/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/test-sms",
       "/admin/gift-cards?status=active",
       "/admin/gift-cards/check",
       "/admin/gift-cards/eligible-services",
@@ -84,6 +126,7 @@ describe("route mapping", () => {
       "/admin/staff/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/date-shifts?from=2026-11-20&to=2026-11-20",
       "/admin/staff/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/date-shifts/preview",
       "/admin/staff/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/working-hours",
+      "/admin/staff/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/capacity",
       "/admin/notifications/inbox?page=2",
       "/admin/notifications/inbox/archive",
       "/admin/waitlist/desk?page=2",
@@ -98,6 +141,9 @@ describe("route mapping", () => {
       "/admin/commerce/checkouts",
       "/admin/commerce/capabilities",
       "/admin/inventory/returns",
+      "/admin/passes?search=ana&page=1",
+      "/admin/benefit-plans",
+      "/admin/benefit-plans/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa",
       "/admin/passes/eligible?checkoutId=01955500-0000-7000-8000-000000000001",
       "/admin/passes/refund-quote",
       "/admin/commerce/payments/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/refunds",
@@ -124,6 +170,7 @@ describe("route mapping", () => {
       "/admin/reports/outcomes/export?from=2026-11-18&to=2026-11-20&status=no_show",
       "/admin/reviews/requests?page=2&search=A%26B",
       "/admin/reviews/requests/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/email",
+      "/admin/reviews/requests/automatic",
       "/admin/reviews?status=pending",
       "/admin/reviews/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/moderation",
       "/admin/reviews/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/reply",
@@ -138,6 +185,11 @@ describe("route mapping", () => {
       "/admin/inventory/classifications",
       "/admin/inventory/warehouses",
       "/admin/inventory/warehouse-stock?warehouseId=main",
+      "/admin/inventory/stock-takes?status=draft",
+      "/admin/inventory/products/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/history?page=2",
+      "/admin/inventory/stock-takes/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa",
+      "/admin/inventory/stock-takes/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/finish",
+      "/admin/inventory/stock-takes/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/delete",
       "/admin/inventory/stock-adjustments/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa",
       "/admin/inventory/transfers/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa",
       "/admin/inventory/suppliers?search=A%26B&page=2",
@@ -221,6 +273,12 @@ describe("route mapping", () => {
         new URL("http://web/admin/intake-forms/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/responses"),
       ),
     ).toBe(false);
+    expect(proxy.matches(new URL("http://web/admin/chain/shipments"))).toBe(false);
+    expect(
+      proxy.matches(
+        new URL("http://web/admin/chain/centres/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa/sign-in"),
+      ),
+    ).toBe(false);
     expect(proxy.matches(new URL("http://web/metrics"))).toBe(false);
   });
 
@@ -228,7 +286,10 @@ describe("route mapping", () => {
     const { proxy, seen } = proxyWith();
     await proxy.handle(new Request("http://web/api/services?active=1"), "203.0.113.9");
     await proxy.handle(
-      new Request("http://web/api/auth/sign-in/email", { method: "POST", body: "{}" }),
+      new Request("http://web/api/auth/sign-in/email", {
+        method: "POST",
+        body: "{}",
+      }),
       "203.0.113.9",
     );
     expect(seen.map((s) => s.url)).toEqual([
@@ -297,7 +358,11 @@ describe("request forwarding", () => {
     const { proxy, seen } = proxyWith();
     await proxy.handle(
       new Request("http://web/api/services", {
-        headers: { connection: "keep-alive", "transfer-encoding": "chunked", "keep-alive": "1" },
+        headers: {
+          connection: "keep-alive",
+          "transfer-encoding": "chunked",
+          "keep-alive": "1",
+        },
       }),
       "203.0.113.9",
     );
@@ -363,7 +428,10 @@ describe("response forwarding", () => {
   test("keeps status, body and every Set-Cookie header", async () => {
     const { proxy } = proxyWith({
       upstream: () => {
-        const headers = new Headers({ "content-type": "application/json", "retry-after": "30" });
+        const headers = new Headers({
+          "content-type": "application/json",
+          "retry-after": "30",
+        });
         headers.append("set-cookie", "a=1; HttpOnly");
         headers.append("set-cookie", "b=2; HttpOnly");
         return new Response('{"error":{"code":"rate_limited","message":"slow down"}}', {
@@ -406,7 +474,9 @@ describe("operational endpoints stay internal", () => {
   test("the request id travels to the API", async () => {
     const { proxy, seen } = proxyWith();
     await proxy.handle(
-      new Request("http://web/api/services", { headers: { "x-request-id": "rid-0123456789" } }),
+      new Request("http://web/api/services", {
+        headers: { "x-request-id": "rid-0123456789" },
+      }),
       "203.0.113.9",
     );
     expect(headersOf(seen[0]).get("x-request-id")).toBe("rid-0123456789");

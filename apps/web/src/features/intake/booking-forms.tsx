@@ -6,6 +6,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
@@ -142,8 +143,7 @@ export function BookingForms({ state }: { state: ReturnType<typeof useBookingFor
             )}
             {!form.definition.requiredAtBooking && (
               <label className="flex min-h-11 items-center gap-3">
-                <input
-                  type="checkbox"
+                <Checkbox
                   className="size-5 accent-accent"
                   checked={draft.optional}
                   onChange={(event) =>
@@ -157,8 +157,7 @@ export function BookingForms({ state }: { state: ReturnType<typeof useBookingFor
               <>
                 {recorded && (
                   <label className="flex min-h-11 items-center gap-3">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       className="size-5 shrink-0 accent-accent"
                       checked={useRecorded}
                       onChange={(event) =>
@@ -192,8 +191,7 @@ export function BookingForms({ state }: { state: ReturnType<typeof useBookingFor
                         onChange={(answers) => state.update(form.id, { answers, confirmed: false })}
                       />
                       <label className="flex min-h-11 items-start gap-3 border-t border-line pt-4">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           className="mt-1 size-5 shrink-0 accent-accent"
                           checked={draft.confirmed}
                           onChange={(event) =>

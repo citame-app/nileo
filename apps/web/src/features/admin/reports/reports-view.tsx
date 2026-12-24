@@ -1,7 +1,9 @@
+import { ApiError } from "@sob/api-client";
 import {
   type ReportBreakdownKind,
   type ReportBreakdownRow,
   type ReportSummary,
+  type ReportTrend,
   reportBreakdownKinds,
   type UserRole,
 } from "@sob/contracts";
@@ -11,18 +13,17 @@ import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } 
 import { Button } from "~/components/ui/button";
 import { ChartFrame } from "~/components/ui/chart-frame";
 import { DataTable, type DataTableFeatures } from "~/components/ui/data-table";
-import { TextField } from "~/components/ui/field";
-import { DownloadIcon } from "~/components/ui/icons";
+import { DownloadIcon, ChartIcon } from "~/components/ui/icons";
 import { SelectField } from "~/components/ui/select-field";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
-import { adminStaffQuery, reportQuery } from "~/lib/admin-queries";
-import { ApiError } from "~/lib/api/client";
+import { reportQuery } from "~/lib/admin-queries";
 import { api } from "~/lib/api/instance";
-import { formatDateWithYear, formatMoney, localDateOf } from "~/lib/format";
+import { formatDateWithYear, formatMoney, localDateOf, monthShort } from "~/lib/format";
 import { useNow } from "../use-now";
 import { AppointmentOutcomes } from "./appointment-outcomes";
+import { ClientRanking } from "./client-ranking";
 import {
   ClientReportView,
   clientCollectionsReportCsv,
@@ -30,7 +31,10 @@ import {
   clientGroupReportCsv,
   clientReportCsv,
 } from "./client-report";
-import { formatRate, hasOccupancyMinutes, REPORT_PRESETS, reportToCsv, sortBy } from "./logic";
+import { ClientsAtRisk } from "./clients-at-risk";
+import { ReportFilterBar } from "./filter-bar";
+import { formatChange, percentChange, previousRange, trendPoints } from "./finance-logic";
+import { formatRate, hasOccupancyMinutes, reportToCsv, sortBy } from "./logic";
 import { type ReportsSearch, rangeError, resolveRange } from "./range";
 import { StaffOccupancy } from "./staff-occupancy";
 import { StaffWorkReport } from "./staff-work";
@@ -47,6 +51,9 @@ const RevenueChart = lazy(() =>
 );
 const StatusChart = lazy(() =>
   import("./charts").then((module) => ({ default: module.StatusChart })),
+);
+const TrendChart = lazy(() =>
+  import("./charts").then((module) => ({ default: module.TrendChart })),
 );
 
 /** The summary and data table are independent of SVG plotting and remain immediately available. */
@@ -102,7 +109,6 @@ export function ReportsView({
   const today = localDateOf(now.toISOString(), timeZone);
   const range = resolveRange(search, today);
   const problem = rangeError(range);
-  const staff = useQuery({ ...adminStaffQuery, enabled: role === "owner" });
   const scoped = { ...range, ...(search.staff ? { staffId: search.staff } : {}) };
   const query = useQuery({
     ...reportQuery(
@@ -114,6 +120,25 @@ export function ReportsView({
       viewerId,
     ),
     enabled: visible && problem === null && !showClients,
+  });
+  const previous = useQuery({
+    ...reportQuery(
+      {
+        ...previousRange(range),
+        ...(search.staff ? { staffId: search.staff } : {}),
+        currency: query.data?.currency ?? search.currency,
+        businessOverview: showBusinessOverview && !showClients ? "1" : undefined,
+      },
+      viewerId,
+    ),
+    enabled: visible && problem === null && !showClients && query.isSuccess,
+  });
+  const trend = useQuery({
+    queryKey: ["admin", "report", "trend", search.staff ?? null, viewerId],
+    queryFn: ({ signal }) =>
+      api().admin.reportTrend(search.staff ? { staffId: search.staff } : {}, signal),
+    enabled: visible && problem === null && !showClients,
+    staleTime: 60_000,
   });
   const clients = useQuery({
     queryKey: ["admin", "report", "clients", scoped],
@@ -128,7 +153,7 @@ export function ReportsView({
   const report = showClients || denied ? undefined : query.data;
   const hasOccupancy = report ? hasOccupancyMinutes(report.perStaff) : false;
   const canExportSummary = report && (report.totals.appointments > 0 || hasOccupancy);
-  const currency = report?.currency ?? "ARS";
+  const currency = report?.currency ?? "EUR";
   const money = (cents: number) => formatMoney(cents, currency, locale);
   const day = (date: string) => formatDateWithYear(date, locale);
 
@@ -244,48 +269,74 @@ export function ReportsView({
     toast.success(t("reports.export.done"));
   }
 
-  const setPreset = (preset: ReportsSearch["preset"]) => {
-    const keep = search.staff ? { staff: search.staff } : {};
-    onSearchChange(
-      preset === "custom"
-        ? { preset, from: range.from, to: range.to, ...keep }
-        : { preset, ...keep },
-    );
-  };
-
   const totals = report?.totals;
-  const tiles = totals
+  const before = previous.data;
+  const overviewBefore = before?.businessOverview;
+  /** Change against the previous period of the same length, once it has loaded. */
+  const change = (current: number | null, prior: number | null | undefined) =>
+    prior === undefined ? undefined : formatChange(percentChange(current, prior), locale);
+  const tiles: {
+    label: string;
+    value: string;
+    hint?: string;
+    change?: string | null;
+    primary?: boolean;
+  }[] = totals
     ? [
-        { label: t("reports.tile.appointments"), value: String(totals.appointments) },
-        { label: t("reports.tile.completed"), value: String(totals.byStatus.completed) },
+        {
+          label: t("reports.tile.appointments"),
+          value: String(totals.appointments),
+          change: change(totals.appointments, before?.totals.appointments),
+          primary: true,
+        },
+        {
+          label: t("reports.tile.completed"),
+          value: String(totals.byStatus.completed),
+          change: change(totals.byStatus.completed, before?.totals.byStatus.completed),
+        },
         {
           label: t("reports.tile.revenue"),
           value: money(totals.revenueCents),
           hint: totals.unpricedServices
             ? t("reports.revenue.pending", { count: totals.unpricedServices })
-            : undefined,
+            : t("reportsUx.revenueHint"),
+          change: change(totals.revenueCents, before?.totals.revenueCents),
+          primary: true,
         },
         {
           label: t("reports.tile.noShowRate"),
           value: formatRate(totals.noShowRate, locale),
           hint: totals.noShowRate === null ? t("reports.tile.noShowRate.none") : undefined,
+          change: change(totals.noShowRate, before ? before.totals.noShowRate : undefined),
         },
         ...(showBusinessOverview && report?.businessOverview
           ? [
               {
                 label: t("reports.overview.visitingClients"),
                 value: String(report.businessOverview.visitingClients),
-                hint: t("reports.overview.allServiceCurrencies"),
+                change: change(
+                  report.businessOverview.visitingClients,
+                  overviewBefore?.visitingClients,
+                ),
               },
               {
                 label: t("reports.overview.occupancy"),
                 value: formatRate(report.businessOverview.occupancyRate, locale),
-                hint: t("reports.overview.allServiceCurrencies"),
+                change: change(
+                  report.businessOverview.occupancyRate,
+                  overviewBefore ? overviewBefore.occupancyRate : undefined,
+                ),
+                primary: true,
               },
               {
                 label: t("reports.overview.netCollections"),
                 value: formatMoney(report.businessOverview.netCollectedCents, "EUR", locale),
                 hint: t("reports.overview.moneyOnly"),
+                change: change(
+                  report.businessOverview.netCollectedCents,
+                  overviewBefore?.netCollectedCents,
+                ),
+                primary: true,
               },
               {
                 label: t("reports.overview.lowStock"),
@@ -299,60 +350,17 @@ export function ReportsView({
 
   return (
     <div className="space-y-6">
-      <div className="reports-toolbar flex flex-wrap items-end gap-3">
-        <fieldset className="inline-flex flex-wrap rounded-md border border-line p-0.5">
-          <legend className="sr-only">{t("reports.preset.label")}</legend>
-          {[...REPORT_PRESETS, "custom" as const].map((preset) => (
-            <span key={preset} className="relative">
-              <input
-                type="radio"
-                name="report-preset"
-                aria-label={t(`reports.preset.${preset}`)}
-                className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0"
-                checked={search.preset === preset}
-                onChange={() => setPreset(preset)}
-              />
-              <span className="flex min-h-11 items-center justify-center rounded px-3 text-sm font-medium text-muted peer-checked:bg-accent peer-checked:text-accent-fg peer-focus-visible:outline-3 peer-focus-visible:outline-ring">
-                {t(`reports.preset.${preset}`)}
-              </span>
-            </span>
-          ))}
-        </fieldset>
-        {search.preset === "custom" && (
-          <>
-            <TextField
-              label={t("reports.from")}
-              type="date"
-              value={search.from ?? range.from}
-              onChange={(e) => onSearchChange({ ...search, from: e.target.value })}
-            />
-            <TextField
-              label={t("reports.to")}
-              type="date"
-              value={search.to ?? range.to}
-              onChange={(e) => onSearchChange({ ...search, to: e.target.value })}
-            />
-          </>
-        )}
-        {role === "owner" && (
-          <SelectField
-            className="w-52 max-w-full"
-            label={t("reports.staff")}
-            value={search.staff ?? ""}
-            options={[
-              { value: "", label: t("reports.staff.all") },
-              ...(staff.data ?? []).map((m) => ({ value: m.id, label: m.displayName })),
-            ]}
-            onChange={(value) => {
-              const { staff: _drop, ...rest } = search;
-              onSearchChange(value ? { ...rest, staff: value } : rest);
-            }}
-          />
-        )}
-        {!showClients && (
+      <ReportFilterBar
+        search={search}
+        onSearchChange={onSearchChange}
+        range={range}
+        showStaff={role === "owner"}
+      >
+        {/* Only worth a control when the salon sells in more than one currency. */}
+        {!showClients && (report?.currencies?.length ?? 0) > 1 && (
           <SelectField
             className="w-28 max-w-full"
-            label={t("services.field.currency")}
+            label={t("reportsUx.currency")}
             value={report ? currency : ""}
             disabled={!report?.currencies?.length}
             options={
@@ -377,7 +385,7 @@ export function ReportsView({
           <DownloadIcon />
           {t("reports.export")}
         </Button>
-      </div>
+      </ReportFilterBar>
 
       {problem && (
         <p
@@ -395,28 +403,37 @@ export function ReportsView({
         ) : clients.isError ? (
           <ErrorState error={clients.error} onRetry={() => void clients.refetch()} />
         ) : (
-          <ClientReportView
-            report={clients.data}
-            onExportGroups={() => {
-              const groups = clients.data?.groups;
-              if (groups?.length) downloadCsv(clientGroupReportCsv(groups), "client-groups");
-            }}
-            onExportFrequency={() => {
-              const frequency = clients.data?.frequency;
-              if (frequency) downloadCsv(clientFrequencyReportCsv(frequency), "client-frequency");
-            }}
-            onExportCollections={() => {
-              const collections = clients.data?.topCollections;
-              if (collections?.length)
-                downloadCsv(clientCollectionsReportCsv(collections), "client-net-collections");
-            }}
-          />
+          <>
+            <ClientReportView
+              key="client-report"
+              report={clients.data}
+              onExportGroups={() => {
+                const groups = clients.data?.groups;
+                if (groups?.length) downloadCsv(clientGroupReportCsv(groups), "client-groups");
+              }}
+              onExportFrequency={() => {
+                const frequency = clients.data?.frequency;
+                if (frequency) downloadCsv(clientFrequencyReportCsv(frequency), "client-frequency");
+              }}
+              onExportCollections={() => {
+                const collections = clients.data?.topCollections;
+                if (collections?.length)
+                  downloadCsv(clientCollectionsReportCsv(collections), "client-net-collections");
+              }}
+            />
+            <div id="report-ranking">
+              <ClientRanking filters={scoped} />
+            </div>
+            <div id="report-at-risk">
+              <ClientsAtRisk />
+            </div>
+          </>
         ))}
       {!showClients && !problem && query.isPending && (
         <div role="status" aria-label={t("admin.loading")} className="space-y-4">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {Array.from({ length: 4 }, (_, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+              // static placeholders
               <Skeleton key={i} className="h-24" />
             ))}
           </div>
@@ -429,28 +446,60 @@ export function ReportsView({
 
       {report && !problem && (
         <>
-          {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of figures, not a form fieldset */}
-          <div role="group" aria-label={t("reports.tiles")}>
+          {/* a labelled group of figures, not a form fieldset */}
+          <div id="report-kpis" role="group" aria-label={t("reports.tiles")}>
+            {/* The main figures first and larger; the rest in a compact row. */}
             <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {tiles.map((tile) => (
-                <div key={tile.label} className="rounded-xl border border-line bg-surface p-4">
+              {[
+                ...tiles.filter((tile) => tile.primary),
+                ...tiles.filter((tile) => !tile.primary),
+              ].map((tile) => (
+                <div
+                  key={tile.label}
+                  className={
+                    tile.primary
+                      ? "rounded-xl border border-line bg-surface p-4"
+                      : "rounded-xl border border-line bg-sunken p-3"
+                  }
+                >
                   <dt className="text-sm text-muted">{tile.label}</dt>
-                  <dd className="mt-1 font-display text-2xl font-semibold tabular-nums">
+                  <dd
+                    className={
+                      tile.primary
+                        ? "mt-1 font-display text-3xl font-semibold tabular-nums"
+                        : "mt-1 font-display text-xl font-semibold tabular-nums"
+                    }
+                  >
                     {tile.value}
                   </dd>
                   {tile.hint && (
                     <dd className="mt-0.5 font-sans text-xs text-muted">{tile.hint}</dd>
+                  )}
+                  {tile.change !== undefined && (
+                    <dd className="mt-1 font-sans text-xs">
+                      <ChangePill change={tile.change} />
+                    </dd>
                   )}
                 </div>
               ))}
             </dl>
           </div>
 
+          {trend.data && (
+            <div id="report-trend">
+              <TrendSection trend={trend.data} />
+            </div>
+          )}
+
           {report.totals.appointments === 0 ? (
-            <EmptyState title={t("reports.empty.title")} description={t("reports.empty.body")} />
+            <EmptyState
+              icon={<ChartIcon width={24} height={24} />}
+              title={t("reports.empty.title")}
+              description={t("reports.empty.body")}
+            />
           ) : (
             <>
-              <div className="grid gap-4 xl:grid-cols-2">
+              <div id="report-daily" className="grid gap-4 xl:grid-cols-2">
                 <ChartFrame
                   title={t("reports.chart.revenue")}
                   summary={t("reports.chart.revenue.summary", {
@@ -518,9 +567,11 @@ export function ReportsView({
                 />
               )}
 
-              <AppointmentOutcomes
-                filters={{ ...range, staffId: search.staff, currency: report.currency }}
-              />
+              <div id="report-outcomes">
+                <AppointmentOutcomes
+                  filters={{ ...range, staffId: search.staff, currency: report.currency }}
+                />
+              </div>
 
               <section className="space-y-2" aria-labelledby="top-services">
                 <h2 id="top-services" className="text-heading">
@@ -576,6 +627,94 @@ export function ReportsView({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * One format for every comparison with the previous period of the same length: a pill with an
+ * arrow and "… vs. periodo anterior", or the same pill with "— sin periodo anterior" when there
+ * is nothing to compare with.
+ */
+function ChangePill({ change }: { change: string | null }) {
+  const { t } = useI18n();
+  if (change === null) {
+    return (
+      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-muted">
+        {t("reports.change.none")}
+      </span>
+    );
+  }
+  const down = change.startsWith("-") || change.startsWith("−");
+  const flat = !down && !change.startsWith("+");
+  return (
+    <span
+      className={
+        flat
+          ? "inline-flex rounded-full bg-sunken px-2 py-0.5 tabular-nums text-muted"
+          : down
+            ? "inline-flex rounded-full bg-danger-soft px-2 py-0.5 tabular-nums text-danger-fg"
+            : "inline-flex rounded-full bg-success-soft px-2 py-0.5 tabular-nums text-success-fg"
+      }
+    >
+      <span aria-hidden="true">{flat ? "" : down ? "▼ " : "▲ "}</span>
+      {t("reports.change.vsPrevious", { change })}
+    </span>
+  );
+}
+
+function TrendSection({ trend }: { trend: ReportTrend }) {
+  const { t, locale } = useI18n();
+  const showMoney = trend.months.some((m) => m.netCollectedCents !== null);
+  const money = (cents: number) => formatMoney(cents, "EUR", locale);
+  const month = (value: string) => `${monthShort(`${value}-01`, locale)} ${value.slice(0, 4)}`;
+  const forecast = trend.forecast;
+  return (
+    <ChartFrame
+      title={t("reports.trend.title")}
+      summary={t("reports.trend.summary")}
+      table={{
+        caption: t("reports.trend.title"),
+        columns: [
+          t("reports.col.month"),
+          t("reports.trend.appointments"),
+          ...(showMoney ? [t("reports.trend.netCollected")] : []),
+        ],
+        rows: trend.months.map((m) => [
+          month(m.month),
+          String(m.appointments),
+          ...(showMoney ? [money(m.netCollectedCents ?? 0)] : []),
+        ]),
+      }}
+    >
+      <ReportPlot>
+        <TrendChart
+          points={trendPoints(trend)}
+          showMoney={showMoney}
+          labels={{
+            appointments: t("reports.trend.appointments"),
+            netCollected: t("reports.trend.netCollected"),
+            forecastAppointments: t("reports.trend.forecastAppointments"),
+            forecastNetCollected: t("reports.trend.forecastNetCollected"),
+          }}
+        />
+      </ReportPlot>
+      {forecast && (
+        <p className="text-sm text-muted">
+          {forecast.netCollectedCents === null
+            ? t("reports.trend.forecastNoteCount", {
+                month: month(forecast.month),
+                appointments: forecast.appointments,
+              })
+            : t("reports.trend.forecastNote", {
+                month: month(forecast.month),
+                appointments: forecast.appointments,
+                amount: money(forecast.netCollectedCents),
+              })}
+          {forecast.pendingPriceAppointments > 0 &&
+            ` ${t("reports.trend.pending", { count: forecast.pendingPriceAppointments })}`}
+        </p>
+      )}
+    </ChartFrame>
   );
 }
 

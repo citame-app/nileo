@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import type { Product } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -6,7 +7,6 @@ import { TextField } from "~/components/ui/field";
 import { ErrorState, useOnline } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { preparePrivatePhoto } from "../clients/prepare-photo";
 

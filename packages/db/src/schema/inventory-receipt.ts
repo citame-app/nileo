@@ -87,6 +87,7 @@ export const purchaseOrderLine = pgTable(
     sku: text().notNull(),
     quantity: integer().notNull(),
     receivedQuantity: integer().notNull().default(0),
+    unitCostCents: integer(),
   },
   (t) => [
     primaryKey({ columns: [t.orderId, t.productId] }),
@@ -126,16 +127,16 @@ export const stockReceipt = pgTable(
     receivedOn: date({ mode: "string" }).notNull(),
     invoiceReference: text(),
     notes: text(),
-    lines:
-      bunJsonb<
-        {
-          productId: string;
-          name: string;
-          sku: string;
-          quantity: number;
-          unitCostCents: number | null;
-        }[]
-      >().notNull(),
+    lines: bunJsonb<
+      {
+        productId: string;
+        name: string;
+        sku: string;
+        quantity: number;
+        unitCostCents: number | null;
+        lot?: { code: string | null; expiresOn: string | null };
+      }[]
+    >().notNull(),
     lineCount: integer().notNull(),
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     idempotencyKey: text().notNull(),

@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { type Database, accountEmailOutbox as jobs, salonSettings } from "@sob/db";
+import { uuidv7, type Database, accountEmailOutbox as jobs, salonSettings } from "@sob/db";
 import { and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import type { NotificationConfig } from "../config";
 import { renderAuthEmail } from "../notifications/auth-emails";
@@ -88,8 +88,8 @@ export async function enqueueAccountEmail(
     )
       return "throttled";
     const [salon] = await tx.select({ name: salonSettings.name }).from(salonSettings).limit(1);
-    const id = Bun.randomUUIDv7();
-    const rendered = renderAuthEmail({ ...request, salonName: salon?.name ?? "Sisters of Beauty" });
+    const id = uuidv7();
+    const rendered = renderAuthEmail({ ...request, salonName: salon?.name ?? "Nileo" });
     const message: EmailMessage = {
       ...rendered,
       to: request.to,
@@ -126,7 +126,7 @@ export function createAccountEmailWorker(options: {
 }): NotificationWorker {
   const { db, config, provider } = options;
   const clock = options.now ?? (() => new Date());
-  const workerId = options.workerId ?? `account-mail-${Bun.randomUUIDv7()}`;
+  const workerId = options.workerId ?? `account-mail-${uuidv7()}`;
   const claimable = (now: Date) =>
     or(eq(jobs.status, "pending"), and(eq(jobs.status, "processing"), lt(jobs.lockedUntil, now)));
   const leaseEnd = () => new Date(clock().getTime() + config.visibilityTimeoutSeconds * 1000);

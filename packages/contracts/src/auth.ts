@@ -18,6 +18,8 @@ export const meResponseSchema = z.object({
   clientId: idSchema.nullable(),
   /** Phone on the booking profile; null for accounts without one. */
   phone: z.string().nullable(),
+  /** The chosen theme, so the first paint already uses it. */
+  themeId: z.string().optional(),
 });
 export type MeResponse = z.infer<typeof meResponseSchema>;
 
@@ -113,3 +115,8 @@ export const changeRoleResponseSchema = z.object({
   clientId: idSchema.nullable(),
 });
 export type ChangeRoleResponse = z.infer<typeof changeRoleResponseSchema>;
+
+export const ownerCalendarInputSchema = z.strictObject({
+  displayName: z.string().trim().min(1).max(LIMITS.name),
+});
+export const ownerCalendarResponseSchema = z.strictObject({ staffId: idSchema });

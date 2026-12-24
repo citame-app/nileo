@@ -20,8 +20,9 @@ describe("parsePrice", () => {
 
 describe("centsToInput", () => {
   test("renders cents as an editable decimal", () => {
-    expect(centsToInput(1_500_000)).toBe("15000");
-    expect(centsToInput(1250)).toBe("12.50");
+    expect(centsToInput(1_500_000, "es-ES")).toBe("15000");
+    expect(centsToInput(1250, "en")).toBe("12.50");
+    expect(centsToInput(1250, "es-ES")).toBe("12,50");
   });
 });
 

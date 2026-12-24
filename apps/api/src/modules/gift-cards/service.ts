@@ -124,6 +124,20 @@ function toGiftCard(
     label: row.label,
     buyerClientId: row.buyerClientId,
     checkoutId,
+    ...(row.recipientName
+      ? {
+          dedication: {
+            recipientName: row.recipientName,
+            ...(row.senderName ? { senderName: row.senderName } : {}),
+            ...(row.giftMessage ? { message: row.giftMessage } : {}),
+            ...(row.recipientEmail ? { recipientEmail: row.recipientEmail } : {}),
+            ...(row.sendOn ? { sendOn: row.sendOn } : {}),
+          },
+        }
+      : {}),
+    ...(row.recipientNotifiedAt
+      ? { recipientNotifiedAt: row.recipientNotifiedAt.toISOString() }
+      : {}),
     ...(row.offerId ? { offerId: row.offerId } : {}),
     ...(row.offerTheme ? { offerTheme: row.offerTheme } : {}),
     ...(row.offerValidityDays ? { offerValidityDays: row.offerValidityDays } : {}),
@@ -158,6 +172,7 @@ export async function listGifts(
   search = "",
   status?: GiftCard["status"],
   pendingOffer = false,
+  clientId?: string,
 ) {
   const escaped = search.replace(/[\\%_]/g, "\\$&");
   const where = and(
@@ -169,6 +184,7 @@ export async function listGifts(
     search
       ? or(ilike(giftCard.label, `%${escaped}%`), eq(giftCard.codeLast4, search.toUpperCase()))
       : undefined,
+    clientId ? clientGiftCondition(clientId.toLowerCase()) : undefined,
   );
   return db.transaction(
     async (tx) => {
@@ -185,6 +201,17 @@ export async function listGifts(
       return { cards, pagination: { page, pageSize: 20, total: total?.n ?? 0 } };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+/**
+ * Cards of a client's profile: bought by them, sent to their email (a gift they received) or
+ * spent on one of their receipts (a card someone else gave them).
+ */
+export function clientGiftCondition(clientId: string) {
+  return or(
+    eq(giftCard.buyerClientId, clientId),
+    sql`exists (select 1 from ${giftCardMovement} m join checkout c on c.id = m.checkout_id where m.gift_card_id = ${giftCard.id} and m.kind = 'redemption' and c.client_id = ${clientId}::uuid)`,
+    sql`(${giftCard.recipientEmail} is not null and lower(${giftCard.recipientEmail}) = (select lower(cp.email) from client_profile cp where cp.id = ${clientId}::uuid and cp.email is not null))`,
   );
 }
 export async function giftReplicaPage(db: Database, principal: Principal, page: number) {

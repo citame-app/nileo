@@ -1,7 +1,38 @@
 use crate::intake::{IntakeResponse, IntakeSelection};
+use crate::model::CatalogPrice;
 use crate::sync::TransportError;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+
+mod count;
+pub use count::{WaitlistCount, WaitlistCountUpdate};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WaitlistRange {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitlistView {
+    Calendar(WaitlistRange),
+    Active,
+    History,
+    State(WaitlistState),
+}
+
+impl WaitlistView {
+    pub fn active(self) -> bool {
+        matches!(self, Self::Calendar(_) | Self::Active)
+    }
+
+    pub fn range(self) -> Option<WaitlistRange> {
+        match self {
+            Self::Calendar(range) => Some(range),
+            Self::Active | Self::History | Self::State(_) => None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -34,7 +65,7 @@ pub struct ImportedRequest {
     pub flexible: bool,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum WaitlistState {
     Waiting,
@@ -43,6 +74,28 @@ pub enum WaitlistState {
     Cancelled,
     Expired,
     Unavailable,
+}
+
+impl WaitlistState {
+    pub const ALL: [Self; 6] = [
+        Self::Waiting,
+        Self::Offered,
+        Self::Booked,
+        Self::Cancelled,
+        Self::Expired,
+        Self::Unavailable,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Offered => "offered",
+            Self::Booked => "booked",
+            Self::Cancelled => "cancelled",
+            Self::Expired => "expired",
+            Self::Unavailable => "unavailable",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -80,12 +133,35 @@ pub struct WaitlistOffer {
     pub policy: OfferProtection,
 }
 
+impl WaitlistOffer {
+    pub fn total_price_type(&self) -> CatalogPrice {
+        if self
+            .services
+            .iter()
+            .any(|service| service.price_type == CatalogPrice::Variable)
+        {
+            CatalogPrice::Variable
+        } else if self
+            .services
+            .iter()
+            .any(|service| service.price_type == CatalogPrice::From)
+        {
+            CatalogPrice::From
+        } else {
+            CatalogPrice::Fixed
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct OfferedService {
     pub name: String,
     pub price_cents: u32,
     pub peak_surcharge_cents: Option<u32>,
+    #[serde(default)]
+    pub price_type: CatalogPrice,
+    pub client_instructions: Option<String>,
     pub currency: String,
 }
 
@@ -143,7 +219,7 @@ impl WaitlistEntry {
         let offer = self.offer.as_ref()?;
         (self.can_manage
             && self.state == WaitlistState::Offered
-            && offer.expires_at > now
+            && !offer.is_expired(now)
             && (!offer.policy.enabled
                 || (can_waive && (8..=300).contains(&reason.trim().encode_utf16().count()))))
         .then_some(offer)
@@ -171,6 +247,12 @@ impl WaitlistEntry {
     }
 }
 
+impl WaitlistOffer {
+    pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
+        self.expires_at <= now
+    }
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WaitlistRequest {
@@ -189,5 +271,56 @@ pub struct WaitlistRequest {
 impl WaitlistRequest {
     pub fn new_key() -> String {
         uuid::Uuid::now_v7().to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn legacy_cached_offer_has_fixed_prices_and_no_instructions() {
+        let service: OfferedService = serde_json::from_value(json!({
+            "name": "Legacy treatment",
+            "priceCents": 2000,
+            "currency": "EUR"
+        }))
+        .unwrap();
+        assert_eq!(service.price_type, CatalogPrice::Fixed);
+        assert_eq!(service.client_instructions, None);
+    }
+
+    #[test]
+    fn offers_keep_service_terms_and_promote_any_variable_price_to_pending() {
+        let mut offer: WaitlistOffer = serde_json::from_value(json!({
+            "id": "offer",
+            "staffId": "staff",
+            "startsAt": "2026-11-24T12:00:00Z",
+            "endsAt": "2026-11-24T13:00:00Z",
+            "expiresAt": "2026-11-24T11:45:00Z",
+            "priceCents": 3200,
+            "currency": "EUR",
+            "services": [
+                { "name": "Treatment", "priceCents": 3200, "currency": "EUR", "priceType": "from",
+                  "peakSurchargeCents": 200, "clientInstructions": "Arrive ten minutes early.\nBring the intake form." },
+                { "name": "Consultation", "priceCents": 0, "currency": "EUR", "priceType": "variable" }
+            ],
+            "policy": { "enabled": false }
+        }))
+        .unwrap();
+        assert_eq!(offer.total_price_type(), CatalogPrice::Variable);
+        assert_eq!(
+            offer.services[0].client_instructions.as_deref(),
+            Some("Arrive ten minutes early.\nBring the intake form.")
+        );
+        assert_eq!(offer.services[0].peak_surcharge_cents, Some(200));
+        let round_trip: WaitlistOffer =
+            serde_json::from_str(&serde_json::to_string(&offer).unwrap()).unwrap();
+        assert_eq!(round_trip, offer);
+        offer.services.pop();
+        assert_eq!(offer.total_price_type(), CatalogPrice::From);
+        offer.services[0].price_type = CatalogPrice::Hidden;
+        assert_eq!(offer.total_price_type(), CatalogPrice::Fixed);
     }
 }

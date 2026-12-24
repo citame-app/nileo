@@ -9,6 +9,8 @@ export interface WalkInValues {
   staffId: string;
   startsAt: string;
   notes: string;
+  /** Sent to the client with the confirmation notice. */
+  clientMessage?: string;
   /** Staff and owners may book inside the minimum-notice window. */
   override: boolean;
 }
@@ -38,6 +40,7 @@ export function validateWalkIn(values: WalkInValues): WalkInErrors {
 export function buildWalkInRequest(values: WalkInValues): CreateAppointmentRequest {
   const phone = values.newPhone.trim();
   const notes = values.notes.trim();
+  const clientMessage = values.clientMessage?.trim();
   return {
     staffId: values.staffId,
     serviceIds: values.serviceIds,
@@ -46,6 +49,7 @@ export function buildWalkInRequest(values: WalkInValues): CreateAppointmentReque
       ? { clientId: values.clientId }
       : { client: { name: values.newName.trim(), ...(phone ? { phone } : {}) } }),
     ...(notes ? { notes } : {}),
+    ...(clientMessage ? { clientMessage } : {}),
     ...(values.override ? { override: true } : {}),
   };
 }

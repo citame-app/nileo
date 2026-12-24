@@ -230,3 +230,22 @@ test("payment evidence delta identifies positive payments, missing evidence and 
   });
   expect(JSON.stringify(payments)).not.toMatch(/8,50|private/);
 });
+
+test("payment evidence delta detects missing fields even when their previous values were null", () => {
+  const previous = snapshot([]),
+    current = snapshot([]);
+  const group = (payment_info: Record<string, null>) => ({
+    sourceId: "1",
+    ids: [],
+    raw: { appointment: { payment_info } },
+  });
+  previous.groups = [
+    group({ deposit_id: null, deposit_info: null, transaction_id: null, transaction_info: null }),
+  ];
+  current.groups = [group({})];
+  expect(compareBooksySnapshots(previous, current).payments).toMatchObject({
+    unchanged: 0,
+    needsReconciliation: ["1"],
+    changed: [{ ref: "1", previousState: "withoutDeposit", currentState: "needsReconciliation" }],
+  });
+});

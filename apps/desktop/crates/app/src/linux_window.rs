@@ -23,7 +23,7 @@ fn uses_gnome_wayland() -> bool {
 
 pub(crate) fn requested_decorations() -> gpui::WindowDecorations {
     if uses_gnome_wayland() {
-        // Without the decoration protocol, GPUI 0.2.2 keeps the requested mode.
+        // Without the decoration protocol, GPUI keeps the requested mode.
         gpui::WindowDecorations::Client
     } else {
         gpui::WindowDecorations::Server
@@ -73,16 +73,16 @@ pub(crate) fn prefer_native_gnome_decorations() {
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("WAYLAND_SOCKET")
             .exec();
-        eprintln!("Citame could not start through XWayland: {error}");
+        eprintln!("Nileo could not start through XWayland: {error}");
     }
 }
 
 pub(crate) fn open_application() -> gpui::Application {
     if std::env::var_os(WAYLAND_AFTER_X11_FAILURE).is_none() {
-        return gpui::Application::new();
+        return gpui_kit::platform::application();
     }
-    // GPUI 0.2.2 can panic when the X11 platform itself fails to initialize.
-    match std::panic::catch_unwind(gpui::Application::new) {
+    // GPUI can panic when the X11 platform itself fails to initialize.
+    match std::panic::catch_unwind(gpui_kit::platform::application) {
         Ok(application) => application,
         Err(error) => {
             retry_on_wayland();
@@ -106,7 +106,7 @@ pub(crate) fn retry_on_wayland() {
             .env_remove("DISPLAY")
             .env_remove(WAYLAND_AFTER_X11_FAILURE)
             .exec();
-        eprintln!("Citame could not restart through Wayland: {error}");
+        eprintln!("Nileo could not restart through Wayland: {error}");
     }
 }
 
@@ -207,7 +207,7 @@ impl gpui::Render for WindowControlTooltip {
         div()
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .bg(theme::panel())
             .text_color(theme::text())
             .text_sm()
@@ -271,11 +271,16 @@ mod tests {
         let (_, cx) = cx.add_window_view(|_, _| Demo(activations.clone()));
         cx.run_until_parked();
         cx.update(|window, app| {
-            window.focus_next();
+            window.focus_next(app);
             assert!(window.focused(app).is_some());
         });
         cx.run_until_parked();
         for key in ["enter", "space"] {
+            cx.simulate_event(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse(key).unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            });
             cx.simulate_event(gpui::KeyUpEvent {
                 keystroke: gpui::Keystroke::parse(key).unwrap(),
             });

@@ -1,10 +1,10 @@
+import type { CommerceMode } from "@sob/api-client";
 import type { UserRole } from "@sob/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Sheet } from "~/components/ui/sheet";
 import { useI18n } from "~/i18n/react";
-import type { CommerceMode } from "~/lib/api/commerce-endpoints";
 import { api } from "~/lib/api/instance";
 import { CheckoutPanel } from "./checkout-panel";
 export function AppointmentCheckout({
@@ -12,11 +12,17 @@ export function AppointmentCheckout({
   mode,
   role,
   disabled,
+  primary = false,
+  clientDiscount = false,
 }: {
   appointmentId: string;
   mode: CommerceMode;
   role: UserRole;
   disabled?: boolean;
+  /** The drawer's main call to action: a primary "Charge" button. */
+  primary?: boolean;
+  /** Applies the client's own discount, as the point of sale does. */
+  clientDiscount?: boolean;
 }) {
   const { t } = useI18n();
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
@@ -29,6 +35,7 @@ export function AppointmentCheckout({
           currency: "EUR",
           lines: [],
           discountCents: 0,
+          ...(clientDiscount ? { useClientDiscount: true } : {}),
           tipCents: 0,
           idempotencyKey: requestKey,
         },
@@ -39,11 +46,14 @@ export function AppointmentCheckout({
   return (
     <>
       <Button
-        variant="secondary"
-        disabled={disabled || start.isPending}
+        variant={primary ? "primary" : "secondary"}
+        disabled={disabled}
+        loading={start.isPending}
         onClick={() => start.mutate()}
       >
-        {t(mode === "client" ? "commerce.continue" : "commerce.create")}
+        {t(
+          mode === "client" ? "commerce.continue" : primary ? "commerce.charge" : "commerce.create",
+        )}
       </Button>
       {start.isError && (
         <p role="alert" className="text-danger-fg">
@@ -61,7 +71,15 @@ export function AppointmentCheckout({
         title={t("commerce.receipt")}
         size="lg"
       >
-        {selected && <CheckoutPanel id={selected} mode={mode} role={role} />}
+        {selected && (
+          <CheckoutPanel
+            key={selected}
+            id={selected}
+            mode={mode}
+            role={role}
+            onReplaced={setSelected}
+          />
+        )}
       </Sheet>
     </>
   );

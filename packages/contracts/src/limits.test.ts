@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type BodyMarkInput,
+  bodyMarkInputSchema,
+  booksyVisitSchema,
   createAppointmentRequestSchema,
   createServiceRequestSchema,
   createStaffAccountRequestSchema,
   createTimeOffRequestSchema,
+  instantSchema,
   LIMITS,
+  stockTakeDraftSchema,
   syncMutationSchema,
   updateAppointmentRequestSchema,
   updateClientRequestSchema,
@@ -17,6 +22,75 @@ const id2 = "0192f0a0-0000-7000-8000-000000000002";
 const when = "2026-03-09T12:00:00.000Z";
 const long = (n: number) => "x".repeat(n);
 const envelope = { mutationId: "0192f0a0-0000-7000-8000-0000000000aa", createdAt: when };
+
+test("stock counts require a calendar year between 0001 and 9999", () => {
+  const draft = {
+    warehouseId: "main",
+    includeEmpty: false,
+    note: null,
+    version: 0,
+    generation: "initial",
+    lines: [],
+  };
+  for (const countedOn of ["0001-01-01", "9999-12-31"]) {
+    expect(stockTakeDraftSchema.parse({ ...draft, countedOn }).countedOn).toBe(countedOn);
+  }
+  expect(stockTakeDraftSchema.safeParse({ ...draft, countedOn: "0000-01-01" }).success).toBe(false);
+});
+
+test("time off must have a supported year both as entered and in UTC", () => {
+  const endsAt = "0001-01-01T02:05:00+01:00";
+  for (const startsAt of ["0000-12-31T23:05:00-01:00", "0001-01-01T00:05:00+01:00"]) {
+    expect(createTimeOffRequestSchema.safeParse({ startsAt, endsAt }).success).toBe(false);
+  }
+  expect(instantSchema.safeParse("9999-12-31T23:00:00-01:00").success).toBe(false);
+  expect(instantSchema.parse("0001-01-01T01:00:00+01:00")).toBe("0001-01-01T01:00:00+01:00");
+});
+
+test("PostgreSQL microsecond rounding must not carry a booking into year 10000", () => {
+  for (const schema of [instantSchema, booksyVisitSchema.shape.startsAt]) {
+    for (const value of [
+      "9999-12-31T23:59:59.999999Z",
+      "9999-12-31T22:59:59.999999499999999-01:00",
+      "9999-12-31T23:59:59.9999995+01:00",
+    ]) {
+      expect(schema.parse(value)).toBe(value);
+    }
+    for (const value of [
+      "9999-12-31T23:59:59.9999995Z",
+      "9999-12-31T22:59:59.99999949999999999-01:00",
+      "9999-12-31T23:59:59." + "9".repeat(128) + "Z",
+    ]) {
+      expect(schema.safeParse(value).success).toBe(false);
+    }
+  }
+});
+
+test("online and offline body marks reject coordinates that would underflow PostgreSQL real", () => {
+  const mark: BodyMarkInput = {
+    region: "upper_back",
+    x: 0,
+    y: 1.23456789012345,
+    z: -1e-45,
+    kind: "mole",
+    label: "Spot",
+    note: "",
+    avoidIpl: true,
+  };
+  const save = (point: BodyMarkInput) =>
+    syncMutationSchema.safeParse({
+      ...envelope,
+      kind: "care.mark_save",
+      payload: { id, clientId: id2, ...point },
+    });
+  expect(bodyMarkInputSchema.parse(mark)).toEqual(mark);
+  expect(save(mark).success).toBe(true);
+  for (const coordinate of [{ x: 1.2e-50 }, { y: -1.2e-50 }, { z: Number.MIN_VALUE }]) {
+    const invalid = { ...mark, ...coordinate };
+    expect(bodyMarkInputSchema.safeParse(invalid).success).toBe(false);
+    expect(save(invalid).success).toBe(false);
+  }
+});
 
 describe("free-text limits", () => {
   test("the limits are the documented ones", () => {

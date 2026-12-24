@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
+import { ApiError } from "@sob/api-client";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { ApiError } from "~/lib/api/client";
 import { renderApp } from "../../../test/render";
 import { ForgotPasswordForm, ResendVerificationForm, ResetPasswordForm } from "./recovery-forms";
 

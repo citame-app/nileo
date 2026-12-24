@@ -33,6 +33,7 @@ export function targetFingerprint(kind: string, row: Record<string, unknown>) {
     if (row.onlineBooking === true) delete originalFields.onlineBooking;
     if (row.clientInstructions === null) delete originalFields.clientInstructions;
     if (row.bookingIntervalMinutes === null) delete originalFields.bookingIntervalMinutes;
+    if (row.taxBasisPoints === null) delete originalFields.taxBasisPoints;
     if (row.priceType === "fixed") delete originalFields.priceType;
     return fingerprint(originalFields);
   }
@@ -250,7 +251,7 @@ export function planBooksyTransfer(raw: unknown) {
       code: "unprojected_record",
       kind: row.kind,
       sourceId: row.sourceId,
-      detail: "Raw record is preserved but has no verified Citame projection",
+      detail: "Raw record is preserved but has no verified Nileo projection",
     });
   return {
     input,

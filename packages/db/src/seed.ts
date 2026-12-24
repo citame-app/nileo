@@ -10,41 +10,47 @@ import { salonSettings, service, serviceStaff, staffProfile, workingHours } from
 const id = (n: number) => `0198f5a0-7b1c-7000-8000-${n.toString(16).padStart(12, "0")}`;
 
 const SERVICES = [
-  { id: id(0x101), name: "Haircut", durationMinutes: 45, bufferMinutes: 15, priceCents: 1_500_000 },
+  {
+    id: id(0x101),
+    name: "Corte de pelo",
+    durationMinutes: 45,
+    bufferMinutes: 15,
+    priceCents: 2_500,
+  },
   {
     id: id(0x102),
-    name: "Blow dry",
+    name: "Secado",
     durationMinutes: 30,
     bufferMinutes: 10,
-    priceCents: 1_000_000,
+    priceCents: 1_800,
   },
   {
     id: id(0x103),
-    name: "Hair color",
+    name: "Coloración",
     durationMinutes: 90,
     bufferMinutes: 15,
-    priceCents: 4_500_000,
+    priceCents: 5_500,
   },
   {
     id: id(0x104),
-    name: "Manicure",
+    name: "Manicura",
     durationMinutes: 45,
     bufferMinutes: 10,
-    priceCents: 1_200_000,
+    priceCents: 1_800,
   },
   {
     id: id(0x105),
-    name: "Pedicure",
+    name: "Pedicura",
     durationMinutes: 60,
     bufferMinutes: 10,
-    priceCents: 1_600_000,
+    priceCents: 2_800,
   },
   {
     id: id(0x106),
-    name: "Eyebrow shaping",
+    name: "Diseño de cejas",
     durationMinutes: 20,
     bufferMinutes: 5,
-    priceCents: 600_000,
+    priceCents: 1_000,
   },
 ] as const;
 
@@ -61,8 +67,8 @@ export async function seedSampleData(db: Database): Promise<void> {
       .insert(salonSettings)
       .values({
         id: 1,
-        name: "Sisters of Beauty",
-        timezone: "America/Argentina/Buenos_Aires",
+        name: "Nileo",
+        timezone: "Europe/Madrid",
         slotGranularityMinutes: 15,
         minNoticeMinutes: 60,
         maxDaysAhead: 60,
@@ -71,7 +77,7 @@ export async function seedSampleData(db: Database): Promise<void> {
 
     await tx
       .insert(service)
-      .values(SERVICES.map((s) => ({ ...s, description: null })))
+      .values(SERVICES.map((s) => ({ ...s, currency: "EUR", description: null })))
       .onConflictDoNothing();
 
     await tx

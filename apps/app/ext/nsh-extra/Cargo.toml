@@ -1,0 +1,21 @@
+[package]
+name = "nsh-extra"
+version = "0.10.1"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[features]
+default = ["push"]
+push = ["upstream/push"]
+
+[package.metadata.nsh.features.push.ios.infoPlist]
+UIBackgroundModes = ["remote-notification"]
+
+[dependencies]
+nsh-core = "=0.10.1"
+upstream = { package = "nsh-extra", version = "=0.10.1" }
+
+[dev-dependencies]
+nsh-engine = { version = "=0.10.1", default-features = false }

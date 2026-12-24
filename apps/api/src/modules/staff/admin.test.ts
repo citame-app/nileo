@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import {
   adminStaffSchema,
   appointmentSchema,
+  availabilityResponseSchema,
   errorResponseSchema,
   listAdminStaffResponseSchema,
   listStaffResponseSchema,
@@ -18,6 +19,7 @@ import {
   actor,
   type Fixtures,
   json,
+  MONDAY,
   MONDAY_0900,
   seedFixtures,
   setupApiTest,
@@ -655,5 +657,65 @@ describe("time off", () => {
   test("rejects invalid ranges with 400 and unknown staff with 404", async () => {
     expect((await create(owner, f.anaId, { ...range, endsAt: range.startsAt })).status).toBe(400);
     expect((await create(owner, Bun.randomUUIDv7())).status).toBe(404);
+  });
+});
+
+describe("public profile fields and online booking", () => {
+  test("job title and bio are public; a professional who is not bookable online is hidden from clients", async () => {
+    const res = await call(owner, "PATCH", `/admin/staff/${f.beaId}`, {
+      jobTitle: "Estilista sénior",
+      bio: "Especialista en color y cortes a tijera.",
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(adminStaffSchema.parse(await res.json())).toMatchObject({
+      jobTitle: "Estilista sénior",
+      calendarVisible: true,
+      onlineBookable: true,
+    });
+    const off = await call(owner, "PATCH", `/admin/staff/${f.anaId}`, {
+      onlineBookable: false,
+      calendarVisible: false,
+    });
+    expect(adminStaffSchema.parse(await off.json())).toMatchObject({
+      onlineBookable: false,
+      calendarVisible: false,
+    });
+    const team = listStaffResponseSchema.parse(await (await call(null, "GET", "/staff")).json());
+    expect(team.staff).toEqual([
+      expect.objectContaining({
+        id: f.beaId,
+        jobTitle: "Estilista sénior",
+        bio: "Especialista en color y cortes a tijera.",
+      }),
+    ]);
+    const slots = availabilityResponseSchema.parse(
+      await (await t.app.request(`/availability?serviceIds=${f.haircutId}&date=${MONDAY}`)).json(),
+    ).slots;
+    expect(slots.length).toBeGreaterThan(0);
+    expect(slots.every((slot) => slot.staffId === f.beaId)).toBe(true);
+    const clientBooking = await call(client, "POST", "/appointments", {
+      staffId: f.anaId,
+      serviceIds: [f.haircutId],
+      startsAt: MONDAY_0900,
+      clientId: client.clientId,
+    });
+    expect(clientBooking.status).toBe(404);
+    const beaBooking = await call(client, "POST", "/appointments", {
+      staffId: f.beaId,
+      serviceIds: [f.haircutId],
+      startsAt: MONDAY_0900,
+      clientId: client.clientId,
+    });
+    expect(beaBooking.status, await beaBooking.clone().text()).toBe(201);
+    // The team still books this professional from the calendar.
+    await bookAna();
+    // The admin list keeps the professional, with the calendar hidden by default.
+    const admin = listAdminStaffResponseSchema.parse(
+      await (await call(owner, "GET", "/admin/staff")).json(),
+    );
+    expect(admin.staff.find((s) => s.id === f.anaId)?.calendarVisible).toBe(false);
+    expect(
+      (await call(owner, "PATCH", `/admin/staff/${f.beaId}`, { jobTitle: "x".repeat(81) })).status,
+    ).toBe(400);
   });
 });

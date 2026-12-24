@@ -147,13 +147,13 @@ test("recurring payment is off by default and requires explicit price-bound clie
   await open();
   expect(screen.getByLabelText("Renewal payment")).toHaveValue("manual");
   fireEvent.change(screen.getByLabelText("Renewal payment"), { target: { value: "automatic" } });
-  expect(screen.getByRole("button", { name: "Create purchase" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Buy" })).toBeDisabled();
   fireEvent.click(
     screen.getByRole("checkbox", {
       name: "I authorize automatic card payments of €10 each month until I stop renewal.",
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Create purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Buy" }));
   await waitFor(() =>
     expect(posts[0]).toMatchObject({
       renewalMode: "automatic",
@@ -176,7 +176,7 @@ test("a changed plan price clears consent and requires review before purchase", 
   expect(
     screen.getByRole("checkbox", { name: /I authorize automatic card payments/ }),
   ).not.toBeChecked();
-  expect(screen.getByRole("button", { name: "Create purchase" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Buy" })).toBeDisabled();
 });
 test("unconfigured recurring facilities never offer automatic payment enrollment", async () => {
   recurring = false;

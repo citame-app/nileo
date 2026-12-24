@@ -16,7 +16,8 @@ const TZ = "America/Argentina/Buenos_Aires";
 
 describe("formatMoney", () => {
   test("formats cents in the given currency and locale", () => {
-    expect(formatMoney(1_500_000, "ARS", "es-AR")).toBe("$ 15.000");
+    expect(formatMoney(1_500_000, "EUR", "es-ES")).toBe("15.000\u00a0€");
+    expect(formatMoney(1_250, "EUR", "es-ES")).toBe("12,50\u00a0€");
     expect(formatMoney(1_250, "USD", "en")).toBe("$12.50");
   });
 
@@ -28,10 +29,11 @@ describe("formatMoney", () => {
 
 describe("formatDuration", () => {
   test("renders hours and minutes for the locale", () => {
-    expect(formatDuration(45, "en")).toBe("45m");
-    expect(formatDuration(75, "en")).toBe("1h 15m");
-    expect(formatDuration(120, "es-AR")).toBe("2h");
-    expect(formatDuration(45, "es-AR")).toBe("45min");
+    expect(formatDuration(45, "en")).toBe("45 min");
+    expect(formatDuration(75, "en")).toBe("1 hr 15 min");
+    expect(formatDuration(120, "es-ES")).toBe("2 h");
+    expect(formatDuration(45, "es-ES")).toBe("45 min");
+    expect(formatDuration(90, "es-ES")).toBe("1 h 30 min");
   });
 });
 
@@ -40,8 +42,8 @@ describe("salon timezone dates", () => {
 
   test("formats a time in the salon timezone, not the runtime one", () => {
     expect(plain(formatTime(instant, TZ, "en"))).toBe("9:00 AM");
-    expect(formatTime(instant, TZ, "es-AR")).toBe("09:00");
-    expect(formatTime(instant, "Asia/Tokyo", "es-AR")).toBe("21:00");
+    expect(formatTime(instant, TZ, "es-ES")).toBe("09:00");
+    expect(formatTime(instant, "Asia/Tokyo", "es-ES")).toBe("21:00");
   });
 
   test("never emits a narrow no-break space, which differs between server and browser ICU and breaks hydration", () => {
@@ -70,7 +72,7 @@ describe("salon timezone dates", () => {
 
   test("formats a long local date in the locale", () => {
     expect(formatDateLong("2026-03-09", "en")).toBe("Monday, March 9");
-    expect(formatDateLong("2026-03-09", "es-AR")).toBe("lunes, 9 de marzo");
+    expect(formatDateLong("2026-03-09", "es-ES")).toBe("lunes, 9 de marzo");
   });
 
   test("adds days to a local date without drifting across month and DST edges", () => {
@@ -81,6 +83,6 @@ describe("salon timezone dates", () => {
 
   test("weekdayShort uses the locale", () => {
     expect(weekdayShort("2026-03-09", "en")).toBe("Mon");
-    expect(weekdayShort("2026-03-09", "es-AR")).toBe("lun");
+    expect(weekdayShort("2026-03-09", "es-ES")).toBe("lun");
   });
 });

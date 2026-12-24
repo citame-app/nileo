@@ -14,7 +14,7 @@ export const STYLIST_A = "0198f5a0-7b1c-7000-8000-000000000201";
 export const STYLIST_B = "0198f5a0-7b1c-7000-8000-000000000202";
 export const HAIRCUT = "0198f5a0-7b1c-7000-8000-000000000101";
 export const BLOW_DRY = "0198f5a0-7b1c-7000-8000-000000000102";
-export const TZ = "America/Argentina/Buenos_Aires";
+export const TZ = "Europe/Madrid";
 
 const origin = new URL(BASE_URL).origin;
 
@@ -54,9 +54,20 @@ export function nextWeekday(
   return salonDate(days);
 }
 
-/** The instant for a salon-local wall-clock time (Buenos Aires has no DST: UTC-3). */
-export const at = (date: string, time: string) =>
-  new Date(`${date}T${time}:00-03:00`).toISOString();
+/** The instant for a salon-local wall-clock time, following daylight saving time. */
+export const at = (date: string, time: string) => {
+  const wall = Date.parse(`${date}T${time}:00Z`);
+  const offset = (instant: number) => {
+    const name = new Intl.DateTimeFormat("en", { timeZone: TZ, timeZoneName: "longOffset" })
+      .formatToParts(instant)
+      .find((part) => part.type === "timeZoneName")?.value;
+    const [, sign, hours, minutes] = /GMT([+-])(\d\d):(\d\d)/.exec(name ?? "") ?? [];
+    if (!sign) return 0;
+    return (sign === "-" ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * 60_000;
+  };
+  // The offset at the wall time read as UTC, refined once at the resulting instant.
+  return new Date(wall - offset(wall - offset(wall))).toISOString();
+};
 
 export async function createClientProfile(owner: APIRequestContext, name: string) {
   const res = await owner.post("/api/appointments", {

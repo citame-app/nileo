@@ -36,11 +36,12 @@ use sob_core::model::*;
 use sob_core::ops::{self, NewAppointment, Resolution};
 use sob_core::reports::ReportQuery;
 use sob_core::reviews::{EmailStatus, ModerationCommand, ReviewStatus};
-use sob_core::runner::{Connectivity, RunnerCore, SharedStatus, SyncRunner};
+use sob_core::runner::{Connectivity, RunnerCore, SharedStatus, SyncRunner, Wake};
 use sob_core::store::{AssignmentWork, SalonConfigurationWork, ServiceAssignment, Store};
 use sob_core::sync::{self, Transport, TransportError};
 use sob_core::waitlist::{
-    AcceptOffer, WaitlistPage, WaitlistPolicy, WaitlistRequest, WaitlistState,
+    AcceptOffer, WaitlistPage, WaitlistPolicy, WaitlistRange, WaitlistRequest, WaitlistState,
+    WaitlistView,
 };
 
 #[path = "support/proxy_device.rs"]
@@ -504,6 +505,7 @@ fn native_manages_timed_promotions_through_the_proxy() {
                 start_minute: 16 * 60,
                 end_minute: 1440,
                 last_minute_hours: Some(24),
+                windows: None,
             }),
         },
     };
@@ -761,6 +763,7 @@ fn native_resource_pool_creation_and_edits_resume_through_the_proxy() {
         kind: ResourceKind::Equipment,
         capacity: 2,
         active: true,
+        weekly_hours: Some(None),
     };
     assert!(
         store
@@ -1272,12 +1275,14 @@ fn native_fixed_combination_books_offline_and_online_with_the_same_review() {
         .unwrap();
     let review = offer.booking_review(&store.services().unwrap()).unwrap();
     let booking = |starts_at| NewAppointment {
+        overbook: false,
         staff_id: catalog.staff.clone(),
         service_ids: services.to_vec(),
         starts_at,
         client_id: client.clone(),
         notes: None,
         override_notice: false,
+        client_message: None,
     };
     let terms =
         BookingTerms::prepare_reviewed(&store, booking(starts), None, Some(&review)).unwrap();
@@ -1297,8 +1302,9 @@ fn native_fixed_combination_books_offline_and_online_with_the_same_review() {
         .unwrap();
     assert!(matches!(
         BookingTerms::prepare_reviewed(&store, booking(starts), None, Some(&review)),
-        Err(sob_core::error::CoreError::IncompatibleServices)
+        Err(sob_core::error::CoreError::AppointmentScopeDenied)
     ));
+    assert!(store.outbox(1).unwrap().is_empty());
     store.set_meta("calendar_scope", "all").unwrap();
     let quote = device.transport.booking_peak_price(&terms).unwrap();
     assert!(terms.matches_price_quote(&quote));
@@ -1908,6 +1914,9 @@ fn native_email_delivery_uses_the_owner_revision_through_the_proxy() {
     browser.sync();
     let observed = browser.store.live_view_revision(LIVE_TOPIC).unwrap();
     let original = device.transport.email_delivery().unwrap();
+    let capabilities = browser.rest_get("/admin/email-delivery?capabilities=1");
+    let smtp = capabilities["smtpAvailable"].as_bool();
+    assert_eq!(original.smtp_available, smtp);
     assert_eq!(original.settings, EmailProvider::Inherit);
     assert!(!original.has_secret);
     let synthetic_secret = "re_smoke_provider_credential";
@@ -1920,9 +1929,11 @@ fn native_email_delivery_uses_the_owner_revision_through_the_proxy() {
         secret: Some(synthetic_secret.into()),
     };
     let saved = device.transport.save_email_delivery(&change).unwrap();
+    assert_eq!(saved.smtp_available, smtp);
     assert_eq!(saved.settings, change.settings);
     assert!(saved.has_secret);
     let web = browser.rest_get("/admin/email-delivery");
+    assert!(web.get("smtpAvailable").is_none());
     assert_eq!(web["settings"]["provider"], "resend");
     assert_eq!(web["revision"], json!(saved.revision));
     assert!(!web.to_string().contains(synthetic_secret));
@@ -2174,7 +2185,7 @@ fn native_service_assignments_replay_and_keep_concurrent_cloud_changes_through_t
         .unwrap();
 
     let connected_path = directory.path().join("connected.sqlite");
-    let connected_replica = Store::open(&connected_path).unwrap();
+    let mut connected_replica = Store::open(&connected_path).unwrap();
     let status: SharedStatus = Default::default();
     let runner = SyncRunner::spawn(RunnerCore::new(
         Store::open(&connected_path).unwrap(),
@@ -2197,6 +2208,9 @@ fn native_service_assignments_replay_and_keep_concurrent_cloud_changes_through_t
                 && live.load(Ordering::SeqCst)
         },
     );
+    // The UI opened before the runner learned the restored server's generation.
+    // Review its first snapshot before observing subsequent assignment changes.
+    connected_replica.refresh_reviewed_generation().unwrap();
     let prefix = std::env::var("SOB_TEST_REST_PREFIX").unwrap_or_default();
     ureq::put(&format!(
         "{}{prefix}/admin/services/{id}/staff",
@@ -2864,6 +2878,7 @@ fn desktop_opens_the_exact_receipt_and_observes_its_browser_payment_through_the_
                 description: "Synthetic receipt handoff".into(),
                 unit_amount_cents: 1800,
                 quantity: 1,
+                staff_id: None,
             }],
             discount_cents: 0,
             tip_cents: 0,
@@ -4302,6 +4317,30 @@ impl Device {
         }
     }
 
+    /// A replica signed in as another account (its own session, not the shared owner one).
+    fn sign_in_as(email: &str, password: &str) -> Self {
+        let base = env("SOB_TEST_API_URL");
+        let auth = Arc::new(BetterAuthSession::new(&base));
+        let session = auth
+            .sign_in(&Credentials {
+                email: email.to_string(),
+                password: password.to_string(),
+            })
+            .expect("sign in as the second account");
+        let cookie = session.cookie.clone();
+        let handle: SessionHandle = Arc::new(RwLock::new(Some(session)));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("replica.db");
+        Self {
+            store: Store::open(&path).unwrap(),
+            transport: Arc::new(HttpTransport::new(&base, handle, auth)),
+            base,
+            cookie,
+            _dir: dir,
+            path,
+        }
+    }
+
     fn sync(&mut self) -> sync::CycleReport {
         sync::sync_cycle(&mut self.store, &*self.transport)
             .expect("sync cycle against the real API")
@@ -4333,7 +4372,7 @@ impl Device {
 fn the_native_team_week_matches_the_server_after_sync_and_reopens_offline() {
     let mut desktop = Device::sign_in();
     desktop.sync();
-    let staff = desktop.store.staff().unwrap()[0].id.clone();
+    let staff = catalog(&desktop).staff;
     let timezone = salon_tz(&desktop.store).unwrap();
     let date = Utc::now().with_timezone(&timezone).date_naive() + Span::days(19);
     let path = format!("/admin/staff/{staff}/date-shifts");
@@ -4378,15 +4417,22 @@ struct Catalog {
 }
 
 fn catalog(d: &Device) -> Catalog {
-    let staff = d.store.staff().unwrap();
-    assert!(staff.len() >= 2, "the seed has two stylists, got {staff:?}");
+    // The seeded stylists by name: scenarios add team members, such as the inbox receptionist.
+    let all = d.store.staff().unwrap();
+    let seeded = |name: &str| {
+        all.iter()
+            .find(|member| member.display_name == name)
+            .unwrap_or_else(|| panic!("the seed has {name}, got {all:?}"))
+            .clone()
+    };
+    let staff = [seeded("Stylist A"), seeded("Stylist B")];
     let haircut = d
         .store
         .services()
         .unwrap()
         .into_iter()
-        .find(|s| s.name == "Haircut")
-        .expect("seeded Haircut");
+        .find(|s| s.name == "Corte de pelo")
+        .expect("seeded Corte de pelo");
     Catalog {
         staff: staff[0].id.clone(),
         other_staff: staff[1].id.clone(),
@@ -4465,12 +4511,14 @@ fn free_slot_matching(
 
 fn booking(c: &Catalog, staff: &str, client: &str, at: DateTime<Utc>) -> NewAppointment {
     NewAppointment {
+        overbook: false,
         staff_id: staff.into(),
         service_ids: vec![c.haircut.clone()],
         starts_at: at,
         client_id: client.into(),
         notes: Some("headless sync test".into()),
         override_notice: false,
+        client_message: None,
     }
 }
 
@@ -4608,11 +4656,13 @@ fn native_walk_in_sale_replays_and_updates_web_stock_through_the_proxy() {
                     unit_amount_cents: 2000,
                     reason: "Agreed stock price".into(),
                 }),
+                staff_id: None,
             },
             SaleItem::Custom {
                 description: "Synthetic extra".into(),
                 unit_amount_cents: 500,
                 quantity: 1,
+                staff_id: None,
             },
         ],
         discount_cents: 400,
@@ -4715,6 +4765,7 @@ fn native_walk_in_sale_replays_and_updates_web_stock_through_the_proxy() {
             product_id,
             quantity: 1,
             catalog_price_review: None,
+            staff_id: None,
         }],
         discount_cents: 0,
         tip_cents: 0,
@@ -4832,8 +4883,8 @@ fn native_prepares_card_and_bizum_then_reopens_same_bank_order_through_the_proxy
     let device = proxy_device();
     let base = env("SOB_TEST_API_URL");
     for (method, name) in [
-        (ReceiptTender::RedsysCard, "redsys_card"),
-        (ReceiptTender::RedsysBizum, "redsys_bizum"),
+        (ReceiptTender::OnlineCard, "online_card"),
+        (ReceiptTender::OnlineBizum, "online_bizum"),
     ] {
         let receipt = device
             .transport
@@ -4846,6 +4897,7 @@ fn native_prepares_card_and_bizum_then_reopens_same_bank_order_through_the_proxy
                     description: "Synthetic Redsys handoff".into(),
                     unit_amount_cents: 4200,
                     quantity: 1,
+                    staff_id: None,
                 }],
                 discount_cents: 0,
                 tip_cents: 0,
@@ -5035,6 +5087,7 @@ fn native_gift_card_redeems_and_refunds_once_through_the_proxy() {
                 description: "Synthetic gift card redemption".into(),
                 unit_amount_cents: 1800,
                 quantity: 1,
+                staff_id: None,
             }],
             discount_cents: 0,
             tip_cents: 0,
@@ -5267,11 +5320,13 @@ fn native_gift_card_preserves_restrictions_through_the_proxy() {
                     service_id,
                     quantity: 1,
                     catalog_price_review: None,
+                    staff_id: None,
                 },
                 SaleItem::Custom {
                     description: "Synthetic unrelated charge".into(),
                     unit_amount_cents: 900,
                     quantity: 1,
+                    staff_id: None,
                 },
             ],
             discount_cents: 0,
@@ -5666,7 +5721,8 @@ fn native_reviews_appointment_costs_and_exports_margin_through_the_proxy() {
     };
     let unreviewed = read();
     assert_eq!(unreviewed.pagination.total, 1);
-    assert_eq!(unreviewed.rows[0].net_sales_cents, Some(10000));
+    let net_sales = i64::from(10000 - receipt.tax_cents);
+    assert_eq!(unreviewed.rows[0].net_sales_cents, Some(net_sales));
     assert!(unreviewed.rows[0].margin_cents.is_none());
     let id = booking.id.parse().unwrap();
     let review = ReviewAppointmentCosts {
@@ -5690,7 +5746,10 @@ fn native_reviews_appointment_costs_and_exports_margin_through_the_proxy() {
     );
     let reviewed = read();
     let row = &reviewed.rows[0];
-    assert_eq!(row.margin_cents, Some(7500 - row.commission_cents));
+    assert_eq!(
+        row.margin_cents,
+        Some(net_sales - 2500 - row.commission_cents)
+    );
     assert_eq!(row.direct_costs.as_ref().unwrap().labour_cents, Some(0));
     let mut csv = Vec::new();
     device
@@ -5701,7 +5760,7 @@ fn native_reviews_appointment_costs_and_exports_margin_through_the_proxy() {
     assert!(csv.contains(&format!(
         "\"{}\",\"0\",\"2500\",\"{}\",\"\",\"EUR\"",
         row.commission_cents,
-        7500 - row.commission_cents
+        net_sales - 2500 - row.commission_cents
     )));
 }
 
@@ -6059,8 +6118,13 @@ fn offline_time_off_syncs_and_rejects_a_stale_delete_without_touching_the_bookin
     assert_eq!(report.push.rejected, 1, "{report:?}");
     let fresh = read(&b).unwrap();
     assert_eq!(fresh.time_off.reason.as_deref(), Some("Remote edit"));
-    ops::delete_time_off(&mut b.store, &fresh.time_off).unwrap();
+    let conflict = b.store.conflicts().unwrap().remove(0);
+    let review = ops::review_time_off_conflict(&b.store, &conflict.mutation_id).unwrap();
+    assert_eq!(review.saved, fresh.time_off);
+    assert!(review.proposal.is_none());
+    ops::retry_reviewed_time_off(&mut b.store, &conflict.mutation_id, &review.saved, None).unwrap();
     assert_eq!(b.sync().push.applied, 1);
+    assert!(b.store.conflicts().unwrap().is_empty());
     a.sync();
     assert!(read(&a).is_none());
     assert!(day_items(&a, at, &c.staff).iter().any(|item| {
@@ -6144,8 +6208,150 @@ fn an_appointment_created_offline_reaches_the_server_and_other_devices() {
     );
 }
 
+#[test]
+#[ignore = "needs the real API, Postgres and Valkey (see README)"]
+fn general_appointment_notes_round_trip_between_native_and_web_with_conflict_review() {
+    let mut desktop = Device::sign_in();
+    desktop.sync();
+    let catalog = catalog(&desktop);
+    let start = free_slot(&desktop, &catalog.staff);
+    let client = ops::create_client(&mut desktop.store, "Appointment note fixture", None).unwrap();
+    let id = ops::create_appointment(
+        &mut desktop.store,
+        booking(&catalog, &catalog.staff, &client, start),
+    )
+    .unwrap();
+    assert_eq!(desktop.sync().push.applied, 2);
+    let current = |desktop: &Device| desktop.store.appointment(&id).unwrap().unwrap();
+    let before = current(&desktop);
+    let original = before.notes.as_deref().unwrap_or_default();
+    let desktop_note = "Native draft\nConfirm shade on arrival";
+    ops::queue_appointment_notes(&mut desktop.store, &id, original, desktop_note, None).unwrap();
+    desktop.store = Store::open(&desktop.path).unwrap();
+    let pending = calendar::effective_appointment(&desktop.store, &id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(pending.notes.as_deref(), Some(desktop_note));
+    assert_eq!(desktop.sync().push.applied, 1);
+
+    let web = Device::sign_in();
+    let query = format!(
+        "/appointments?from={}&to={}",
+        urlenc(&(start - Span::hours(1)).to_rfc3339()),
+        urlenc(&(start + Span::hours(2)).to_rfc3339()),
+    );
+    let get_web = || {
+        web.rest_get(&query)["appointments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|appointment| appointment["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(get_web()["notes"], desktop_note);
+    let web_version = get_web()["version"].as_i64().unwrap();
+    let revised = "Desktop note entered offline";
+    ops::queue_appointment_notes(&mut desktop.store, &id, desktop_note, revised, None).unwrap();
+    let prefix = std::env::var("SOB_TEST_REST_PREFIX").unwrap_or_default();
+    let web_note = "Newer note saved from Web";
+    ureq::patch(&format!("{}{prefix}/appointments/{id}", web.base))
+        .header("Cookie", &web.cookie)
+        .content_type("application/json")
+        .send(json!({ "version": web_version, "notes": web_note }).to_string())
+        .unwrap();
+
+    assert_eq!(desktop.sync().push.rejected, 1);
+    assert_eq!(current(&desktop).notes.as_deref(), Some(web_note));
+    let conflict = desktop.store.conflicts().unwrap().remove(0);
+    assert_eq!(conflict.payload["notes"], revised);
+    ops::queue_appointment_notes(
+        &mut desktop.store,
+        &id,
+        web_note,
+        revised,
+        Some(&conflict.mutation_id),
+    )
+    .unwrap();
+    assert_eq!(desktop.sync().push.applied, 1);
+    assert!(desktop.store.conflicts().unwrap().is_empty());
+    assert_eq!(get_web()["notes"], revised);
+    assert_eq!(current(&desktop).starts_at, start);
+}
+
 fn urlenc(s: &str) -> String {
     s.replace('+', "%2B").replace(':', "%3A")
+}
+
+#[test]
+#[ignore = "needs the real API, Postgres and Valkey (see README)"]
+fn a_web_move_stays_visible_before_a_stale_desktop_cancel_is_reconciled() {
+    let mut a = Device::sign_in();
+    a.sync();
+    let c = catalog(&a);
+    let start = free_slot(&a, &c.staff);
+    let client = ops::create_client(&mut a.store, "Synthetic calendar race", None).unwrap();
+    let id = ops::create_appointment(&mut a.store, booking(&c, &c.staff, &client, start)).unwrap();
+    a.sync();
+    let current = a.store.appointment(&id).unwrap().unwrap();
+    ops::cancel_appointment(&mut a.store, &id).unwrap();
+    let moved = start + Span::hours(1);
+    let prefix = std::env::var("SOB_TEST_REST_PREFIX").unwrap_or_default();
+    let response = ureq::patch(&format!("{}{prefix}/appointments/{id}", a.base))
+        .header("Cookie", &a.cookie)
+        .content_type("application/json")
+        .send(json!({ "version": current.version, "startsAt": moved }).to_string())
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+
+    let page = a.transport.pull(a.store.cursor().unwrap(), 100).unwrap();
+    a.store.apply_page(&page.changes, page.next_cursor).unwrap();
+    let projected = calendar::appointment_view(&a.store, &id).unwrap();
+    assert!(projected.stale_edits);
+    assert_eq!(projected.appointment.as_ref().unwrap().starts_at, moved);
+    assert!(
+        day_items(&a, moved, &c.staff)
+            .iter()
+            .any(|item| item.appointment.id == id && !item.pending)
+    );
+    assert_eq!(a.store.outbox_len().unwrap(), 1);
+    assert_eq!(a.sync().push.rejected, 1);
+    assert_eq!(a.store.conflicts().unwrap()[0].kind, "appointment.cancel");
+    assert_eq!(
+        a.store.appointment(&id).unwrap().unwrap().status,
+        AppointmentStatus::Booked
+    );
+    let conflict = a.store.conflicts().unwrap().remove(0);
+    let review = ops::review_appointment_conflict(&a.store, &conflict.mutation_id).unwrap();
+    let expected = ops::ReviewedAppointment::from(&review.appointment);
+    assert_eq!(review.action, ops::AppointmentConflictAction::Cancel);
+    assert!(matches!(
+        ops::queue_reviewed_appointment_edit(
+            &mut a.store,
+            &id,
+            &expected,
+            ops::AppointmentEdit::Move {
+                starts_at: Some(start),
+                staff_id: None
+            },
+            Some(&conflict.mutation_id),
+        ),
+        Err(sob_core::error::CoreError::AppointmentConflictActionMismatch)
+    ));
+    assert!(a.store.conflict(&conflict.mutation_id).unwrap().is_some());
+    ops::queue_reviewed_appointment_edit(
+        &mut a.store,
+        &id,
+        &expected,
+        ops::AppointmentEdit::Cancel(Default::default()),
+        Some(&conflict.mutation_id),
+    )
+    .unwrap();
+    assert_eq!(a.sync().push.applied, 1);
+    assert_eq!(
+        a.store.appointment(&id).unwrap().unwrap().status,
+        AppointmentStatus::Cancelled
+    );
 }
 
 #[test]
@@ -6225,13 +6431,14 @@ fn resending_a_mutation_is_idempotent_and_deletes_arrive_as_tombstones() {
     // Idempotent replay of the exact same wire mutation.
     let id = uuid::Uuid::now_v7().to_string();
     let req = PushRequest {
-        generation: None,
+        generation: Some(a.store.verified_reviewed_generation().unwrap()),
         device_id: a.store.device_id().unwrap(),
         mutations: vec![WireMutation {
             mutation_id: uuid::Uuid::now_v7().to_string(),
             created_at: Utc::now().to_rfc3339(),
             kind: "client.create".into(),
             payload: json!({"id": id, "name": "Replay Rosa"}),
+            operator_staff_id: None,
         }],
     };
     let first = a.transport.push(&req).unwrap();
@@ -6290,6 +6497,48 @@ fn resending_a_mutation_is_idempotent_and_deletes_arrive_as_tombstones() {
 
 #[test]
 #[ignore = "needs the real API, Postgres and Valkey (see README)"]
+fn manual_calendar_reload_recovers_imported_badges_without_creating_notices() {
+    let mut device = Device::sign_in();
+    let saved = imported_eur_booking(&mut device, 5000);
+    assert!(saved.service_badges[0].internal_note);
+    assert!(saved.service_badges[0].customer_comment);
+    let cursor = device.store.cursor().unwrap();
+    let notice_head = device.store.booking_notice_head().unwrap();
+    rusqlite::Connection::open(&device.path)
+        .unwrap()
+        .execute(
+            "UPDATE appointment SET json = json_set(json, '$.serviceBadges[0].internalNote', 42)
+             WHERE id = ?1",
+            [&saved.id],
+        )
+        .unwrap();
+    assert!(device.store.appointment(&saved.id).is_err());
+
+    let runner = SyncRunner::spawn(RunnerCore::new(
+        Store::open(&device.path).unwrap(),
+        device.transport.clone(),
+        Default::default(),
+    ));
+    wait(Duration::from_secs(10), "the initial sync", || {
+        let status = runner.status();
+        status.connectivity == Connectivity::Online && !status.syncing
+    });
+    assert!(device.store.appointment(&saved.id).is_err());
+    runner.wake(Wake::RepairCalendar);
+    wait(Duration::from_secs(10), "repairing the appointment", || {
+        device
+            .store
+            .appointment(&saved.id)
+            .is_ok_and(|row| row.is_some())
+    });
+    runner.stop();
+    assert_eq!(device.store.appointment(&saved.id).unwrap(), Some(saved));
+    assert_eq!(device.store.cursor().unwrap(), cursor);
+    assert_eq!(device.store.booking_notice_head().unwrap(), notice_head);
+}
+
+#[test]
+#[ignore = "needs the real API, Postgres and Valkey (see README)"]
 fn the_stream_nudge_makes_the_runner_pull_without_polling() {
     let mut a = Device::sign_in();
     a.sync();
@@ -6322,7 +6571,7 @@ fn the_stream_nudge_makes_the_runner_pull_without_polling() {
     let reader = Store::open(&b.path).unwrap();
     assert!(reader.booking_notices_after(0).unwrap().is_empty());
 
-    // A writes; B's runner is only woken by the stream (the poll interval is 60 s).
+    // A writes; B's runner must wake on the stream well before the safety poll.
     let name = format!("Nudge {}", uuid::Uuid::now_v7());
     let client_id = ops::create_client(&mut a.store, &name, None).unwrap();
     let starts_at = free_slot(&a, &catalogue.staff);
@@ -6565,12 +6814,47 @@ fn wait(max: Duration, what: &str, mut f: impl FnMut() -> bool) {
 #[test]
 #[ignore = "needs the real API, Postgres and Valkey (see README)"]
 fn native_calendar_inbox_reads_lifecycle_and_archives_a_notice() {
-    let mut device = Device::sign_in();
+    // The inbox hides what the viewer did themselves, so a receptionist account makes the
+    // changes and the owner's replicas read them.
+    let owner = Device::sign_in();
     let mut observer = Device::sign_in();
+    let email = format!("inbox-{}@desktop.test", uuid::Uuid::now_v7());
+    let password = "synthetic inbox receptionist";
+    let created = owner.rest_post(
+        "/admin/staff-accounts",
+        // Sorts after the seeded stylists, so scenarios that take the first professional keep
+        // getting one with working hours.
+        json!({
+            "name": "Inbox receptionist",
+            "displayName": "Zz inbox receptionist",
+            "email": email,
+            "password": password
+        }),
+    );
+    let staff_id = created["staffId"].as_str().expect("staff account created");
+    let reviewed = owner.rest_get(&format!("/admin/staff/{staff_id}/access/reviewed"));
+    let prefix = std::env::var("SOB_TEST_REST_PREFIX").unwrap_or_default();
+    ureq::put(&format!(
+        "{}{prefix}/admin/staff/{staff_id}/access/reviewed",
+        owner.base
+    ))
+    .header("Cookie", &owner.cookie)
+    .header("Content-Type", "application/json")
+    .send(
+        json!({
+            "preset": "receptionist",
+            "generation": reviewed["generation"],
+            "accountId": reviewed["accountId"],
+            "version": reviewed["access"]["version"],
+        })
+        .to_string(),
+    )
+    .expect("receptionist access");
+    let mut device = Device::sign_in_as(&email, password);
     device.sync();
     observer.sync();
-    let catalogue = catalog(&device);
-    let starts_at = free_slot(&device, &catalogue.staff);
+    let catalogue = catalog(&observer);
+    let starts_at = free_slot(&observer, &catalogue.staff);
     let client = ops::create_client(&mut device.store, "Native inbox test", None).unwrap();
     let id = ops::create_appointment(
         &mut device.store,
@@ -6627,7 +6911,7 @@ fn native_calendar_inbox_reads_lifecycle_and_archives_a_notice() {
             .any(|(_, _, appointment)| appointment.id == id)
     );
 
-    let inbox = device.transport.calendar_inbox(false, 1).unwrap();
+    let inbox = observer.transport.calendar_inbox(false, None, 1).unwrap();
     let notices = inbox
         .entries
         .iter()
@@ -6640,41 +6924,54 @@ fn native_calendar_inbox_reads_lifecycle_and_archives_a_notice() {
     assert_eq!(notices[2].starts_at, starts_at);
     assert_eq!(notices[2].appointment_starts_at, starts_at + Span::hours(1));
 
-    let notice_id = &notices[0].id;
-    device
+    let cancelled = observer
         .transport
-        .set_calendar_notice_archived(notice_id, true)
+        .calendar_inbox(false, Some(CalendarNoticeKind::Cancelled), 1)
         .unwrap();
     assert!(
-        !device
-            .transport
-            .calendar_inbox(false, 1)
-            .unwrap()
+        cancelled
             .entries
             .iter()
-            .any(|n| n.id == *notice_id)
+            .all(|entry| entry.kind == CalendarNoticeKind::Cancelled)
     );
     assert!(
-        device
-            .transport
-            .calendar_inbox(true, 1)
-            .unwrap()
+        cancelled
             .entries
             .iter()
-            .any(|n| n.id == *notice_id)
+            .any(|entry| entry.id == notices[0].id)
     );
-    device
+    let notice_ids = [notices[0].id.clone(), notices[1].id.clone()];
+    let inbox_revision = observer.store.live_view_revision("inbox").unwrap();
+    owner
         .transport
-        .set_calendar_notice_archived(notice_id, false)
+        .set_calendar_notices_archived(&notice_ids, true)
         .unwrap();
+    observer.sync();
+    assert!(observer.store.live_view_revision("inbox").unwrap() > inbox_revision);
     assert!(
-        device
+        !owner
             .transport
-            .calendar_inbox(false, 1)
+            .calendar_inbox(false, None, 1)
             .unwrap()
             .entries
             .iter()
-            .any(|n| n.id == *notice_id)
+            .any(|n| notice_ids.contains(&n.id))
+    );
+    let archived = observer.transport.calendar_inbox(true, None, 1).unwrap();
+    assert!(
+        notice_ids
+            .iter()
+            .all(|id| archived.entries.iter().any(|n| &n.id == id))
+    );
+    owner
+        .transport
+        .set_calendar_notices_archived(&notice_ids, false)
+        .unwrap();
+    let active = observer.transport.calendar_inbox(false, None, 1).unwrap();
+    assert!(
+        notice_ids
+            .iter()
+            .all(|id| active.entries.iter().any(|n| &n.id == id))
     );
 }
 
@@ -6687,7 +6984,20 @@ fn native_waitlist_uses_the_same_request_and_cancellation_rules_as_web() {
     let date = free_slot(&desk, &catalog.staff)
         .with_timezone(&salon_tz(&desk.store).unwrap())
         .date_naive();
-    let policy = desk.transport.waitlist(1, true).unwrap().policy;
+    let range = WaitlistRange {
+        from: date,
+        to: date,
+    };
+    let later = date + chrono::Duration::days(2);
+    let other = WaitlistRange {
+        from: later,
+        to: later,
+    };
+    let policy = desk
+        .transport
+        .waitlist(1, WaitlistView::Active)
+        .unwrap()
+        .policy;
     if !policy.enabled {
         let updated = desk
             .transport
@@ -6702,6 +7012,8 @@ fn native_waitlist_uses_the_same_request_and_cancellation_rules_as_web() {
     }
     let client = ops::create_client(&mut desk.store, "Native waitlist test", None).unwrap();
     desk.sync();
+    let visible_before = desk.transport.waitlist_count(range).unwrap();
+    let other_before = desk.transport.waitlist_count(other).unwrap();
     let draft = WaitlistRequest {
         client_id: client,
         staff_id: Some(catalog.staff),
@@ -6716,9 +7028,31 @@ fn native_waitlist_uses_the_same_request_and_cancellation_rules_as_web() {
     let created = desk.transport.join_waitlist(&draft).unwrap();
     assert_eq!(created.state, WaitlistState::Waiting);
     assert_eq!(desk.transport.join_waitlist(&draft).unwrap().id, created.id);
+    assert_eq!(
+        desk.transport.waitlist_count(range).unwrap(),
+        visible_before + 1
+    );
+    assert_eq!(desk.transport.waitlist_count(other).unwrap(), other_before);
+    let ranged = desk
+        .transport
+        .waitlist(1, WaitlistView::Calendar(range))
+        .unwrap();
+    assert_eq!(ranged.total, visible_before + 1);
+    assert!(ranged.entries.iter().any(|row| row.id == created.id));
+    let waiting = desk
+        .transport
+        .waitlist(1, WaitlistView::State(WaitlistState::Waiting))
+        .unwrap();
+    assert!(waiting.entries.iter().any(|row| row.id == created.id));
+    assert!(
+        waiting
+            .entries
+            .iter()
+            .all(|row| row.state == WaitlistState::Waiting)
+    );
     assert!(
         desk.transport
-            .waitlist(1, true)
+            .waitlist(1, WaitlistView::Active)
             .unwrap()
             .entries
             .iter()
@@ -6731,10 +7065,25 @@ fn native_waitlist_uses_the_same_request_and_cancellation_rules_as_web() {
             .state,
         WaitlistState::Cancelled
     );
+    assert_eq!(
+        desk.transport.waitlist_count(range).unwrap(),
+        visible_before
+    );
+    let cancelled = desk
+        .transport
+        .waitlist(1, WaitlistView::State(WaitlistState::Cancelled))
+        .unwrap();
+    assert!(cancelled.entries.iter().any(|row| row.id == created.id));
+    assert!(
+        cancelled
+            .entries
+            .iter()
+            .all(|row| row.state == WaitlistState::Cancelled)
+    );
     assert!(
         !desk
             .transport
-            .waitlist(1, true)
+            .waitlist(1, WaitlistView::Active)
             .unwrap()
             .entries
             .iter()
@@ -6742,7 +7091,7 @@ fn native_waitlist_uses_the_same_request_and_cancellation_rules_as_web() {
     );
     assert!(
         desk.transport
-            .waitlist(1, false)
+            .waitlist(1, WaitlistView::History)
             .unwrap()
             .entries
             .iter()
@@ -6758,7 +7107,7 @@ fn native_imported_waitlist_follows_the_web_policy_through_the_proxy() {
     let mut browser = Device::sign_in();
     browser.sync();
     let haircut = catalog(&browser).haircut;
-    let list = device.transport.waitlist(1, true).unwrap();
+    let list = device.transport.waitlist(1, WaitlistView::Active).unwrap();
     let source = list
         .imported
         .iter()
@@ -6798,12 +7147,19 @@ fn native_imported_waitlist_follows_the_web_policy_through_the_proxy() {
         device.transport.join_waitlist(&draft),
         Err(TransportError::BadRequest(message)) if message.contains("Pause automatic offers")
     ));
-    let refresh = device.transport.waitlist(1, true).unwrap();
+    let refresh = device.transport.waitlist(1, WaitlistView::Active).unwrap();
     assert_eq!(refresh.policy.version, enabled.version);
     assert!(refresh.imported.iter().any(|row| row == source));
 
     let paused = set_offers(&enabled, false);
-    assert!(!device.transport.waitlist(1, true).unwrap().policy.enabled);
+    assert!(
+        !device
+            .transport
+            .waitlist(1, WaitlistView::Active)
+            .unwrap()
+            .policy
+            .enabled
+    );
     device.assert_import_requires_staff_preference(&draft);
     let saved = device.transport.join_waitlist(&draft).unwrap();
     assert_eq!(saved.state, WaitlistState::Waiting);
@@ -6815,7 +7171,10 @@ fn native_imported_waitlist_follows_the_web_policy_through_the_proxy() {
     assert!(saved.offer.is_none());
 
     let assert_linked_entry = || {
-        for refreshed in [device.transport.waitlist(1, true).unwrap(), web_list()] {
+        for refreshed in [
+            device.transport.waitlist(1, WaitlistView::Active).unwrap(),
+            web_list(),
+        ] {
             assert!(!refreshed.imported.iter().any(|row| row.id == import_id));
             let client_entries = refreshed
                 .entries
@@ -6849,6 +7208,8 @@ fn native_imported_waitlist_follows_the_web_policy_through_the_proxy() {
 #[test]
 #[ignore = "needs the real waitlist worker (see README)"]
 fn native_waitlist_reviews_accepts_and_requeues_real_offers() {
+    use sob_core::model::CatalogPrice;
+
     let mut desk = Device::sign_in();
     desk.sync();
     let catalog = catalog(&desk);
@@ -6858,11 +7219,16 @@ fn native_waitlist_reviews_accepts_and_requeues_real_offers() {
         json!({
             "name": "Synthetic waitlist service with intake", "durationMinutes": 30,
             "priceCents": 1500, "currency": "EUR", "staffIds": [catalog.staff],
+            "priceType": "from", "clientInstructions": "Please arrive ten minutes early.",
         }),
     );
     let service_id = service["id"].as_str().unwrap();
     let tz = salon_tz(&desk.store).unwrap();
-    let policy = desk.transport.waitlist(1, true).unwrap().policy;
+    let policy = desk
+        .transport
+        .waitlist(1, WaitlistView::Active)
+        .unwrap()
+        .policy;
     if !policy.enabled {
         desk.transport
             .update_waitlist_policy(&WaitlistPolicy {
@@ -6906,7 +7272,7 @@ fn native_waitlist_reviews_accepts_and_requeues_real_offers() {
             next_probe = Instant::now() + Duration::from_secs(1);
             offers = desk
                 .transport
-                .waitlist(1, true)
+                .waitlist(1, WaitlistView::Active)
                 .unwrap()
                 .entries
                 .into_iter()
@@ -6949,6 +7315,12 @@ fn native_waitlist_reviews_accepts_and_requeues_real_offers() {
     let (requirements, _) = transport.waitlist_offer_requirements(accepted).unwrap();
     let form = &requirements.forms[0];
     let offer = accepted.offer.as_ref().unwrap();
+    assert_eq!(offer.total_price_type(), CatalogPrice::From);
+    assert_eq!(offer.services[0].price_type, CatalogPrice::From);
+    assert_eq!(
+        offer.services[0].client_instructions.as_deref(),
+        Some("Please arrive ten minutes early.")
+    );
     let input = AcceptOffer {
         version: accepted.version,
         offer_id: offer.id.clone(),
@@ -7198,8 +7570,8 @@ fn native_directory_replays_contacts_and_preserves_newer_edits() {
 #[ignore = "needs the real API behind the web gateway (see README)"]
 fn native_reviews_future_campaign_delivery_and_cancels_through_the_proxy() {
     use sob_core::http::marketing::{
-        Audience, CampaignAction, Channel, Draft, DraftRevision, DraftWrite, LIVE_TOPIC,
-        MutationError, Status, Trigger,
+        Audience, CampaignAction, Channel, Draft, DraftRevision, DraftWrite, EmailBlock,
+        EmailEmphasis, EmailLayout, LIVE_TOPIC, MutationError, Status, Trigger,
     };
 
     let mut browser = Device::sign_in();
@@ -7209,6 +7581,20 @@ fn native_reviews_future_campaign_delivery_and_cancels_through_the_proxy() {
     let name = format!("Synthetic Desk Marketing {id}");
     let device = proxy_device();
     let generation = browser.store.verified_reviewed_generation().unwrap();
+    let layout = EmailLayout {
+        header_image: None,
+        heading: "Campaign news".into(),
+        preheader: "Browse our availability".into(),
+        blocks: vec![
+            EmailBlock::Paragraph {
+                text: "Synthetic body".into(),
+                emphasis: EmailEmphasis::Strong,
+            },
+            EmailBlock::Booking {
+                label: "Book now".into(),
+            },
+        ],
+    };
     let mut create = DraftWrite {
         generation: "old-generation".into(),
         revision: DraftRevision::Create { id: id.clone() },
@@ -7217,7 +7603,8 @@ fn native_reviews_future_campaign_delivery_and_cancels_through_the_proxy() {
             channel: Channel::Email,
             trigger: Trigger::Birthday,
             subject: "Synthetic test subject".into(),
-            email_body: "Synthetic test body\n\nSecond paragraph".into(),
+            email_body: layout.plain_text(),
+            email_layout: Some(Some(Box::new(layout.clone()))),
             sms_body: String::new(),
             delay_minutes: 0,
             birthday_lead_days: 0,
@@ -7226,7 +7613,11 @@ fn native_reviews_future_campaign_delivery_and_cancels_through_the_proxy() {
                 inactive_days: None,
                 no_future_appointments: false,
                 selected_client_ids: None,
+                filter: None,
+                client_ids: None,
             },
+            annual_rule: None,
+            send_window: None,
         },
     };
     assert!(matches!(
@@ -7239,6 +7630,7 @@ fn native_reviews_future_campaign_delivery_and_cancels_through_the_proxy() {
     let created = device.transport.save_campaign_draft(&create).unwrap();
     assert_eq!(created.status, Status::Draft);
     assert_eq!(created.email_body, create.draft.email_body);
+    assert_eq!(created.email_layout, Some(layout.clone()));
     assert_eq!(
         device.transport.save_campaign_draft(&create).unwrap().id,
         created.id
@@ -7283,6 +7675,12 @@ fn native_reviews_future_campaign_delivery_and_cancels_through_the_proxy() {
         .unwrap();
     assert_eq!(found.campaigns.first().unwrap().id, id);
     let campaign = device.transport.marketing_campaign(&id).unwrap();
+    assert_eq!(campaign.email_layout, Some(layout.clone()));
+    let web_campaign = browser.rest_get(&format!("/admin/marketing/campaigns/{id}?emailLayout=1"));
+    assert_eq!(
+        web_campaign["emailLayout"],
+        serde_json::to_value(&layout).unwrap()
+    );
     let preview = device.transport.marketing_preview(&id).unwrap();
     let capabilities = device.transport.marketing_capabilities().unwrap();
     assert_eq!(preview.campaign_id, campaign.id);
@@ -7498,12 +7896,14 @@ fn native_reviews_a_recurring_series_and_retries_the_same_request_through_the_pr
             let terms = BookingTerms::prepare(
                 &browser.store,
                 NewAppointment {
+                    overbook: false,
                     staff_id: catalog.staff.clone(),
                     service_ids: vec![catalog.haircut.clone()],
                     starts_at: start,
                     client_id: String::new(),
                     notes: Some(note.clone()),
                     override_notice: false,
+                    client_message: None,
                 },
                 Some(("Synthetic recurring client", None)),
             )
@@ -7611,12 +8011,14 @@ fn native_books_with_current_intake_and_an_inline_client_through_the_proxy() {
     let terms = BookingTerms::prepare(
         &browser.store,
         NewAppointment {
+            overbook: false,
             staff_id: catalog.staff,
             client_id: String::new(),
             service_ids: vec![service_id.into()],
             starts_at: start,
             notes: Some("Synthetic appointment note".into()),
             override_notice: false,
+            client_message: None,
         },
         Some((
             "Synthetic client with reviewed intake",
@@ -7791,6 +8193,7 @@ fn native_purchase_orders_survive_restart_and_rebase_a_concurrent_cloud_delivery
                     lines: vec![RequestedProduct {
                         product_id,
                         quantity: 6,
+                        unit_cost_cents: None,
                     }],
                 }),
             }),
@@ -8359,6 +8762,9 @@ fn native_stock_adjustment_to_an_empty_warehouse_replays_and_reviews_after_resta
         version: balance.version,
         reviewed_on_hand: balance.on_hand,
         reason: "Offline stock intake".into(),
+        reason_code: None,
+        client_id: None,
+        staff_id: None,
     };
     store
         .queue_warehouse_adjustment(&generation, received.clone(), None)
@@ -8834,7 +9240,7 @@ fn a_rust_offline_peak_quote_is_accepted_and_an_outdated_one_becomes_a_conflict(
     offline.sync();
     let at = free_slot(&offline, &c.staff);
     let input = || booking(&c, &c.staff, &client, at);
-    let local = ops::offline_peak_quote(&offline.store, at, &input().service_ids)
+    let local = ops::offline_peak_quote(&offline.store, at, &input().service_ids, None)
         .unwrap()
         .unwrap();
     let terms = BookingTerms::prepare(&offline.store, input(), None).unwrap();
@@ -8860,7 +9266,7 @@ fn a_rust_offline_peak_quote_is_accepted_and_an_outdated_one_becomes_a_conflict(
 
     let later = free_slot(&offline, &c.staff);
     let outdated = booking(&c, &c.staff, &client, later);
-    let local = ops::offline_peak_quote(&offline.store, later, &outdated.service_ids)
+    let local = ops::offline_peak_quote(&offline.store, later, &outdated.service_ids, None)
         .unwrap()
         .unwrap();
     let rejected =
@@ -8916,4 +9322,375 @@ fn native_staff_work_report_matches_cloud_through_the_proxy() {
             .sum::<u64>(),
     );
     assert!(native.selected.to_csv().contains(&format!("{today},")));
+}
+
+#[test]
+#[ignore = "needs the real API, Postgres and Valkey (see README)"]
+fn an_offline_cash_payment_is_registered_once_when_the_connection_returns() {
+    use sob_core::store::offline_payments::{
+        OfflinePaymentState, OfflineTender, ReviewReason, settle_pending,
+    };
+
+    let mut desk = Device::sign_in();
+    let booking = eur_booking(&mut desk, 4550, None);
+    // Start with the register closed.
+    if let Some(open) = desk.transport.current_cash_session().unwrap()
+        && open.closed_at.is_none()
+    {
+        let expected = u32::try_from(open.expected_cents).unwrap();
+        desk.transport
+            .update_cash_session(&CashCommand::close(&open, expected))
+            .unwrap();
+    }
+
+    // Taken while offline.
+    let payment = desk
+        .store
+        .record_offline_payment(&booking.id, OfflineTender::Cash, 4550, Utc::now())
+        .unwrap();
+
+    // Back online with the register closed: kept for the desk, nothing recorded.
+    assert_eq!(
+        settle_pending(&mut desk.store, &*desk.transport).unwrap(),
+        1
+    );
+    let review = desk.store.offline_payment(&payment.id).unwrap().unwrap();
+    assert_eq!(review.state, OfflinePaymentState::Review);
+    assert_eq!(review.reason, Some(ReviewReason::RegisterClosed));
+
+    // The desk opens the register and retries.
+    desk.rest_post("/admin/commerce/cash-sessions", json!({"openingCents": 0}));
+    desk.store.retry_offline_payment(&payment.id).unwrap();
+    assert_eq!(
+        settle_pending(&mut desk.store, &*desk.transport).unwrap(),
+        1
+    );
+    let sent = desk.store.offline_payment(&payment.id).unwrap().unwrap();
+    assert_eq!(sent.state, OfflinePaymentState::Sent);
+    let receipt = sent.checkout_id.clone().unwrap();
+
+    // A resend after a lost answer replays the same payment instead of charging again.
+    let replay = desk.transport.settle_offline_payment(&sent).unwrap();
+    assert_eq!(replay.checkout_id, receipt);
+    assert_eq!(replay.remaining_cents, 0);
+    let web = desk.rest_get(&format!("/admin/commerce/checkouts/{receipt}"));
+    assert_eq!(web["status"], "paid");
+    assert_eq!(web["payments"].as_array().unwrap().len(), 1);
+    assert_eq!(web["payments"][0]["amountCents"], 4550);
+    assert_eq!(web["payments"][0]["method"], "cash");
+    let register = desk.transport.current_cash_session().unwrap().unwrap();
+    assert_eq!(register.expected_cents, 4550);
+    desk.transport
+        .update_cash_session(&CashCommand::close(&register, 4550))
+        .unwrap();
+}
+
+#[test]
+#[ignore = "needs the real API, Postgres and Valkey (see README)"]
+fn a_stale_cancellation_is_merged_with_a_note_written_on_another_device() {
+    let mut desk = Device::sign_in();
+    let booking = eur_booking(&mut desk, 3000, None);
+    let mut web = Device::sign_in();
+    web.sync();
+
+    // The desk cancels while offline; meanwhile the note changes on another device.
+    ops::cancel_appointment(&mut desk.store, &booking.id).unwrap();
+    let reviewed = booking.notes.clone().unwrap_or_default();
+    ops::queue_appointment_notes(
+        &mut web.store,
+        &booking.id,
+        &reviewed,
+        "Written on the web",
+        None,
+    )
+    .unwrap();
+    web.sync();
+    assert_eq!(web.store.outbox_len().unwrap(), 0);
+
+    // Reconnecting merges the cancellation onto the new version instead of asking the desk.
+    desk.sync();
+    assert!(desk.store.conflicts().unwrap().is_empty());
+    assert_eq!(desk.store.outbox_len().unwrap(), 0);
+    let merged = desk.store.appointment(&booking.id).unwrap().unwrap();
+    assert_eq!(merged.status, AppointmentStatus::Cancelled);
+    assert_eq!(merged.notes.as_deref(), Some("Written on the web"));
+    web.sync();
+    let seen = web.store.appointment(&booking.id).unwrap().unwrap();
+    assert_eq!(seen.status, AppointmentStatus::Cancelled);
+    assert_eq!(seen.notes.as_deref(), Some("Written on the web"));
+}
+
+#[test]
+#[ignore = "needs the real API, Postgres and Valkey (see README)"]
+fn the_theme_chosen_on_the_web_reaches_the_native_replica() {
+    let device = Device::sign_in();
+    let choose = |theme: &str| {
+        ureq::put(&format!("{}/me/appearance", device.base))
+            .header("Cookie", &device.cookie)
+            .header("Content-Type", "application/json")
+            .send(json!({ "themeId": theme }).to_string())
+            .unwrap();
+    };
+    choose("medianoche");
+    assert_eq!(device.transport.appearance().as_deref(), Some("medianoche"));
+
+    // The same path the app runs: a sync cycle keeps the choice in the replica.
+    let store = Store::open(&device.path).unwrap();
+    let status: SharedStatus = Default::default();
+    let mut core = RunnerCore::new(store, device.transport.clone(), status);
+    core.run_cycle();
+    let saved = Store::open(&device.path)
+        .unwrap()
+        .get_meta(sync::THEME_META)
+        .unwrap();
+    choose("citame");
+    assert_eq!(saved.as_deref(), Some("medianoche"));
+}
+
+#[test]
+#[ignore = "needs the real API (see README)"]
+fn a_professional_price_set_on_the_desktop_reaches_the_web_and_prices_their_bookings() {
+    let mut desk = Device::sign_in();
+    let mut other = Device::sign_in();
+    desk.sync();
+    let c = catalog(&desk);
+    let review = desk.store.reviewed_catalogue().unwrap();
+    let base = review
+        .services
+        .iter()
+        .find(|row| row.id == c.haircut)
+        .unwrap()
+        .clone();
+    assert!(
+        base.staff_ids.contains(&c.staff),
+        "the seed assigns Haircut"
+    );
+    let own = base.details.price_cents + 700;
+    let prices = [(c.staff.clone(), own)].into();
+    assert!(
+        desk.store
+            .queue_priced_service_edit(
+                &review.generation,
+                &base,
+                &base.details,
+                &base.staff_ids,
+                &prices,
+                None,
+                None,
+            )
+            .unwrap()
+    );
+    assert_eq!(desk.sync().push.applied, 1);
+
+    let web = desk.rest_get("/admin/services");
+    let row = web["services"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == c.haircut.as_str())
+        .unwrap();
+    assert_eq!(
+        row["staffPrices"],
+        json!([{"staffId": c.staff, "priceCents": own}])
+    );
+
+    other.sync();
+    let haircut = other
+        .store
+        .services()
+        .unwrap()
+        .into_iter()
+        .find(|row| row.id == c.haircut)
+        .unwrap();
+    assert_eq!(haircut.price_with(Some(&c.staff)), i64::from(own));
+    assert_eq!(
+        haircut.price_with(Some(&c.other_staff)),
+        i64::from(base.details.price_cents)
+    );
+
+    // Booked offline with that professional, the appointment carries their price.
+    let client = ops::create_client(&mut other.store, "Own price fixture", None).unwrap();
+    let at = free_slot(&other, &c.staff);
+    let review = ops::offline_peak_quote(
+        &other.store,
+        at,
+        std::slice::from_ref(&c.haircut),
+        Some(&c.staff),
+    )
+    .unwrap()
+    .and_then(|quote| quote.review);
+    let booked = ops::create_appointment_reviewed(
+        &mut other.store,
+        booking(&c, &c.staff, &client, at),
+        review.as_deref(),
+    )
+    .unwrap();
+    assert!(other.sync().push.applied >= 2);
+    desk.sync();
+    let line = &desk.store.appointment(&booked).unwrap().unwrap().services[0];
+    assert!(line.price_cents >= i64::from(own));
+
+    // Back to the catalogue price, so other tests see the seeded catalogue.
+    desk.sync();
+    let review = desk.store.reviewed_catalogue().unwrap();
+    let current = review
+        .services
+        .iter()
+        .find(|row| row.id == c.haircut)
+        .unwrap()
+        .clone();
+    assert!(
+        desk.store
+            .queue_priced_service_edit(
+                &review.generation,
+                &current,
+                &current.details,
+                &current.staff_ids,
+                &Default::default(),
+                None,
+                None,
+            )
+            .unwrap()
+    );
+    assert_eq!(desk.sync().push.applied, 1);
+}
+
+#[test]
+#[ignore = "needs the real API, Postgres and Valkey (see README)"]
+fn the_desktop_sets_up_invoicing_and_a_settled_sale_gets_its_invoices() {
+    use sob_core::http::fiscal::{FiscalEnvironment, FiscalRecipient, FiscalSettingsDraft};
+    let mut desk = Device::sign_in();
+    desk.sync();
+    let staff: uuid::Uuid = catalog(&desk).staff.parse().unwrap();
+    let settings = desk.transport.fiscal_settings().unwrap();
+    assert!(settings.can_manage);
+    let mut draft = FiscalSettingsDraft::from_settings(&settings);
+    draft.enabled = true;
+    draft.legal_name = "Salón Sintético SL".into();
+    draft.tax_id = "b-1234567-4".into();
+    draft.address = "Calle Mayor 1, Madrid".into();
+    draft.environment = FiscalEnvironment::Test;
+    let saved = desk
+        .transport
+        .update_fiscal_settings(&draft.normalized().unwrap())
+        .unwrap();
+    assert!(saved.enabled);
+    assert_eq!(saved.tax_id, "B12345674");
+
+    let sale = WalkInSale {
+        idempotency_key: uuid::Uuid::now_v7(),
+        client_id: None,
+        staff_id: Some(staff),
+        use_client_discount: None,
+        lines: vec![SaleItem::Custom {
+            description: "Synthetic invoiced service".into(),
+            unit_amount_cents: 3630,
+            quantity: 1,
+            staff_id: None,
+        }],
+        discount_cents: 0,
+        tip_cents: 0,
+    };
+    let receipt = desk.transport.create_walk_in_sale(&sale).unwrap();
+    let paid = desk
+        .transport
+        .record_checkout_payment(
+            &receipt,
+            &PaymentAttempt::new(ReceiptTender::ExternalCard, 3630),
+        )
+        .unwrap();
+    assert_eq!(paid.status, "paid");
+
+    let invoices = desk.transport.checkout_invoices(&receipt.id).unwrap();
+    assert!(invoices.enabled && invoices.can_issue_full && !invoices.pending);
+    let simplified = invoices.invoices.last().expect("a simplified invoice");
+    assert_eq!(simplified.total_cents, 3630);
+    assert!(simplified.recipient.is_none());
+
+    let full = desk
+        .transport
+        .issue_full_invoice(
+            &receipt.id,
+            &FiscalRecipient {
+                name: "Empresa Sintética SL".into(),
+                tax_id: "12345678z".into(),
+                address: "Gran Vía 2, Madrid".into(),
+            }
+            .normalized()
+            .unwrap(),
+        )
+        .unwrap();
+    let replacement = full
+        .invoices
+        .iter()
+        .find(|invoice| invoice.kind.is_full())
+        .expect("a full invoice");
+    assert_eq!(
+        replacement.corrects.as_deref(),
+        Some(simplified.number.as_str())
+    );
+    assert_eq!(replacement.recipient.as_ref().unwrap().tax_id, "12345678Z");
+    assert!(!full.can_issue_full);
+
+    let register = desk.transport.fiscal_invoices(1).unwrap();
+    assert!(register.chain_valid);
+    for number in [&simplified.number, &replacement.number] {
+        assert!(
+            register
+                .invoices
+                .iter()
+                .any(|invoice| &invoice.number == number)
+        );
+    }
+    // The register is printable: the AEAT code and both parties are in the page.
+    assert!(
+        sob_core::receipt_print::ReceiptPreview::invoice(replacement, sob_core::i18n::Locale::Es)
+            .is_ok()
+    );
+}
+
+#[test]
+#[ignore = "needs the real API behind the web gateway (see README)"]
+fn native_creates_and_edits_a_pass_plan_through_the_proxy() {
+    use sob_core::http::benefit_plans::{PlanDraft, PlanKind};
+    let mut browser = Device::sign_in();
+    browser.sync();
+    let catalog = catalog(&browser);
+    let linked = proxy_device();
+    let mut draft = PlanDraft::new(None);
+    draft.name = "Synthetic desktop package".into();
+    draft.price = "60".into();
+    draft.uses = "4".into();
+    draft.service_ids = vec![catalog.haircut.clone()];
+    let key = uuid::Uuid::now_v7();
+    let terms = draft.terms().unwrap();
+    let created = linked
+        .transport
+        .create_benefit_plan(PlanKind::Package, &terms, key)
+        .unwrap();
+    let replayed = linked
+        .transport
+        .create_benefit_plan(PlanKind::Package, &terms, key)
+        .unwrap();
+    assert_eq!(replayed.id, created.id);
+    let mut edit = PlanDraft::new(Some(&created));
+    edit.active = false;
+    let saved = linked
+        .transport
+        .update_benefit_plan(created.id, &edit.terms().unwrap(), created.version)
+        .unwrap();
+    assert!(!saved.active);
+    assert!(
+        linked
+            .transport
+            .update_benefit_plan(created.id, &edit.terms().unwrap(), created.version)
+            .is_err(),
+        "a stale version is refused"
+    );
+    let listed = linked.transport.benefit_plans().unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|plan| plan.id == created.id && !plan.active)
+    );
 }

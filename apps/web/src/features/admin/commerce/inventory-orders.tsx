@@ -1,5 +1,7 @@
+import { ApiError } from "@sob/api-client";
 import {
   MAX_PURCHASE_ORDER_LINES,
+  type Product,
   type PurchaseOrder,
   type PurchaseOrderCommand,
   type PurchaseOrderSummary,
@@ -16,17 +18,24 @@ import { SelectField, TextAreaField } from "~/components/ui/select-field";
 import { ErrorState, useOnline } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
-import { formatDateWithYear } from "~/lib/format";
+import { formatDateWithYear, formatMoney } from "~/lib/format";
 import { useInventoryLiveRevision } from "../calendar/live-provider";
 import { UnsavedGuard } from "../unsaved-guard";
 import { useDebounced } from "../use-debounced";
 import type { InventoryNavigation } from "./inventory-navigation";
 import { InventoryPickerPager, OrderReceiptEditor, orderReceiptKey } from "./inventory-receipts";
 import { orderRequests, type PendingOrder, receiptRequests } from "./inventory-requests";
+import { centsInput, inputCents, prefillUnitCost } from "./money";
+import { reorderQuantity } from "./reorder";
 
-type Editor = { id: string; generation: string; order?: PurchaseOrder };
+type Editor = {
+  id: string;
+  generation: string;
+  order?: PurchaseOrder;
+  /** Products chosen in the product table ("Crear pedido a proveedor"). */
+  prefill?: Product[];
+};
 const statuses = purchaseOrderStatusSchema.options;
 
 function pendingReceipt(userId: string, orderId: string) {
@@ -43,12 +52,17 @@ export function InventoryOrders({
   navigation,
   onNavigation,
   onEditingChange,
+  prefill,
+  onPrefillUsed,
 }: {
   canWrite: boolean;
   userId?: string;
   navigation: InventoryNavigation;
   onNavigation: (navigation: InventoryNavigation, replace?: boolean) => void;
   onEditingChange: (editing: boolean) => void;
+  /** Opens a new order with these products, once the list (and its generation) is loaded. */
+  prefill?: Product[] | null;
+  onPrefillUsed?: () => void;
 }) {
   const { t, locale } = useI18n();
   const cache = useQueryClient();
@@ -147,6 +161,16 @@ export function InventoryOrders({
   const writable =
     canWrite && Boolean(userId) && online && storageReady && !request.failed && !send.isPending;
   const reviewReady = writable && !detail.isPlaceholderData;
+  const generation = list.isError ? undefined : list.data?.generation;
+  useEffect(() => {
+    if (!prefill?.length || !canWrite || !generation || editor) return;
+    setEditor({
+      id: crypto.randomUUID(),
+      generation,
+      prefill: prefill.slice(0, MAX_PURCHASE_ORDER_LINES),
+    });
+    onPrefillUsed?.();
+  }, [prefill, canWrite, generation, editor, onPrefillUsed]);
   if (receive && canWrite && userId)
     return (
       <OrderReceiptEditor
@@ -236,6 +260,9 @@ export function InventoryOrders({
                   <p className="text-muted tabular-nums">
                     {t("inventory.orders.requested", { count: line.quantity })} ·{" "}
                     {t("inventory.orders.received", { count: line.receivedQuantity })}
+                    {line.unitCostCents != null && (
+                      <> · {formatMoney(line.unitCostCents, "EUR", locale)}</>
+                    )}
                     {order.status !== "cancelled" && (
                       <>
                         {" "}
@@ -445,6 +472,8 @@ export function InventoryOrders({
 
 type DraftLine = Pick<PurchaseOrder["lines"][number], "productId" | "name" | "sku"> & {
   quantity: string;
+  /** Agreed net unit cost as typed; it prefills the delivery. */
+  unitCost: string;
 };
 
 function OrderEditor({
@@ -464,14 +493,28 @@ function OrderEditor({
   onClose: () => void;
   onSave: (command: PurchaseOrderCommand) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const heading = useId();
   const initial = editor.order;
   const [supplier, setSupplier] = useState(
     initial ? { id: initial.supplierId, name: initial.supplierName } : null,
   );
   const [lines, setLines] = useState<DraftLine[]>(
-    initial?.lines.map((line) => ({ ...line, quantity: String(line.quantity) })) ?? [],
+    initial?.lines.map((line) => ({
+      productId: line.productId,
+      name: line.name,
+      sku: line.sku,
+      quantity: String(line.quantity),
+      unitCost: line.unitCostCents == null ? "" : centsInput(line.unitCostCents, locale),
+    })) ??
+      editor.prefill?.map((item) => ({
+        productId: item.id,
+        name: item.name,
+        sku: item.sku,
+        quantity: String(Math.max(1, reorderQuantity(item))),
+        unitCost: prefillUnitCost(null, item, locale),
+      })) ??
+      [],
   );
   const [reference, setReference] = useState(initial?.supplierReference ?? "");
   const [expected, setExpected] = useState(initial?.expectedOn ?? "");
@@ -480,6 +523,7 @@ function OrderEditor({
   const [supplierPage, setSupplierPage] = useState(1);
   const [productSearch, setProductSearch] = useState("");
   const [invalid, setInvalid] = useState(false);
+  const [suggested, setSuggested] = useState<number | null>(null);
   const [dirty, setDirty] = useState(false);
   const [leave, setLeave] = useState(false);
   const supplierTerm = useDebounced(supplierSearch.trim(), 200);
@@ -495,6 +539,27 @@ function OrderEditor({
     queryFn: () => api().inventory.list({ search: productTerm, active: "active", pageSize: 15 }),
     enabled: Boolean(productTerm) && (online || busy),
   });
+  const suggest = useMutation({
+    mutationFn: () => api().inventory.list({ lowStock: true, active: "active", pageSize: 100 }),
+    onSuccess: ({ products: low }) => {
+      const room = MAX_PURCHASE_ORDER_LINES - lines.length;
+      const added = low
+        .filter((item) => !lines.some((line) => line.productId === item.id))
+        .slice(0, Math.max(0, room))
+        .map((item) => ({
+          productId: item.id,
+          name: item.name,
+          sku: item.sku,
+          quantity: String(reorderQuantity(item)),
+          unitCost: prefillUnitCost(null, item, locale),
+        }));
+      if (added.length) {
+        setLines((current) => [...current, ...added]);
+        setDirty(true);
+      }
+      setSuggested(added.length);
+    },
+  });
   const stale =
     initial &&
     latest &&
@@ -505,6 +570,9 @@ function OrderEditor({
       <h3 id={heading} className="text-heading">
         {t(initial ? "inventory.orders.edit" : "inventory.orders.new")}
       </h3>
+      {!initial && editor.prefill?.length ? (
+        <p className="text-sm text-muted">{t("inventory.orders.prefilled")}</p>
+      ) : null}
       <form
         aria-labelledby={heading}
         className="space-y-4"
@@ -524,6 +592,7 @@ function OrderEditor({
             lines: lines.map((line) => ({
               productId: line.productId,
               quantity: Number(line.quantity),
+              ...(line.unitCost.trim() ? { unitCostCents: inputCents(line.unitCost) ?? -1 } : {}),
             })),
           });
           setInvalid(!command.success);
@@ -588,6 +657,25 @@ function OrderEditor({
         />
         {lines.length < MAX_PURCHASE_ORDER_LINES && (
           <>
+            <div className="space-y-1">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!online || busy || suggest.isPending}
+                onClick={() => suggest.mutate()}
+              >
+                {t("inventory.orders.addLow")}
+              </Button>
+              <p className="text-sm text-muted">{t("inventory.orders.addLowHint")}</p>
+              <p role="status" className="text-sm">
+                {suggested === null
+                  ? ""
+                  : suggested
+                    ? t("inventory.orders.addedLow", { count: suggested })
+                    : t("inventory.orders.noLow")}
+              </p>
+              {suggest.isError && <ErrorState error={suggest.error} />}
+            </div>
             <TextField
               label={t("inventory.search")}
               value={productSearch}
@@ -616,6 +704,7 @@ function OrderEditor({
                         name: product.name,
                         sku: product.sku,
                         quantity: "1",
+                        unitCost: prefillUnitCost(null, product, locale),
                       },
                     ]);
                     setProductSearch("");
@@ -648,6 +737,25 @@ function OrderEditor({
                     current.map((item) =>
                       item.productId === line.productId
                         ? { ...item, quantity: event.target.value }
+                        : item,
+                    ),
+                  )
+                }
+              />
+              <TextField
+                label={t("inventory.unitCost")}
+                inputMode="decimal"
+                value={line.unitCost}
+                error={
+                  line.unitCost.trim() && inputCents(line.unitCost) === null
+                    ? t("inventory.unitCostError")
+                    : undefined
+                }
+                onChange={(event) =>
+                  setLines((current) =>
+                    current.map((item) =>
+                      item.productId === line.productId
+                        ? { ...item, unitCost: event.target.value }
                         : item,
                     ),
                   )

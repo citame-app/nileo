@@ -24,3 +24,19 @@ Public service DTOs include optional `catalog` metadata for variants/extras. Adm
 Variants and extras are progress within the open scheduling expansion. Curated combinations and processing gaps are implemented; see [complete visits and catalogue controls](service-substitution.md).
 
 From an existing parent editor, **Add variant** or **Add extra** starts a related draft. Variants inherit the parent category, online visibility, preparation instructions and booking interval unless explicitly overridden. Related options can be opened from the parent. Category/search filters retain the existing selection. For the five price types, consent and final checkout amounts, see [service catalogue substitution](service-substitution.md).
+
+## Price with a particular professional
+
+The service editor, on the web and in the desktop app, lets each assigned professional have their
+own price, optionally. Left empty, they charge the catalogue price. Variable and free services
+have none. The desktop app can set it offline: the change is queued and sent when it reconnects.
+
+- The own price applies when that professional is chosen: by the client online, or by the salon
+  when booking into their calendar. A client who asks for anyone pays the catalogue price, even
+  if the appointment lands with someone who charges differently.
+- The professional step of online booking shows each total before the client chooses.
+- Peak-time surcharges are calculated on top of the own price.
+- Booked appointments keep their price, also when moved to another professional.
+- Fixed combinations keep the combination's price.
+- The desktop app shows the price with the chosen professional while booking, also offline.
+- Sales added by hand at checkout, without an appointment, use the catalogue price.

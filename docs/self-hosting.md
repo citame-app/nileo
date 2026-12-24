@@ -12,7 +12,7 @@ What the production stack is (`compose.prod.yaml`): Postgres 18, Valkey 9, the A
 | Software | Docker Engine 26+ with the Compose plugin, `git`, `openssl` | Nothing else is installed on the host; images build from source (a few minutes the first time).                                                                                         |
 | Network  | A public IPv4 (or IPv6) address, ports 80 and 443 open      | Port 80 is needed by Let's Encrypt validation.                                                                                                                                          |
 | Domain   | A host name you control, e.g. `salon.example`               | Cookies are `Secure`, so the public site must be https.                                                                                                                                 |
-| Email    | An SMTP account (provider, or your own server)              | Required: clients must confirm their address, and reminders go out by email. See section 4.                                                                                             |
+| Email    | An SMTP account or a Resend API key              | Required: clients must confirm their address, and reminders go out by email. See section 4.                                                                                             |
 
 ## 2. DNS and TLS
 
@@ -37,7 +37,7 @@ POSTGRES_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=')
 BETTER_AUTH_SECRET=$(openssl rand -base64 32)
 PUBLIC_URL=https://salon.example
 SMTP_URL=smtps://user:password@smtp.example:465
-NOTIFY_EMAIL_FROM=Sisters of Beauty <no-reply@salon.example>
+NOTIFY_EMAIL_FROM=Nileo <no-reply@salon.example>
 SITE_ADDRESS=salon.example
 SOB_TAG=local
 EOF
@@ -45,7 +45,21 @@ EOF
 
 `PUBLIC_URL` has no trailing slash. URL-encode special characters in the SMTP user and password (`@` becomes `%40`). The full table, including SMS, metrics and retention settings, is in [env-reference.md](env-reference.md). Prefer Docker secrets? Use the `*_FILE` variants.
 
-## 4. SMTP setup
+### Running a custom frontend
+
+For an embedded booking flow, install [@nileo/booking](../packages/booking/README.md). Run database migrations, configure outbound mail and enable online bookings. Open **Settings → Integrations → Embedded bookings** as the owner to set allowed origins and optional Cloudflare Turnstile keys. Settings are encrypted using a key derived from `BETTER_AUTH_SECRET`. Keep that secret stable and back it up separately. Each storefront needs its own exact origin. The components work with either value of `NILEO_ADMIN_ONLY`. An empty custom list disables the embedded API. To restore the server default, select **Use server domains**.
+
+Set `NILEO_ADMIN_ONLY=true` on the **web** service to use Nileo as the team dashboard. Opening `/` sends visitors to sign-in and signed-in team members to their calendar. The built-in booking pages, public profile, widget, registration form and customer portal are unavailable. Keep the default `false` to serve the full site.
+
+The web service still proxies `/api/*`. A separate frontend can use the API, subject to its usual authentication and booking rules. This setting does not pause online bookings, restrict API access or change allowed origins. If you send customers verification, recovery or booking links, check their destinations before switching. Links to disabled pages will no longer open the customer interface.
+
+To also prevent new public accounts, set `NILEO_DISABLE_PUBLIC_SIGNUP=true` on the **API**. Leave it unset if your frontend handles registration. Existing accounts can still sign in.
+
+With Compose, set the variables in `.env` and recreate the affected services with `docker compose -f compose.prod.yaml up -d --wait` using images that support these options. Neither option requires rebuilding those images.
+
+## 4. Email setup
+
+Production Compose defaults to SMTP. To send through the Resend HTTPS API, replace the `SMTP_URL` line in the example with `NOTIFY_EMAIL_PROVIDER=resend` and `RESEND_API_KEY` from your secret manager. Use a verified domain in `NOTIFY_EMAIL_FROM`. The API and the background worker need the same settings.
 
 Any SMTP provider works (Postmark, SES, Mailgun, Brevo, your hosting provider, a self-run server). You need three things:
 
@@ -61,7 +75,7 @@ Reminders run only when the worker is running (it is its own service here) and a
 
 ```bash
 docker compose -f compose.prod.yaml up -d --build --wait    # postgres, valkey, one-shot migrate, api, worker, web
-docker compose -f compose.prod.yaml --profile tls up -d      # Caddy: HTTPS on 80/443
+docker compose -f compose.prod.yaml --profile tls up -d --wait --wait-timeout 90      # Caddy: HTTPS on 80/443
 ```
 
 The `migrate` service creates the schema and the double-booking constraint; the API and worker start only after it succeeds.
@@ -119,9 +133,9 @@ The Linux front-desk app (`apps/desktop`) points at your site: `SOB_API_URL=http
 | Symptom                                                                   | Look at                                                                                                                                               |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `docker compose up` fails with "set POSTGRES_PASSWORD" / "set PUBLIC_URL" | The `.env` file is missing a required variable, or you are not in the directory that holds it.                                                        |
-| API container restarts, log says `Invalid environment configuration`      | The message lists every problem: secret shorter than 32 characters, missing `SMTP_URL`, verification required with no provider.                       |
+| API container restarts, log says `Invalid environment configuration`      | The message lists every problem: secret shorter than 32 characters, missing `SMTP_URL` or `RESEND_API_KEY`, verification required with no provider.                       |
 | Cannot sign in, page reloads on submit                                    | Cookies are `Secure`: you must use https (or `localhost`). Check that `PUBLIC_URL` is exactly the address in the browser bar.                         |
-| Sign-up "check your inbox" but nothing arrives                            | SMTP credentials or sender domain (spam folder, SPF/DKIM). Check owner `accountEmails` queue stats and safe outbox error codes.                       |
+| Sign-up "check your inbox" but nothing arrives                            | Provider credentials or sender domain (spam folder, SPF/DKIM). Check owner `accountEmails` queue stats and safe outbox error codes.                       |
 | Caddy cannot get a certificate                                            | DNS not pointing at the server yet, ports 80/443 closed, or another service holds them. `docker compose ... logs caddy`.                              |
 | Everybody gets 429 "rate_limited"                                         | All visitors share one address: the proxy does not append `X-Forwarded-For`, or `WEB_TRUST_PROXY` is wrong.                                           |
 | `/ready` is 503                                                           | The body names `database` or `valkey`; check that container's health and logs.                                                                        |

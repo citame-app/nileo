@@ -1,17 +1,17 @@
 gate: rounds used up; 9 FAIL open (page unchanged since the last run)
-  FAIL section-height   footer.site-footer.border-t "Sisters of BeautyPeluquería, uñas y ceja"  [1440]
+  FAIL section-height   footer.site-footer.border-t "CitamePeluquería, uñas y ceja"  [1440]
        the section is 314px tall (0.3 screens), 586px short of one screen (900px): every section after the hero is one screen or two, 2px either way (SR-2)
        fix: set the section to one screen or two (height: calc(var(--h,1) * 100vh), --h 1 or 2) and cut or split its content to fit
-  FAIL section-height   main#main > section.hero.hero--place "Sisters of BeautyTu salón de belleza.Eli"  [1440]
+  FAIL section-height   main#main > section.hero.hero--place "CitameTu salón de belleza.Eli"  [1440]
        the section starts at 65px, 65px below the screen grid (0 x 900px): sections start on whole screens (SR-2)
        fix: make every section above it exactly one or two screens tall, so this one starts on a whole screen
-  FAIL one-section      footer.site-footer.border-t "Sisters of BeautyPeluquería, uñas y ceja"  [1440]
+  FAIL one-section      footer.site-footer.border-t "CitamePeluquería, uñas y ceja"  [1440]
        the screen at scroll 2114px (the top of section 4) shows 314px of section 4 and the content of 2 sections, over 24px each beside section 3: a screen shows one section (another may peek 8px, 24px WARN) (SR-4)
        fix: make each section exactly one screen or two, so a screen shows one section and no neighbour peeks
   FAIL container-edges  a.sr-only.rounded-md "Saltar al contenido principal"  [1440]
        a <a> at the top of the page, outside header.nav, main, footer.closing and nav.actionbar (SR-6)
        fix: build the page as header.nav, a main of sections (each one in-flow .wrap plus background layers) and footer.closing
-  FAIL container-edges  footer.site-footer.border-t "Sisters of BeautyPeluquería, uñas y ceja"  [1440]
+  FAIL container-edges  footer.site-footer.border-t "CitamePeluquería, uñas y ceja"  [1440]
        a <footer> at the top of the page, outside header.nav, main, footer.closing and nav.actionbar (SR-6)
        fix: build the page as header.nav, a main of sections (each one in-flow .wrap plus background layers) and footer.closing
   FAIL section-gaps     main#main > section.hero.hero--place / section#services  [390]

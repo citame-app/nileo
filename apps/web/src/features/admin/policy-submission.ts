@@ -1,11 +1,12 @@
+import { ApiError, NetworkError, ResponseShapeError } from "@sob/api-client";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, NetworkError, ResponseShapeError } from "~/lib/api/client";
 /** Retain a reviewed versioned change through an uncertain response; no browser persistence. */
 export function usePolicySubmission<Input, Output>(
   input: Input,
   save: (packet: Input) => Promise<Output>,
   onSaved: (result: Output) => void | Promise<void>,
+  retainOnRetryError?: (error: unknown) => boolean,
 ) {
   const [uncertain, setUncertain] = useState(false);
   const packet = useRef<Input | undefined>(undefined);
@@ -33,7 +34,8 @@ export function usePolicySubmission<Input, Output>(
       if (
         error instanceof NetworkError ||
         error instanceof ResponseShapeError ||
-        (error instanceof ApiError && error.status >= 500)
+        (error instanceof ApiError && error.status >= 500) ||
+        (uncertain && retainOnRetryError?.(error))
       )
         setUncertain(true);
       else {

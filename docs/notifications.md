@@ -14,32 +14,33 @@ Design and guarantees: [ADR 0010](adr/0010-notifications-and-reminders.md). This
 
 Lead times are owner settings (Admin, Settings, Reminders; API: `PATCH /admin/settings` with `reminderFirstLeadMinutes` / `reminderSecondLeadMinutes`, 5 to 20160 minutes, `null` = off). A whole number of days keeps the same clock time in the salon timezone across DST. They apply to appointments booked or moved after the change.
 
-Times in messages are always in the salon timezone. Language comes from the client's preference (account, Notifications), else `NOTIFY_DEFAULT_LOCALE` (`en` or `es-AR`).
+Times in messages are always in the salon timezone. Language comes from the client's preference (account, Notifications), else `NOTIFY_DEFAULT_LOCALE` (`en` or `es-ES`).
 
 ## Turning it on
 
 Nothing is sent by default. Two switches:
 
 1. Configure appointment email in **Settings → Email delivery**, SMS with Twilio, or [WhatsApp Business](whatsapp-business.md).
-2. A worker: `NOTIFY_WORKER_ENABLED=true` (inside the API process) **or** run `bun run worker` / `docker compose --profile worker up -d worker` (keep the flag `false` on the API in that case, though running both is safe under normal operation: leases coordinate claims; crash recovery remains at least once).
+2. A worker: `NOTIFY_WORKER_ENABLED=true` (inside the API process) **or** run `bun run worker` / `docker compose --profile worker up -d worker` (keep the flag `false` on the API in that case, though running both is safe under normal operation: leases coordinate claims).
 
 Scheduling happens regardless (rows are written with every booking), so enabling the worker later delivers what is due; reminders whose time passed while it was off are still sent if the appointment has not started (confirmations for appointments that already started are skipped).
 
 ### Appointment email delivery
 
-An owner can inherit the deployment's SMTP sender, disable appointment email, or configure SMTP, Gmail / Google Workspace, or Resend in **Settings → Email delivery**. Save and send a test message before enabling operational reminders. See [operations.md](operations.md#appointment-email) for provider requirements. Account-security email uses the deployment SMTP settings.
+In **Settings → Email delivery**, an owner can inherit the server sender, disable appointment mail or configure Resend. Bun deployments also support SMTP and Gmail / Google Workspace. Save and send a test message before enabling operational reminders. [Provider requirements](operations.md#appointment-email) apply to the chosen sender. Account security and marketing messages use the server configuration. [Cloudflare Workers](cloudflare-workers.md) uses Resend over HTTPS and schedules deliveries through the salon's alarm.
 
 ### Environment
 
 | Variable                                                    | Default                                  | Meaning                                                                                          |
 | ----------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `NOTIFY_WORKER_ENABLED`                                     | `false`                                  | Run the worker in the API process.                                                               |
-| `NOTIFY_EMAIL_PROVIDER`                                     | `none`                                   | `none` or `smtp`.                                                                                |
+| `NOTIFY_EMAIL_PROVIDER`                                     | `none`                                   | `none`, `smtp` or `resend`.                                                                                |
+| `RESEND_API_KEY`                                            |                                          | Secret API key for `resend`. Set `NOTIFY_EMAIL_FROM` to a verified sender.                          |
 | `SMTP_URL`                                                  |                                          | `smtp://user:pass@host:587` (`smtps://` for implicit TLS). Required for `smtp`. Secret.          |
-| `NOTIFY_EMAIL_FROM`                                         | `Sisters of Beauty <no-reply@localhost>` | Sender. Use an address on a domain you control (SPF, DKIM, DMARC).                               |
+| `NOTIFY_EMAIL_FROM`                                         | `Nileo <no-reply@localhost>` | Sender. Use an address on a domain you control (SPF, DKIM, DMARC).                               |
 | `NOTIFY_SMS_PROVIDER`                                       | `none`                                   | `none` or `twilio`.                                                                              |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`    |                                          | Required for `twilio`. `TWILIO_FROM` is an E.164 number or a `MG...` messaging service. Secrets. |
-| `NOTIFY_DEFAULT_LOCALE`                                     | `en`                                     | `en` or `es-AR`.                                                                                 |
+| `NOTIFY_DEFAULT_LOCALE`                                     | `es-ES`                                  | `en` or `es-ES` (the former `es-AR` is still accepted).                                                                                |
 | `NOTIFY_PUBLIC_URL`                                         | `BETTER_AUTH_URL`                        | Public origin used in links (the web app).                                                       |
 | `NOTIFY_POLL_INTERVAL_MS`                                   | `5000`                                   | Idle poll interval.                                                                              |
 | `NOTIFY_BATCH_SIZE`                                         | `10`                                     | Jobs claimed per poll.                                                                           |
@@ -71,9 +72,9 @@ Book an appointment as a client whose profile has an email: the confirmation sho
 
 - Queue depth: `GET /admin/notifications/stats` (owner session): counts per status plus `overdue` (pending for more than five minutes: the worker is down or stuck) and this process's counters. Prometheus exposition is available at the protected `/metrics` endpoint (see [operations.md](operations.md)).
 - Logs: JSON lines, `component: "notifications"`, with `reminderId`, `kind`, `channel`, `attempt`, `workerId`. No addresses or bodies.
-- Failed messages (dead letters): `SELECT id, kind, channel, attempts, last_error FROM reminder WHERE status = 'failed';`. After fixing the cause, requeue a failed row without a WhatsApp dispatch marker with `UPDATE reminder SET status = 'pending', attempts = 0, scheduled_for = now() WHERE id = '...' AND status = 'failed' AND whatsapp_dispatch_at IS NULL;`. A marked WhatsApp send may already have reached the client. Review its delivery status in the WhatsApp desk.
+- Failed messages (dead letters): `SELECT id, kind, channel, attempts, last_error FROM reminder WHERE status = 'failed';`. Check provider logs before any manual resend. For a confirmed failure, requeue an unmarked row with `UPDATE reminder SET status = 'pending', attempts = 0, scheduled_for = now() WHERE id = '...' AND status = 'failed' AND whatsapp_dispatch_at IS NULL AND last_error IS DISTINCT FROM 'delivery_unknown';`. A marked WhatsApp send may already have reached the client. Review its delivery status in the WhatsApp desk.
 - Why was a message not sent? `SELECT kind, channel, last_error FROM reminder WHERE appointment_id = '...' AND status = 'skipped';` Reasons: `channel_disabled`, `opted_out`, `no_address`, `invalid_phone`, `appointment_not_booked`, `appointment_gone`, `already_started`, `not_cancelled`, `client_gone`.
-- Crash safety: kill the worker at any time. An unmarked job becomes eligible again when its lease expires, up to the attempt limit. A marked WhatsApp job with an interrupted outcome is reported as delivery unknown. A confirmed WhatsApp rate limit retries with bounded backoff. SIGTERM waits for the job in flight.
+- Crash safety: kill the worker at any time. An unmarked job becomes eligible again when its lease expires, up to the attempt limit. SMTP and Twilio jobs marked for dispatch move to `failed` with `delivery_unknown` if the worker loses the result. Check the provider before contacting the customer again. The worker may have stopped before sending. A marked WhatsApp job with an interrupted outcome is also reported as delivery unknown. A confirmed WhatsApp rate limit retries with bounded backoff. SIGTERM waits for the job in flight.
 - Rotating `BETTER_AUTH_SECRET` invalidates existing unsubscribe links and queued account-email ciphertext (see above).
 
 ## Opt-out
@@ -96,6 +97,10 @@ Texting people is regulated and the rules depend on where you and your clients a
 ## Email deliverability
 
 Use a sender on your own domain with SPF, DKIM and DMARC set up at your relay; without them reminders land in spam. Mailpit and `no-reply@localhost` are for development only.
+
+## Campaign SMS tests
+
+Set `NOTIFY_CAMPAIGN_TEST_SMS_TO` to a number controlled by the centre in E.164 format and configure Twilio with `NOTIFY_SMS_PROVIDER=twilio`. An owner with a verified account email can open a saved SMS or optimized draft in Web or Desktop, choose **Review recipients** and send one test. Nileo shows the last four digits of the configured destination. The test goes directly through the provider and creates no audience deliveries. When the provider outcome is uncertain, check the displayed phone before explicitly sending a replacement.
 
 ## What is verified and what is not
 

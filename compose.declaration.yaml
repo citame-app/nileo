@@ -1,0 +1,10 @@
+services:
+  api:
+    environment:
+      NILEO_FISCAL_VERSION: ${NILEO_FISCAL_VERSION:?software version}
+      NILEO_DECLARATION_SHA256: ${NILEO_DECLARATION_SHA256:?PDF SHA-256}
+      NILEO_DECLARATION_PDF: /run/secrets/nileo-declaration
+    secrets: [nileo-declaration]
+secrets:
+  nileo-declaration:
+    file: ${NILEO_DECLARATION_PDF:?producer declaration PDF}

@@ -890,6 +890,363 @@
       "when": 1795398120000,
       "tag": "0126_booked_fixed_combinations",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1795515965903,
+      "tag": "0127_visit_payment",
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1795518956724,
+      "tag": "0128_campaign_email_layout",
+      "breakpoints": true
+    },
+    {
+      "idx": 129,
+      "version": "7",
+      "when": 1795547300000,
+      "tag": "0129_superseded_checkout",
+      "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1795600000000,
+      "tag": "0130_spain_spanish_locale",
+      "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1795600100000,
+      "tag": "0131_service_currency_eur",
+      "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1795600200000,
+      "tag": "0132_client_care",
+      "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1795600300000,
+      "tag": "0133_integration_api_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1795600400000,
+      "tag": "0134_user_appearance",
+      "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1795600500000,
+      "tag": "0135_payment_providers",
+      "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1795600600000,
+      "tag": "0136_service_price_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1795700600000,
+      "tag": "0137_staff_time_entry",
+      "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1795800600000,
+      "tag": "0138_instagram_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1795900600000,
+      "tag": "0139_client_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1795900700000,
+      "tag": "0140_client_family_members",
+      "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1795900800000,
+      "tag": "0141_external_calendars",
+      "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1795900900000,
+      "tag": "0142_fiscal_invoices",
+      "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1795900960000,
+      "tag": "0143_home_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1796000000000,
+      "tag": "0144_low_stock_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1796100000000,
+      "tag": "0145_service_product_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1796200000000,
+      "tag": "0146_stock_lots",
+      "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1796300000000,
+      "tag": "0147_chain_centres",
+      "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1796400000000,
+      "tag": "0148_chain_staff_calendars",
+      "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1796500000000,
+      "tag": "0149_chain_stock",
+      "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1796600000000,
+      "tag": "0150_chain_redemptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1796700000000,
+      "tag": "0151_gift_dedication",
+      "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1796800000000,
+      "tag": "0152_staff_service_price",
+      "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1796900000000,
+      "tag": "0153_desk_mode",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1797000000000,
+      "tag": "0154_push_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1797100000000,
+      "tag": "0155_time_clock_app_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0156_stock_take",
+      "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1797300000000,
+      "tag": "0157_service_tax",
+      "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1797400000000,
+      "tag": "0158_inventory_purchase_costs",
+      "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1797500000000,
+      "tag": "0159_appointment_cancellation_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0160_counter_methods_fees_line_staff",
+      "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1797700000000,
+      "tag": "0161_client_segments_marketing",
+      "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0162_package_lines_commissions_staff_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1798000000000,
+      "tag": "0164_booking_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1798100000000,
+      "tag": "0165_fiscal_regime_cash_drawers",
+      "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1798200000000,
+      "tag": "0166_review_auto_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1798300000000,
+      "tag": "0167_chain_cancellation",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1798400000000,
+      "tag": "0168_sync_intent",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1798500000000,
+      "tag": "0169_cloud_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1798600000000,
+      "tag": "0170_fiscal_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1798700000000,
+      "tag": "0171_fiscal_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0172_fiscal_journal",
+      "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1798800001000,
+      "tag": "0173_b2b",
+      "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1798800002000,
+      "tag": "0174_spfe",
+      "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1798800003000,
+      "tag": "0175_payment_hooks",
+      "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1798800004000,
+      "tag": "0176_visit_terminal",
+      "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1798800005000,
+      "tag": "0177_payment_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 178,
+      "version": "7",
+      "when": 1798800006000,
+      "tag": "0178_booking_access_settings",
+      "breakpoints": true
     }
   ]
 }

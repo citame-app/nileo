@@ -10,7 +10,7 @@ async function bookViaApi(page: import("@playwright/test").Page, dayOffsetStart 
     id: string;
     displayName: string;
   }[];
-  const haircut = services.find((s) => s.name === "Haircut");
+  const haircut = services.find((s) => s.name === "Corte de pelo");
   const stylist = staff.find((s) => s.displayName === "Stylist A");
   if (!haircut || !stylist) throw new Error("seed data missing");
   for (let day = dayOffsetStart; day < dayOffsetStart + 14; day++) {
@@ -48,7 +48,7 @@ test.describe("client account", () => {
     await page.reload();
     await expect(page.getByRole("heading", { name: "Upcoming" })).toBeVisible();
     const card = page.getByRole("article").first();
-    await expect(card).toContainText("Haircut");
+    await expect(card).toContainText("Corte de pelo");
     await expect(card).toContainText("Stylist A");
 
     // Reschedule reuses the slot picker.
@@ -99,12 +99,12 @@ test.describe("client account", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Enter a valid phone number")).toBeVisible();
     await page.getByLabel("Full name").fill("Renamed Client");
-    await page.getByLabel("Phone").fill("+54 9 11 5555-0000");
+    await page.getByLabel("Phone").fill("+34 600 555 000");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Profile saved")).toBeVisible();
     await page.reload();
     await expect(page.getByLabel("Full name")).toHaveValue("Renamed Client");
-    await expect(page.getByLabel("Phone")).toHaveValue("+54 9 11 5555-0000");
+    await expect(page.getByLabel("Phone")).toHaveValue("+34 600 555 000");
 
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/$/);

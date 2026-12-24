@@ -1,10 +1,12 @@
-# Sisters of Beauty — open-source Booksy alternative (plan)
+# Nileo — source-available Booksy alternative (plan)
 
 Current expansion: [operational feature delivery checklist](FEATURE-EXPANSION.md). The owner has expanded the original v1 scope to include commerce and salon-growth features for a single business/location. Original v1 history below remains a record of the previous scope.
 
+The [Workers deployment decision](adr/0035-workers-sqlite.md) and [per-salon rollout checklist](plan-workers-sqlite.md) describe the optional SQLite target and the requirements for moving a live installation.
+
 ## Context
 
-Sisters of Beauty needs a booking and salon-management platform in the spirit of Booksy: online booking for clients, a calendar and CRM for the salon, and reminders. It will be open source, self-hosted with Docker, and use a single modern TypeScript stack plus a **client-first, offline-capable desktop app** for the salon's front desk (GPUI, chosen by the user).
+Nileo needs a booking and salon-management platform in the spirit of Booksy: online booking for clients, a calendar and CRM for the salon, and reminders. It is source-available, self-hosted with Docker, and use a single modern TypeScript stack plus a **client-first, offline-capable desktop app** for the salon's front desk (GPUI, chosen by the user).
 
 The repo (`/home/gnurub/code/sistersofbeauty_citame`) is empty apart from `.node_version` and `.atl/` (no commits). Local toolchain verified: bun 1.4.4, node 24.21.0 (setup of other tools used 24.22.3), docker 26.1.0, cargo 1.98.1, k6 2.2.0.
 
@@ -14,7 +16,7 @@ The repo (`/home/gnurub/code/sistersofbeauty_citame`) is empty apart from `.node
 
 **v1 (in):** single salon (single-tenant, one or more staff), service catalog, staff schedules and time off, availability search, online booking by clients, appointment management by staff, client CRM (notes, history), email/SMS reminders, basic reports (charts), desktop front-desk client with offline sync, MCP server so AI agents can query/book on behalf of authenticated users.
 
-**Out (non-goals for v1):** multi-tenant marketplace, online payments/deposits, marketplace discovery, mobile apps, loyalty/marketing campaigns. Schema keeps a `location_id` so multi-location is possible later, but nothing builds on it now.
+**Out (non-goals for v1):** multi-tenant marketplace, online payments/deposits, marketplace discovery, mobile apps, loyalty/marketing campaigns. Multi-location is not modelled; a chain runs one installation per centre and links them for joint figures (see [chain.md](chain.md)).
 
 ## Architecture
 
@@ -32,7 +34,7 @@ docker/       Dockerfiles, compose files
 docs/         PLAN.md (copy of this plan), ADRs, API/sync spec
 ```
 
-- **Runtime/tooling:** Bun workspaces, **Turborepo as the task runner** (task graph, caching, `turbo prune --docker`), `bun test`, TypeScript strict, Biome for lint and format. See [ADR 0001](adr/0001-stack-and-monorepo.md).
+- **Runtime/tooling:** Bun workspaces, **Turborepo as the task runner** (task graph, caching, `turbo prune --docker`), `bun test`, TypeScript strict, Bun for lint and format. See [ADR 0001](adr/0001-stack-and-monorepo.md).
 - **Data:** Postgres + Drizzle (migrations via drizzle-kit). Valkey for sessions/secondary storage, rate limiting, SSE/pub-sub fan-out and the reminder job queue. Use Bun's built-in Redis client against Valkey; fall back to `iovalkey` if a needed command is missing.
 - **Web:** TanStack Start + Router + Query; Store for UI state; Table for admin grids; **TanStack DB** for local-first collections in the admin UI; Tailwind CSS. Charts: TanStack has no chart library, so use Recharts (assumption — change if you prefer another).
 - **Auth:** Better Auth (Drizzle adapter, Valkey secondary storage). Roles: `owner`, `staff`, `client`. The same instance is the **OAuth 2.1 authorization server** (PKCE, consent) used by the MCP server and the desktop client. Pin the Better Auth version first: the docs disagree between `oauthProvider()` and `mcp()` plugins (v1.6 vs v1.8 beta) — read the docs for the exact installed version and use only one of them.
@@ -67,8 +69,8 @@ Each phase ends green (lint, typecheck, `bun test`, and the listed checks) and i
 | 2   | Auth and RBAC: Better Auth, Valkey sessions, rate limits, audit log                                    | Done                              | [ADR 0003](adr/0003-auth-rbac-sessions.md). No MFA, no account lockout beyond rate limiting.                                                                                                                                                                                        |
 | 3   | Web: booking flow, account area, admin dashboard, design system                                        | Done                              | ADRs [0005](adr/0005-web-app.md), [0006](adr/0006-admin-dashboard.md), [0004](adr/0004-admin-api-and-reporting.md). Guest booking is out of scope; the week view shows one team member at a time.                                                                                   |
 | 4   | Sync protocol: change log, push/pull/SSE                                                               | Done                              | [ADR 0007](adr/0007-sync-protocol.md), [sync-protocol.md](sync-protocol.md). Tombstones are never purged.                                                                                                                                                                           |
-| 5   | Desktop client (GPUI)                                                                                  | Done for Linux v1                 | [ADR 0008](adr/0008-desktop-client.md). Signs in with a session cookie, not OAuth; week view, native selection/IME, dark theme and completed/no-show controls are implemented. No OS keyring, system installer or auto-update. Linux only, verified on the author's machine and CI. |
-| 6   | MCP server and OAuth 2.1                                                                               | Done                              | [ADR 0009](adr/0009-oauth-and-mcp.md). Not tested against real third-party MCP hosts; the desktop OAuth swap is deferred (see below).                                                                                                                                               |
+| 5   | Desktop client (GPUI)                                                                                  | Done for Linux v1                 | [ADR 0008](adr/0008-desktop-client.md). The original Linux release used session cookies. The current login uses OAuth device linking. Week view, native selection/IME, dark theme and completed/no-show controls are implemented. No OS keyring, system installer or auto-update. Linux only, verified on the author's machine and CI. |
+| 6   | MCP server and OAuth 2.1                                                                               | Done                              | [ADR 0009](adr/0009-oauth-and-mcp.md). Third-party MCP hosts still need verification. The ADR also describes Desktop device linking.                                                                                                                                               |
 | 7   | Notifications                                                                                          | Done                              | [ADR 0010](adr/0010-notifications-and-reminders.md). SMS tested against a stubbed Twilio API only, never a real account.                                                                                                                                                            |
 | 8a  | Hardening: account security, observability, backups, production compose, k6                            | Done                              | [ADR 0011](adr/0011-production-hardening.md), [operations.md](operations.md), [performance.md](performance.md). Load numbers come from one laptop.                                                                                                                                  |
 | 8b  | Release readiness: visual QA, open-source files, self-hosting guide, release workflow, security review | Done, release workflow unverified | [visual-qa.md](visual-qa.md), [self-hosting.md](self-hosting.md), [security-review.md](security-review.md). `.github/workflows/release.yml` could not be run outside GitHub.                                                                                                        |
@@ -97,12 +99,11 @@ Not in 0.1.0, roughly in the order we would tackle them:
 
 - **Multi-factor authentication** and account lockout beyond rate limiting (ADR 0003, 0011).
 - **OpenTelemetry tracing.** Logs carry a request id and metrics are Prometheus-only.
-- **Desktop OAuth login.** The first-party `sob-desktop` OAuth client is seeded, but `/sync/*` accepts session cookies only. Needed: a bearer branch in `requireAuth` for a `sync` resource and scope, token storage and refresh in `sob-core`, a loopback listener plus browser step in the GPUI login. This is a future authentication mechanism; the Linux v1 session flow is implemented and covered by real-API tests (ADR 0009).
 - **Desktop platform extras.** OS keyring for the session, auto-update and Windows builds. Linux ships an archive with a per-user installer. macOS has native Intel and Apple Silicon ZIPs for macOS 15 and later. See [ADR 0020](adr/0020-desktop-release-platforms.md).
 - **Tombstone purge.** Deleted rows stay in the sync log forever so that a long-offline device cannot resurrect them; a safe purge needs per-device cursors (ADR 0007).
-- **Multi-location.** The schema keeps `location_id` but nothing builds on it.
+- **Multi-location.** Not modelled. A chain runs one installation per centre and links them for joint figures ([chain.md](chain.md)).
 - **Online payments and deposits**, guest booking, loyalty and marketing campaigns (non-goals for v1).
-- **OAuth extras**: an account screen to list and revoke grants, verified client identity (CIMD), DPoP (ADR 0009).
+- **OAuth extras** include verified client identity (CIMD) and DPoP for MCP (ADR 0009).
 - **External release execution** requires a release tag and signing credentials. CI must qualify the Linux x86_64, macOS Intel and macOS Apple Silicon artifacts before publication. See [release.md](release.md).
 
 ## Open risks
@@ -122,7 +123,7 @@ Functional Playwright coverage totals 169 passing cases across mobile and deskto
 
 Load verification produced 10 bookings and 490 expected conflicts from 500 attempts, with zero overlaps and p95 784 ms (unchanged threshold: 1,000 ms); competing-work caveats are recorded in [performance.md](performance.md). Host-side checks used the installed Bun 1.4.5 canary, separately from the production-image smoke. Both production and full dependency audits now report no vulnerabilities; the exact esbuild override was checked with migration generation, builds and production images.
 
-The repository has no remote, published release or production domain yet. No push, tag publication or external deployment was performed. The existing MIT license is unchanged. Before opening a real salon, configure stable secrets, the public domain and sender/SMTP, verify delivery and HTTPS on that host, and run the GitHub release workflow after configuring the repository.
+Check the [Nileo Community License](../LICENSE) before deployment. Before opening a real salon, configure stable secrets, the public domain and sender/SMTP, verify delivery and HTTPS on that host, and run the GitHub release workflow after configuring the repository.
 
 ## Completion pass — 2026-11-15
 

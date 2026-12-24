@@ -13,11 +13,25 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth";
+import { clientProfile } from "./client";
 import { checkout, checkoutLine } from "./commerce";
 import { createdAt, primaryId, timestamptz, updatedAt } from "./helpers";
 import { retailProduct } from "./inventory-product";
 import { stockReceipt } from "./inventory-receipt";
 import { inventoryWarehouse, stockTransfer } from "./inventory-warehouse";
+import { staffProfile } from "./staff";
+
+/** Typed reasons for manual stock adjustments (migration 0158); legacy rows have none. */
+export const STOCK_MOVEMENT_REASON_CODES = [
+  "receipt",
+  "internal_use",
+  "breakage",
+  "expired",
+  "gift",
+  "count_correction",
+  "other",
+] as const;
+export type StockMovementReasonCode = (typeof STOCK_MOVEMENT_REASON_CODES)[number];
 
 export const stockReservationStatus = pgEnum("stock_reservation_status", [
   "reserved",
@@ -45,7 +59,9 @@ export const stockReservation = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    index("stock_reservation_expiry_idx").on(t.expiresAt).where(sql`${t.status} = 'reserved'`),
+    index("stock_reservation_expiry_idx")
+      .on(t.expiresAt)
+      .where(sql`${t.status} = 'reserved'`),
     index("stock_reservation_checkout_idx").on(t.checkoutId),
     check("stock_reservation_quantity_positive", sql`${t.quantity} between 1 and 999999999`),
   ],
@@ -60,6 +76,10 @@ export const stockMovement = pgTable(
     quantityDelta: integer().notNull(),
     kind: text().notNull(),
     reason: text().notNull(),
+    reasonCode: text().$type<StockMovementReasonCode>(),
+    /** Client and staff member a salon use was for; only on `consume` movements. */
+    clientId: uuid().references(() => clientProfile.id, { onDelete: "set null" }),
+    staffId: uuid().references(() => staffProfile.id, { onDelete: "set null" }),
     unitCostCents: integer(),
     checkoutLineId: uuid().references(() => checkoutLine.id),
     receiptId: uuid().references(() => stockReceipt.id),
@@ -70,7 +90,9 @@ export const stockMovement = pgTable(
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     idempotencyKey: text().notNull(),
     requestHash: text().notNull(),
-    ledgerPosition: bigint({ mode: "bigint" }).notNull().default(sql`0`),
+    ledgerPosition: bigint({ mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
     createdAt: createdAt(),
   },
   (t) => [
@@ -102,6 +124,17 @@ export const stockMovement = pgTable(
       "stock_movement_quantity_valid",
       sql`${t.quantityDelta} between -999999999 and 999999999 and (${t.quantityDelta} <> 0 or ${t.kind} in ('opening', 'count'))`,
     ),
+    check(
+      "stock_movement_reason_code_valid",
+      sql`${t.reasonCode} is null or ${t.reasonCode} in ('receipt', 'internal_use', 'breakage', 'expired', 'gift', 'count_correction', 'other')`,
+    ),
+    check(
+      "stock_movement_usage_people_valid",
+      sql`(${t.clientId} is null and ${t.staffId} is null) or ${t.kind} = 'consume'`,
+    ),
+    index("stock_movement_reason_code_idx")
+      .on(t.reasonCode)
+      .where(sql`${t.reasonCode} is not null`),
     check(
       "stock_movement_cost_valid",
       sql`${t.unitCostCents} is null or ${t.unitCostCents} between 0 and 999999999`,

@@ -64,6 +64,7 @@ test("catalogue migration preserves a legacy receipt without masking later catal
     onlineBooking: true,
     clientInstructions: null,
     bookingIntervalMinutes: null,
+    taxBasisPoints: null,
     priceType: "fixed",
   };
   const expected = fingerprint(original);
@@ -78,6 +79,14 @@ test("catalogue migration preserves a legacy receipt without masking later catal
   ).toBe(false);
   expect(
     matchesBooksyTarget("services", { ...migrated, sortOrder: 1 }, expected, original.category),
+  ).toBe(false);
+  expect(
+    matchesBooksyTarget(
+      "services",
+      { ...migrated, taxBasisPoints: 1000 },
+      expected,
+      original.category,
+    ),
   ).toBe(false);
 });
 

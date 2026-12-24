@@ -16,6 +16,10 @@ export const resourcesEn = {
   "resources.capacityHelp":
     "Use one pool for interchangeable units; use separate pools for individually named rooms or equipment.",
   "resources.active": "Available for booking",
+  "resources.ownHours": "Own opening hours",
+  "resources.ownHoursHelp":
+    "Online booking only offers times when this resource is open. Leave a day empty to close it. When off, the resource follows the professionals' hours.",
+  "resources.hoursPlaceholder": "Closed · e.g. 09:00-14:00, 16:00-20:00",
   "resources.inactive": "Inactive",
   "resources.save": "Save resource",
   "resources.saved": "Resource saved",
@@ -31,7 +35,7 @@ export const resourcesEn = {
   "resources.useAll": "Use all required resources",
   "resources.useOne": "Use one available resource",
   "resources.eligible": "Eligible resources",
-  "resources.alternativesHelp": "Citame chooses one available resource from the selected options.",
+  "resources.alternativesHelp": "Nileo chooses one available resource from the selected options.",
   "resources.zero":
     "0 means this service does not need this resource. Units are reserved for the entire service, including cleanup time.",
   "resources.saveRequirements": "Save requirements",
@@ -47,7 +51,7 @@ export const resourcesEn = {
   "resources.keep": "Keep editing",
   "resources.leave": "Discard changes",
 } as const;
-export const resourcesEsAR: Record<keyof typeof resourcesEn, string> = {
+export const resourcesEsES: Record<keyof typeof resourcesEn, string> = {
   "resources.title": "Cabinas y equipos",
   "resources.help":
     "Configura cabinas, puestos y equipos compartidos. El salón asigna las unidades disponibles automáticamente entre todos los profesionales.",
@@ -65,6 +69,10 @@ export const resourcesEsAR: Record<keyof typeof resourcesEn, string> = {
   "resources.capacityHelp":
     "Agrupa las unidades intercambiables. Crea recursos separados para cabinas o equipos que deban identificarse individualmente.",
   "resources.active": "Disponible para reservas",
+  "resources.ownHours": "Horario propio",
+  "resources.ownHoursHelp":
+    "La reserva solo ofrece horas en las que este recurso está abierto. Deja un día vacío para cerrarlo. Si está desactivado, el recurso sigue el horario de las personas del equipo.",
+  "resources.hoursPlaceholder": "Cerrado · p. ej., 09:00-14:00, 16:00-20:00",
   "resources.inactive": "Inactivo",
   "resources.save": "Guardar recurso",
   "resources.saved": "Recurso guardado",
@@ -81,7 +89,7 @@ export const resourcesEsAR: Record<keyof typeof resourcesEn, string> = {
   "resources.useOne": "Usar un recurso disponible",
   "resources.eligible": "Recursos admitidos",
   "resources.alternativesHelp":
-    "Citame elige un recurso disponible entre las opciones seleccionadas.",
+    "Nileo elige un recurso disponible entre las opciones seleccionadas.",
   "resources.zero":
     "0 indica que el servicio no necesita este recurso. Se reserva durante todo el servicio, incluido el tiempo de limpieza.",
   "resources.saveRequirements": "Guardar requisitos",
@@ -90,7 +98,7 @@ export const resourcesEsAR: Record<keyof typeof resourcesEn, string> = {
     "Usa cantidades enteras dentro de la capacidad de cada recurso activo y un máximo de 8 recursos por servicio.",
   "resources.reload": "Recargar configuración actual",
   "resources.conflict":
-    "La configuración cambió o las citas existentes superan esta capacidad. Conservamos tu borrador. Revisa la configuración actual antes de volver a guardar.",
+    "La configuración ha cambiado o las citas existentes superan esta capacidad. Hemos conservado tu borrador. Revisa la configuración actual antes de volver a guardar.",
   "resources.back": "Volver a recursos",
   "resources.discard": "¿Descartar los cambios de recursos?",
   "resources.discardBody": "Se perderán los cambios que no hayas guardado.",

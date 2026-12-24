@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import { type UnlinkedAccountReview, type UserRole, userRoleSchema } from "@sob/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
@@ -7,10 +8,17 @@ import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
 import { useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 
-export function UnlinkedAccountRoles({ onOpenMember }: { onOpenMember: (id: string) => void }) {
+export function UnlinkedAccountRoles({
+  onOpenMember,
+  ownerEmail,
+  onJoin,
+}: {
+  ownerEmail?: string;
+  onJoin?: () => void;
+  onOpenMember: (id: string) => void;
+}) {
   const { t } = useI18n();
   const online = useOnline();
   const queries = useQueryClient();
@@ -78,6 +86,8 @@ export function UnlinkedAccountRoles({ onOpenMember }: { onOpenMember: (id: stri
           if (!online || !email.trim() || lookup.isPending || save.isPending) return;
           save.reset();
           setChoice("");
+          if (ownerEmail && email.trim().toLowerCase() === ownerEmail.toLowerCase())
+            return onJoin?.();
           lookup.mutate(email.trim());
         }}
       >

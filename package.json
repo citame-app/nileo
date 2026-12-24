@@ -1,9 +1,9 @@
 {
-  "name": "sistersofbeauty",
+  "name": "citame",
   "version": "0.1.0",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -12,31 +12,38 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "typecheck": "turbo run typecheck",
-    "lint": "turbo run lint",
+    "lint": "turbo run lint && bun lint --no-script scripts && bun fmt --no-script --print-width=100 --check scripts/*.ts",
+    "check": "turbo run typecheck && bun run lint",
     "test": "turbo run test",
-    "format": "biome format --write .",
+    "format": "turbo run format && bun fmt --no-script --print-width=100 scripts/*.ts",
+    "fmt": "bun run format",
     "db:generate": "turbo run db:generate",
     "db:migrate": "turbo run db:migrate",
     "db:seed": "turbo run db:seed",
     "worker": "bun run --cwd apps/api worker",
+    "cloudflare:build": "bun run --cwd apps/worker build:worker",
+    "cloudflare:test": "bun run --cwd apps/worker test:worker",
+    "cloudflare:check": "bun run cloudflare:build && bun run cloudflare:test && bun run --cwd apps/worker dry-run",
     "bootstrap:owner": "bun run --cwd apps/api bootstrap:owner",
     "maintenance": "bun run --cwd apps/api maintenance",
     "k6:availability": "k6 run k6/availability.js",
     "k6:contention": "k6 run k6/booking-contention.js && bun k6/check-overlaps.ts",
     "k6:mixed": "k6 run k6/mixed.js",
     "k6:overlaps": "bun k6/check-overlaps.ts",
+    "k6:chaos": "bun k6/chaos.ts && bun k6/check-overlaps.ts",
     "test:scripts": "bun test scripts",
     "backup": "bash scripts/backup.sh",
     "release:check": "bun scripts/release.ts validate",
     "test:ui": "bun run --cwd apps/web e2e:ui",
-    "test:ui:production": "bun run --cwd apps/web e2e:ui:production"
+    "test:ui:production": "bun run --cwd apps/web e2e:ui:production",
+    "build:aot": "bun compile --trim --asset packages/db/drizzle apps/api/src/index.ts --outfile .release/aot/nileo-api && bun compile --trim --asset packages/db/drizzle apps/api/src/worker.ts --outfile .release/aot/nileo-worker"
   },
   "overrides": {
     "esbuild": "0.28.2"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
-    "turbo": "2.11.13",
-    "typescript": "7.0.2"
+    "@sob/contracts": "workspace:*",
+    "turbo": "2.11.17",
+    "typescript": "7.1.2"
   }
 }

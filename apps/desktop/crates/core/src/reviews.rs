@@ -67,6 +67,20 @@ pub struct ReviewRequests {
     pub email_enabled: bool,
 }
 
+/// Hours after a completed visit the automatic review email can wait, as the API accepts.
+pub const AUTO_DELAY_HOURS: [u8; 5] = [2, 6, 24, 48, 72];
+
+/// Review emails sent by themselves after each completed visit; `None` is off.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AutoRequests {
+    pub delay_hours: Option<u8>,
+    #[serde(default)]
+    pub email_enabled: bool,
+}
+
+pub(crate) const AUTO_PATH: &str = "/admin/reviews/requests/automatic";
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct ReviewEmail {
     pub status: EmailStatus,

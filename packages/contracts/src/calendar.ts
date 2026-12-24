@@ -2,7 +2,7 @@ import { z } from "zod";
 import { calendarServiceBadgesSchema } from "./appointment-context";
 import { appointmentSchema } from "./appointments";
 import { externalBalanceSchema, moneyCentsSchema } from "./commerce";
-import { idSchema, instantSchema } from "./common";
+import { idSchema, instantSchema, localDateSchema } from "./common";
 import { resourceKindSchema } from "./resources";
 import { timeOffSchema } from "./staff";
 
@@ -13,7 +13,7 @@ export const calendarViewSchema = z.enum(["day", "week", "month", "list", "resou
 export type CalendarView = z.infer<typeof calendarViewSchema>;
 
 export const desktopCalendarTargetSchema = z.object({
-  date: z.iso.date(),
+  date: localDateSchema,
   view: calendarViewSchema,
   staff: z
     .string()
@@ -26,17 +26,38 @@ export const desktopCalendarTargetSchema = z.object({
     .optional(),
 });
 
+/** Row height of the calendar grid. */
+export const calendarDensitySchema = z.enum(["compact", "normal"]);
+export type CalendarDensity = z.infer<typeof calendarDensitySchema>;
+
+/** `GET`/`PUT /me/calendar-preferences`: how each person likes to open the calendar. */
+export const calendarPreferencesSchema = z.strictObject({
+  defaultView: calendarViewSchema,
+  density: calendarDensitySchema,
+});
+export type CalendarPreferences = z.infer<typeof calendarPreferencesSchema>;
+export const DEFAULT_CALENDAR_PREFERENCES: CalendarPreferences = {
+  defaultView: "day",
+  density: "compact",
+};
+
 const MS_PER_DAY = 86_400_000;
 
 /**
  * `GET /appointments/calendar`. `staffIds` is a comma-separated list; leave it out for every
  * active staff member the caller may see.
  */
+export const booksyBillingCapabilitiesSchema = z.object({
+  booksyPaymentReview: z.literal("1").optional(),
+  booksyBalanceReview: z.literal("1").optional(),
+});
+export type BooksyBillingCapabilities = z.infer<typeof booksyBillingCapabilitiesSchema>;
+
 export const calendarQuerySchema = z
   .object({
     from: instantSchema,
     to: instantSchema,
-    booksyPaymentReview: z.literal("1").optional(),
+    ...booksyBillingCapabilitiesSchema.shape,
     resourceOccupancy: z.literal("1").optional(),
     staffIds: z
       .string()
@@ -76,12 +97,14 @@ const billingReviewReasonSchema = z.enum([
   "paid_in_booksy",
   "invoiced_in_booksy",
   "unknown_booksy_payment",
+  "booksy_balance_changed",
 ]);
 export type BillingReviewReason = z.infer<typeof billingReviewReasonSchema>;
 export const billingReviewReasonsSchema = z.array(billingReviewReasonSchema).min(1).max(3);
 
 export const calendarAppointmentSchema = appointmentSchema.extend({
   clientName: z.string(),
+  hasVisitCheckout: z.literal(true).optional(),
   serviceBadges: z.array(calendarServiceBadgesSchema).optional(),
   serviceColors: z.record(idSchema, z.string().regex(/^#[0-9a-fA-F]{6}$/)).optional(),
   resources: z
@@ -176,8 +199,8 @@ export const calendarResponseSchema = z.object({
     .object({
       system: z.literal("booksy"),
       capturedAt: instantSchema,
-      fromDate: z.iso.date(),
-      throughDate: z.iso.date(),
+      fromDate: localDateSchema,
+      throughDate: localDateSchema,
       readOnly: z.literal(true),
     })
     .optional(),

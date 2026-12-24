@@ -57,6 +57,7 @@ fn valid_patch(
         "bookingIntervalMinutes" => proposed
             .booking_interval_minutes
             .is_none_or(|minutes| (1..=120).contains(&minutes)),
+        "taxBasisPoints" => proposed.tax_basis_points.is_none_or(|rate| rate <= 10_000),
         "sortOrder" => proposed.sort_order <= 100_000,
         "processing" => proposed.processing.as_ref().is_none_or(|time| {
             (1..=1438).contains(&time.starts_after_minutes) && (1..=1438).contains(&time.minutes)
@@ -70,6 +71,9 @@ fn valid_patch(
 pub struct ConfigurationTeam {
     pub reviewed_staff_ids: BTreeSet<String>,
     pub staff_ids: BTreeSet<String>,
+    /// Sent only when a price changed; the list replaces every own price of the team.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staff_prices: Option<Vec<crate::model::StaffPrice>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -264,6 +268,41 @@ impl Store {
         options: Option<&ServiceOption>,
         replaces: Option<&str>,
     ) -> Result<bool> {
+        let prices = before.staff_prices.clone();
+        self.queue_priced_service_edit(
+            generation, before, proposed, staff_ids, &prices, options, replaces,
+        )
+    }
+
+    /// Like [`Self::queue_service_edit`], also setting what each professional charges.
+    /// A professional missing from `staff_prices` charges the catalogue price.
+    #[allow(clippy::too_many_arguments)]
+    pub fn queue_priced_service_edit(
+        &mut self,
+        generation: &str,
+        before: &CatalogService,
+        proposed: &ServiceDetails,
+        staff_ids: &BTreeSet<String>,
+        staff_prices: &BTreeMap<String, u32>,
+        options: Option<&ServiceOption>,
+        replaces: Option<&str>,
+    ) -> Result<bool> {
+        // Only the team's prices count: someone removed from the team loses theirs.
+        let staff_prices: BTreeMap<String, u32> = staff_prices
+            .iter()
+            .filter(|(id, _)| staff_ids.contains(*id))
+            .map(|(id, cents)| (id.clone(), *cents))
+            .collect();
+        let before_prices: BTreeMap<String, u32> = before
+            .staff_prices
+            .iter()
+            .filter(|(id, _)| staff_ids.contains(*id))
+            .map(|(id, cents)| (id.clone(), *cents))
+            .collect();
+        if staff_prices.values().any(|cents| *cents > 99_999_999) {
+            return Err(CoreError::Invalid("Invalid professional price".into()));
+        }
+        let repriced = staff_prices != before_prices;
         self.write_transaction(|store| {
             if store.verified_reviewed_generation()? != generation {
                 return Err(CoreError::CalendarGenerationChanged);
@@ -283,6 +322,7 @@ impl Store {
                 || before.version != current.version
                 || before.details != current.details
                 || before.staff_ids != current.staff_ids
+                || before.staff_prices != current.staff_prices
                 || before.catalog != current.catalog
             {
                 return Err(CoreError::CatalogueVersionChanged);
@@ -316,7 +356,7 @@ impl Store {
             if !valid_patch(&current, proposed, &service) {
                 return Err(CoreError::Invalid("Invalid service details".into()));
             }
-            let assignment = if &before.staff_ids == staff_ids {
+            let assignment = if &before.staff_ids == staff_ids && !repriced {
                 None
             } else {
                 let active = store.staff()?;
@@ -332,6 +372,8 @@ impl Store {
                 Some(ConfigurationTeam {
                     reviewed_staff_ids: before.staff_ids.clone(),
                     staff_ids: staff_ids.clone(),
+                    staff_prices: repriced
+                        .then(|| crate::http::staff_prices::to_list(&staff_prices)),
                 })
             };
             let catalog = store.service_options_patch(&current, options, &proposed.currency)?;

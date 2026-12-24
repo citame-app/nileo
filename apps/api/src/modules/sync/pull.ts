@@ -3,6 +3,7 @@ import { permissionsFor, type SyncLiveView, syncLiveViewSchema } from "@sob/cont
 import {
   appointment,
   appointmentVisitPart,
+  bookingProtection,
   clientProfile,
   type Database,
   dateShift,
@@ -30,6 +31,8 @@ import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
 import { calendarBadges } from "../appointments/context";
 import { loadSnapshots, toAppointment } from "../appointments/service";
+import { appointmentDepositStatus } from "../booking-protection/value";
+import { careDocuments } from "../clients/care";
 import { groupName } from "../clients/groups";
 import { compatibleBillingReasons } from "../commerce/appointment-billing";
 import { giftReplicaScope } from "../gift-cards/service";
@@ -37,7 +40,7 @@ import { offlinePeakPriceSnapshot } from "../peak-prices/service";
 import { listResources } from "../resources/catalog";
 import { calendarResources } from "../resources/reservations";
 import { bookingCombinationCatalogue, listCombinations } from "../services/combinations";
-import { catalogMetadata, publicService } from "../services/options";
+import { catalogMetadata, publicService, staffPriceMap } from "../services/options";
 import { toReviewedSettings, toSalonResponse } from "../settings/service";
 
 /**
@@ -69,7 +72,10 @@ async function loadVisible(
   principal: Principal,
   entity: SyncEntity,
   ids: string[],
-  projection: Pick<SyncPullQuery, "booksyPaymentReview" | "clientGroups" | "bookingCombinations">,
+  projection: Pick<
+    SyncPullQuery,
+    "booksyPaymentReview" | "booksyBalanceReview" | "clientGroups" | "bookingCombinations"
+  >,
 ): Promise<Visible> {
   const out: Visible = new Map();
   const put = (id: string, data: unknown) => out.set(id, { entity, id, op: "upsert", data });
@@ -85,10 +91,16 @@ async function loadVisible(
           row: appointment,
           clientName: clientProfile.name,
           itineraryId: appointmentVisitPart.visitId,
+          deposit: {
+            state: bookingProtection.state,
+            expiresAt: bookingProtection.expiresAt,
+            cancellationCutoff: bookingProtection.cancellationCutoff,
+          },
         })
         .from(appointment)
         .innerJoin(clientProfile, eq(clientProfile.id, appointment.clientId))
         .leftJoin(appointmentVisitPart, eq(appointmentVisitPart.appointmentId, appointment.id))
+        .leftJoin(bookingProtection, eq(bookingProtection.appointmentId, appointment.id))
         .where(and(inArray(appointment.id, ids), isNull(appointment.deletedAt)));
       const visible = rows.filter(({ row }) => ownCalendar(row.staffId));
       const visibleIds = visible.map(({ row }) => row.id);
@@ -102,11 +114,18 @@ async function loadVisible(
         [...snapshots.values()].flat(),
         { includeBilling: permissions.commerce },
       );
-      for (const { row, clientName, itineraryId } of visible) {
+      for (const { row, clientName, itineraryId, deposit } of visible) {
         const billing = badges.get(row.id);
         const bookedResources = resources.get(row.id);
         put(row.id, {
           ...toAppointment(row, snapshots.get(row.id) ?? []),
+          depositStatus: deposit
+            ? appointmentDepositStatus({
+                state: deposit.state,
+                expiresAt: deposit.expiresAt.toISOString(),
+                cancellationCutoff: deposit.cancellationCutoff.toISOString(),
+              })
+            : null,
           ...(projection.bookingCombinations && permissions.editCalendar && row.combinationStaffIds
             ? {
                 combinationStaffIds: permissions.allCalendars
@@ -129,10 +148,7 @@ async function loadVisible(
             : {}),
           ...(billing?.reasons.length
             ? {
-                billingReviewReasons: compatibleBillingReasons(
-                  billing.reasons,
-                  projection.booksyPaymentReview === "1",
-                ),
+                billingReviewReasons: compatibleBillingReasons(billing.reasons, projection),
               }
             : {}),
           ...(billing?.externallySettled ? { externallySettled: true as const } : {}),
@@ -172,15 +188,24 @@ async function loadVisible(
       }
       break;
     }
+    case "client_care": {
+      if (!permissions.clients) break;
+      for (const [id, care] of await careDocuments(db, ids)) put(id, care);
+      break;
+    }
     case "service": {
       const rows = await db
         .select()
         .from(service)
         .where(and(inArray(service.id, ids), isNull(service.deletedAt)));
       const catalog = await catalogMetadata(db, rows);
+      const prices = await staffPriceMap(
+        db,
+        rows.map((r) => r.id),
+      );
       for (const r of rows) {
         put(r.id, {
-          ...publicService(r, catalog.get(r.id)),
+          ...publicService(r, catalog.get(r.id), "terms", prices.get(r.id)),
           version: r.catalogVersion,
           active: r.active,
           updatedAt: r.updatedAt.toISOString(),
@@ -199,6 +224,9 @@ async function loadVisible(
           displayName: r.displayName,
           active: r.active,
           ...(r.maxConcurrent !== 1 ? { maxConcurrent: r.maxConcurrent } : {}),
+          ...(r.jobTitle ? { jobTitle: r.jobTitle } : {}),
+          ...(r.calendarVisible ? {} : { calendarVisible: false }),
+          ...(r.onlineBookable ? {} : { onlineBookable: false }),
           // The login link is account administration: owner only.
           userId: owner ? r.userId : null,
           updatedAt: r.updatedAt.toISOString(),
@@ -255,6 +283,7 @@ async function loadVisible(
           startsAt: r.startsAt.toISOString(),
           endsAt: r.endsAt.toISOString(),
           reason: r.reason,
+          ...(r.externalCalendarId ? { external: true } : {}),
           updatedAt: r.updatedAt.toISOString(),
         });
       }
@@ -343,11 +372,14 @@ export async function pullChanges(
           (query.resourceCatalogue === "1" &&
             (permissions.editCatalog || permissions.allCalendars))) &&
         (topic.data !== "service_combinations" ||
-          (query.combinationCatalogue === "1" && permissions.editCatalog))
+          (query.combinationCatalogue === "1" && permissions.editCatalog)) &&
+        (topic.data !== "messages" || (query.messageViews === "1" && permissions.clients))
       )
         refresh.add(topic.data);
       continue;
     }
+    // Care records reach only replicas that ask for them, with client directory access.
+    if (row.entity === "client_care" && (query.care !== "1" || !permissions.clients)) continue;
     const key = `${row.entity}\u0000${row.rowId}`;
     latest.delete(key);
     latest.set(key, row);
@@ -477,10 +509,15 @@ export async function pullChanges(
     timeOffScope,
     clientDirectory: permissions.clients,
     bookedResourceIds: true,
+    appointmentDepositStatus: true,
     giftCardsScope: giftReplicaScope(principal),
     ...(query.clientGroups && permissions.clients ? { clientGroups: true as const } : {}),
+    ...(query.care === "1" && permissions.clients
+      ? { care: true as const, careEditable: permissions.editClients }
+      : {}),
     viewerRole: principal.role === "owner" ? "owner" : "staff",
     viewerEditCatalogue: permissions.editCatalog,
+    viewerEditCalendar: permissions.editCalendar,
     ...(query.portfolio === "1" ? { portfolioUploads: permissions.editCatalog } : {}),
     ...(query.inventoryAccess === "1"
       ? {

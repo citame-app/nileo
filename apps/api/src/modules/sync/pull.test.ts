@@ -465,6 +465,7 @@ describe("authorization", () => {
       changes: [],
       clientDirectory: true,
       calendarScope: "all",
+      viewerEditCalendar: true,
       viewerRole: "staff",
     });
     await t.db
@@ -475,6 +476,7 @@ describe("authorization", () => {
       changes: [],
       clientDirectory: false,
       calendarScope: f.anaId,
+      viewerEditCalendar: false,
     });
   });
 
@@ -524,6 +526,7 @@ describe("snapshot (since=0)", () => {
       generation: "initial",
       giftCardsScope,
       bookedResourceIds: true,
+      appointmentDepositStatus: true,
       changes: [],
       nextCursor: h,
       hasMore: false,
@@ -533,6 +536,7 @@ describe("snapshot (since=0)", () => {
       calendarScope: "all",
       viewerRole: "owner",
       viewerEditCatalogue: true,
+      viewerEditCalendar: true,
     });
   });
 
@@ -728,4 +732,16 @@ describe("role filtering", () => {
 test("fixtures stay referenced (guards the seeded staff profile link)", async () => {
   const [row] = await t.db.select().from(staffProfile).where(eq(staffProfile.id, f.anaId));
   expect(row?.userId).toBe(ana.userId);
+});
+
+test("desktop pull includes only the viewer's requested appearance", async () => {
+  await call(owner, "PUT", "/me/appearance", { themeId: "salvia" });
+  const read = async (who: Actor, query: string) => {
+    const response = await call(who, "GET", "/sync/pull" + query);
+    expect(response.status).toBe(200);
+    return (await response.json()) as { viewerThemeId?: string };
+  };
+  expect((await read(owner, "?appearance=1")).viewerThemeId).toBe("salvia");
+  expect((await read(ana, "?appearance=1")).viewerThemeId).not.toBe("salvia");
+  expect((await read(owner, "")).viewerThemeId).toBeUndefined();
 });

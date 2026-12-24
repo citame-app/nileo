@@ -20,7 +20,15 @@ import { allocateDiscount, multiplyDivide } from "../commerce/money";
 import { getCheckoutInTransaction } from "../commerce/service";
 import { revokeCardMandate } from "./mandates";
 import { periodView } from "./service";
-import { allocatedUnits, currentMembershipIndex, membershipCycle, packageExpiry } from "./terms";
+import {
+  allocatedUnits,
+  currentMembershipIndex,
+  lineIndexesFor,
+  membershipCycle,
+  packageExpiry,
+  planLines,
+  unitLineIndexes,
+} from "./terms";
 export async function lockPeriod(tx: Tx, id: string) {
   const [info] = await tx.select().from(passPeriod).where(eq(passPeriod.id, id));
   if (!info) throw new DomainError("not_found", "Pass period not found");
@@ -71,11 +79,13 @@ export async function activateCheckoutPasses(tx: Tx, checkoutId: string) {
       .where(eq(passPeriod.id, period.id));
     const amounts = allocatedUnits(period.priceCents, contract.includedUses);
     const taxes = amounts.length ? allocateDiscount(amounts, line.taxCents) : [];
+    const lineIndexes = unitLineIndexes(planLines(contract));
     if (amounts.length)
       await tx.insert(passUnit).values(
         amounts.map((allocatedCents, ordinal) => ({
           periodId: period.id,
           ordinal,
+          lineIndex: lineIndexes[ordinal] ?? 0,
           allocatedCents,
           taxCents: taxes[ordinal] ?? 0,
         })),
@@ -167,7 +177,7 @@ export async function redeemPass(
     !booking ||
     booking.status === "cancelled" ||
     !validAt(period, booking.startsAt) ||
-    !contract.serviceIds.includes(line.serviceId) ||
+    !lineIndexesFor(contract, line.serviceId).length ||
     input.amountCents !== line.quantity * line.unitAmountCents - line.discountCents
   )
     throw new DomainError(
@@ -183,8 +193,14 @@ export async function redeemPass(
   const [unit] = await tx
     .select()
     .from(passUnit)
-    .where(and(eq(passUnit.periodId, period.id), eq(passUnit.status, "available")))
-    .orderBy(asc(passUnit.ordinal))
+    .where(
+      and(
+        eq(passUnit.periodId, period.id),
+        eq(passUnit.status, "available"),
+        inArray(passUnit.lineIndex, lineIndexesFor(contract, line.serviceId)),
+      ),
+    )
+    .orderBy(asc(passUnit.lineIndex), asc(passUnit.ordinal))
     .limit(1)
     .for("update");
   if (!unit) throw new DomainError("invalid_state", "No available funded visits remain");
@@ -608,6 +624,10 @@ export async function eligiblePasses(tx: Tx, checkoutId: string, p: Principal) {
     if (!validAt(c.period, booking.startsAt)) continue;
     const view = await periodView(tx, c.period);
     if (!view.availableUses) continue;
+    const open = (serviceId: string) =>
+      lineIndexesFor(c.contract, serviceId).some(
+        (index) => (view.lines[index]?.availableUses ?? 0) > 0,
+      );
     const rows = await tx
       .select()
       .from(checkoutLine)
@@ -621,7 +641,7 @@ export async function eligiblePasses(tx: Tx, checkoutId: string, p: Principal) {
         (l) =>
           l.kind === "service" &&
           l.serviceId &&
-          c.contract.serviceIds.includes(l.serviceId) &&
+          open(l.serviceId) &&
           !used.some((r) => r.checkoutLineId === l.id),
       )
       .map((l) => ({

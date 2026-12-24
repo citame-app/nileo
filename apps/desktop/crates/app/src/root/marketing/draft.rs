@@ -1,11 +1,16 @@
 use super::*;
-use sob_core::http::marketing::{Audience, Draft, DraftRevision, DraftWrite};
+use sob_core::http::marketing::{
+    Audience, Draft, DraftRevision, DraftWrite, EmailLayout, SendWindow,
+};
 use std::{cell::Cell, rc::Rc};
 
+mod email_layout;
 mod invitation;
+use email_layout::LayoutEditor;
+pub(super) use email_layout::saved_header_preview;
 use invitation::InvitationEditor;
 
-const MAX_EDITABLE_LINES: usize = 256;
+const MAX_EDITABLE_LINES: usize = EmailLayout::PARAGRAPH_LINE_LIMIT;
 
 const CHANNELS: [Channel; 3] = [Channel::Email, Channel::Sms, Channel::Optimized];
 const TRIGGERS: [Trigger; 4] = [
@@ -34,6 +39,8 @@ pub(super) struct Editor {
     trigger: Trigger,
     subject: Entity<TextField>,
     email: MessageInput,
+    email_layout: Option<LayoutEditor>,
+    had_email_layout: bool,
     sms: MessageInput,
     tags: Entity<TextField>,
     inactive_days: Entity<TextField>,
@@ -41,6 +48,12 @@ pub(super) struct Editor {
     birthday: Entity<TextField>,
     no_future: bool,
     invitation: Option<InvitationEditor>,
+    /// Yearly date rule from a template or the web editor; kept for yearly campaigns only.
+    annual_rule: Option<serde_json::Value>,
+    send_window: Option<SendWindow>,
+    /// Client-list selection or filter; edited on the client list, so carried unchanged.
+    audience_filter: Option<serde_json::Value>,
+    audience_client_ids: Option<Vec<String>>,
     pending: Option<DraftWrite>,
     stale: bool,
 }
@@ -57,6 +70,7 @@ fn input(value: &str, cx: &mut Context<Root>) -> Entity<TextField> {
 enum Message {
     Email,
     Sms,
+    Paragraph(usize),
 }
 
 struct MessageInput {
@@ -90,20 +104,30 @@ impl Message {
         match self {
             Self::Email => Key::MarketingEmailBody,
             Self::Sms => Key::MarketingSmsBody,
+            Self::Paragraph(_) => Key::MarketingEmailParagraph,
         }
     }
 
     fn limit(self) -> usize {
         match self {
-            Self::Email => 10_000,
+            Self::Email | Self::Paragraph(_) => EmailLayout::BODY_LIMIT,
             Self::Sms => 304,
         }
     }
 
-    fn input(self, editor: &mut Editor) -> &mut MessageInput {
+    fn input(self, editor: &mut Editor) -> Option<&mut MessageInput> {
         match self {
-            Self::Email => &mut editor.email,
-            Self::Sms => &mut editor.sms,
+            Self::Email => Some(&mut editor.email),
+            Self::Sms => Some(&mut editor.sms),
+            Self::Paragraph(id) => editor.email_layout.as_mut()?.paragraph_mut(id),
+        }
+    }
+
+    fn element_name(self) -> String {
+        match self {
+            Self::Email => "email".to_owned(),
+            Self::Sms => "sms".to_owned(),
+            Self::Paragraph(id) => format!("email-paragraph-{id}"),
         }
     }
 
@@ -126,7 +150,9 @@ impl Message {
             let Some(editor) = &mut desk.editor else {
                 return;
             };
-            let input = self.input(editor);
+            let Some(input) = self.input(editor) else {
+                return;
+            };
             let Some(index) = input.lines.iter().position(|line| *line == origin) else {
                 return;
             };
@@ -192,6 +218,10 @@ impl Editor {
         invitation: Option<InvitationEditor>,
         cx: &mut Context<Root>,
     ) -> Self {
+        let email_layout = draft
+            .email_layout
+            .flatten()
+            .map(|layout| LayoutEditor::new(*layout, cx));
         Self {
             generation,
             id: source
@@ -203,6 +233,8 @@ impl Editor {
             trigger: draft.trigger,
             subject: input(&draft.subject, cx),
             email: MessageInput::new(Message::Email, &draft.email_body, cx),
+            had_email_layout: email_layout.is_some(),
+            email_layout,
             sms: MessageInput::new(Message::Sms, &draft.sms_body, cx),
             tags: input(&draft.audience.tags.join(", "), cx),
             inactive_days: input(
@@ -217,6 +249,10 @@ impl Editor {
             birthday: input(&draft.birthday_lead_days.to_string(), cx),
             no_future: draft.audience.no_future_appointments,
             invitation,
+            annual_rule: draft.annual_rule,
+            send_window: draft.send_window,
+            audience_filter: draft.audience.filter,
+            audience_client_ids: draft.audience.client_ids,
             pending: None,
             stale: false,
             preview: false,
@@ -242,13 +278,34 @@ impl Editor {
     }
 
     fn packet(&self, cx: &App) -> Option<DraftWrite> {
+        if self
+            .email_layout
+            .as_ref()
+            .is_some_and(LayoutEditor::selecting_image)
+        {
+            return None;
+        }
         let selected_client_ids = match &self.invitation {
             Some(invitation) => Some(invitation.packet()?),
             None => None,
         };
+        let annual = self.trigger == Trigger::Annual;
+        if annual && self.annual_rule.is_none() {
+            return None;
+        }
         let name = text(&self.name, cx);
         let subject = text(&self.subject, cx);
-        let email_body = message_text(&self.email.lines, cx);
+        let layout = self.email_layout.as_ref().map(|layout| layout.packet(cx));
+        let formatted_body = layout.as_ref().and_then(EmailLayout::validated_plain_text);
+        if self.channel != Channel::Sms && layout.is_some() && formatted_body.is_none() {
+            return None;
+        }
+        let email_body = formatted_body.unwrap_or_else(|| message_text(&self.email.lines, cx));
+        let email_layout = if self.channel == Channel::Sms {
+            None
+        } else {
+            layout
+        };
         let sms_body = message_text(&self.sms.lines, cx);
         let delay_minutes = timing(
             &text(&self.delay, cx),
@@ -287,6 +344,8 @@ impl Editor {
                 },
             ),
             draft: Draft {
+                email_layout: (self.had_email_layout || email_layout.is_some())
+                    .then_some(email_layout.map(Box::new)),
                 name,
                 channel: self.channel,
                 trigger: self.trigger,
@@ -300,9 +359,21 @@ impl Editor {
                     no_future_appointments: self.no_future,
                     inactive_days: optional_days(&text(&self.inactive_days, cx))?,
                     selected_client_ids,
+                    filter: self.audience_filter.clone(),
+                    client_ids: self.audience_client_ids.clone(),
                 },
+                annual_rule: self.annual_rule.clone().filter(|_| annual),
+                send_window: self.send_window,
             },
         })
+    }
+
+    fn triggers(&self) -> Vec<Trigger> {
+        let mut triggers = TRIGGERS.to_vec();
+        if self.annual_rule.is_some() {
+            triggers.push(Trigger::Annual);
+        }
+        triggers
     }
 }
 
@@ -312,23 +383,35 @@ fn template_name(trigger: Trigger) -> Key {
         Trigger::FirstVisit => Key::MarketingFirstVisitDraft,
         Trigger::Inactive => Key::MarketingInactiveDraft,
         Trigger::Birthday => Key::MarketingBirthdayDraft,
+        Trigger::Annual => Key::MarketingAnnual,
     }
 }
 
 fn preview_message(value: &str) -> String {
     value
         .replace("{{first_name}}", "Ana")
-        .replace("{{salon_name}}", "Citame")
-        .replace("{{booking_url}}", "https://citame.example/book")
+        .replace("{{salon_name}}", "Nileo")
+        .replace("{{booking_url}}", "https://nileo.example/book")
 }
 
 impl Root {
     pub(super) fn open_campaign_editor(&mut self, mode: EditorMode, cx: &mut Context<Self>) {
+        self.open_campaign_draft(mode, None, cx);
+    }
+
+    /// Opens the editor on a ready-made draft (template library or client-list audience).
+    pub(super) fn open_campaign_draft(
+        &mut self,
+        mode: EditorMode,
+        prefilled: Option<Draft>,
+        cx: &mut Context<Self>,
+    ) {
         if self.status.connectivity != Connectivity::Online {
             return;
         }
         let generation = self.svc.store.verified_reviewed_generation().ok();
         let draft_template = match mode {
+            _ if prefilled.is_some() => prefilled,
             EditorMode::Create(trigger) => Some(self.campaign_template(trigger)),
             EditorMode::Invite => {
                 let mut draft = Draft::from_template(
@@ -409,6 +492,7 @@ impl Root {
             Trigger::FirstVisit => (Key::MarketingFirstSubject, Key::MarketingFirstBody),
             Trigger::Inactive => (Key::MarketingInactiveSubject, Key::MarketingInactiveBody),
             Trigger::Birthday => (Key::MarketingBirthdaySubject, Key::MarketingBirthdayBody),
+            Trigger::Annual => (Key::MarketingCustomSubject, Key::MarketingCustomBody),
         };
         Draft::from_template(
             trigger,
@@ -442,7 +526,48 @@ impl Root {
                         cx,
                     )
                 }))
+                .child(self.label(Key::MarketingLibrary))
+                .child(self.template_library(cx))
             })
+    }
+
+    fn template_library(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let Overlay::Marketing(desk) = &self.overlay else {
+            return div();
+        };
+        let Some(templates) = &desk.templates else {
+            return div()
+                .text_sm()
+                .text_color(theme::muted())
+                .child(self.t(Key::MarketingLibraryLoading));
+        };
+        let spanish = self.locale == Locale::Es;
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .children(templates.iter().enumerate().map(|(index, template)| {
+                let copy = if spanish {
+                    &template.copy.es
+                } else {
+                    &template.copy.en
+                };
+                let draft = template.draft(spanish);
+                self.button(
+                    ("campaign-library", index),
+                    copy.name.clone(),
+                    Kind::Ghost,
+                    cx.listener(move |root, _, _, cx| {
+                        root.open_campaign_draft(
+                            EditorMode::Create(draft.trigger),
+                            Some(draft.clone()),
+                            cx,
+                        );
+                    }),
+                )
+                .tab_index(0)
+                .focus(|style| style.border_color(theme::text()))
+            }))
     }
 
     pub(super) fn leave_campaign_editor(&mut self, cx: &mut Context<Self>) {
@@ -495,7 +620,10 @@ impl Root {
         if editor.invitation.is_some()
             && editor.pending.is_none()
             && ((editor.channel != Channel::Sms
-                && !message_text(&editor.email.lines, cx).contains("{{booking_url}}"))
+                && !editor.email_layout.as_ref().map_or_else(
+                    || message_text(&editor.email.lines, cx).contains("{{booking_url}}"),
+                    |layout| layout.packet(cx).has_booking_link(),
+                ))
                 || (editor.channel != Channel::Email
                     && !message_text(&editor.sms.lines, cx).contains("{{booking_url}}")))
         {
@@ -519,7 +647,7 @@ impl Root {
             return;
         };
         editor.pending = Some(write.clone());
-        self.request_marketing(Request::SaveDraft(write), cx);
+        self.request_marketing(Request::SaveDraft(Box::new(write)), cx);
     }
 
     fn edit_message(
@@ -528,10 +656,7 @@ impl Root {
         lines: &[Entity<TextField>],
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let name = match message {
-            Message::Email => "email",
-            Message::Sms => "sms",
-        };
+        let name = message.element_name();
         div()
             .flex()
             .flex_col()
@@ -552,13 +677,12 @@ impl Root {
                             move |root, cx| {
                                 if let Some(editor) =
                                     root.marketing_desk().and_then(|desk| desk.editor.as_mut())
+                                    && let Some(input) = message.input(editor)
+                                    && input.lines.len() > 1
                                 {
-                                    let input = message.input(editor);
-                                    if input.lines.len() > 1 {
-                                        input.lines.retain(|line| *line != remove);
-                                        input.update_budget();
-                                        cx.notify();
-                                    }
+                                    input.lines.retain(|line| *line != remove);
+                                    input.update_budget();
+                                    cx.notify();
                                 }
                             },
                             cx,
@@ -573,15 +697,14 @@ impl Root {
                     move |root, cx| {
                         if let Some(editor) =
                             root.marketing_desk().and_then(|desk| desk.editor.as_mut())
+                            && let Some(input) = message.input(editor)
+                            && input.lines.len() < MAX_EDITABLE_LINES
                         {
-                            let input = message.input(editor);
-                            if input.lines.len() < MAX_EDITABLE_LINES {
-                                input
-                                    .lines
-                                    .push(message.line("", &input.remaining_lines, cx));
-                                input.update_budget();
-                                cx.notify();
-                            }
+                            input
+                                .lines
+                                .push(message.line("", &input.remaining_lines, cx));
+                            input.update_budget();
+                            cx.notify();
                         }
                     },
                     cx,
@@ -609,7 +732,11 @@ impl Root {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(preview_message(&text(&editor.subject, cx))),
                     )
-                    .child(preview_message(&message_text(&editor.email.lines, cx)))
+                    .child(if let Some(layout) = &editor.email_layout {
+                        self.render_email_layout_preview(&layout.packet(cx), layout.image_preview())
+                    } else {
+                        div().child(preview_message(&message_text(&editor.email.lines, cx)))
+                    })
             })
             .when(editor.channel != Channel::Email, |body| {
                 body.child(self.label(Key::MarketingSms))
@@ -720,34 +847,41 @@ impl Root {
         )
         .when(editor.invitation.is_none(), |body| {
             body.child(self.label(Key::MarketingTrigger)).child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .children(TRIGGERS.into_iter().enumerate().map(|(index, trigger)| {
-                        self.chip(
-                            ("campaign-trigger", index),
-                            self.t(trigger_key(trigger)),
-                            editor.trigger == trigger,
-                            cx.listener(move |root, _, _, cx| {
-                                if let Some(editor) =
-                                    root.marketing_desk().and_then(|desk| desk.editor.as_mut())
-                                {
-                                    editor.trigger = trigger;
-                                    if trigger == Trigger::Inactive
-                                        && editor.inactive_days.read(cx).text().trim().is_empty()
+                div().flex().flex_wrap().gap_2().children(
+                    editor
+                        .triggers()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, trigger)| {
+                            self.chip(
+                                ("campaign-trigger", index),
+                                self.t(trigger_key(trigger)),
+                                editor.trigger == trigger,
+                                cx.listener(move |root, _, _, cx| {
+                                    if let Some(editor) =
+                                        root.marketing_desk().and_then(|desk| desk.editor.as_mut())
                                     {
-                                        editor
-                                            .inactive_days
-                                            .update(cx, |field, cx| field.set_text("60", cx));
+                                        editor.trigger = trigger;
+                                        if trigger == Trigger::Inactive
+                                            && editor
+                                                .inactive_days
+                                                .read(cx)
+                                                .text()
+                                                .trim()
+                                                .is_empty()
+                                        {
+                                            editor
+                                                .inactive_days
+                                                .update(cx, |field, cx| field.set_text("60", cx));
+                                        }
+                                        cx.notify();
                                     }
-                                    cx.notify();
-                                }
-                            }),
-                        )
-                        .tab_index(0)
-                        .focus(|style| style.border_color(theme::text()))
-                    })),
+                                }),
+                            )
+                            .tab_index(0)
+                            .focus(|style| style.border_color(theme::text()))
+                        }),
+                ),
             )
         })
         .when(editor.trigger == Trigger::FirstVisit, |body| {
@@ -758,11 +892,64 @@ impl Root {
             body.child(self.label(Key::MarketingBirthdayField))
                 .child(editor.birthday.clone())
         })
+        .when_some(
+            audience_scope_key(&Audience {
+                tags: Vec::new(),
+                no_future_appointments: false,
+                inactive_days: None,
+                selected_client_ids: None,
+                filter: editor.audience_filter.clone(),
+                client_ids: editor.audience_client_ids.clone(),
+            }),
+            |body, (key, count)| {
+                body.child(
+                    div()
+                        .text_sm()
+                        .child(i18n::fill(self.t(key), &[("count", &count.to_string())])),
+                )
+            },
+        )
+        .child(self.label(Key::MarketingSendWindow))
+        .child(
+            div().flex().flex_wrap().gap_2().children(
+                std::iter::once(None)
+                    .chain(SendWindow::ALL.into_iter().map(Some))
+                    .enumerate()
+                    .map(|(index, window)| {
+                        self.chip(
+                            ("campaign-send-window", index),
+                            self.t(send_window_key(window)),
+                            editor.send_window == window,
+                            cx.listener(move |root, _, _, cx| {
+                                if let Some(editor) =
+                                    root.marketing_desk().and_then(|desk| desk.editor.as_mut())
+                                {
+                                    editor.send_window = window;
+                                    cx.notify();
+                                }
+                            }),
+                        )
+                        .tab_index(0)
+                        .focus(|style| style.border_color(theme::text()))
+                    }),
+            ),
+        )
         .when(email, |body| {
             body.child(self.label(Key::MarketingSubject))
                 .child(editor.subject.clone())
-                .child(self.edit_message(Message::Email, &editor.email.lines, cx))
+                .child(self.render_email_editor(editor, cx))
         })
+        .when(
+            editor.channel == Channel::Sms && editor.email_layout.is_some(),
+            |body| {
+                body.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme::muted())
+                        .child(self.t(Key::MarketingSmsLayoutRemoval)),
+                )
+            },
+        )
         .when(sms, |body| {
             body.child(self.edit_message(Message::Sms, &editor.sms.lines, cx))
         })
@@ -813,6 +1000,56 @@ impl Root {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[gpui::test]
+    async fn formatted_campaign_drafts_keep_the_native_packet_and_clear_layout_for_sms(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use sob_core::http::marketing::{EmailBlock, EmailEmphasis};
+        let (_directory, config) = crate::root::tests::desk();
+        let (root, cx) = cx.add_window_view(|window, cx| {
+            let mut root = Root::new(config, window, cx);
+            root.svc.stop_sync();
+            root
+        });
+        root.update(cx, |_, cx| {
+            let layout = EmailLayout {
+                header_image: None,
+                heading: "Hello {{first_name}}".into(),
+                preheader: "Appointment times are available".into(),
+                blocks: vec![
+                    EmailBlock::Booking {
+                        label: "Book now".into(),
+                    },
+                    EmailBlock::Paragraph {
+                        text: "First line\nSecond line".into(),
+                        emphasis: EmailEmphasis::Italic,
+                    },
+                ],
+            };
+            let mut draft =
+                Draft::from_template(Trigger::Manual, "News", "Updates", "Plain fallback");
+            draft.email_layout = Some(Some(Box::new(layout.clone())));
+            let mut editor = Editor::new(draft, None, "generation".into(), false, None, cx);
+            let formatted = editor.packet(cx).unwrap().draft;
+            assert_eq!(formatted.email_body, layout.plain_text());
+            assert_eq!(formatted.email_layout, Some(Some(Box::new(layout.clone()))));
+            let paragraph = Message::Paragraph(1).input(&mut editor).unwrap();
+            assert_eq!(
+                message_text(&paragraph.lines, cx),
+                "First line\nSecond line"
+            );
+            editor.channel = Channel::Sms;
+            let sms = editor.packet(cx).unwrap().draft;
+            assert_eq!(sms.email_layout, Some(None));
+            assert_eq!(sms.email_body, layout.plain_text());
+            editor.channel = Channel::Email;
+            assert_eq!(
+                editor.packet(cx).unwrap().draft.email_layout,
+                Some(Some(Box::new(layout)))
+            );
+        });
+    }
 
     #[gpui::test]
     async fn marketing_templates_and_duplicates_open_local_drafts(cx: &mut gpui::TestAppContext) {
@@ -908,7 +1145,7 @@ mod tests {
     fn preview_replaces_only_the_supported_variables() {
         assert_eq!(
             preview_message("Hi {{first_name}} from {{salon_name}}\n{{booking_url}} {{unknown}}"),
-            "Hi Ana from Citame\nhttps://citame.example/book {{unknown}}"
+            "Hi Ana from Nileo\nhttps://nileo.example/book {{unknown}}"
         );
     }
 }

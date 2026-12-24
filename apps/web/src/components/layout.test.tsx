@@ -4,7 +4,7 @@ import { renderApp } from "../../test/render";
 import { Header } from "./layout";
 
 const props = {
-  salonName: "Sisters of Beauty",
+  salonName: "Nileo",
   session: null,
   theme: "light" as const,
   locale: "en" as const,
@@ -29,4 +29,12 @@ describe("public discovery navigation", () => {
     expect(screen.queryByRole("navigation", { name: "See services" })).toBeNull();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
   });
+});
+
+test("admin-only sign-in has no link to the public booking flow", () => {
+  renderApp(<Header {...props} adminOnly />);
+  expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
+  expect(screen.getAllByRole("link").some((link) => link.getAttribute("href") === "/book")).toBe(
+    false,
+  );
 });

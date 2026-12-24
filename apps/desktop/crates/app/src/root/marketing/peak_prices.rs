@@ -342,7 +342,7 @@ impl Root {
                 .get(usize::from(rule.weekday.saturating_sub(1)))
                 .copied()
                 .unwrap_or(Weekday::Mon);
-            let amount = sob_core::reports::decimal_amount(u64::from(rule.increase_basis_points));
+            let amount = self.tax_rate(rule.increase_basis_points);
             let names = rule
                 .service_ids
                 .iter()
@@ -356,13 +356,13 @@ impl Root {
                 .join(", ");
             div()
                 .p_3()
-                .rounded_md()
+                .rounded(crate::theme::radius_md())
                 .bg(theme::bg())
                 .flex()
                 .flex_col()
                 .gap_2()
                 .child(format!(
-                    "{} · {}–{} · +{amount}%",
+                    "{} · {}–{} · +{amount}",
                     i18n::weekday_short(self.locale, day),
                     clock(rule.start_minute),
                     clock(rule.end_minute)

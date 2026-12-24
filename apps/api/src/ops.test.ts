@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createDb } from "@sob/db";
+import { createDb, jwks, oauthResource } from "@sob/db";
 import { RedisClient } from "bun";
+import { eq } from "drizzle-orm";
 import {
   type ApiTest,
   actor,
@@ -12,6 +13,8 @@ import {
 } from "../test/helpers";
 import { mutation, pull, push, uuid } from "../test/sync";
 import { createApp } from "./app";
+import { createAuth } from "./auth/auth";
+import { verifyExistingOAuthSigningKey } from "./auth/signing-readiness";
 
 let t: ApiTest;
 let fixtures: Fixtures;
@@ -42,6 +45,118 @@ describe("liveness and readiness", () => {
     expect(body.checks).toEqual({ database: "ok", valkey: "ok" });
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.has("x-citame-api-instance")).toBe(false);
+  });
+
+  test("startup fails safely when the database signing key needs the original auth secret", async () => {
+    const publicKeys = await get("/api/auth/jwks");
+    expect(publicKeys.status).toBe(200);
+    const expected = await publicKeys.json();
+    const wrongConfig = {
+      ...t.config,
+      auth: { ...t.config.auth, secret: "different-test-auth-secret-0123456789" },
+    };
+    const restarted = createApp({ db: t.db, valkey: t.valkey.client, config: wrongConfig });
+    try {
+      await expect(restarted.ready()).rejects.toThrow(
+        "Cannot use the OAuth signing key. Check BETTER_AUTH_SECRET and the selected database.",
+      );
+      expect(await (await get("/api/auth/jwks")).json()).toEqual(expected);
+    } finally {
+      await restarted.shutdown();
+    }
+  });
+
+  test("startup verifies the restored public key without creating a signing key", async () => {
+    expect((await get("/api/auth/jwks")).status).toBe(200);
+    const [key] = await t.db.select().from(jwks);
+    if (!key) throw new Error("The test signing key was not created");
+    const restarted = createApp({ db: t.db, valkey: t.valkey.client, config: t.config });
+    try {
+      await expect(restarted.ready()).resolves.toBeUndefined();
+      const malformedPublicKey = "{}";
+      await t.db.update(jwks).set({ publicKey: malformedPublicKey }).where(eq(jwks.id, key.id));
+      await expect(restarted.ready()).rejects.toThrow("Cannot use the OAuth signing key.");
+      expect(await t.db.select().from(jwks)).toEqual([{ ...key, publicKey: malformedPublicKey }]);
+    } finally {
+      await t.db.update(jwks).set({ publicKey: key.publicKey }).where(eq(jwks.id, key.id));
+      await restarted.shutdown();
+    }
+  });
+
+  test("startup refuses a missing resource signing key even with a healthy default key", async () => {
+    expect((await get("/api/auth/jwks")).status).toBe(200);
+    const keys = await t.db.select().from(jwks);
+    const [key] = keys;
+    if (!key) throw new Error("The test signing key was not created");
+    const resource = eq(oauthResource.identifier, t.config.oauth.mcpResource);
+    const restarted = createApp({ db: t.db, valkey: t.valkey.client, config: t.config });
+    try {
+      await t.db.update(oauthResource).set({ signingKeyId: "" }).where(resource);
+      await expect(restarted.ready()).resolves.toBeUndefined();
+      await t.db.update(oauthResource).set({ signingKeyId: key.id }).where(resource);
+      await expect(restarted.ready()).resolves.toBeUndefined();
+      await t.db
+        .update(oauthResource)
+        .set({ signingKeyId: "missing-restored-key" })
+        .where(resource);
+      await expect(restarted.ready()).rejects.toThrow("Cannot use the OAuth signing key.");
+      expect(await t.db.select().from(jwks)).toEqual(keys);
+    } finally {
+      await t.db.update(oauthResource).set({ signingKeyId: null }).where(resource);
+      await restarted.shutdown();
+    }
+  });
+
+  test("startup checks the public JSON of rotated keys that are still published", async () => {
+    expect((await get("/api/auth/jwks")).status).toBe(200);
+    const [key] = await t.db.select().from(jwks);
+    if (!key) throw new Error("The test signing key was not created");
+    const rotated = {
+      ...key,
+      id: Bun.randomUUIDv7(),
+      publicKey: "{",
+      expiresAt: new Date(Date.now() - 60_000),
+    };
+    const restarted = createApp({ db: t.db, valkey: t.valkey.client, config: t.config });
+    try {
+      await t.db.insert(jwks).values(rotated);
+      await expect(restarted.ready()).rejects.toThrow("Cannot use the OAuth signing key.");
+      await t.db
+        .update(jwks)
+        .set({ expiresAt: new Date(Date.now() - 31 * 86_400_000) })
+        .where(eq(jwks.id, rotated.id));
+      await expect(restarted.ready()).resolves.toBeUndefined();
+    } finally {
+      await t.db.delete(jwks).where(eq(jwks.id, rotated.id));
+      await restarted.shutdown();
+    }
+  });
+
+  test("the OAuth preflight leaves resources missing for an unused origin", async () => {
+    const config = {
+      ...t.config,
+      auth: { ...t.config.auth, baseURL: "http://localhost:41077" },
+      oauth: { ...t.config.oauth, mcpResource: "http://localhost:41077/mcp" },
+    };
+    const resources = await t.db
+      .select({ id: oauthResource.id })
+      .from(oauthResource)
+      .orderBy(oauthResource.id);
+    const checkOnly = createAuth({
+      db: t.db,
+      valkey: t.valkey.client,
+      config,
+      seedOAuthResources: false,
+    });
+    try {
+      await checkOnly.$context;
+      await verifyExistingOAuthSigningKey(t.db, checkOnly.api.signJWT, config);
+      expect(
+        await t.db.select({ id: oauthResource.id }).from(oauthResource).orderBy(oauthResource.id),
+      ).toEqual(resources);
+    } finally {
+      await checkOnly.mailer.stop();
+    }
   });
 
   test("an opt-in readiness probe identifies the responding API instance", async () => {

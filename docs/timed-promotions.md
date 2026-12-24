@@ -18,6 +18,10 @@ Timed codes can be verified on an **unpaid receipt** before a payment attempt an
 
 Verification uses synthetic appointments and prices, including original-booking lead boundaries, local weekdays, exclusive ends, DST, changed quote revisions, allowed/rejected moves and frozen terms after an offer is disabled. Browser journeys cover uncertain creation recovery, explicit review/application, preserved receipts, Spanish, touch targets, accessibility and overflow. No real bank or external message is involved.
 
+## Weekly happy hours
+
+One timed promotion can hold up to 21 weekly windows (`timing.windows`), each with its own weekdays, start, exclusive end and discount (`value`, in cents or basis points like the promotion). When several windows match an appointment start, the highest discount applies. The top-level `weekdays`, `startMinute` and `endMinute` mirror the first window for older clients. The web editor lists the windows with **Add window**, **Copy to other days** and **Remove**. Desktop edits the same windows. Migration `0161_client_segments_marketing.sql` turns each existing timed promotion into one window with its current discount.
+
 ## Peak-time pricing
 
 **Marketing → Peak-time pricing** lets a catalogue manager add a surcharge by weekday, salon-local start time and treatment. Midnight in the end field means the end of that day. An empty treatment selection applies to every eligible treatment. When multiple windows match, the highest percentage applies once per treatment. Its amount is rounded to the nearest cent. Existing bookings keep their confirmed price, including when moved.

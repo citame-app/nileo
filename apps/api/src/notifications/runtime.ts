@@ -2,6 +2,7 @@ import type { Database } from "@sob/db";
 import { createAccountEmailWorker } from "../auth/outbox";
 import type { NotificationConfig } from "../config";
 import { createMarketingWorker } from "../modules/marketing/worker";
+import { createPushWorker } from "../modules/push/worker";
 import { createProviders } from "./providers";
 import { createNotificationWorker, type NotificationWorker } from "./worker";
 
@@ -9,6 +10,8 @@ export interface NotificationRuntime {
   worker: NotificationWorker;
   accountEmails: NotificationWorker;
   marketing: NotificationWorker;
+  /** Push notifications of the Nileo app; skips jobs of providers that are not configured. */
+  push: NotificationWorker;
   /** Stops polling, waits for the job in flight and closes provider connections. */
   stop(): Promise<void>;
 }
@@ -47,12 +50,16 @@ export function startNotificationRuntime(options: {
     log: options.log,
   });
   marketing.start();
+  const push = createPushWorker({ db: options.db, config: notifications, log: options.log });
+  push.start();
   return {
     worker,
     accountEmails,
     marketing,
+    push,
     async stop() {
-      await Promise.all([worker.stop(), accountEmails.stop(), marketing.stop()]);
+      await Promise.all([worker.stop(), accountEmails.stop(), marketing.stop(), push.stop()]);
+      await push.close();
       await providers.email?.close?.();
       await providers.sms?.close?.();
     },

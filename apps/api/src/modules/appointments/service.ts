@@ -2,12 +2,13 @@ import {
   APPOINTMENT_PAGE_SIZE_DEFAULT,
   type Appointment,
   type AppointmentListQuery,
-  type AppointmentStatus,
   type AppointmentTransition,
   type CreateAppointmentRequest,
+  clientCanReschedule,
   type ListAppointmentsResponse,
   needsFinalPrice,
   type UpdateAppointmentRequest,
+  withStaffPrices,
 } from "@sob/contracts";
 import {
   appointment,
@@ -44,8 +45,10 @@ import {
   createStaffCapacityCalendar,
   serviceWorkWindows,
   type WorkWindow,
+  withTravel,
 } from "../availability/work-windows";
 import {
+  calendarProtections,
   createProtection,
   lockProtectionReceipt,
   protectionView,
@@ -54,7 +57,11 @@ import {
 import { assertClientCanBook } from "../clients/controls";
 import { prepareBookingIntake, recordBookingIntake } from "../clients/intake-booking";
 import { refreshAppointmentCheckout } from "../commerce/service";
+import { resolveAttendee } from "../family/service";
+import { homeVisitView, resolveHomeVisit } from "../home-visits/service";
+import { consumeAppointmentProducts, restoreAppointmentProducts } from "../inventory/service-usage";
 import { assertPeakReview, quotePeakSlot } from "../peak-prices/service";
+import { enqueueNoticePush } from "../push/service";
 import { reassignAppointmentResources, reserveResources } from "../resources/reservations";
 import { applyBookingPromotion } from "../rewards/booking";
 import { awardAppointmentStamp, reverseAppointmentStamp } from "../rewards/stamps";
@@ -65,7 +72,7 @@ import { assertOnlineServices, getBookableServices } from "../services/service";
 import { assertOnlineBookingEnabled, getSalonSettings } from "../settings/service";
 import { loadDatedHours } from "../staff/date-hours";
 import { assertStaffActive } from "../staff/guards";
-import { assertStaffExists } from "../staff/service";
+import { assertOnlineBookable, assertStaffExists } from "../staff/service";
 import { appointmentIntentFingerprint } from "./intent";
 import { loadBookingPrices } from "./pricing";
 import { loadSeriesReferences } from "./series-references";
@@ -85,6 +92,53 @@ export interface Actor {
 type AppointmentRow = typeof appointment.$inferSelect;
 type SnapshotRow = typeof appointmentService.$inferSelect;
 
+/** The salon's cancellation reason and note, and the message sent with the confirmation. */
+export function appointmentMessages(
+  row: Pick<AppointmentRow, "status" | "cancellationReason" | "cancellationNote" | "clientMessage">,
+): Pick<Appointment, "cancellation" | "clientMessage"> {
+  return {
+    ...(row.status === "cancelled" && (row.cancellationReason || row.cancellationNote)
+      ? {
+          cancellation: {
+            reason: row.cancellationReason ?? null,
+            note: row.cancellationNote ?? null,
+          },
+        }
+      : {}),
+    ...(row.clientMessage ? { clientMessage: row.clientMessage } : {}),
+  };
+}
+
+/** Group booking, manual confirmation and overbooking markers of an appointment. */
+export function bookingControls(
+  row: Pick<
+    AppointmentRow,
+    "groupBookingId" | "approvalState" | "approvalExpiresAt" | "overbooked"
+  >,
+): Pick<Appointment, "groupBookingId" | "approvalState" | "approvalExpiresAt" | "overbooked"> {
+  return {
+    ...(row.groupBookingId ? { groupBookingId: row.groupBookingId } : {}),
+    ...(row.approvalState ? { approvalState: row.approvalState } : {}),
+    ...(row.approvalExpiresAt ? { approvalExpiresAt: row.approvalExpiresAt.toISOString() } : {}),
+    ...(row.overbooked ? { overbooked: true as const } : {}),
+  };
+}
+
+/** Whether a client booking has to wait for the salon, and until when. */
+export function approvalFor(
+  settings: { onlineApprovalRequired: boolean; onlineApprovalExpiryHours: number | null },
+  role: Actor["role"],
+  now: Date,
+): { approvalState: "pending"; approvalExpiresAt: Date | null } | null {
+  if (role !== "client" || !settings.onlineApprovalRequired) return null;
+  return {
+    approvalState: "pending",
+    approvalExpiresAt: settings.onlineApprovalExpiryHours
+      ? new Date(now.getTime() + settings.onlineApprovalExpiryHours * 3_600_000)
+      : null,
+  };
+}
+
 export function toAppointment(
   row: AppointmentRow,
   snapshots: SnapshotRow[],
@@ -93,13 +147,17 @@ export function toAppointment(
   return {
     ...(series ? { series } : {}),
     ...(row.visitGroupId ? { visitGroupId: row.visitGroupId } : {}),
+    ...bookingControls(row),
     id: row.id,
     staffId: row.staffId,
     clientId: row.clientId,
+    ...(row.attendeeName ? { attendee: { id: row.attendeeId, name: row.attendeeName } } : {}),
+    ...(row.homeVisit ? { homeVisit: homeVisitView(row) } : {}),
     startsAt: row.startsAt.toISOString(),
     endsAt: row.endsAt.toISOString(),
     status: row.status,
     notes: row.notes,
+    ...appointmentMessages(row),
     version: row.version,
     ...(row.workWindows ? { workWindows: row.workWindows } : {}),
     ...(row.combinationId ? { combinationId: row.combinationId } : {}),
@@ -191,9 +249,18 @@ export async function createAppointment(
   db: Database | Tx,
   request: CreateAppointmentRequest,
   actor?: Actor,
-  options: { now?: Date; sequentialContinuation?: boolean; desktopReviewed?: boolean } = {},
+  options: {
+    now?: Date;
+    onlineIntegration?: boolean;
+    sequentialContinuation?: boolean;
+    desktopReviewed?: boolean;
+    /** Ties the appointment to a group booking (`POST /appointments/group`). */
+    groupBookingId?: string;
+  } = {},
 ): Promise<Appointment> {
   const now = options.now ?? new Date();
+  if (request.overbook && (!actor || actor.role === "client"))
+    throw new DomainError("forbidden", "Only the salon can book over an occupied slot");
   await assertStaffExists(db, request.staffId);
   if (!request.combination) {
     const services = await getBookableServices(db, request.serviceIds, request.serviceQuotes);
@@ -212,10 +279,24 @@ export async function createAppointment(
       await lockCalendars(tx, [request.staffId]);
       const settings = await getSalonSettings(tx, actor?.role === "client" ? "share" : undefined);
       assertOnlineBookingEnabled(settings, actor?.role);
-      const onlineCustomer = await assertOnlineServices(tx, request.serviceIds, actor?.userId);
-      const { services, fixed } = await resolveBookingSelection(tx, request);
+      const onlineCustomer =
+        (await assertOnlineServices(
+          tx,
+          request.serviceIds,
+          options.onlineIntegration ? undefined : actor?.userId,
+        )) || options.onlineIntegration;
+      const selection = await resolveBookingSelection(tx, request);
+      const { fixed } = selection;
+      // A fixed combination has its own price; otherwise the chosen professional's applies.
+      const services = fixed
+        ? selection.services
+        : withStaffPrices(
+            selection.services,
+            request.professionalPreference === "any" ? null : request.staffId,
+          );
       if (fixed && onlineCustomer && !fixed.onlineBooking)
         throw new DomainError("not_found", "Combination unavailable for online booking");
+      if (onlineCustomer) await assertOnlineBookable(tx, request.staffId);
       if (fixed) await assertCombinationStaff(tx, request.staffId, fixed.staffIds);
       else
         await assertStaffPerforms(
@@ -238,7 +319,7 @@ export async function createAppointment(
         );
       if (
         onlineCustomer &&
-        services[0]?.bookingIntervalMinutes &&
+        (services[0]?.bookingIntervalMinutes || settings.avoidBookingGaps) &&
         !options.sequentialContinuation
       ) {
         const date = Temporal.Instant.fromEpochMilliseconds(startsAt.getTime())
@@ -247,25 +328,47 @@ export async function createAppointment(
           .toString();
         const availability = await findAvailability(
           tx,
-          { date, serviceIds: request.serviceIds, staffId: request.staffId },
+          {
+            date,
+            serviceIds: request.serviceIds,
+            staffId: request.staffId,
+            ...(request.homeVisit ? { postcode: request.homeVisit.postcode } : {}),
+          },
           now,
-          fixed ? { services, staffIds: fixed.staffIds } : undefined,
+          { ...(fixed ? { services, staffIds: fixed.staffIds } : {}), online: true },
         );
         if (!availability.slots.some((slot) => Date.parse(slot.startsAt) === startsAt.getTime()))
           throw new DomainError("validation_error", "Choose a start time offered for this service");
       }
       const endsAt = new Date(startsAt.getTime() + totalBlockMinutes(services) * MS_PER_MINUTE);
-      const noticeOverridden = await assertBookable(tx, {
+      if (request.homeVisit && (request.promotion || fixed))
+        throw new DomainError(
+          "validation_error",
+          "Online promotions and fixed combinations are booked at the salon",
+        );
+      const home = request.homeVisit
+        ? await resolveHomeVisit(
+            tx,
+            request.homeVisit,
+            services.map((s) => s.id),
+            onlineCustomer || actor?.role === "client",
+          )
+        : null;
+      const { noticeOverridden, overbooked } = await checkBookable(tx, {
         staffId: request.staffId,
         startsAt,
         endsAt,
         now,
         override: request.override === true,
+        overbook: request.overbook === true,
         settings,
         workWindows: serviceWorkWindows(services),
+        travelMinutes: home?.travelMinutes ?? 0,
       });
+      const approval = approvalFor(settings, actor?.role, now);
       const clientId = await resolveClient(tx, request, options.desktopReviewed === true);
       await assertClientCanBook(tx, clientId, true);
+      const attendee = await resolveAttendee(tx, clientId, request.attendeeId);
       const intake = await prepareBookingIntake(
         tx,
         request,
@@ -273,7 +376,7 @@ export async function createAppointment(
         actor?.userId,
         now,
         services,
-        options.desktopReviewed === true,
+        options.desktopReviewed === true || options.onlineIntegration === true,
       );
       const [row] = await tx
         .insert(appointment)
@@ -281,12 +384,18 @@ export async function createAppointment(
           id: request.id,
           staffId: request.staffId,
           clientId,
+          ...(attendee ? { attendeeId: attendee.id, attendeeName: attendee.name } : {}),
           startsAt,
           endsAt,
+          ...(home ? { homeVisit: home.snapshot, travelMinutes: home.travelMinutes } : {}),
           notes: request.notes,
+          clientMessage: actor?.role === "client" ? null : request.clientMessage || null,
           ...(fixed ? { combinationId: fixed.review.id, combinationStaffIds: fixed.staffIds } : {}),
           requestedStaffId: request.professionalPreference === "specific" ? request.staffId : null,
           customerComment: actor?.role === "client" ? request.notes?.trim() || null : null,
+          ...(options.groupBookingId ? { groupBookingId: options.groupBookingId } : {}),
+          ...(approval ?? {}),
+          ...(overbooked ? { overbooked: true } : {}),
           ...(request.promotion ? { createdAt: now } : {}),
           ...(services.some((s) => s.processing)
             ? { workWindows: sql`${JSON.stringify(serviceWorkWindows(services))}::jsonb` }
@@ -322,7 +431,7 @@ export async function createAppointment(
         now,
       );
       if (actor) {
-        await recordAudit(tx, {
+        const noticeId = await recordAudit(tx, {
           actorUserId: actor.userId,
           action: "appointment.create",
           entity: "appointment",
@@ -350,19 +459,40 @@ export async function createAppointment(
               : {}),
             staffId: row.staffId,
             clientId: row.clientId,
+            ...(row.attendeeId ? { attendeeId: row.attendeeId } : {}),
             startsAt: row.startsAt.toISOString(),
             endsAt: row.endsAt.toISOString(),
             serviceIds: services.map((s) => s.id),
             ...(request.override ? { override: true, noticeOverridden } : {}),
+            ...(overbooked ? { overbooked: true } : {}),
+            ...(options.groupBookingId ? { groupBookingId: options.groupBookingId } : {}),
+            ...(approval ? { approvalPending: true } : {}),
             ...(actor.via ? { via: actor.via } : {}),
           },
         });
+        await enqueueNoticePush(tx, {
+          id: noticeId,
+          action: "appointment.create",
+          actorUserId: actor.userId,
+          appointmentId: row.id,
+          staffId: row.staffId,
+          now,
+        });
       }
       await applyBookingPromotion(tx, row, request, actor?.userId, now);
-      const protection = await createProtection(tx, row, request, actor, now);
+      const protection = await createProtection(
+        tx,
+        row,
+        request,
+        actor,
+        now,
+        options.onlineIntegration,
+      );
       // A zero-total promotional receipt cannot fulfill before its deposit policy exists.
       if (request.promotion) await refreshAppointmentCheckout(tx, row.id, now);
-      if (!protection || protection.state === "waived") await scheduleNewAppointment(tx, row, now);
+      // A booking waiting for the salon is confirmed to the client only once it is accepted.
+      if (!approval && (!protection || protection.state === "waived"))
+        await scheduleNewAppointment(tx, row, now);
       const bookingPrice = (await loadBookingPrices(tx, [row.id])).get(row.id);
       return {
         ...toAppointment(row, snapshots),
@@ -383,12 +513,22 @@ const VIOLATION_MESSAGES: Record<BookingViolation, (minNotice: number, maxDays: 
     min_notice: (minutes) => `Appointments need at least ${minutes} minutes of notice`,
   };
 
+type BookableInput = Parameters<typeof checkBookable>[1];
+
 /**
  * Checks capacity, working hours, time off and notice. Callers planning a write hold the
  * scheduling lock and release expired reservations. The preview only reads occupancy.
  * Returns whether `override` actually bypassed the min-notice rule.
  */
-export async function assertBookable(
+export async function assertBookable(tx: Tx, input: Omit<BookableInput, "overbook">) {
+  return (await checkBookable(tx, input)).noticeOverridden;
+}
+
+/**
+ * `assertBookable` plus overbooking: with `overbook`, a professional without capacity left does
+ * not reject the booking, and `overbooked` tells the caller to store it as an overbooking.
+ */
+export async function checkBookable(
   tx: Tx,
   input: {
     staffId: string;
@@ -398,23 +538,37 @@ export async function assertBookable(
     override: boolean;
     settings: Awaited<ReturnType<typeof getSalonSettings>>;
     workWindows?: WorkWindow[];
+    /** Home visits: the trip out and back must also fit the agenda and working hours. */
+    travelMinutes?: number;
     excludeAppointmentId?: string;
     preview?: boolean;
+    /** Staff confirmed booking over an occupied slot ("Reservar igualmente"). */
+    overbook?: boolean;
   },
-): Promise<boolean> {
-  const { staffId, startsAt, endsAt, settings } = input;
+): Promise<{ noticeOverridden: boolean; overbooked: boolean }> {
+  const { staffId, settings } = input;
+  const travelMs = (input.travelMinutes ?? 0) * MS_PER_MINUTE;
+  // Everything below is checked over the whole trip: from departure to return.
+  const startsAt = new Date(input.startsAt.getTime() - travelMs);
+  const endsAt = new Date(input.endsAt.getTime() + travelMs);
   await assertStaffActive(tx, staffId);
   if (!input.preview) await releaseExpiredStaffOffers(tx, [staffId], input.now);
   const [member] = await tx
     .select({ capacity: staffProfile.maxConcurrent })
     .from(staffProfile)
     .where(eq(staffProfile.id, staffId));
-  const work = input.workWindows ?? [
-    { offsetMinutes: 0, endOffsetMinutes: (endsAt.getTime() - startsAt.getTime()) / 60000 },
-  ];
+  const work = withTravel(
+    input.workWindows ?? [
+      {
+        offsetMinutes: 0,
+        endOffsetMinutes: (input.endsAt.getTime() - input.startsAt.getTime()) / 60000,
+      },
+    ],
+    input.travelMinutes ?? 0,
+  );
   const candidate = work.map((w) => ({
-    start: startsAt.getTime() + w.offsetMinutes * 60000,
-    end: startsAt.getTime() + w.endOffsetMinutes * 60000,
+    start: input.startsAt.getTime() + w.offsetMinutes * 60000,
+    end: input.startsAt.getTime() + w.endOffsetMinutes * 60000,
   }));
   const busy = await staffOccupied(
     tx,
@@ -426,7 +580,9 @@ export async function assertBookable(
   );
   const intervals = (rows: typeof busy) =>
     rows.map((r) => ({ start: r.startsAt.getTime(), end: r.endsAt.getTime() }));
-  if (!createStaffCapacityCalendar(member?.capacity ?? 1, intervals(busy))(candidate)) {
+  const fits = createStaffCapacityCalendar(member?.capacity ?? 1, intervals(busy))(candidate);
+  const overbooked = !fits && input.overbook === true;
+  if (!fits && !overbooked) {
     const bookings = busy.filter((r) => r.appointmentId !== null);
     if (!createStaffCapacityCalendar(member?.capacity ?? 1, intervals(bookings))(candidate))
       throw new DomainError(
@@ -479,7 +635,7 @@ export async function assertBookable(
       VIOLATION_MESSAGES[first](settings.minNoticeMinutes, settings.maxDaysAhead),
     );
   }
-  return input.override && violations.includes("min_notice");
+  return { noticeOverridden: input.override && violations.includes("min_notice"), overbooked };
 }
 
 async function resolveClient(
@@ -581,26 +737,8 @@ export async function listAppointments(
       .offset((page - 1) * pageSize),
     db.select({ total: count() }).from(appointment).where(where),
   ]);
-  const prices = await loadBookingPrices(
-    db,
-    rows.map((row) => row.id),
-  );
-  const snapshots = await loadSnapshots(
-    db,
-    rows.map((r) => r.id),
-  );
-  const series = await loadSeriesReferences(
-    db,
-    rows.map((r) => r.id),
-  );
   return {
-    appointments: await Promise.all(
-      rows.map(async (row) => ({
-        ...toAppointment(row, snapshots.get(row.id) ?? [], series.get(row.id)),
-        protection: await protectionView(db, row.id),
-        ...(prices.has(row.id) ? { bookingPrice: prices.get(row.id) } : {}),
-      })),
-    ),
+    appointments: await appointmentViews(db, rows),
     page,
     pageSize,
     total: totals[0]?.total ?? 0,
@@ -618,25 +756,22 @@ export async function listClientAppointments(
     .from(appointment)
     .where(and(inArray(appointment.clientId, identities), isNull(appointment.deletedAt)))
     .orderBy(desc(appointment.startsAt), desc(appointment.id));
-  const prices = await loadBookingPrices(
-    db,
-    rows.map((row) => row.id),
-  );
-  const snapshots = await loadSnapshots(
-    db,
-    rows.map((r) => r.id),
-  );
-  const series = await loadSeriesReferences(
-    db,
-    rows.map((r) => r.id),
-  );
-  return Promise.all(
-    rows.map(async (row) => ({
-      ...toAppointment(row, snapshots.get(row.id) ?? [], series.get(row.id)),
-      protection: await protectionView(db, row.id),
-      ...(prices.has(row.id) ? { bookingPrice: prices.get(row.id) } : {}),
-    })),
-  );
+  return appointmentViews(db, rows);
+}
+
+async function appointmentViews(db: Database | Tx, rows: AppointmentRow[]): Promise<Appointment[]> {
+  const ids = rows.map((row) => row.id);
+  const [prices, snapshots, series, protections] = await Promise.all([
+    loadBookingPrices(db, ids),
+    loadSnapshots(db, ids),
+    loadSeriesReferences(db, ids),
+    calendarProtections(db, ids),
+  ]);
+  return rows.map((row) => ({
+    ...toAppointment(row, snapshots.get(row.id) ?? [], series.get(row.id)),
+    protection: protections.get(row.id) ?? null,
+    ...(prices.has(row.id) ? { bookingPrice: prices.get(row.id) } : {}),
+  }));
 }
 
 type TransitionAction =
@@ -656,7 +791,7 @@ type TransitionAction =
  * Returns the audit action for the transition, or throws `invalid_state`.
  */
 export function planTransition(
-  current: { status: AppointmentStatus; startsAt: Date },
+  current: Pick<AppointmentRow, "status" | "startsAt" | "approvalState">,
   target: AppointmentTransition,
   now: Date,
 ): TransitionAction {
@@ -670,6 +805,8 @@ export function planTransition(
     }
     return "appointment.cancel";
   }
+  if (current.approvalState === "pending")
+    throw new DomainError("invalid_state", "Approve the appointment before recording attendance");
   if (status === target) {
     throw new DomainError("invalid_state", `The appointment is already ${target}`);
   }
@@ -692,7 +829,7 @@ export async function updateAppointment(
   id: string,
   request: UpdateAppointmentRequest,
   actor?: Actor,
-  options: { now?: Date } = {},
+  options: { now?: Date; rejectApproval?: boolean } = {},
 ): Promise<Appointment> {
   const now = options.now ?? new Date();
   const [current] = await db
@@ -729,6 +866,17 @@ export async function updateAppointment(
   const slotChanges =
     staffId !== current.staffId || startsAt.getTime() !== current.startsAt.getTime();
   const settings = slotChanges ? await getSalonSettings(db) : undefined;
+  if (request.overbook && (!actor || actor.role === "client"))
+    throw new DomainError("forbidden", "Only the salon can book over an occupied slot");
+  if (
+    settings &&
+    actor?.role === "client" &&
+    !clientCanReschedule(current.startsAt, settings.clientRescheduleMinHours, now)
+  )
+    throw new DomainError(
+      "forbidden",
+      `Appointments can only be rescheduled online up to ${settings.clientRescheduleMinHours} hours before they start`,
+    );
 
   try {
     const row = await db.transaction(async (tx) => {
@@ -743,25 +891,38 @@ export async function updateAppointment(
       if (slotChanges) await assertClientCanBook(tx, current.clientId);
       if (slotChanges)
         await assertPromotionReschedule(tx, id, { startsAt, createdAt: current.createdAt });
-      const noticeOverridden =
-        settings !== undefined &&
-        (await assertBookable(tx, {
-          staffId,
-          startsAt,
-          endsAt,
-          now,
-          override: request.override === true,
-          settings,
-          workWindows: current.workWindows ?? undefined,
-          excludeAppointmentId: current.id,
-        }));
+      const { noticeOverridden, overbooked } =
+        settings !== undefined
+          ? await checkBookable(tx, {
+              staffId,
+              startsAt,
+              endsAt,
+              now,
+              override: request.override === true,
+              overbook: request.overbook === true,
+              settings,
+              workWindows: current.workWindows ?? undefined,
+              travelMinutes: current.travelMinutes,
+              excludeAppointmentId: current.id,
+            })
+          : { noticeOverridden: false, overbooked: current.overbooked };
       const [updated] = await tx
         .update(appointment)
         .set({
           staffId,
           startsAt,
           endsAt,
+          overbooked,
           ...(request.status ? { status: request.status } : {}),
+          ...(request.status === "cancelled" && current.status !== "cancelled"
+            ? {
+                ...(options.rejectApproval && current.approvalState === "pending"
+                  ? { approvalState: "rejected" as const, approvalExpiresAt: null }
+                  : {}),
+                cancellationReason: request.cancellationReason ?? null,
+                cancellationNote: request.cancellationNote ?? null,
+              }
+            : {}),
           ...(request.notes !== undefined ? { notes: request.notes } : {}),
           version: sql`${appointment.version} + 1`,
         })
@@ -772,9 +933,11 @@ export async function updateAppointment(
         await reassignAppointmentResources(tx, id, now);
       }
       if (updated && actor) {
-        await recordAudit(tx, {
+        const action =
+          transitionAction ?? (moving ? "appointment.reschedule" : "appointment.update");
+        const noticeId = await recordAudit(tx, {
           actorUserId: actor.userId,
-          action: transitionAction ?? (moving ? "appointment.reschedule" : "appointment.update"),
+          action,
           entity: "appointment",
           entityId: id,
           metadata: {
@@ -784,9 +947,21 @@ export async function updateAppointment(
             toStaffId: updated.staffId,
             version: updated.version,
             ...(transitionAction ? { fromStatus: current.status, toStatus: updated.status } : {}),
+            ...(updated.cancellationReason && request.status === "cancelled"
+              ? { cancellationReason: updated.cancellationReason }
+              : {}),
             ...(slotChanges && request.override ? { override: true, noticeOverridden } : {}),
+            ...(slotChanges && overbooked ? { overbooked: true } : {}),
             ...(actor.via ? { via: actor.via } : {}),
           },
+        });
+        await enqueueNoticePush(tx, {
+          id: noticeId,
+          action,
+          actorUserId: actor.userId,
+          appointmentId: id,
+          staffId: updated.staffId,
+          now,
         });
       }
       if (updated) {
@@ -795,9 +970,13 @@ export async function updateAppointment(
           await releaseUnfulfilledAppointmentRewards(tx, id, actor?.userId ?? null);
         if (updated.status === "completed") {
           await refreshAppointmentCheckout(tx, id, now);
-          if (current.status !== "completed") await awardAppointmentStamp(tx, updated, now);
+          if (current.status !== "completed") {
+            await awardAppointmentStamp(tx, updated, now);
+            await consumeAppointmentProducts(tx, id);
+          }
         } else if (current.status === "completed") {
           await reverseAppointmentStamp(tx, updated, now);
+          await restoreAppointmentProducts(tx, id, now);
         }
         if (updated.status === "cancelled" && current.status !== "cancelled") {
           await closeAppointment(tx, updated, now, { notify: true });
@@ -806,6 +985,7 @@ export async function updateAppointment(
         } else if (
           updated.status === "booked" &&
           slotChanges &&
+          updated.approvalState !== "pending" &&
           (await protectionView(tx, id))?.state !== "pending"
         ) {
           await rescheduleAppointment(tx, updated, now);

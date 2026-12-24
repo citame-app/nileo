@@ -38,7 +38,7 @@ describe("LocaleSwitch", () => {
     renderApp(<LocaleSwitch locale="en" onChange={onChange} />);
     expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
     fireEvent.click(screen.getByRole("radio", { name: "Español" }));
-    expect(onChange).toHaveBeenCalledWith("es-AR");
-    expect(document.cookie).toContain("sob_locale=es-AR");
+    expect(onChange).toHaveBeenCalledWith("es-ES");
+    expect(document.cookie).toContain("sob_locale=es-ES");
   });
 });

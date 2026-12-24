@@ -34,6 +34,7 @@ import { loadPrincipal } from "../../auth/principal";
 import { FakeEmailProvider } from "../../notifications/providers/fake";
 import type { Tx } from "../../tx";
 import { createMarketingWorker } from "../marketing/worker";
+import { sendAutomaticReviewRequests } from "./review-email";
 import { changeReview } from "./reviews";
 
 let t: Awaited<ReturnType<typeof setupApiTest>>;
@@ -363,13 +364,12 @@ test("pending text is private; publication exposes chosen fields and optional fr
   const shared = await created((await visit()).id, { shareServices: true, rating: 3 });
   await publish(shared.review);
   await t.db.update(service).set({ name: "Changed catalog" }).where(eq(service.id, f.haircutId));
-  expect(
-    await (await json(t.app, `/reviews?serviceId=${f.haircutId}`, "GET")).json(),
-  ).toMatchObject({
-    total: 1,
-    average: 3,
-    reviews: [{ services: [{ name: "Original haircut" }] }],
-  });
+  for (const id of [f.haircutId, f.haircutId.toUpperCase()])
+    expect(await (await json(t.app, `/reviews?serviceId=${id}`, "GET")).json()).toMatchObject({
+      total: 1,
+      average: 3,
+      reviews: [{ services: [{ name: "Original haircut" }] }],
+    });
   expect(await (await json(t.app, "/reviews", "GET")).json()).toMatchObject({
     total: 2,
     average: 4,
@@ -724,4 +724,64 @@ test("website-only review retries preserve the original receipt fingerprint acro
   const [stored] = await t.db.select().from(review).where(eq(review.id, createdReview.id));
   expect(stored?.requestFingerprint).toBe(legacy);
   expect((await call("/me/reviews", "POST", input)).status).toBe(201);
+});
+
+test("automatic review emails ask each new completed visit once, after the chosen hours", async () => {
+  const path = "/admin/reviews/requests/automatic";
+  const staff = await actor(t, "staff", "auto-staff@test.invalid", { staffProfileId: f.anaId });
+  expect((await call(path, "GET", undefined, staff)).status).toBe(403);
+  expect((await call(path, "PUT", { delayHours: 24 }, staff)).status).toBe(403);
+  expect(await (await call(path, "GET", undefined, owner)).json()).toEqual({
+    delayHours: null,
+    emailEnabled: true,
+  });
+  expect((await call(path, "PUT", { delayHours: 5 }, owner)).status).toBe(400);
+
+  await verifyCustomerEmail();
+  await consentEmail(true, 0);
+  const before = await visit();
+  const switched = await call(path, "PUT", { delayHours: 24 }, owner);
+  expect(switched.status, await switched.clone().text()).toBe(200);
+  expect(await switched.json()).toEqual({ delayHours: 24, emailEnabled: true });
+
+  const later = async (hours: number) => {
+    const startsAt = new Date(NOW.getTime() + hours * 3_600_000);
+    const [row] = await t.db
+      .insert(appointment)
+      .values({
+        clientId: customer.clientId!,
+        staffId: f.anaId,
+        status: "completed",
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + 1_800_000),
+      })
+      .returning();
+    return row!;
+  };
+  const early = await later(1);
+  const recent = await later(20);
+  const sweep = (hours: number) =>
+    sendAutomaticReviewRequests({
+      db: t.db,
+      config: t.config,
+      now: () => new Date(NOW.getTime() + hours * 3_600_000),
+    });
+  expect(await sweep(10)).toBe(0);
+  expect(await Promise.all([sweep(26), sweep(26)])).toEqual(expect.arrayContaining([1]));
+  expect(await sweep(26)).toBe(0);
+  let rows = await t.db.select().from(marketingDelivery);
+  expect(rows.map((row) => row.reviewAppointmentId)).toEqual([early.id]);
+
+  // Turning it off and on again keeps the original start, so nothing older is swept in.
+  await call(path, "PUT", { delayHours: null }, owner);
+  expect(await sweep(60)).toBe(0);
+  await call(path, "PUT", { delayHours: 24 }, owner);
+  expect(await sweep(60)).toBe(1);
+  rows = await t.db.select().from(marketingDelivery);
+  expect(rows.map((row) => row.reviewAppointmentId).sort()).toEqual([early.id, recent.id].sort());
+  expect(rows.some((row) => row.reviewAppointmentId === before.id)).toBe(false);
+  const [campaign] = await t.db.execute<{ created_by: string | null }>(
+    sql`select created_by from marketing_campaign limit 1`,
+  );
+  expect(campaign?.created_by).toBeNull();
 });

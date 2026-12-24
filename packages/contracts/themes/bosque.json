@@ -1,0 +1,8 @@
+{
+  "$schema": "./theme.schema.json",
+  "id": "bosque",
+  "name": { "es": "Bosque", "en": "Forest" },
+  "fonts": { "display": "lora", "text": "nunito-sans", "displayWeight": 500 },
+  "radius": { "sm": 4, "md": 6, "lg": 10, "xl": 14 },
+  "dark": { "bg": "#111a15", "fg": "#e2ece5", "accent": "#6cc493" }
+}

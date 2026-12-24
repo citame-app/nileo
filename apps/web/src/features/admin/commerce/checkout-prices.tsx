@@ -1,3 +1,4 @@
+import { ApiError, NetworkError, ResponseShapeError } from "@sob/api-client";
 import type { Checkout, CheckoutPrices } from "@sob/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -5,7 +6,6 @@ import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
 import { ErrorState } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import { ApiError, NetworkError, ResponseShapeError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { formatMoney } from "~/lib/format";
 import { centsInput, inputCents } from "./money";
@@ -27,7 +27,7 @@ export function CheckoutPricesForm({
     Object.fromEntries(
       lines.map((l) => [
         l.id,
-        l.minimumUnitAmountCents ? centsInput(l.minimumUnitAmountCents) : "",
+        l.minimumUnitAmountCents ? centsInput(l.minimumUnitAmountCents, locale) : "",
       ]),
     ),
   );

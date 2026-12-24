@@ -23,6 +23,9 @@ pub struct BookingPolicy {
     pub late_cancellation_basis_points: u32,
     pub no_show_basis_points: u32,
     pub trusted_exempt: bool,
+    /// Completed visits after which a client counts as trusted; absent keeps it manual.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trusted_after_completed: Option<u32>,
     pub version: u32,
 }
 
@@ -42,6 +45,8 @@ pub struct PolicyInput {
     pub late_fee: String,
     pub no_show_fee: String,
     pub trusted_exempt: bool,
+    /// Empty keeps trusted clients manual.
+    pub trusted_after: String,
 }
 
 impl PolicyInput {
@@ -67,6 +72,10 @@ impl PolicyInput {
             )?,
             no_show_basis_points: within(parse_reviewed_amount(&self.no_show_fee)?, 0, 10_000)?,
             trusted_exempt: self.trusted_exempt,
+            trusted_after_completed: match self.trusted_after.trim() {
+                "" => None,
+                value => Some(within(value.parse().ok()?, 1, 1000)?),
+            },
             version,
         })
     }
@@ -88,6 +97,10 @@ impl PolicyInput {
             late_fee: scaled(policy.late_cancellation_basis_points),
             no_show_fee: scaled(policy.no_show_basis_points),
             trusted_exempt: policy.trusted_exempt,
+            trusted_after: policy
+                .trusted_after_completed
+                .map(|n| n.to_string())
+                .unwrap_or_default(),
         }
     }
 
@@ -161,6 +174,11 @@ impl PolicyInput {
             } else {
                 self.trusted_exempt
             },
+            trusted_after: if self.trusted_after.trim() == old.trusted_after {
+                current.trusted_after
+            } else {
+                self.trusted_after
+            },
         }
     }
 }
@@ -194,6 +212,7 @@ mod tests {
             late_fee: "10.05".into(),
             no_show_fee: "0".into(),
             trusted_exempt: true,
+            trusted_after: String::new(),
         };
         let saved = input().validated(1).unwrap();
         assert_eq!(saved.deposit_value, 2550);
@@ -231,5 +250,44 @@ mod tests {
         assert_eq!(rebased.deposit_kind, DepositKind::Fixed);
         assert_eq!(rebased.hold_minutes, "25");
         assert_eq!(rebased.no_show_fee, "15,");
+    }
+
+    #[test]
+    fn trusted_after_completed_visits_is_optional_and_bounded() {
+        let input = |trusted_after: &str| PolicyInput {
+            enabled: true,
+            deposit_kind: DepositKind::Percent,
+            deposit_value: "25".into(),
+            hold_minutes: "15".into(),
+            cancellation_window_minutes: "1440".into(),
+            late_fee: "0".into(),
+            no_show_fee: "0".into(),
+            trusted_exempt: true,
+            trusted_after: trusted_after.into(),
+        };
+        assert_eq!(
+            input("").validated(1).unwrap().trusted_after_completed,
+            None
+        );
+        let saved = input(" 5 ").validated(1).unwrap();
+        assert_eq!(saved.trusted_after_completed, Some(5));
+        assert!(input("0").validated(1).is_none());
+        assert!(input("1001").validated(1).is_none());
+        let json = serde_json::to_value(&saved).unwrap();
+        assert_eq!(json["trustedAfterCompleted"], 5);
+        let manual = input("").validated(1).unwrap();
+        assert!(
+            serde_json::to_value(&manual)
+                .unwrap()
+                .get("trustedAfterCompleted")
+                .is_none()
+        );
+        let current = BookingPolicy {
+            trusted_after_completed: Some(8),
+            version: 2,
+            ..saved.clone()
+        };
+        let untouched = PolicyInput::from_policy(&saved).rebase(&saved, &current);
+        assert_eq!(untouched.trusted_after, "8");
     }
 }

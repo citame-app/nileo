@@ -20,6 +20,8 @@ for (const scheme of ["light", "dark"] as const) {
       try {
         await signInThroughUi(page, fixture.ownerEmail, "/admin/clients");
         await switchLocale(page, "Español");
+        // Import and export are occasional tasks: they wait behind one disclosure.
+        await page.getByText("Importar y exportar", { exact: true }).click();
         await page.getByRole("button", { name: "Importar clientes", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Importar clientes", exact: true });
         await dialog
@@ -86,9 +88,7 @@ for (const scheme of ["light", "dark"] as const) {
         const download = page.waitForEvent("download");
         await page.getByRole("button", { name: "Exportar CSV", exact: true }).click();
         const file = await download;
-        expect(file.suggestedFilename()).toMatch(
-          /^sisters-of-beauty-clients-\d{4}-\d{2}-\d{2}\.csv$/,
-        );
+        expect(file.suggestedFilename()).toMatch(/^nileo-clients-\d{4}-\d{2}-\d{2}\.csv$/);
         const path = await file.path();
         if (!path) throw new Error("Missing downloaded export");
         const exported = await readFile(path, "utf8");

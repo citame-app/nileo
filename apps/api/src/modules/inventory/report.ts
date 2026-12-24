@@ -48,7 +48,7 @@ export function exportInventory(
   const where = productFilter(filters);
   const order = productOrder(filters.sort);
   return streamCsv<{ row: ProductRow; key: string }>(db, {
-    filename: "citame-inventory.csv",
+    filename: "nileo-inventory.csv",
     headOnly,
     columns: [
       "sku",

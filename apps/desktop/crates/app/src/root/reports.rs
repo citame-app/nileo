@@ -5,10 +5,13 @@ use sob_core::reports::{
 };
 use sob_core::sync::TransportError;
 
+mod chain;
 mod clients;
+mod finance;
 mod financial;
 mod outcomes;
 mod profitability;
+mod ranking;
 mod staff_work;
 
 use sob_core::reports::financial::{AppointmentProfitability, FinancialReport};
@@ -28,7 +31,10 @@ enum ReportData {
     Summary(
         Box<ReportSummary>,
         Option<Result<StaffWorkReport, TransportError>>,
+        Box<Option<ReportSummary>>,
+        Option<sob_core::reports::finance::ReportTrend>,
     ),
+    Finance(Box<finance::FinanceData>),
     Clients(ClientReport),
     Financial(Box<FinancialReport>),
     Profitability(AppointmentProfitability),
@@ -39,6 +45,7 @@ enum ReportMode {
     Overview,
     Clients,
     Financial,
+    Finance,
     Profitability,
     Outcome(Outcome),
 }
@@ -98,6 +105,9 @@ pub(super) struct Desk {
     currency: Option<String>,
     submitted: Option<ReportQuery>,
     summary: Option<ReportSummary>,
+    previous_summary: Option<ReportSummary>,
+    trend: Option<sob_core::reports::finance::ReportTrend>,
+    finance: Option<finance::FinanceData>,
     staff_work: Option<StaffWorkReport>,
     staff_work_failed: bool,
     staff_work_upcoming: bool,
@@ -121,23 +131,27 @@ pub(super) struct Desk {
     export_pending: bool,
     export_notice: Option<Key>,
     outcomes: outcomes::Desk,
+    ranking: ranking::Desk,
+    chain: chain::Desk,
 }
 
-fn occupancy_label(rate: Option<f64>) -> String {
+fn occupancy_label(locale: Locale, rate: Option<f64>) -> String {
     rate.map_or_else(
         || "—".to_string(),
         |rate| {
             // The API returns four decimal places. Round the integer basis points at the display boundary.
             let basis_points = (rate * 10_000.).round() as u32;
-            format!("{}%", (basis_points + 50) / 100)
+            format!(
+                "{}{}",
+                (basis_points + 50) / 100,
+                if locale == Locale::Es { "\u{a0}%" } else { "%" }
+            )
         },
     )
 }
 
 pub(super) fn parse_report_date(value: &str) -> Option<NaiveDate> {
-    let input = value.trim();
-    let date = NaiveDate::parse_from_str(input, "%Y-%m-%d").ok()?;
-    (input.len() == 10 && date.year() > 0 && date.to_string() == input).then_some(date)
+    sob_core::dates::parse_day(value)
 }
 
 impl Root {
@@ -172,16 +186,19 @@ impl Root {
     fn show_reports(&mut self, client_sales: Option<ClientSalesScope>, cx: &mut Context<Self>) {
         let scoped = client_sales.is_some();
         let today = Utc::now().with_timezone(&self.tz).date_naive();
-        let from = (today - Span::days(29)).to_string();
-        let to = today.to_string();
+        let from = sob_core::dates::day(self.locale, today - Span::days(29));
+        let to = sob_core::dates::day(self.locale, today);
         self.overlay = Overlay::Reports(Box::new(Desk {
             instance: Arc::new(()),
-            from: cx.new(|cx| report_date_field(&from, cx)),
-            to: cx.new(|cx| report_date_field(&to, cx)),
+            from: cx.new(|cx| report_date_field(&from, self.t(Key::ShiftDatePlaceholder), cx)),
+            to: cx.new(|cx| report_date_field(&to, self.t(Key::ShiftDatePlaceholder), cx)),
             staff_id: None,
             currency: None,
             submitted: None,
             summary: None,
+            previous_summary: None,
+            trend: None,
+            finance: None,
             staff_work: None,
             staff_work_failed: false,
             staff_work_upcoming: false,
@@ -209,6 +226,8 @@ impl Root {
             export_pending: false,
             export_notice: None,
             outcomes: outcomes::Desk::default(),
+            ranking: ranking::Desk::default(),
+            chain: chain::Desk::default(),
         }));
         self.submit_report(cx);
     }
@@ -235,10 +254,13 @@ impl Root {
         let Some((from, to)) = dates else {
             desk.request = None;
             desk.client_report = None;
+            desk.finance = None;
             desk.financial_report = None;
             desk.profitability_report = None;
             desk.profitability_draft = None;
             desk.outcomes.reset_page();
+            desk.ranking.reset_page();
+            desk.chain.reset();
             desk.error = Some(Key::ReportRange);
             cx.notify();
             return;
@@ -251,6 +273,9 @@ impl Root {
         };
         if desk.submitted.as_ref() != Some(&query) {
             desk.summary = None;
+            desk.previous_summary = None;
+            desk.trend = None;
+            desk.finance = None;
             desk.staff_work = None;
             desk.staff_work_failed = false;
             desk.staff_work_page = 0;
@@ -262,6 +287,7 @@ impl Root {
             desk.item_page = 0;
             desk.forecast_page = 0;
             desk.outcomes.reset_page();
+            desk.ranking.reset_page();
         }
         desk.submitted = Some(query);
         self.load_report(self.status.cursor, cx);
@@ -329,6 +355,8 @@ impl Root {
                             None => transport.financial_report(&query),
                         }
                         .map(|report| ReportData::Financial(Box::new(report))),
+                        ReportMode::Finance => finance::load_finance(&transport, &query)
+                            .map(|data| ReportData::Finance(Box::new(data))),
                         ReportMode::Profitability => transport
                             .appointment_profitability(&query, client_id.as_deref(), page, reviewed)
                             .map(ReportData::Profitability),
@@ -346,12 +374,20 @@ impl Root {
                                     } else {
                                         None
                                     };
-                                    ReportData::Summary(Box::new(summary), work)
+                                    let previous =
+                                        finance::load_previous_summary(&transport, &query);
+                                    let trend = finance::load_trend(&transport, &query);
+                                    ReportData::Summary(
+                                        Box::new(summary),
+                                        work,
+                                        Box::new(previous),
+                                        trend,
+                                    )
                                 })
                         }
-                        ReportMode::Outcome(_) => transport
-                            .report_summary(&query)
-                            .map(|summary| ReportData::Summary(Box::new(summary), None)),
+                        ReportMode::Outcome(_) => transport.report_summary(&query).map(|summary| {
+                            ReportData::Summary(Box::new(summary), None, Box::new(None), None)
+                        }),
                     }
                 })
                 .await;
@@ -371,7 +407,11 @@ impl Root {
                 }
                 desk.request = None;
                 match result {
-                    Ok(ReportData::Summary(summary, work)) => {
+                    Ok(ReportData::Summary(summary, work, previous, trend)) => {
+                        if mode == ReportMode::Overview {
+                            desk.previous_summary = *previous;
+                            desk.trend = trend;
+                        }
                         let (staff_work, failed) = match work {
                             Some(Ok(work)) => (Some(work), false),
                             Some(Err(_)) => (None, true),
@@ -386,17 +426,25 @@ impl Root {
                         desk.can_view_financial_reports = summary.can_report_clients;
                         desk.summary = Some(*summary);
                         root.refresh_outcome_page(cx);
+                        root.load_chain(cx);
                     }
-                    Ok(ReportData::Clients(report)) => desk.client_report = Some(report),
+                    Ok(ReportData::Clients(report)) => {
+                        desk.client_report = Some(report);
+                        root.refresh_ranking_page(cx);
+                    }
                     Ok(ReportData::Financial(report)) => {
                         desk.can_view_profitability = report.appointment_profitability;
                         desk.financial_report = Some(*report);
                     }
+                    Ok(ReportData::Finance(data)) => desk.finance = Some(*data),
                     Ok(ReportData::Profitability(report)) => {
                         desk.profitability_report = Some(report)
                     }
                     Err(TransportError::Forbidden(_) | TransportError::Unauthorized) => {
                         desk.summary = None;
+                        desk.previous_summary = None;
+                        desk.trend = None;
+                        desk.finance = None;
                         desk.staff_work = None;
                         desk.staff_work_failed = false;
                         desk.client_report = None;
@@ -406,6 +454,7 @@ impl Root {
                         desk.can_view_profitability = false;
                         desk.can_view_financial_reports = false;
                         desk.outcomes.reset_page();
+                        desk.ranking.reset_page();
                         desk.error = Some(Key::ReportRestricted);
                     }
                     Err(TransportError::Offline(_)) => {
@@ -467,10 +516,12 @@ impl Root {
         if let Overlay::Reports(desk) = &mut self.overlay {
             let today = Utc::now().with_timezone(&self.tz).date_naive();
             let last = today + Span::days(29);
-            desk.from
-                .update(cx, |field, cx| field.set_text(&today.to_string(), cx));
-            desk.to
-                .update(cx, |field, cx| field.set_text(&last.to_string(), cx));
+            let (from, to) = (
+                sob_core::dates::day(self.locale, today),
+                sob_core::dates::day(self.locale, last),
+            );
+            desk.from.update(cx, |field, cx| field.set_text(&from, cx));
+            desk.to.update(cx, |field, cx| field.set_text(&to, cx));
             self.submit_report(cx);
         }
     }
@@ -587,53 +638,42 @@ impl Root {
             (viewport.width - px(32.)).clamp(px(280.), px(900.)),
             (viewport.height - px(32.)).clamp(px(200.), px(800.)),
         );
+        let dimensions = self.page_size_or(dimensions);
         let body = div()
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .child(div().text_lg().font_weight(FontWeight::BOLD).child(self.t(
-                        if desk.client_sales.is_some() {
-                            Key::ClientSalesReport
-                        } else {
-                            Key::Reports
-                        },
-                    )))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .when(desk.client_sales.is_none(), |view| {
-                                view.child(self.button(
-                                    "commissions",
-                                    self.t(Key::Commissions),
-                                    Kind::Ghost,
-                                    cx.listener(|root, _, _, cx| root.open_commissions(cx)),
-                                ))
-                            })
-                            .when(desk.client_sales.is_some(), |view| {
-                                view.child(
-                                    self.button(
-                                        "reports-back-to-client",
-                                        self.t(Key::ReportBackToClient),
-                                        Kind::Ghost,
-                                        cx.listener(|root, _, _, cx| {
-                                            root.return_to_report_client(cx)
-                                        }),
-                                    )
-                                    .debug_selector(|| "reports-back-to-client".to_owned()),
-                                )
-                            })
-                            .child(self.button(
-                                "reports-close",
-                                self.t(Key::Close),
+                self.page_header(
+                    self.t(if desk.client_sales.is_some() {
+                        Key::ClientSalesReport
+                    } else {
+                        Key::Reports
+                    }),
+                    div()
+                        .when(desk.client_sales.is_none(), |view| {
+                            view.child(self.button(
+                                "commissions",
+                                self.t(Key::Commissions),
                                 Kind::Ghost,
-                                cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-                            )),
-                    ),
+                                cx.listener(|root, _, _, cx| root.open_commissions(cx)),
+                            ))
+                        })
+                        .when(desk.client_sales.is_some(), |view| {
+                            view.child(
+                                self.button(
+                                    "reports-back-to-client",
+                                    self.t(Key::ReportBackToClient),
+                                    Kind::Ghost,
+                                    cx.listener(|root, _, _, cx| root.return_to_report_client(cx)),
+                                )
+                                .debug_selector(|| "reports-back-to-client".to_owned()),
+                            )
+                        })
+                        .child(self.button(
+                            "reports-close",
+                            self.t(Key::Close),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                        )),
+                ),
             )
             .child(
                 div()
@@ -729,11 +769,19 @@ impl Root {
                     .when(desk.mode == ReportMode::Clients, |view| {
                         view.when_some(desk.client_report.as_ref(), |view, report| {
                             view.child(self.render_client_report(desk, report, cx))
+                                .when(desk.can_view_financial_reports, |view| {
+                                    view.child(self.render_client_ranking(desk, cx))
+                                })
                         })
                     })
                     .when(desk.mode == ReportMode::Financial, |view| {
                         view.when_some(desk.financial_report.as_ref(), |view, report| {
                             view.child(self.render_financial_report(desk, report, cx))
+                        })
+                    })
+                    .when(desk.mode == ReportMode::Finance, |view| {
+                        view.when_some(desk.finance.as_ref(), |view, data| {
+                            view.child(self.render_finance(desk, data, cx))
                         })
                     })
                     .when(desk.mode == ReportMode::Profitability, |view| {
@@ -749,6 +797,9 @@ impl Root {
                             view.child(self.render_report_period(desk, report, cx))
                                 .when(desk.mode == ReportMode::Overview, |view| {
                                     view.child(self.render_report_summary(desk, report, cx))
+                                        .when_some(desk.trend.as_ref(), |view, trend| {
+                                            view.child(self.render_report_trend(trend))
+                                        })
                                         .when(desk.staff_work_failed, |view| {
                                             view.child(self.t(Key::ReportStaffWorkError)).child(
                                                 self.button(
@@ -763,6 +814,9 @@ impl Root {
                                         })
                                         .when_some(desk.staff_work.as_ref(), |view, work| {
                                             view.child(self.render_staff_work(desk, work, cx))
+                                        })
+                                        .when_some(self.render_chain(desk, cx), |view, chain| {
+                                            view.child(chain)
                                         })
                                 })
                                 .when_some(desk.mode.outcome(), |view, status| {
@@ -937,6 +991,10 @@ impl Root {
                 .collect(),
             None => Vec::new(),
         };
+        let previous = desk
+            .previous_summary
+            .as_ref()
+            .filter(|previous| previous.currency == report.currency);
         let mut metrics = vec![
             (
                 Key::ReportAppointments,
@@ -968,7 +1026,7 @@ impl Root {
                 ),
                 (
                     Key::ReportOverviewOccupancy,
-                    occupancy_label(overview.occupancy_rate),
+                    occupancy_label(self.locale, overview.occupancy_rate),
                     Some(Key::ReportAllServiceCurrencies),
                 ),
                 (
@@ -983,6 +1041,49 @@ impl Root {
                 ),
             ]);
         }
+        let overview = report.business_overview.as_ref();
+        let before = previous.and_then(|p| p.business_overview.as_ref());
+        // (current, previous) for each comparable figure; the others show no change.
+        let values = |key: Key| -> Option<(f64, Option<f64>)> {
+            Some(match key {
+                Key::ReportAppointments => (
+                    report.totals.appointments as f64,
+                    previous.map(|p| p.totals.appointments as f64),
+                ),
+                Key::ReportCompleted => (
+                    report.totals.by_status.completed as f64,
+                    previous.map(|p| p.totals.by_status.completed as f64),
+                ),
+                Key::ReportNoShow => (
+                    report.totals.by_status.no_show as f64,
+                    previous.map(|p| p.totals.by_status.no_show as f64),
+                ),
+                Key::ReportRevenue => (
+                    report.totals.revenue_cents as f64,
+                    previous.map(|p| p.totals.revenue_cents as f64),
+                ),
+                Key::ReportVisitingClients => (
+                    overview?.visiting_clients as f64,
+                    before.map(|b| b.visiting_clients as f64),
+                ),
+                Key::ReportOverviewOccupancy => (
+                    overview?.occupancy_rate?,
+                    before.and_then(|b| b.occupancy_rate),
+                ),
+                Key::ReportOverviewNetCollections => (
+                    overview?.net_collected_cents as f64,
+                    before.map(|b| b.net_collected_cents as f64),
+                ),
+                _ => return None,
+            })
+        };
+        let changes: Vec<Option<String>> = metrics
+            .iter()
+            .map(|(key, _, _)| {
+                let (now, then) = values(*key)?;
+                finance::change_text(self.locale, now, then)
+            })
+            .collect();
         div()
             .flex()
             .flex_col()
@@ -992,35 +1093,46 @@ impl Root {
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .children(metrics.into_iter().map(|(key, value, hint)| {
-                        div()
-                            .flex_1()
-                            .min_w(px(120.))
-                            .rounded_md()
-                            .border_1()
-                            .border_color(theme::line())
-                            .p_3()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(theme::muted())
-                                    .child(self.t(key)),
-                            )
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(value),
-                            )
-                            .when_some(hint, |tile, hint| {
-                                tile.child(
+                    .children(metrics.into_iter().zip(changes).map(
+                        |((key, value, hint), change)| {
+                            div()
+                                // Four across at most, so a wide page never strands one tile.
+                                .flex_1()
+                                .min_w(px(180.))
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .rounded(crate::theme::radius_lg())
+                                .bg(theme::line_soft())
+                                .p_4()
+                                .child(
                                     div()
-                                        .text_sm()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(theme::muted())
-                                        .child(self.t(hint)),
+                                        .child(self.t(key)),
                                 )
-                            })
-                    })),
+                                .child(div().text_2xl().font_weight(FontWeight::BOLD).child(value))
+                                .when_some(change, |tile, change| {
+                                    tile.child(
+                                        div()
+                                            .debug_selector(move || {
+                                                format!("report-change-{key:?}")
+                                            })
+                                            .text_xs()
+                                            .child(change),
+                                    )
+                                })
+                                .when_some(hint, |tile, hint| {
+                                    tile.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme::muted())
+                                            .child(self.t(hint)),
+                                    )
+                                })
+                        },
+                    )),
             )
             .when(report.totals.unpriced_services > 0, |view| {
                 view.child(
@@ -1069,12 +1181,12 @@ impl Root {
                         .id("report-table")
                         .debug_selector(|| "report-table".to_string())
                         .overflow_x_scroll()
-                        .rounded_md()
+                        .rounded(crate::theme::radius_md())
                         .border_1()
                         .border_color(theme::line())
                         .child(
                             div()
-                                .min_w(px(if is_breakdown { 560. } else { 680. }))
+                                .min_w(px(if is_breakdown { 630. } else { 750. }))
                                 .child(report_table_row(
                                     self.t(group.label()).to_string(),
                                     [
@@ -1109,7 +1221,7 @@ impl Root {
         let rows: Vec<_> = staff
             .filter_map(|entry| {
                 let occupancy = entry.occupancy.as_ref()?;
-                let rate = occupancy_label(occupancy.occupancy_rate);
+                let rate = occupancy_label(self.locale, occupancy.occupancy_rate);
                 Some(report_table_row(
                     entry.display_name.clone(),
                     occupancy.minutes().map(|value| value.to_string()),
@@ -1143,7 +1255,7 @@ impl Root {
                     div()
                         .id("staff-occupancy-grid")
                         .overflow_x_scroll()
-                        .rounded_md()
+                        .rounded(crate::theme::radius_md())
                         .border_1()
                         .border_color(theme::line())
                         .child(
@@ -1235,14 +1347,14 @@ impl Root {
     }
 
     fn report_amount(&self, cents: u64, currency: &str) -> String {
-        let mut amount = decimal_amount(cents);
-        if self.locale == Locale::EsAr {
-            amount = amount.replace('.', ",");
-        }
         if currency.is_empty() {
-            return amount;
+            return i18n::decimal_label(self.locale, cents);
         }
-        format!("{amount} {currency}")
+        i18n::amount_label(
+            self.locale,
+            i64::try_from(cents).unwrap_or(i64::MAX),
+            currency,
+        )
     }
 }
 
@@ -1265,14 +1377,18 @@ fn report_table_row(
             row.bg(theme::bg()).font_weight(FontWeight::SEMIBOLD)
         })
         .child(div().flex_1().min_w(px(90.)).child(label))
-        .children(counts.map(|value| div().w(px(84.)).flex_shrink_0().text_right().child(value)))
+        .children(counts.map(|value| div().w(px(98.)).flex_shrink_0().text_right().child(value)))
         .when_some(revenue, |row, value| {
             row.child(div().w(px(114.)).flex_shrink_0().text_right().child(value))
         })
 }
 
-fn report_date_field(date: &str, cx: &mut Context<TextField>) -> TextField {
-    let mut field = TextField::new("YYYY-MM-DD", false, cx);
+fn report_date_field(
+    date: &str,
+    placeholder: &'static str,
+    cx: &mut Context<TextField>,
+) -> TextField {
+    let mut field = TextField::new(placeholder, false, cx);
     field.set_text(date, cx);
     field
 }
@@ -1294,7 +1410,7 @@ mod tests {
             (Some(0.575), "58%"),
             (Some(1.), "100%"),
         ] {
-            assert_eq!(occupancy_label(rate), expected);
+            assert_eq!(occupancy_label(Locale::En, rate), expected);
         }
     }
 
@@ -1404,7 +1520,7 @@ mod tests {
         assert!(content.bottom() < px(450.));
         assert!(warning.bottom() < table.top());
         assert!(table.bottom() > content.bottom());
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: content.center(),
             delta: gpui::ScrollDelta::Lines(gpui::point(0., -6.)),
             ..Default::default()

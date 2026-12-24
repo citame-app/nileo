@@ -11,6 +11,8 @@ export type StaffAccessPreset = z.infer<typeof staffAccessPresetSchema>;
 const NONE = {
   allCalendars: false,
   editCalendar: false,
+  /** Book over an occupied slot after confirming the overlap ("Reservar igualmente"). */
+  overbook: false,
   editSchedules: false,
   editCatalog: false,
   readInventory: false,
@@ -46,6 +48,7 @@ export function permissionsFor(
         ...NONE,
         allCalendars: true,
         editCalendar: true,
+        overbook: true,
         readInventory: true,
         commerce: true,
         allSales: true,

@@ -1,6 +1,6 @@
 # Forms and consent
 
-Forms are private, optional configuration for the single Sisters of Beauty business. There are no automatically published health or legal templates. Supply the salon's approved wording before using a real consent form. Recorded confirmation is an authenticated checkbox acknowledgement with its author, source and time; it is not a handwriting capture or a qualified electronic signature.
+Forms are private, optional configuration for the single Nileo business. There are no automatically published health or legal templates. Supply the salon's approved wording before using a real consent form. Recorded confirmation is an authenticated checkbox acknowledgement with its author, source and time; it is not a handwriting capture or a qualified electronic signature.
 
 ## Configure and publish
 

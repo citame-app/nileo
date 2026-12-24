@@ -4,9 +4,59 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Nileo now uses the [Nileo Community License 1.0](LICENSE). Commercial use requires group gross revenue below USD 200,000 for the last completed financial year. Every modification, including internal work, must be published under the same license. Previous MIT grants remain in effect for earlier versions.
+
+Nileo can run on [Cloudflare Workers](docs/cloudflare-workers.md) with one SQLite Durable Object per salon. This optional deployment serves the web and API, stores sessions and offline sync receipts, and runs scheduled work through alarms. The [transfer tool](apps/worker/src/transfer/README.md) moves an offline salon in either direction between PostgreSQL and Workers. The Docker deployment keeps Bun, PostgreSQL, Valkey and SMTP. Both targets can use Resend for server email. Web and native settings now follow the server's available email providers.
+
+The API has a first-party OAuth client for the upcoming Nileo app, `sob-app`, with PKCE, the `app:sign-in` scope and the `citame://oauth/callback` or loopback redirect. The app links a device key at `/api/auth/app/link` and gets access tokens of at most 15 minutes from `/api/auth/app/token` with a signed proof. Those tokens work for owners and staff on every route a signed-in browser can use, except `/sync`. App devices are listed and disconnected under **Linked devices** with the desktop ones (`/me/desktop-devices` now returns each device's `kind`).
+
+Staff and owners can receive the calendar inbox notices (new, rescheduled and cancelled appointments) as push notifications in the upcoming Nileo app. Devices register at `/me/push-devices`, each account chooses the kinds at `/me/push-preferences`, and `/me/push-status` says which providers the server has. The worker sends through Firebase Cloud Messaging (`FCM_SERVICE_ACCOUNT`) or straight to APNs (`APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`); with neither set, push stays off. Rejected tokens disable their device. Migration `0154_push_devices` adds the device, preference and job tables. [Setup and payload](docs/push-notifications.md).
+
+The web's typed API client moved to the shared `@sob/api-client` package so the upcoming Nileo app can use it. It also accepts a bearer token provider, which is asked again once after a 401 before the request is retried. The web keeps signing in with its session cookie.
+
+Desktop shows a recovery message when the local calendar cannot be read and pauses calendar edits until it can load again.
+
+The API checks OAuth signatures against the restored public keys before serving traffic. Startup validates keys assigned to MCP and Desktop without creating replacements and logs a structured error if the check fails.
+
+Prepared Booksy billing reports include owner-reviewed payment corrections when the audit trail connects the archived flags to the current appointment service.
+
+The import reconciliation command identifies an incompatible migration ledger without printing private database errors. It directs operators to check the migration history before restoring or upgrading a separate copy.
+
+WhatsApp Embedded Signup rejects malformed phone and account selections and lets the owner retry when the Meta sign-in window closes early.
+
+Appointment reminders use the centre’s local date and time in the subject and avoid relative labels that could become misleading around midnight or after delivery delays.
+
+The web waitlist and calendar badge refresh together when the list changes. Cached requests and counts are cleared when the team member loses access. Desktop skips outdated waitlist reads when a newer change has already arrived.
+
+The web calendar inbox refreshes during the first load when a new notice arrives. It clears saved notices and counts after access changes. Inbox reads and archive requests now verify the calendar access associated with the current browser tab.
+
+Desktop keeps appointment creation, moves, cancellations and attendance changes inside the account's writable calendars. A read-only agenda still opens appointment details.
+
 Reviewed client identity links now join duplicate salon profiles while preserving original history, balances, expiry dates and permissions. The EN/ES review supports uncertain-request recovery; search, CSV review, private history and offline pickers recognize surviving identities. [Operation and limits](docs/client-merging.md).
 
 ### Added
+
+- Web and Desktop campaigns support an optional header image with a description. Campaign and test emails include the image through SMTP.
+
+- Campañas de correo con cabecera, texto para la bandeja de entrada, bloques reordenables y botón de reserva en Nileo Web y Desktop. Nileo genera una versión de texto plano para cada mensaje.
+
+- The commerce API prepares the individual receipts for native and imported multi-professional visits in one transaction, including existing collections and cancelled parts.
+- The commerce API can record one reviewed cash or external-terminal payment across the payable receipts of a visit, with atomic allocation and safe retries.
+- Web calendar details show the grouped payment review and distinguish a confirmed payment, a changed balance and an uncertain result that can be retried.
+- Desktop calendar details match the grouped visit payment review. A pending confirmation can be recovered from another appointment in the visit and after restarting the app.
+
+- Desktop appointment details show the server-confirmed deposit state and payment deadlines, including the last synced state when offline. Staff with commerce access can also see the deposit amount, retained fee and refund due, and open the existing receipt.
+
+- Desktop edits general appointment notes in the detail panel, including offline. Drafts rejected during sync can be compared with the current note and submitted again after review.
+- Desktop refreshes service details while the private note editor is open. The editor keeps the draft and shows the saved details when another session changes the same note or preference.
+
+- Desktop lets team members who can edit all calendars correct a completed appointment or a no-show from its details.
+
+- Desktop calendar shortcuts navigate between dates and views, open or move an appointment, and sync the replica. Find the key guide in the calendar header.
+
+- Desktop reviews rejected offline edits and removals of time blocks against the current Cloud version. The calendar stops showing an outdated proposal when a newer block arrives.
+
+- Business profiles retain multiline descriptions up to 2,000 characters in Web and Desktop.
 
 - Compare delivery totals for up to four campaigns or booking invitations in Cloud Web and Desktop. The selection persists between pages.
 
@@ -14,15 +64,18 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 
 - Web and Desktop can issue gift cards at a sale price distinct from their initial balance. The receipt records the reviewed price and purchase refunds revoke the proportional gift value.
 
-- Desktop prepares Redsys card and Bizum payments for the reviewed amount. The linked browser opens the exact receipt and can continue the same pending bank order after reloading. Citame updates the receipt when the bank confirms payment.
+- Desktop prepares Redsys card and Bizum payments for the reviewed amount. The linked browser opens the exact receipt and can continue the same pending bank order after reloading. Nileo updates the receipt when the bank confirms payment.
 
 - Desktop can search and browse the saved gift register offline. The register shows when balances were saved, retains previously opened movement pages, and clears the saved data when account visibility changes.
 
 - Web and Desktop show confirmed payments and the remaining receipt balance directly in To collect. Existing receipts reopen by ID and display unresolved payment or price review states.
 
 - Desktop can browse previously loaded active and history waitlist pages offline. Offer actions continue to use the current server state.
+- Desktop opens the waitlist for the dates visible in the calendar and shows the count of active requests for that period. The full active queue and request history remain available in the same panel.
+- Desktop lets staff expand one calendar waitlist request at a time and filter the full list by request status. Each opened status filter keeps its own saved pages for offline use.
 
 - Desktop shows live notices when an appointment is moved or cancelled from another client, alongside the existing new-booking notices.
+- Desktop counts active calendar notifications in the toolbar, groups them by day, and filters by appointment event. Archive a visible group in one action. The first page of each loaded filter can be consulted offline.
 
 - Cloud and Desktop group appointment outcomes by the promotion reviewed at booking, with the same filters and CSV export as the appointment report.
 
@@ -97,9 +150,28 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 
 ### Fixed
 
+- Desktop keeps the confirmed appointment visible if a pending offline edit targets an older version. Dependent edits remain available for conflict review.
+- Desktop waits for the saved appointment before reviewing a rejected scheduling change. Each review preserves the original move, cancellation or attendance action.
+
+- Desktop shows starting and pending prices, surcharges, and service instructions when reviewing a waitlist offer.
+
+- Reconciliation recognizes audited package content restored from the original inventory archive in a prepared local copy.
+
+- Account bootstrap and the main appointment endpoint resolve the current session and permissions once per request.
+
+- A rejected move, cancellation or attendance change clears its local calendar preview while preserving newer revisions and other changes received live.
+- Web retains a draft appointment note when another client edits the same note. The calendar shows the latest saved text and asks for review before saving the draft. The open detail follows a reschedule outside the visible date or staff filter while the account retains access.
+- Web lets staff compare a conflicting service note with the current saved text and keeps professional preferences changed in another session when only the note is edited.
+
+- Submitting a new password after a reset or staff invitation uses one account-email rate-limit attempt.
+
+- Production Compose waits for Caddy to load its listener configuration before reporting the gateway healthy.
+
 - Database recovery restores the exact archive verified by checksum, including when a newer backup replaces the input file during validation.
 
 - Screen readers can identify the appointment reschedule form once the form and its heading are visible.
+
+- Web keeps the reviewed waitlist booking request available for verification after an interrupted response, including a failed list refresh or a rate-limited retry. The offer list shows starting and variable prices consistently with the review.
 
 - Campaign email tests charge the owner’s quota only for committed send claims. Stale drafts, failed claims and replays preserve the available quota.
 

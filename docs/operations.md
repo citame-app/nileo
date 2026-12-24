@@ -1,6 +1,6 @@
 # Operations guide
 
-For people who run Sisters of Beauty in production. Everything here matches `compose.prod.yaml`; adapt the commands if you deploy another way. Design background: [ADR 0011](adr/0011-production-hardening.md).
+For people who run Nileo in production. Everything here matches `compose.prod.yaml`; adapt the commands if you deploy another way. Design background: [ADR 0011](adr/0011-production-hardening.md).
 
 ## 1. Deploy
 
@@ -10,7 +10,7 @@ export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export BETTER_AUTH_SECRET="$(openssl rand -base64 32)"
 export PUBLIC_URL="https://salon.example"          # the public origin, no trailing slash
 export SMTP_URL="smtps://user:pass@smtp.example:465"
-export NOTIFY_EMAIL_FROM="Sisters of Beauty <no-reply@salon.example>"
+export NOTIFY_EMAIL_FROM="Nileo <no-reply@salon.example>"
 
 # 2. Build and start (migrations run first, in the one-shot `migrate` service)
 docker compose -f compose.prod.yaml up -d --build --wait
@@ -21,10 +21,14 @@ OWNER_EMAIL=you@salon.example OWNER_PASSWORD='a long passphrase' \
 
 # 4. Automatic HTTPS (optional): point DNS at the host, then
 WEB_TRUST_PROXY=true SITE_ADDRESS=salon.example \
-  docker compose -f compose.prod.yaml --profile tls up -d
+  docker compose -f compose.prod.yaml --profile tls up -d --wait --wait-timeout 90
+curl --proto '=https' --max-time 5 --retry 12 --retry-delay 5 --retry-max-time 75 \
+  --retry-all-errors -fsSi "$PUBLIC_URL/api/ready"
 ```
 
 The web service trusts no forwarded address by default (`WEB_TRUST_PROXY=false`), because anyone who can reach its port directly could spoof the address the rate limiter uses. Enable it (`WEB_TRUST_PROXY=true`) together with the `tls` profile or your own proxy. Without the `tls` profile the web service listens on `127.0.0.1:4173`; put nginx, Traefik or a cloud load balancer in front, and keep `WEB_TRUST_PROXY=true` only when that proxy appends the visitor's address to `X-Forwarded-For` (Caddy and nginx `$proxy_add_x_forwarded_for` do). `docker/Caddyfile` is a working example; its comments explain each line.
+
+Compose waits for Caddy to load its HTTP listeners through the admin API on container loopback. The public probe allows time for the first TLS certificate. Require HTTP 200 and a JSON response with `"status":"ready"` before accepting traffic. [Caddy admin API](https://caddyserver.com/docs/api)
 
 The bundled Caddy proxy probes the web process every two seconds with a one-second timeout. A single web instance can return temporary errors during a restart. The production smoke test verifies that the proxy routes requests within five seconds of the restarted process responding directly, then opens a new staff event stream.
 
@@ -43,7 +47,7 @@ The smoke also uploads a synthetic product photo and checks the owner's read, pr
 | `POSTGRES_PASSWORD`                 | yes                            | Password of the `sob` database user (also builds `DATABASE_URL` for the services).                                                                                                                                                          |
 | `BETTER_AUTH_SECRET`                | yes                            | 32+ characters. Signs sessions and opt-out links and encrypts the OAuth signing keys and queued account emails. **Rotating it logs everybody out and invalidates unsubscribe links in sent emails** (section 6).                            |
 | `PUBLIC_URL`                        | yes                            | Public origin; becomes `BETTER_AUTH_URL`, `TRUSTED_ORIGINS` and the base of every emailed link.                                                                                                                                             |
-| `SMTP_URL`, `NOTIFY_EMAIL_PROVIDER` | yes unless verification is off | Account and reminder email. The API refuses to start in production with verification required and no provider.                                                                                                                              |
+| `SMTP_URL` or `RESEND_API_KEY`, `NOTIFY_EMAIL_PROVIDER` | yes unless verification is off | Account and reminder email. The API refuses to start in production with verification required and no provider.                                                                                                                              |
 | `AUTH_REQUIRE_EMAIL_VERIFICATION`   | no (true)                      | Clients must confirm their address before signing in.                                                                                                                                                                                       |
 | `METRICS_TOKEN`                     | no                             | Bearer token for `/metrics` (16+ chars). Unset: only internal scrapes are answered.                                                                                                                                                         |
 | `NOTIFY_*`, `TWILIO_*`              | no                             | See [notifications](notifications.md).                                                                                                                                                                                                      |
@@ -59,7 +63,7 @@ The smoke also uploads a synthetic product photo and checks the owner's read, pr
 | Endpoint                                  | Use                                           | Answers                                                                                       |
 | ----------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `GET /health` (API), `GET /healthz` (web) | liveness: restart the container if it fails   | 200 while the process runs                                                                    |
-| `GET /ready` (API)                        | readiness: route traffic only while it is 200 | 200 when Postgres and Valkey answer; 503 `unavailable` (with the failing check) or `draining` |
+| `GET /ready` (API)                        | readiness: route traffic only while it is 200 | 200 after startup while Postgres and Valkey answer, or 503 `unavailable` (with the failing check) or `draining` |
 | `GET /metrics` (API, internal)            | Prometheus scrape                             | text exposition format                                                                        |
 
 **Logs** are JSON lines on stdout (`docker compose -f compose.prod.yaml logs -f api`). Follow one request across web and API with its id: `... logs api web | rg '"requestId":"<id>"'`; the id is also the `X-Request-Id` response header users can quote in a support request. Useful fields: `level`, `msg`, `route`, `status`, `durationMs`. Passwords, tokens, cookies, email addresses and query strings are never logged. Docker rotates the files (10 MB x 5).
@@ -100,12 +104,15 @@ Each run stages the archive and checksum privately on the destination filesystem
 For a remote server, install matching native PostgreSQL client tools and use `PG_MODE=native`. The scripts pass URL connection options such as `sslmode=verify-full` and `sslrootcert` to libpq, including when opening the administrative database during restore. Specify the database in the URL path. Use a libpq service file if the client certificate key needs `sslpassword`.
 
 Docker mode connects to the selected container's local PostgreSQL socket. It accepts only a loopback URL with the default port and no query options. If a native client is missing, a remote or customized URL fails before the script contacts a Docker database.
+In automatic mode, restore uses the container for every step if either `pg_restore` or `psql` is missing locally.
 
 The standard restore targets an empty database. Before opening a database connection, it stages a private copy of the archive, verifies its SHA-256 checksum, and asks `pg_restore` to read the copy’s table of contents. The restore reads that same copy and applies schema and data in a single transaction. Place `TMPDIR` on a filesystem with room for the compressed archive. The catalog check detects existing objects even when the restore account cannot read their data. Keep other writers disconnected from the recovery database until validation is complete.
 
 ```bash
 scripts/restore.sh /backups/sob-2026-11-14.dump postgres://sob:...@host:5432/sob_restored
 ```
+
+After loading the archive, the script runs `ANALYZE` so PostgreSQL has planner statistics before the application starts. If that step fails, the restored database is already populated. Run `ANALYZE` with the restore account on that database before validating it and switching traffic.
 
 ### Switch a Compose deployment to the restored database
 
@@ -122,7 +129,7 @@ compose=(docker compose -f compose.prod.yaml "${compose_options[@]}")
     /backups/sob-2026-11-18.dump postgres://sob@localhost:5432/sob_recovered
 ```
 
-After verifying the restore, persist the database name, a fresh cache namespace and a fresh sync generation in the deployment environment. The migrator, API, worker and owner setup share the database choice. The previous Valkey keys remain in their original namespace. Before reopening inventory on a restored database, compare the highest order and receipt numbers with documents issued since the backup. If an issued document is missing from the restored history, use **Settings → Document numbering** to advance its series above that number before issuing another document. Generate unique values for each recovery and keep them stable on normal restarts and upgrades.
+After verifying the restore, persist the database name, a fresh cache namespace and a fresh sync generation in the deployment environment. Retain the `BETTER_AUTH_SECRET` that encrypted the keys in that backup. The migrator, API, worker and owner setup share the database choice. The previous Valkey keys remain in their original namespace. Before reopening inventory on a restored database, compare the highest order and receipt numbers with documents issued since the backup. If an issued document is missing from the restored history, use **Settings → Document numbering** to advance its series above that number before issuing another document. Generate unique values for each recovery and keep them stable on normal restarts and upgrades.
 
 ```dotenv
 SOB_DATABASE_NAME=sob_recovered
@@ -145,7 +152,7 @@ Verify the restored appointments and allocations in Postgres while the gateway a
 ```bash
 # Bundled proxy deployments. Pass the same Compose options used above.
 "${compose[@]}" up -d --no-build --no-deps --pull never --wait worker web &&
-  bun --no-env-file scripts/reopen-recovery-ingress.ts https://citame.example "${compose_options[@]}"
+  bun --no-env-file scripts/reopen-recovery-ingress.ts https://nileo.example "${compose_options[@]}"
 ```
 
 The bundled-proxy command requires Python 3 and expects one stopped Caddy container. It compares the database, cache namespace and sync generation of the running API and worker with the selected Compose settings. It checks that the supplied origin matches the web container's `PUBLIC_URL`, that web can reach the API and that the notification worker is ready. It opens that Caddy container, verifies a successful public `/api/ready` request against its access log and checks storage and worker readiness again. A failed check or interruption by SIGINT or SIGTERM after trying to open Caddy triggers a stop of the same container. If Docker cannot confirm the stop, the command reports that ingress needs immediate attention. Run recovery commands from one Docker administration host and coordinate them with any other deployment automation. If a forced termination leaves a lock, confirm the attempt has ended and check whether Caddy is running before removing the reported lock directory. When using an external proxy, hold ingress before stopping writers. Start worker and web, reopen the proxy through its own deployment procedure and check `/api/ready` publicly.
@@ -253,6 +260,8 @@ Migration `0107_sync_visit_itineraries` requires `scripts/upgrade-prod.sh --main
 
 Migration `0124_sync_booked_resources` requires `scripts/upgrade-prod.sh --maintenance`. Drain old API readers before applying it so desktop devices receive confirmed resources when consuming the backfill. The migration appends sync events for appointments with allocations and preserves the appointments, resource reservations and versions. Updating an older Desktop fills missing allocations without rewinding its live cursor or removing unsent edits.
 
+Migration `0129_superseded_checkout` requires `scripts/upgrade-prod.sh --maintenance`. Drain every old API replica before applying it. A corrected Booksy balance can then have a new active receipt alongside its original refunded receipt. Older API versions may return the refunded receipt as the active one. To revert to an earlier API after a replacement has been enabled, restore the pre-upgrade backup to a separate database and reconcile subsequent payments and appointments before reopening.
+
 Migration `0123_booking_invitations` adds a one-time marketing campaign purpose. On rollback to an earlier API, first pause creation of invitations and use the current Marketing desk to cancel pending invitations or wait for their deliveries to finish. Earlier APIs hide invitation campaigns, while an earlier worker can still send an already reviewed delivery from their queue. Keep the current API available to verify the history and reconcile uncertain outcomes before reopening campaign delivery.
 
 Upgrades that add the WhatsApp notification channel to an existing database commit through `0047` before later triggers use the enum value. For the upstream catalogue history, this first step adds just the enum value under the migration lock and leaves the upstream journal in place until the full schema merge commits. A failed upgrade can be retried. Existing migration files and checksums are preserved.
@@ -282,7 +291,7 @@ On a single-replica installation, the gateway can return a brief error while Com
 ## 5. Scaling notes
 
 - The API and web are stateless: run several replicas behind the proxy. Sessions, rate limits and SSE fan-out go through Valkey, so replicas share them. Each replica needs `TRUST_PROXY=true` only behind the web service.
-- The booking path is protected by the database (`appointment` exclusion constraint), not by locks in the process, so replicas do not coordinate. Measured numbers are in [performance.md](performance.md).
+- The booking path is protected by the database (an advisory scheduling lock per salon plus the `appointment` exclusion constraint), not by locks in the process, so replicas do not coordinate. Writes to one salon's calendar are serialized; a booking that waits longer than `DB_LOCK_TIMEOUT_MS` answers `503 busy` and the clients retry it. Measured numbers are in [performance.md](performance.md).
 - Connection budget: each API/worker process opens up to 10 Postgres connections (`sob_db_pool_max_connections`); default Postgres allows 100.
 - Run any number of workers: reminders are claimed with `SKIP LOCKED`, housekeeping with an advisory lock.
 - Watch Postgres first: disk (the sync log and reminders grow until housekeeping trims them), connections, and slow queries (`pg_stat_statements` if enabled).
@@ -292,10 +301,12 @@ On a single-replica installation, the gateway can return a brief error while Com
 | Secret                           | How                                                                     | Effect                                                                                                                                                                                                                                                                                                                                                                    |
 | -------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POSTGRES_PASSWORD`              | `ALTER USER sob PASSWORD '...'` in Postgres, set the new value, `up -d` | brief reconnect                                                                                                                                                                                                                                                                                                                                                           |
-| `SMTP_URL` / `TWILIO_AUTH_TOKEN` | set the new value, `up -d api worker`                                   | none; queued messages retry                                                                                                                                                                                                                                                                                                                                               |
+| `SMTP_URL` / `RESEND_API_KEY` / `TWILIO_AUTH_TOKEN` | set the new value, `up -d api worker`                                   | none; queued messages retry                                                                                                                                                                                                                                                                                                                                               |
 | `METRICS_TOKEN`                  | change it and the Prometheus job                                        | scrape gap until both match                                                                                                                                                                                                                                                                                                                                               |
-| `BETTER_AUTH_SECRET`             | set the new value, `up -d`                                              | **everyone is signed out**, the OAuth signing keys (encrypted with it) can no longer be read so MCP/desktop clients must reconnect, unsubscribe links in already-sent emails stop working, and queued account emails become unreadable. Drain account mail first where possible; request fresh links after rotation. Rotate only after a suspected leak, at a quiet hour. |
+| `BETTER_AUTH_SECRET`             | coordinate OAuth key replacement, set the new value, `up -d`                                              | **everyone is signed out**, the OAuth signing keys (encrypted with it) can no longer be read so MCP/desktop clients must reconnect, unsubscribe links in already-sent emails stop working, and queued account emails become unreadable. Drain account mail first where possible; request fresh links after rotation. Rotate only after a suspected leak, at a quiet hour. |
 | A person's password              | they use "Forgot your password?"; the reset ends their other sessions   |                                                                                                                                                                                                                                                                                                                                                                           |
+
+Before opening its listener, the operational API checks OAuth signatures against the public keys for its default signer and any key assigned to MCP or Desktop. The startup check leaves the key store unchanged. On a fresh installation, the first request for public keys or a signature creates the key. Keep the matching `BETTER_AUTH_SECRET` when restoring a backup. If startup reports that it cannot use the signing key, check the secret, the restored public keys and any resource key assignments before reopening ingress. A planned secret rotation needs coordinated replacement of the OAuth signing keys while ingress is closed.
 
 ## 7. Housekeeping (scheduled compaction)
 
@@ -315,7 +326,7 @@ The worker runs `runMaintenance` 60 s after start and then every `MAINTENANCE_IN
 
 ## 8. Troubleshooting
 
-- **Nobody can sign up / "check your inbox" never arrives**: check `accountEmails` in `/admin/notifications/stats` or `sob_account_email_queue` and the safe `last_error` codes in `account_email_outbox`; then check `SMTP_URL` and your provider's logs. Try Mailpit locally (`docker compose --profile mail up -d mailpit`, inbox on http://localhost:8025).
+- **Nobody can sign up / "check your inbox" never arrives**: check `accountEmails` in `/admin/notifications/stats` or `sob_account_email_queue` and the safe `last_error` codes in `account_email_outbox`; then check `SMTP_URL` or `RESEND_API_KEY` and your provider's logs. Try Mailpit locally (`docker compose --profile mail up -d mailpit`, inbox on http://localhost:8025).
 - **`/ready` is 503**: the response names `database` or `valkey`; check that service's health and `docker compose logs`.
 - **Everybody gets 429**: the client address is wrong behind your proxy (all visitors share one). Check `WEB_TRUST_PROXY` and that the proxy appends to `X-Forwarded-For`. A rendered page that hits the limit answers `429` with `Retry-After` (never a `500`); one server-rendered page costs a few API calls (3 on `/book`, more when signed in), so size `RATE_LIMIT_GLOBAL_MAX` per visitor accordingly.
 - **Cookie not kept on http**: production sets `Secure` cookies; use https (or `localhost`).
@@ -323,7 +334,9 @@ The worker runs `runMaintenance` 60 s after start and then every `MAINTENANCE_IN
 ## Appointment email
 
 The owner can choose the sender under **Settings → Email delivery**. The initial
-mode inherits `NOTIFY_EMAIL_PROVIDER`, `SMTP_URL` and `NOTIFY_EMAIL_FROM`.
+mode inherits `NOTIFY_EMAIL_PROVIDER`, `NOTIFY_EMAIL_FROM` and the provider credential
+(`SMTP_URL` or `RESEND_API_KEY`). On [Cloudflare Workers](cloudflare-workers.md),
+choose Resend, inherit the server sender or disable appointment mail.
 The selected override applies to new deliveries from the appointment queue
 without a worker restart. The reminder schedule and customer preferences still
 apply. Sign-in, recovery and marketing email use the server configuration.
@@ -334,7 +347,7 @@ apply. Sign-in, recovery and marketing email use the server configuration.
 - **Gmail / Google Workspace** uses the sender mailbox and its Google app
   password over TLS. The Google account must support app passwords. The Gmail
   preset does not start a Google account authorization flow.
-- **Resend** uses a sending API key and an address on a verified domain. Citame
+- **Resend** uses a sending API key and an address on a verified domain. Nileo
   passes the reminder ID as the provider's idempotency key on retries.
 
 After saving, use **Send test email** to check provider acceptance using the
@@ -351,5 +364,6 @@ the private sink still contains a single invitation.
 
 Credentials are encrypted using the deployment's `BETTER_AUTH_SECRET`. After
 rotating that secret, re-enter the override credential before restarting
-appointment deliveries. SMTP delivery is at least once if a worker loses its
-connection after the provider accepts a message.
+appointment deliveries. If the worker loses the SMTP result, check the relay
+logs for the reminder ID before sending a replacement. The reminder worker
+stops automatic retries for an uncertain dispatch. See [queue recovery](notifications.md#operating-it).

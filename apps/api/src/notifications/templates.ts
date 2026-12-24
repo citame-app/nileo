@@ -1,11 +1,7 @@
-export type Locale = "en" | "es-AR";
-export const LOCALES: readonly Locale[] = ["en", "es-AR"];
+export type Locale = "en" | "es-ES";
+export const LOCALES: readonly Locale[] = ["en", "es-ES"];
 export type MessageKind =
-  | "confirmation"
-  | "reminder_24h"
-  | "reminder_2h"
-  | "cancellation"
-  | "rescheduled";
+  "confirmation" | "reminder_24h" | "reminder_2h" | "cancellation" | "rescheduled";
 
 /**
  * Everything a message may say. It is built from the recipient's own appointment only: no
@@ -23,11 +19,20 @@ export interface MessageData {
   version: number;
   services: string[];
   staffName: string;
+  /** Family member or friend the client booked for; absent when it is for the client. */
+  attendeeName?: string;
+  /** Address of a home visit; `when` is the arrival time. */
+  homeAddress?: string;
   appointmentId: string;
   manageUrl: string;
   rescheduleUrl: string;
   /** Signed opt-out URL; present for reminders only. */
   optOutUrl?: string;
+  /**
+   * What the salon wrote to the client: the note of a cancellation or the message given when
+   * booking. Plain text written by staff for this client.
+   */
+  salonMessage?: string;
 }
 
 export interface RenderedEmail {
@@ -44,11 +49,14 @@ interface Copy {
   intro: Record<MessageKind, string>;
   when: string;
   services: string;
+  for: string;
+  home: string;
   with: string;
   at: string;
   manage: string;
   reschedule: string;
   rebook: string;
+  message: string;
   optOut: string;
   optOutLead: string;
   transactionalNote: string;
@@ -61,13 +69,13 @@ const COPY: Record<Locale, Copy> = {
     subject: {
       confirmation: (d) => `Appointment confirmed: ${d}`,
       reminder_24h: (d) => `Reminder: your appointment is ${d}`,
-      reminder_2h: (d) => `Reminder: your appointment is today, ${d}`,
+      reminder_2h: (d) => `Reminder: your appointment is ${d}`,
       cancellation: (d) => `Appointment cancelled: ${d}`,
       rescheduled: (d) => `Appointment moved to ${d}`,
     },
     heading: {
       confirmation: "Your appointment is confirmed",
-      reminder_24h: "Your appointment is tomorrow",
+      reminder_24h: "Your upcoming appointment",
       reminder_2h: "Your appointment is coming up",
       cancellation: "Your appointment was cancelled",
       rescheduled: "Your appointment was moved",
@@ -75,17 +83,20 @@ const COPY: Record<Locale, Copy> = {
     intro: {
       confirmation: "Thank you for booking with us. Here are the details.",
       reminder_24h: "This is a friendly reminder of your upcoming appointment.",
-      reminder_2h: "This is a reminder that your appointment starts in about two hours.",
+      reminder_2h: "This is a friendly reminder of your upcoming appointment.",
       cancellation: "This appointment was cancelled and will not take place.",
       rescheduled: "Your appointment has a new time. Here are the updated details.",
     },
     when: "When",
     services: "Services",
+    for: "For",
+    home: "At your home",
     with: "With",
     at: "Where",
     manage: "Manage or cancel your appointment",
     reschedule: "Reschedule your appointment",
     rebook: "Book a new appointment",
+    message: "Message from the salon",
     optOut: "Stop these reminders",
     optOutLead: "You receive this reminder because you booked with us.",
     transactionalNote: "This is a service message about your booking.",
@@ -98,44 +109,47 @@ const COPY: Record<Locale, Copy> = {
     },
     smsStop: "Reply STOP to opt out.",
   },
-  "es-AR": {
+  "es-ES": {
     subject: {
-      confirmation: (d) => `Turno confirmado: ${d}`,
-      reminder_24h: (d) => `Recordatorio: tu turno es ${d}`,
-      reminder_2h: (d) => `Recordatorio: tu turno es hoy, ${d}`,
-      cancellation: (d) => `Turno cancelado: ${d}`,
-      rescheduled: (d) => `Tu turno se movió a ${d}`,
+      confirmation: (d) => `Cita confirmada: ${d}`,
+      reminder_24h: (d) => `Recordatorio: tu cita es ${d}`,
+      reminder_2h: (d) => `Recordatorio: tu cita es ${d}`,
+      cancellation: (d) => `Cita cancelada: ${d}`,
+      rescheduled: (d) => `Tu cita ha cambiado a ${d}`,
     },
     heading: {
-      confirmation: "Tu turno está confirmado",
-      reminder_24h: "Tu turno es mañana",
-      reminder_2h: "Tu turno se acerca",
-      cancellation: "Tu turno fue cancelado",
-      rescheduled: "Tu turno cambió de horario",
+      confirmation: "Tu cita está confirmada",
+      reminder_24h: "Tu próxima cita",
+      reminder_2h: "Tu cita es dentro de poco",
+      cancellation: "Tu cita se ha cancelado",
+      rescheduled: "Tu cita ha cambiado de hora",
     },
     intro: {
       confirmation: "Gracias por reservar con nosotras. Estos son los datos.",
-      reminder_24h: "Te recordamos tu próximo turno.",
-      reminder_2h: "Te recordamos que tu turno empieza en unas dos horas.",
-      cancellation: "Este turno fue cancelado y no se va a realizar.",
-      rescheduled: "Tu turno tiene un nuevo horario. Estos son los datos actualizados.",
+      reminder_24h: "Te recordamos tu próxima cita.",
+      reminder_2h: "Te recordamos tu próxima cita.",
+      cancellation: "Esta cita se ha cancelado y no se realizará.",
+      rescheduled: "Tu cita tiene un nuevo horario. Estos son los datos actualizados.",
     },
     when: "Cuándo",
     services: "Servicios",
+    for: "Para",
+    home: "A domicilio",
     with: "Con",
     at: "Lugar",
-    manage: "Administrar o cancelar tu turno",
-    reschedule: "Cambiar el horario de tu turno",
-    rebook: "Reservar un turno nuevo",
+    manage: "Gestionar o cancelar tu cita",
+    reschedule: "Cambiar la hora de tu cita",
+    rebook: "Reservar una nueva cita",
+    message: "Mensaje del centro",
     optOut: "Dejar de recibir estos recordatorios",
-    optOutLead: "Recibís este recordatorio porque reservaste un turno con nosotras.",
+    optOutLead: "Recibes este recordatorio porque has reservado una cita con nosotras.",
     transactionalNote: "Este es un mensaje de servicio sobre tu reserva.",
     sms: {
-      confirmation: "{salon}: turno confirmado para {when}.",
-      reminder_24h: "{salon}: recordatorio, tu turno es {when}.",
-      reminder_2h: "{salon}: recordatorio, tu turno es {when}.",
-      cancellation: "{salon}: se canceló tu turno del {when}.",
-      rescheduled: "{salon}: tu turno pasó a {when}.",
+      confirmation: "{salon}: cita confirmada para {when}.",
+      reminder_24h: "{salon}: recordatorio, tu cita es {when}.",
+      reminder_2h: "{salon}: recordatorio, tu cita es {when}.",
+      cancellation: "{salon}: se ha cancelado tu cita del {when}.",
+      rescheduled: "{salon}: tu cita ha cambiado a {when}.",
     },
     smsStop: "Responde STOP para no recibir más mensajes.",
   },
@@ -187,10 +201,12 @@ export function renderEmail(d: MessageData): RenderedEmail {
     "",
     c.intro[d.kind],
     "",
+    ...(d.salonMessage ? [`${c.message}: ${d.salonMessage}`, ""] : []),
     `${c.when}: ${when}`,
     `${c.services}: ${services}`,
+    ...(d.attendeeName ? [`${c.for}: ${d.attendeeName}`] : []),
     `${c.with}: ${d.staffName}`,
-    `${c.at}: ${d.salonName}`,
+    d.homeAddress ? `${c.home}: ${d.homeAddress}` : `${c.at}: ${d.salonName}`,
     "",
   ];
   if (cancelled) {
@@ -225,11 +241,11 @@ export function renderEmail(d: MessageData): RenderedEmail {
 <p style="margin:0 0 8px;font-size:14px;color:#555">${esc(d.salonName)}</p>
 <h1 style="font-size:22px;margin:0 0 12px">${esc(c.heading[d.kind])}</h1>
 <p>${esc(c.intro[d.kind])}</p>
-<table role="presentation" style="border-collapse:collapse;margin:16px 0">
+${d.salonMessage ? `<p style="padding:12px;background:#faf7f5;border-radius:6px"><strong>${esc(c.message)}:</strong> ${esc(d.salonMessage)}</p>\n` : ""}<table role="presentation" style="border-collapse:collapse;margin:16px 0">
 ${row(c.when, when)}
 ${row(c.services, services)}
-${row(c.with, d.staffName)}
-${row(c.at, d.salonName)}
+${d.attendeeName ? `${row(c.for, d.attendeeName)}\n` : ""}${row(c.with, d.staffName)}
+${d.homeAddress ? row(c.home, d.homeAddress) : row(c.at, d.salonName)}
 </table>
 ${actions}
 ${footer}
@@ -255,7 +271,8 @@ export function renderSms(d: MessageData): string {
     /\{(salon|when)\}/g,
     (_match, key: string) => values[key] ?? "",
   );
-  return isReminder(d.kind) ? `${body} ${c.smsStop}` : body;
+  const withMessage = d.salonMessage ? `${body} ${d.salonMessage}` : body;
+  return isReminder(d.kind) ? `${withMessage} ${c.smsStop}` : withMessage;
 }
 
 const icsStamp = (date: Date) =>
@@ -301,7 +318,7 @@ export function buildIcs(d: MessageData, now: Date = new Date()): string {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Sisters of Beauty//Notifications//EN",
+    "PRODID:-//Nileo//Notifications//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",

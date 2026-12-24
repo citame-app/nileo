@@ -51,6 +51,7 @@ describe("GET /services", () => {
         catalogKind: "addon",
         durationMinutes: 0,
         priceCents: 500,
+        currency: "ARS",
       })
       .returning();
     if (!addon) throw new Error("Expected the fixture add-on");

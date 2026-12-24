@@ -1,4 +1,24 @@
 export const portfolioEn = {
+  "instagram.title": "Import from Instagram",
+  "instagram.lead":
+    "Copy photos from the salon's Instagram professional account. Each import becomes a private draft; publish it only after confirming permission from everyone shown.",
+  "instagram.token": "Instagram access token",
+  "instagram.tokenHint":
+    "Long-lived token of the salon's professional account (Instagram API with Instagram Login). It is stored encrypted and renewed automatically.",
+  "instagram.link": "Link account",
+  "instagram.linked": "Linked account: {username}",
+  "instagram.unlink": "Unlink",
+  "instagram.askOwner": "Ask the owner to link the salon's Instagram account.",
+  "instagram.empty": "This account has no photos to import.",
+  "instagram.noCaption": "No caption",
+  "instagram.import": "Import",
+  "instagram.importDraft": "Import as private draft",
+  "instagram.draftNotice":
+    "The photo is reduced and stored without metadata. It stays private until you publish it.",
+  "instagram.imported": "Imported as a private draft",
+  "instagram.cancel": "Cancel",
+  "instagram.newer": "Newer posts",
+  "instagram.older": "Older posts",
   "portfolio.changed":
     "This portfolio photo changed or its upload already exists. Close and reload before reviewing another change.",
   "portfolio.title": "Portfolio",
@@ -43,7 +63,27 @@ export const portfolioEn = {
   "portfolio.imageError": "The image could not be loaded. Reload to check its current publication.",
   "portfolio.capacity": "{count} of {limit} images stored",
 } as const;
-export const portfolioEsAR: Record<keyof typeof portfolioEn, string> = {
+export const portfolioEsES: Record<keyof typeof portfolioEn, string> = {
+  "instagram.title": "Importar desde Instagram",
+  "instagram.lead":
+    "Copia fotos de la cuenta profesional de Instagram del centro. Cada importación queda como borrador privado; publícala solo después de confirmar el permiso de todas las personas que aparecen.",
+  "instagram.token": "Token de acceso de Instagram",
+  "instagram.tokenHint":
+    "Token de larga duración de la cuenta profesional del centro (API de Instagram con inicio de sesión de Instagram). Se guarda cifrado y se renueva automáticamente.",
+  "instagram.link": "Vincular cuenta",
+  "instagram.linked": "Cuenta vinculada: {username}",
+  "instagram.unlink": "Desvincular",
+  "instagram.askOwner": "Pide a la propiedad que vincule la cuenta de Instagram del centro.",
+  "instagram.empty": "Esta cuenta no tiene fotos para importar.",
+  "instagram.noCaption": "Sin texto",
+  "instagram.import": "Importar",
+  "instagram.importDraft": "Importar como borrador privado",
+  "instagram.draftNotice":
+    "La foto se reduce y se guarda sin metadatos. Sigue siendo privada hasta que la publiques.",
+  "instagram.imported": "Importada como borrador privado",
+  "instagram.cancel": "Cancelar",
+  "instagram.newer": "Publicaciones más recientes",
+  "instagram.older": "Publicaciones anteriores",
   "portfolio.changed":
     "La foto del portfolio ha cambiado o su subida ya existe. Cierra y recarga antes de revisar otro cambio.",
   "portfolio.title": "Portfolio",
@@ -72,7 +112,7 @@ export const portfolioEsAR: Record<keyof typeof portfolioEn, string> = {
   "portfolio.confirm":
     "Tengo el permiso de todas las personas que aparecen y los derechos para publicar esta foto y su texto en la web pública del salón.",
   "portfolio.rights":
-    "El permiso para guardar fotos privadas de clientas no autoriza su publicación. Revisa la imagen, el pie y la descripción. Los visitantes pueden copiar los trabajos publicados; retirarlos no borra esas copias.",
+    "El permiso para guardar fotos privadas de la clientela no autoriza su publicación. Revisa la imagen, el pie y la descripción. Los visitantes pueden copiar los trabajos publicados; retirarlos no borra esas copias.",
   "portfolio.edits":
     "Guardar cambios en los textos retira la publicación actual. Guarda el borrador antes de confirmar la publicación del contenido nuevo.",
   "portfolio.remove": "Borrar foto del portfolio",

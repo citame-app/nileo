@@ -1,0 +1,79 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: brand · redesign: full
+ * paper: var(--bg) · accent: var(--accent) · display: var(--font-text) on workspace heads · body: var(--font-text) · hero: none · nav: kept rail · footer: none · signature: the day calendar, kept as the screen's lead
+ * axes: skin paper/skin text/skin accent · posture: Restrained · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P3 H4 E4 S4 R5 V3 · weakest: P, a workspace argues by getting out of the way; the accent now marks only the primary action and the rail, so selection reads as ink on a raised chip */
+/* Hallmark · dismissed 56 · the rail brand and the page heading stick in different grid columns and never overlap */
+
+/*
+ * The workspace selection language. Every tab strip, segmented control and category list shares
+ * one recipe: a sunken track, the chosen item raised on the surface in full ink. The accent stays
+ * for the primary action and the rail, so a screen has one coloured control, not five.
+ */
+.admin-shell .app-tabs,
+.calendar-view-segments,
+.commerce-section-nav,
+.admin-shell .reports-toolbar fieldset {
+  border-color: transparent;
+  background: var(--surface-sunken);
+}
+.admin-shell .app-tabs {
+  border: 0;
+}
+.admin-shell .app-tabs [role="tab"][aria-selected="true"],
+.calendar-view-segments button[aria-pressed="true"],
+.commerce-section-nav > button[aria-pressed="true"] {
+  background: var(--surface);
+  box-shadow: var(--elev-sm);
+  color: var(--fg);
+}
+.admin-shell .app-tabs [role="tab"]:not([aria-selected="true"]):hover,
+.calendar-view-segments button:not([aria-pressed="true"]):hover,
+.commerce-section-nav > button:not([aria-pressed="true"]):hover {
+  background: color-mix(in oklab, var(--surface) 55%, var(--surface-sunken));
+  color: var(--fg);
+}
+.admin-shell .app-tabs [role="tab"]:active,
+.calendar-view-segments button:active,
+.commerce-section-nav > button:active {
+  transform: translateY(1px);
+}
+.commerce-section-nav > button[aria-pressed="true"] {
+  font-weight: 700;
+}
+
+/* Category lists keep a soft fill, marked by an accent rule rather than a coloured block. */
+.pos-categories > button[aria-pressed="true"],
+.catalog-directory-categories
+  :is(button[aria-pressed="true"], .settings-section-link[aria-current="page"]) {
+  background: var(--surface-sunken);
+  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--fg);
+}
+.pos-service-categories button[aria-pressed="true"] {
+  border-color: var(--fg);
+  background: var(--fg);
+  color: var(--bg);
+}
+
+/* ---- Workspace heads ---- */
+.admin-workspace .page-heading h1 {
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.admin-workspace .page-heading > p:last-child {
+  max-width: 60ch;
+}
+
+/* ---- Tables: horizontal rules only, the head quiet ---- */
+.admin-shell thead {
+  background: var(--surface);
+}
+.admin-shell th {
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--fg-muted);
+}
+
+/* ---- Browser surfaces inside the workspace ---- */
+.admin-workspace {
+  scrollbar-color: var(--border-strong) var(--bg);
+}

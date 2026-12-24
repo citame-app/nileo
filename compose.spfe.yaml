@@ -1,0 +1,14 @@
+services:
+  api:
+    environment:
+      NILEO_SPFE: pre
+      NILEO_SPFE_CERT_TYPE: ${NILEO_SPFE_CERT_TYPE:-certificate}
+      NILEO_SPFE_NIF: ${NILEO_SPFE_NIF:?test NIF}
+      NILEO_SPFE_CERT: /run/secrets/spfe-cert
+      NILEO_SPFE_KEY: /run/secrets/spfe-key
+    secrets: [spfe-cert, spfe-key]
+secrets:
+  spfe-cert:
+    file: ${NILEO_SPFE_CERT:?PEM certificate file}
+  spfe-key:
+    file: ${NILEO_SPFE_KEY:?PEM private key file}

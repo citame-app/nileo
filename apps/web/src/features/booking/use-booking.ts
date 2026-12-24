@@ -1,4 +1,4 @@
-import type { Service, ServiceCombination, Staff } from "@sob/contracts";
+import { type Service, type ServiceCombination, type Staff, withStaffPrices } from "@sob/contracts";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate, useRouteContext, useSearch } from "@tanstack/react-router";
 import { useI18n } from "~/i18n/react";
@@ -63,11 +63,17 @@ export function useBooking(): BookingContext {
   const serviceIds = search.combinationId
     ? (fixed?.map(({ id }) => id) ?? [])
     : normalizeCatalogSelection(search.services, catalog);
+  // Asking for a professional by name applies their own prices; "anyone" does not.
+  const chosenStaffId =
+    search.staff === "any" || search.staff === "multiple" ? undefined : search.staff;
   const selectedServices =
     fixed ??
-    serviceIds
-      .map((id) => catalog.find((service) => service.id === id))
-      .filter((service): service is Service => service !== undefined);
+    withStaffPrices(
+      serviceIds
+        .map((id) => catalog.find((service) => service.id === id))
+        .filter((service): service is Service => service !== undefined),
+      chosenStaffId,
+    );
   const resolvedStaffId = search.slotStaff ?? (search.staff !== "any" ? search.staff : undefined);
   const staffName =
     search.staff === "multiple"

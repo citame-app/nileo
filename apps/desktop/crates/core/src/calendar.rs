@@ -54,6 +54,7 @@ pub struct OverviewFilter {
     search: String,
     status: Option<AppointmentStatus>,
     show_cancelled: bool,
+    agenda: crate::calendar_filters::AgendaFilter,
 }
 
 impl OverviewFilter {
@@ -62,15 +63,29 @@ impl OverviewFilter {
             search: search.trim().to_lowercase(),
             status,
             show_cancelled,
+            agenda: Default::default(),
         }
+    }
+
+    /// Adds the agenda filters. Choosing statuses there overrides the single status and shows
+    /// cancelled appointments when they are among them.
+    pub fn with_agenda(mut self, agenda: crate::calendar_filters::AgendaFilter) -> Self {
+        self.agenda = agenda;
+        self
     }
 
     pub fn matches(&self, item: &CalendarItem) -> bool {
         let appointment = &item.appointment;
-        (self.show_cancelled || appointment.status != AppointmentStatus::Cancelled)
-            && self
-                .status
-                .is_none_or(|status| appointment.status == status)
+        let status = if self.agenda.statuses().is_empty() {
+            (self.show_cancelled || appointment.status != AppointmentStatus::Cancelled)
+                && self
+                    .status
+                    .is_none_or(|status| appointment.status == status)
+        } else {
+            self.agenda.has_status(appointment.status)
+        };
+        status
+            && self.agenda.matches_billing(appointment)
             && (self.search.is_empty()
                 || item.client_name.to_lowercase().contains(&self.search)
                 || appointment
@@ -166,13 +181,18 @@ fn str_of(v: &Value, key: &str) -> Option<String> {
     v.get(key)?.as_str().map(str::to_owned)
 }
 
-/// Applies the outbox, in order, on top of `map` (mirror state). Returns the ids of the
-/// appointments with local edits that are waiting for the mirror to catch up.
+#[derive(Default)]
+struct AppointmentProjection {
+    pending: HashSet<String>,
+    stale: HashSet<String>,
+}
+
+/// Applies the outbox, in order, only to the appointment versions the edits target.
 fn overlay(
     store: &Store,
     map: &mut HashMap<String, Appointment>,
     client_names: &mut HashMap<String, String>,
-) -> Result<HashSet<String>> {
+) -> Result<AppointmentProjection> {
     overlay_calendar_outbox(store, map, client_names, store.calendar_outbox()?)
 }
 
@@ -181,10 +201,10 @@ fn overlay_calendar_outbox(
     map: &mut HashMap<String, Appointment>,
     client_names: &mut HashMap<String, String>,
     outbox: Vec<OutboxEntry>,
-) -> Result<HashSet<String>> {
-    let mut pending = HashSet::new();
+) -> Result<AppointmentProjection> {
+    let mut projection = AppointmentProjection::default();
     if outbox.is_empty() {
-        return Ok(pending);
+        return Ok(projection);
     }
     let services: HashMap<String, Service> = if outbox
         .iter()
@@ -206,8 +226,25 @@ fn overlay_calendar_outbox(
             map.insert(a.id.clone(), a);
         }
     }
-    for e in &outbox {
+    for e in outbox {
         let p = &e.payload;
+        if e.kind.starts_with("appointment.") {
+            if projection.stale.contains(&e.entity_id) {
+                continue;
+            }
+            let current = map.get(&e.entity_id);
+            let matches_reviewed_version = if e.kind == "appointment.create" {
+                current.is_none()
+            } else {
+                current
+                    .is_some_and(|appointment| p["version"].as_i64() == Some(appointment.version))
+            };
+            if !matches_reviewed_version {
+                // A successor's predicted version can equal an unrelated Cloud revision.
+                projection.stale.insert(e.entity_id);
+                continue;
+            }
+        }
         let stamp = DateTime::parse_from_rfc3339(&e.created_at)
             .map(|d| d.with_timezone(&Utc))
             .unwrap_or_else(|_| Utc::now());
@@ -262,6 +299,9 @@ fn overlay_calendar_outbox(
                         staff_id,
                         client_id,
                         client_name,
+                        attendee: None,
+                        home_visit: None,
+                        deposit_status: None,
                         starts_at,
                         ends_at: starts_at + Duration::minutes(block),
                         status: AppointmentStatus::Booked,
@@ -276,11 +316,29 @@ fn overlay_calendar_outbox(
                         external_balance: None,
                         imported_from_booksy: false,
                         booksy_unpaid_confirmed: false,
+                        cancellation: None,
+                        client_message: str_of(p, "clientMessage"),
+                        group_booking_id: None,
+                        approval_state: None,
+                        approval_expires_at: None,
+                        overbooked: p.get("overbook").and_then(Value::as_bool).unwrap_or(false),
                         created_at: stamp,
                         updated_at: stamp,
                     },
                 );
-                pending.insert(e.entity_id.clone());
+                projection.pending.insert(e.entity_id);
+            }
+            crate::ops::APPOINTMENT_NOTES_KIND => {
+                if let Some(a) = map.get_mut(&e.entity_id) {
+                    if let Some(notes) = str_of(p, "notes") {
+                        a.notes = Some(notes);
+                        a.version += 1;
+                        a.updated_at = stamp;
+                        projection.pending.insert(e.entity_id);
+                    } else {
+                        projection.stale.insert(e.entity_id);
+                    }
+                }
             }
             "appointment.reschedule" => {
                 if let Some(a) = map.get_mut(&e.entity_id) {
@@ -297,20 +355,29 @@ fn overlay_calendar_outbox(
                     }
                     a.version += 1;
                     a.updated_at = stamp;
-                    pending.insert(e.entity_id.clone());
+                    projection.pending.insert(e.entity_id);
                 }
             }
             "appointment.cancel" | "appointment.set_status" => {
                 if let Some(a) = map.get_mut(&e.entity_id) {
                     a.status = match (e.kind.as_str(), str_of(p, "status").as_deref()) {
                         ("appointment.set_status", Some(s)) => {
+                            if let Some(note) = str_of(p, "notes") {
+                                a.notes = Some(note);
+                            }
                             AppointmentStatus::parse(s).unwrap_or(a.status)
                         }
-                        _ => AppointmentStatus::Cancelled,
+                        _ => {
+                            let details = crate::ops::CancelDetails::from_payload(p);
+                            if !details.is_empty() {
+                                a.cancellation = Some(details.into_cancellation());
+                            }
+                            AppointmentStatus::Cancelled
+                        }
                     };
                     a.version += 1;
                     a.updated_at = stamp;
-                    pending.insert(e.entity_id.clone());
+                    projection.pending.insert(e.entity_id);
                 }
             }
             "client.create" => {
@@ -331,7 +398,7 @@ fn overlay_calendar_outbox(
     if let Some(scope) = store.get_meta("calendar_scope")?.filter(|s| s != "all") {
         map.retain(|_, appointment| appointment.staff_id == scope);
     }
-    Ok(pending)
+    Ok(projection)
 }
 
 fn client_names(store: &Store) -> Result<HashMap<String, String>> {
@@ -471,12 +538,63 @@ pub fn directory_groups(clients: &[Client]) -> Option<BTreeMap<&str, usize>> {
     Some(groups)
 }
 
+/// Lowercase and drop Spanish and other Latin accents, so typing `maria` finds `María` and
+/// `nunez` finds `Núñez`, as reception staff type quickly and often without accents.
+pub fn fold_search(value: &str) -> String {
+    value
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(|ch| match ch {
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            other => other,
+        })
+        .collect()
+}
+
+/// The text a booking search looks through for one client: name, email and phone digits.
+pub fn client_search_key(name: &str, phone: Option<&str>, email: Option<&str>) -> String {
+    let digits: String = phone
+        .unwrap_or_default()
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    format!(
+        "{}\u{1f}{}\u{1f}{digits}",
+        fold_search(name),
+        fold_search(email.unwrap_or_default())
+    )
+}
+
+/// Matches a typed query against [`client_search_key`]. A query made of phone characters
+/// (`+34 600-12`) is compared by its digits, so spacing and prefixes do not matter.
+pub fn client_search_matches(key: &str, query: &str) -> bool {
+    let query = fold_search(query.trim());
+    if query.is_empty() {
+        return true;
+    }
+    let digits: String = query.chars().filter(char::is_ascii_digit).collect();
+    let phone_like = digits.len() >= 3
+        && query
+            .strip_prefix('+')
+            .unwrap_or(&query)
+            .chars()
+            .all(|ch| ch.is_ascii_digit() || ch.is_whitespace() || "-().".contains(ch));
+    let phone = key.rsplit('\u{1f}').next().unwrap_or_default();
+    key.contains(&query) || (phone_like && phone.contains(&digits))
+}
+
 pub fn search_directory<'a>(
     directory: &'a ClientDirectory,
     query: &str,
     group: Option<&str>,
 ) -> Vec<&'a Client> {
-    let query = query.trim().to_lowercase();
+    let query = fold_search(query.trim());
     let digits: String = query.chars().filter(char::is_ascii_digit).collect();
     let phone_query = !digits.is_empty()
         && query
@@ -485,11 +603,11 @@ pub fn search_directory<'a>(
             .chars()
             .all(|ch| ch.is_ascii_digit() || ch.is_whitespace() || "-().".contains(ch));
     let matches_contact = |client: &Client, match_by_digits| {
-        client.name.to_lowercase().contains(&query)
+        fold_search(&client.name).contains(&query)
             || client
                 .email
                 .as_ref()
-                .is_some_and(|email| email.to_lowercase().contains(&query))
+                .is_some_and(|email| fold_search(email).contains(&query))
             || client.phone.as_ref().is_some_and(|phone| {
                 phone.contains(&query)
                     || (match_by_digits
@@ -510,7 +628,7 @@ pub fn search_directory<'a>(
             }
             query.is_empty()
                 || matches_contact(client, phone_query)
-                || groups.iter().any(|name| name.contains(&query))
+                || groups.iter().any(|name| fold_search(name).contains(&query))
                 || directory.aliases.get(&client.id).is_some_and(|aliases| {
                     aliases
                         .iter()
@@ -522,12 +640,25 @@ pub fn search_directory<'a>(
 
 /// An appointment as the user should see it now: mirror state with pending edits applied.
 pub fn effective_appointment(store: &Store, id: &str) -> Result<Option<Appointment>> {
+    Ok(appointment_view(store, id)?.appointment)
+}
+
+#[derive(Default)]
+pub struct AppointmentView {
+    pub appointment: Option<Appointment>,
+    pub stale_edits: bool,
+}
+
+pub fn appointment_view(store: &Store, id: &str) -> Result<AppointmentView> {
     let mut map = HashMap::new();
     if let Some(a) = store.appointment(id)? {
         map.insert(a.id.clone(), a);
     }
-    overlay(store, &mut map, &mut HashMap::new())?;
-    Ok(map.remove(id))
+    let projection = overlay(store, &mut map, &mut HashMap::new())?;
+    Ok(AppointmentView {
+        appointment: map.remove(id),
+        stale_edits: projection.stale.contains(id),
+    })
 }
 
 /// Other parts of the same visit from the current account's mirror, including local moves.
@@ -620,10 +751,11 @@ pub fn effective_time_off(
             )
         })
         .collect();
+    let mut unavailable = HashSet::new();
     for entry in store.calendar_outbox()? {
         let p = &entry.payload;
         match entry.kind.as_str() {
-            "time_off.create" | "time_off.update" => {
+            "time_off.create" => {
                 if let (Some(staff_id), Some(starts_at), Some(ends_at), Ok(updated_at)) = (
                     str_of(p, "staffId"),
                     p.get("startsAt").and_then(parse_instant),
@@ -640,14 +772,52 @@ pub fn effective_time_off(
                                 ends_at,
                                 reason: str_of(p, "reason"),
                                 updated_at,
+                                external: false,
                             },
                             pending: true,
                         },
                     );
                 }
             }
-            "time_off.delete" => {
-                blocks.remove(&entry.entity_id);
+            "time_off.update" | "time_off.delete" => {
+                if unavailable.contains(&entry.entity_id) {
+                    continue;
+                }
+                let mut row = match blocks.get(&entry.entity_id) {
+                    Some(existing) => existing.time_off.clone(),
+                    None => match store.time_off(&entry.entity_id)? {
+                        Some(current) => current,
+                        None => continue,
+                    },
+                };
+                let expected = p.get("expectedUpdatedAt").and_then(parse_instant);
+                if expected.is_some_and(|version| version != row.updated_at) {
+                    continue;
+                }
+                if entry.kind == "time_off.delete" {
+                    blocks.remove(&entry.entity_id);
+                    unavailable.insert(entry.entity_id);
+                    continue;
+                }
+                if let Ok(updated_at) = entry.created_at.parse() {
+                    if let Some(start) = p.get("startsAt").and_then(parse_instant) {
+                        row.starts_at = start;
+                    }
+                    if let Some(end) = p.get("endsAt").and_then(parse_instant) {
+                        row.ends_at = end;
+                    }
+                    if p.get("reason").is_some() {
+                        row.reason = str_of(p, "reason");
+                    }
+                    row.updated_at = updated_at;
+                    blocks.insert(
+                        entry.entity_id,
+                        CalendarBlock {
+                            time_off: row,
+                            pending: true,
+                        },
+                    );
+                }
             }
             _ => {}
         }
@@ -740,7 +910,7 @@ fn calendar_period(
         .map(|appointment| (appointment.id.clone(), appointment))
         .collect();
     let mut names = client_names(store)?;
-    let pending = overlay(store, &mut appointments, &mut names)?;
+    let projection = overlay(store, &mut appointments, &mut names)?;
     let conflicts = store.conflicted_appointment_ids()?;
     let mut appointments: Vec<_> = appointments
         .into_values()
@@ -789,7 +959,7 @@ fn calendar_period(
                 .cloned()
                 .or_else(|| appointment.client_name.clone())
                 .unwrap_or_else(|| "Unknown client".into()),
-            pending: pending.contains(&appointment.id),
+            pending: projection.pending.contains(&appointment.id),
             conflict: conflicts.contains(&appointment.id),
             appointment,
         };
@@ -818,4 +988,31 @@ pub fn sync_summary(store: &Store) -> Result<SyncSummary> {
         conflicts: store.conflicts()?.len(),
         cursor: store.cursor()?,
     })
+}
+
+#[cfg(test)]
+mod client_search_tests {
+    use super::*;
+
+    #[test]
+    fn booking_search_ignores_accents_and_finds_phone_and_email() {
+        let key = client_search_key(
+            "María Núñez",
+            Some("+34 600 12 34 56"),
+            Some("Maria.Nunez@Example.com"),
+        );
+        assert!(client_search_matches(&key, "maria"));
+        assert!(client_search_matches(&key, "NUNEZ"));
+        assert!(client_search_matches(&key, "núñez"));
+        assert!(client_search_matches(&key, "maria.nunez@"));
+        assert!(client_search_matches(&key, "600 123"));
+        assert!(client_search_matches(&key, "+34600"));
+        assert!(client_search_matches(&key, "  "));
+        assert!(!client_search_matches(&key, "lucia"));
+        assert!(!client_search_matches(&key, "999"));
+        assert!(!client_search_matches(
+            &client_search_key("Ana", None, None),
+            "12"
+        ));
+    }
 }

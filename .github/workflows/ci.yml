@@ -1,8 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_call:
     inputs:
@@ -10,6 +8,9 @@ on:
         type: string
         required: false
         default: ""
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ inputs.ref || github.ref }}
@@ -45,13 +46,15 @@ jobs:
       DATABASE_URL: postgres://sob:sob@localhost:5432/sob
       VALKEY_URL: redis://localhost:6379
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || github.sha }}
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
+      - name: Test release checks, update safety and platform adapters
+        run: bun test scripts/updater
       # Fresh database: applies generated and hand-written migrations, then the sample seed.
       # Integration tests create and migrate their own sob_test_* databases on the same server.
       - run: bun run db:migrate
@@ -67,6 +70,7 @@ jobs:
           OWNER_PASSWORD: ci-only-owner-password
       # Keep the browser unit suite and PostgreSQL integration tests from competing on this runner.
       - run: bunx turbo run typecheck lint test build --concurrency=1
+      - run: bun run build:aot
       # Backup and restore round trip (real pg_dump/pg_restore through the postgres container).
       - run: PG_MODE=docker PG_CONTAINER="$(docker ps -q --filter ancestor=postgres:18-alpine)" bun run test:scripts
       - name: Rust toolchain for production integration tests
@@ -82,6 +86,72 @@ jobs:
       # The native core tests use the same isolated API, Caddy and SMTP fixtures.
       - name: Production deployment smoke test
         run: SMOKE_EMAIL=1 SMOKE_UPGRADE=1 SMOKE_RESTORE=1 SMOKE_DESKTOP=1 bash scripts/smoke-prod.sh
+
+  cloudflare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: sob
+          POSTGRES_PASSWORD: sob
+          POSTGRES_DB: sob
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sob -d sob"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://sob:sob@localhost:5432/sob
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26"
+      - run: bun install --frozen-lockfile
+      - run: bun run db:migrate
+      - name: Compare SQLite with a freshly migrated PostgreSQL instance
+        run: NILEO_SCHEMA_DATABASE_URL="$DATABASE_URL" bun run --cwd apps/worker schema:check
+      - name: Run the shared API contracts on SQLite
+        run: bun run --cwd apps/worker test:api
+      - name: Verify clean Worker rebuilds, exercise workerd and check the upload offline
+        run: |
+          worker_manifest() {
+            (cd apps/worker/dist && find entry web -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+          }
+          bun run cloudflare:build
+          worker_manifest > "$RUNNER_TEMP/nileo-worker.sha256"
+          mkdir -p apps/worker/dist/web/client/_nileo/fiscal
+          touch apps/worker/dist/web/{client,server}/assets/obsolete.js
+          touch apps/worker/dist/web/client/_nileo/fiscal/obsolete.pdf
+          bun run cloudflare:check
+          worker_manifest | diff -u "$RUNNER_TEMP/nileo-worker.sha256" -
+      - name: Rehearse a transfer with fiscal, payment and stock records
+        run: bun run --cwd apps/worker transfer:rehearse
+      - name: Test mobile and desktop web clients on workerd and verify the return to PostgreSQL
+        run: |
+          (cd apps/web && bunx playwright install --with-deps chromium)
+          bun run --cwd apps/worker test:web
+      - name: Install the pinned Rust toolchain
+        working-directory: apps/desktop
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/desktop/target
+          key: desktop-worker-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/Cargo.lock', 'apps/desktop/rust-toolchain.toml') }}
+      - name: Test native clients on workerd and return the salon to PostgreSQL
+        run: bun run --cwd apps/worker test:desktop
 
   e2e:
     runs-on: ubuntu-latest
@@ -111,7 +181,7 @@ jobs:
           --health-retries 10
       # Mail sink: the e2e tests follow the real verification, reset and invitation links.
       mailpit:
-        image: axllent/mailpit:v1.29
+        image: axllent/mailpit:v1.35.1
         ports:
           - 1025:1025
           - 8025:8025
@@ -123,12 +193,12 @@ jobs:
       OWNER_EMAIL: ci-owner@example.com
       OWNER_PASSWORD: correct horse battery staple
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || github.sha }}
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - run: |
           bun run db:migrate
@@ -155,6 +225,8 @@ jobs:
           exit 1
       - run: bunx playwright install --with-deps chromium
         working-directory: apps/web
+      - name: Install and exercise the public booking package
+        run: bun apps/web/test/booking/run.ts
       - name: Calendar resource filtering and shared capacity
         run: bun run --cwd apps/web e2e:resources --output test-results/resources
       - run: bun run --cwd apps/web e2e
@@ -182,7 +254,7 @@ jobs:
         env:
           E2E_CALENDAR_FIXTURE: "true"
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/calendar
-      - uses: grafana/setup-k6-action@v1
+      - uses: grafana/setup-k6-action@028f4093bd657dad286be8f4e983cda9b1f8ec4b # v1
       - name: Booking contention on a fresh database
         run: |
           bun -e 'await Bun.sql`CREATE DATABASE sob_contention`; await Bun.sql.close()'
@@ -213,7 +285,7 @@ jobs:
           K6_EMAIL: ci-owner@example.com
           K6_PASSWORD: correct horse battery staple
       - name: Upload browser diagnostics
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         # A failed attempt can leave a trace even when the retry passes.
         if: ${{ !cancelled() && (failure() || hashFiles('apps/web/test-results/**/trace.zip') != '') }}
         with:
@@ -259,7 +331,7 @@ jobs:
       OWNER_EMAIL: ci-owner@example.com
       OWNER_PASSWORD: ci-only-owner-password
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || github.sha }}
       # GPUI links against the Linux graphics stack even for its test runtime.
@@ -286,9 +358,9 @@ jobs:
       - run: cargo test --workspace --locked
         working-directory: apps/desktop
       # Headless sync tests against the real API, Postgres and Valkey (no server mocks).
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - run: bun install --frozen-lockfile
       - run: |
           bun run db:migrate
@@ -296,7 +368,9 @@ jobs:
           bun run bootstrap:owner
       - name: Start the API
         run: |
+          # Headless tests exercise the real API repeatedly using the same synthetic owner.
           RATE_LIMIT_AUTH_MAX=1000 RATE_LIMIT_GLOBAL_MAX=100000 PORT=3055 \
+            SYNC_PULL_RATE_LIMIT_ACCOUNT_MAX=5000 \
             BETTER_AUTH_URL=http://127.0.0.1:3055 nohup bun apps/api/src/index.ts > api.log 2>&1 &
           for i in $(seq 1 30); do
             curl -sf localhost:3055/health && exit 0
@@ -310,8 +384,14 @@ jobs:
           SOB_TEST_API_URL: http://127.0.0.1:3055
           SOB_TEST_EMAIL: ci-owner@example.com
           SOB_TEST_PASSWORD: ci-only-owner-password
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
           name: desktop-api-log
           path: api.log
+
+  docker:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    uses: ./.github/workflows/docker.yml
+    permissions:
+      contents: read

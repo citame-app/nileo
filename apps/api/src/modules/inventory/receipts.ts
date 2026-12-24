@@ -252,7 +252,9 @@ export async function receiveStockDocument(
         name: product.name,
         sku: product.sku,
         quantity: line.quantity,
-        unitCostCents: product.costCents,
+        // A stated purchase price wins; otherwise the reference cost is kept, as before.
+        unitCostCents: line.unitCostCents ?? product.costCents,
+        ...(line.lot ? { lot: line.lot } : {}),
       });
     }
     const warehouseName = input.warehouseId
@@ -288,12 +290,13 @@ export async function receiveStockDocument(
           quantity: line.quantity,
           version: line.version,
           generation,
+          ...(line.lot ? { lot: line.lot } : {}),
           reason: `#${receipt.number} · ${receipt.receivedOn}`,
           idempotencyKey: receipt.id,
         },
         current,
         generation,
-        { receiptId: receipt.id },
+        { receiptId: receipt.id, unitCostCents: line.unitCostCents ?? null },
       );
     }
     if (delivery) await recordOrderDelivery(tx, delivery, new Date());

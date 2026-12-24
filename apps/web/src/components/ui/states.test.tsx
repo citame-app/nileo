@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
+import { ApiError, NetworkError } from "@sob/api-client";
 import { act, fireEvent, screen } from "@testing-library/react";
-import { ApiError, NetworkError } from "~/lib/api/client";
 import { renderApp } from "../../../test/render";
 import { EmptyState, ErrorState, OfflineBanner, Skeleton } from "./states";
 

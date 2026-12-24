@@ -1,0 +1,8 @@
+{
+  "$schema": "./theme.schema.json",
+  "id": "coral",
+  "name": { "es": "Coral", "en": "Coral" },
+  "fonts": { "display": "lora", "text": "inter", "displayWeight": 500 },
+  "radius": { "sm": 6, "md": 8, "lg": 12, "xl": 16 },
+  "light": { "bg": "#fff7f2", "fg": "#2e1f1a", "accent": "#c2452d" }
+}

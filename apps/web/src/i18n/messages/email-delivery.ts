@@ -64,7 +64,7 @@ export const emailDeliveryEs: Record<keyof typeof emailDeliveryEn, string> = {
   "emailDelivery.testTo": "La prueba se envía al correo de tu cuenta, {email}.",
   "emailDelivery.testSent": "El proveedor ha aceptado el correo de prueba para {email}.",
   "emailDelivery.testFailed":
-    "No se pudo enviar la prueba. Revisa la credencial y el remitente y vuelve a intentarlo.",
+    "No se ha podido enviar la prueba. Revisa la credencial y el remitente y vuelve a intentarlo.",
   "emailDelivery.invalid": "Revisa los datos y la credencial del proveedor.",
   "emailDelivery.conflict":
     "Otra sesión ha actualizado estos ajustes. Vuelve a cargarlos antes de guardar.",

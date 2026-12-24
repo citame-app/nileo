@@ -25,7 +25,7 @@ beforeEach(() => {
       { startsAt: "2026-03-10T12:00:00.000Z", staffId: STAFF_A },
       { startsAt: "2026-03-10T12:00:00.000Z", staffId: STAFF_B },
       { startsAt: "2026-03-10T15:30:00.000Z", staffId: STAFF_A },
-      { startsAt: "2026-03-10T21:00:00.000Z", staffId: STAFF_A },
+      { startsAt: "2026-03-10T23:30:00.000Z", staffId: STAFF_A },
     ],
     "2026-03-11": [{ startsAt: "2026-03-11T21:00:00.000Z", staffId: STAFF_B }],
   };

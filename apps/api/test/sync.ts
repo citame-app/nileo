@@ -34,6 +34,7 @@ export async function pull(
   if (query.bookingCombinations) params.set("bookingCombinations", query.bookingCombinations);
   if (query.inventoryAccess) params.set("inventoryAccess", query.inventoryAccess);
   if (query.clientGroups) params.set("clientGroups", query.clientGroups);
+  if (query.care) params.set("care", query.care);
   const res = await json(t.app, `/sync/pull?${params}`, "GET", undefined, who?.cookie);
   if (res.status !== 200) throw new Error(`pull failed: ${res.status} ${await res.text()}`);
   return syncPullResponseSchema.parse(await res.json());

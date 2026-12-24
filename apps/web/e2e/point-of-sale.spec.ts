@@ -31,7 +31,7 @@ for (const scheme of ["light", "dark"] as const) {
       const basket = page.getByRole("complementary", { name: "Current receipt", exact: true });
       // Choosing catalog items is a local draft; no sale is created until payment review.
       await page.getByRole("button", { name: "Services", exact: true }).click();
-      await page.getByRole("button", { name: /^Haircut / }).click();
+      await page.getByRole("button", { name: /^Corte de pelo / }).click();
       await basket.getByLabel("Quantity", { exact: true }).fill("2");
       await page.getByRole("button", { name: "Transactions", exact: true }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -72,8 +72,10 @@ for (const scheme of ["light", "dark"] as const) {
         taxBasisPoints: 0,
       });
       const receipt = page.getByRole("region", { name: "Receipt", exact: true });
-      await receipt.getByLabel("Payment method", { exact: true }).selectOption("external_card");
-      await receipt.getByRole("button", { name: "Record payment", exact: true }).click();
+      await receipt
+        .getByRole("radio", { name: "Card (terminal)", exact: true })
+        .check({ force: true });
+      await receipt.getByRole("button", { name: /^Charge / }).click();
       await expect(receipt.getByRole("status").filter({ hasText: /^Paid$/ })).toBeVisible();
       await expectNoSeriousA11yViolations(page, `POS receipt ${scheme}`);
       await closeReceipt(page);
@@ -99,11 +101,11 @@ test("reviews a catalog line price and retries the same receipt after a lost res
 }) => {
   await signInThroughUi(page, fixture.ownerEmail, "/admin/commerce");
   const basket = page.getByRole("complementary", { name: "Current receipt", exact: true });
-  const edit = basket.getByRole("button", { name: "Change price for Haircut" });
+  const edit = basket.getByRole("button", { name: "Change price for Corte de pelo" });
   await page.getByRole("button", { name: "Services", exact: true }).click();
-  await page.getByRole("button", { name: /^Haircut / }).click();
+  await page.getByRole("button", { name: /^Corte de pelo / }).click();
   await edit.click();
-  const editor = basket.getByRole("form", { name: "Change price for Haircut" });
+  const editor = basket.getByRole("form", { name: "Change price for Corte de pelo" });
   const amount = editor.getByLabel("Unit price for this sale");
   await expect(amount).toHaveValue("20.00");
   await amount.fill("18,90");
@@ -144,7 +146,9 @@ test("reviews a catalog line price and retries the same receipt after a lost res
   expect(new Set(bodies).size).toBe(1);
   expect(receiptIds).toHaveLength(2);
   expect(receiptIds[1]).toBe(receiptIds[0]);
-  await expect(receipt.getByText(receiptIds[0] ?? "", { exact: true })).toBeVisible();
+  // The receipt shows its short number: the last six characters of the id.
+  const number = (receiptIds[0] ?? "").replaceAll("-", "").slice(-6).toUpperCase();
+  await expect(receipt.getByText(`No. ${number}`, { exact: true })).toBeVisible();
   expect(JSON.parse(bodies[0] ?? "").lines[0].catalogPriceReview).toEqual({
     expectedUnitAmountCents: 2000,
     unitAmountCents: 1890,
@@ -177,9 +181,22 @@ test("the team occupancy report shows scheduled capacity and exports it", async 
   const member = initial.perStaff.find((row) => (row.occupancy?.scheduledMinutes ?? 0) > 0);
   if (!member?.occupancy) throw new Error("No scheduled member in the fixture");
   const { scheduledMinutes } = member.occupancy;
-  const refreshed = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === summaryPath,
-  );
+  // A refetch already in flight may answer before the block exists: wait for one that sees it.
+  const refreshed = page.waitForResponse(async (response) => {
+    // The comparison period can also overlap the absence.
+    const url = new URL(response.url());
+    if (
+      url.pathname !== summaryPath ||
+      url.searchParams.get("from") !== from ||
+      url.searchParams.get("to") !== to
+    )
+      return false;
+    const body = reportSummarySchema.safeParse(await response.json().catch(() => null));
+    const row = body.success
+      ? body.data.perStaff.find((entry) => entry.staffId === member.staffId)
+      : undefined;
+    return (row?.occupancy?.blockedMinutes ?? 0) > 0;
+  });
   const blocks = `/api/admin/staff/${member.staffId}/time-off`;
   const headers = { Origin: fixture.baseURL };
   const block = await page.request.post(blocks, {
@@ -355,7 +372,7 @@ test("reads the existing partial receipt and removes the row after the last paym
   expect((await payment(400)).status()).toBe(201);
 
   await page.getByRole("button", { name: "To collect", exact: true }).click();
-  await page.getByLabel("Appointment date", { exact: true }).fill(date);
+  await page.getByRole("textbox", { name: "Appointment date", exact: true }).fill(date);
   const row = page.getByRole("listitem").filter({ hasText: customer });
   await expect(row).toContainText("Confirmed payments");
   await expect(row).toContainText("€4");
@@ -376,4 +393,30 @@ test("reads the existing partial receipt and removes the row after the last paym
   expect((await payment(1600)).status()).toBe(201);
   await page.getByRole("button", { name: "Close panel", exact: true }).click();
   await expect(row).toHaveCount(0);
+});
+
+test("quick actions open low stock without loading the till", async ({ page }) => {
+  const checkoutRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/admin/commerce/checkouts")
+      checkoutRequests.push(request.url());
+  });
+  await signInThroughUi(page, fixture.ownerEmail, "/admin/calendar");
+  await expect(page.getByRole("button", { name: "Search", exact: true }).first()).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const list = page.getByRole("listbox", { name: "Results" });
+  await expect(list.getByRole("option", { name: "Low stock" })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await expectNoSeriousA11yViolations(page, "quick actions");
+  await list.getByRole("option", { name: "Low stock" }).click();
+  await expect(page).toHaveURL(/inventoryTab=stock/);
+  await expect(page.getByRole("button", { name: "Stock control", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByLabel("Search products", { exact: true })).toBeVisible();
+  expect(checkoutRequests).toEqual([]);
+  await page.getByRole("button", { name: "New sale", exact: true }).click();
+  await expect(page.getByText("Your basket is empty")).toBeAttached();
+  await expect.poll(() => checkoutRequests.length).toBeGreaterThan(0);
 });

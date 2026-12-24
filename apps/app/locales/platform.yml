@@ -1,0 +1,35 @@
+_version: 2
+
+platform.signIn.browserDone:
+  en: You're signed in. Go back to Nileo to continue.
+  es: Ya has iniciado sesión. Vuelve a Nileo para seguir.
+platform.signIn.browserInvalid:
+  en: This page isn't part of a Nileo sign-in in progress. Go back to the app and try again.
+  es: Esta página no es de un inicio de sesión de Nileo en curso. Vuelve a la app e inténtalo de nuevo.
+platform.signedOut.revoked:
+  en: This device was disconnected from Nileo. Sign in again to continue.
+  es: Este dispositivo se ha desconectado de Nileo. Vuelve a iniciar sesión para seguir.
+platform.signedOut.noAccess:
+  en: Your account no longer has access to this centre. If that's a mistake, ask whoever runs the salon.
+  es: Tu cuenta ya no tiene acceso a este centro. Si es un error, habla con quien gestiona el salón.
+platform.offline:
+  en: You're offline. What you see may be out of date.
+  es: Sin conexión. Lo que ves puede no estar al día.
+platform.unreachable:
+  en: Can't reach Nileo right now.
+  es: Ahora mismo no se puede conectar con Nileo.
+platform.clockSkewed:
+  en: "Nileo didn't accept this device: check the device's date and time, then try again."
+  es: "Nileo no ha aceptado este dispositivo: revisa la fecha y hora del dispositivo y vuelve a intentarlo."
+platform.checking:
+  en: Checking…
+  es: Comprobando…
+platform.crash.title:
+  en: Something went wrong on this screen
+  es: Algo ha fallado en esta pantalla
+platform.crash.message:
+  en: Nothing you saved is lost. Try again, or go back.
+  es: No se ha perdido nada de lo guardado. Prueba otra vez o vuelve atrás.
+platform.crash.back:
+  en: Go back
+  es: Volver

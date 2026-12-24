@@ -3,9 +3,13 @@ import { accountSecurityEn } from "./account-security";
 import { accountingEn } from "./accounting";
 import { acquisitionEn } from "./acquisition";
 import { adminEn } from "./admin";
+import { appearanceEn } from "./appearance";
 import { bookingPromotionsEn } from "./booking-promotions";
 import { bookingProtectionEn } from "./booking-protection";
+import { chainEn } from "./chain";
+import { clientCareEn } from "./client-care";
 import { clientControlsEn } from "./client-controls";
+import { clientExtrasEn } from "./client-extras";
 import { clientMergeEn } from "./client-merge";
 import { clientPhotosEn } from "./client-photos";
 import { clientTransferEn } from "./client-transfer";
@@ -13,29 +17,42 @@ import { combinationsEn } from "./combinations";
 import { commerceEn } from "./commerce";
 import { dateShiftsEn } from "./date-shifts";
 import { emailDeliveryEn } from "./email-delivery";
+import { externalCalendarsEn } from "./external-calendars";
+import { familyEn } from "./family";
+import { fiscalEn } from "./fiscal";
 import { giftCardsEn } from "./gift-cards";
+import { homeVisitsEn } from "./home-visits";
 import { intakeEn } from "./intake";
+import { integrationsEn } from "./integrations";
 import { inventoryEn } from "./inventory";
 import { loyaltyEn } from "./loyalty";
 import { marketingEn } from "./marketing";
+import { messagesEn } from "./messages";
 import { notificationsEn } from "./notifications";
+import { operationsEn } from "./operations";
+import { paymentHooksEn } from "./payment-hooks";
 import { passesEn } from "./passes";
 import { portfolioEn } from "./portfolio";
 import { posEn } from "./pos";
 import { reputationEn } from "./reputation";
 import { schedulingEn } from "./scheduling";
+import { segmentsEn } from "./segments";
 import { serviceOptionsEn } from "./service-options";
 import { socialEn } from "./social";
 import { stampsEn } from "./stamps";
 import { timedPromotionsEn } from "./timed-promotions";
 import { timingEn } from "./timing";
+import { uxRefreshEn } from "./ux-refresh";
 import { waitlistEn } from "./waitlist";
 /** English is the source catalog: its keys define what every other catalog must provide. */
 export const en = {
+  ...appearanceEn,
   ...emailDeliveryEn,
+  ...integrationsEn,
+  ...chainEn,
   "whatsapp.disconnectTitle": "Disconnect {phone}?",
   "whatsapp.disconnectDescription":
-    "This stops pending WhatsApp notifications from Citame. The delivery history remains available.",
+    "This stops pending WhatsApp notifications from Nileo. The delivery history remains available.",
   "whatsapp.disconnectChanged":
     "The connection changed. Review the current number before disconnecting.",
   "whatsapp.connectionUnavailable": "Update Cloud to change this connection safely.",
@@ -44,22 +61,30 @@ export const en = {
   "whatsapp.rulesChanged":
     "Another session changed these automations. Reload the saved settings before saving.",
   "whatsapp.rulesReload": "Discard draft and reload",
-  "whatsapp.rulesUnavailable": "Connect to an up-to-date Citame server to save automations.",
+  "whatsapp.rulesUnavailable": "Connect to an up-to-date Nileo server to save automations.",
   ...posEn,
   ...marketingEn,
+  ...segmentsEn,
   ...bookingPromotionsEn,
   ...timedPromotionsEn,
   ...combinationsEn,
   ...timingEn,
   ...socialEn,
   ...acquisitionEn,
+  ...externalCalendarsEn,
+  ...fiscalEn,
+  ...homeVisitsEn,
+  ...familyEn,
+  ...messagesEn,
   ...portfolioEn,
   ...reputationEn,
   ...dateShiftsEn,
   ...intakeEn,
   ...bookingProtectionEn,
   ...clientControlsEn,
+  ...clientExtrasEn,
   ...clientMergeEn,
+  ...clientCareEn,
   ...clientPhotosEn,
   ...clientTransferEn,
   ...passesEn,
@@ -80,6 +105,8 @@ export const en = {
   "error.offline.title": "You appear to be offline",
   "error.offline.body": "Check your connection and try again.",
   "error.offline.banner": "You are offline. Some actions are unavailable.",
+  "error.busy.title": "It is very busy right now",
+  "error.busy.body": "Nothing was saved. Try again in a few seconds.",
   "error.rateLimited.title": "Too many attempts",
   "error.rateLimited.body_one": "Please wait {count} second and try again.",
   "error.rateLimited.body_other": "Please wait {count} seconds and try again.",
@@ -87,6 +114,7 @@ export const en = {
   "booking.part.afternoon": "Afternoon",
   "booking.part.evening": "Evening",
   "booking.date.nextAvailable": "Next available",
+  "booking.date.nextShort": "Next free",
   "theme.toDark": "Switch to dark mode",
   "theme.toLight": "Switch to light mode",
   "locale.label": "Language",
@@ -125,7 +153,7 @@ export const en = {
     "Choose your services, pick a professional and book a time that suits you at {name}.",
   "home.cta": "Book an appointment",
   "home.ctaSecondary": "See services",
-  "home.window": "Book up to {days} days ahead. Times are shown in {timezone}.",
+  "home.window": "Book up to {days} days ahead.",
   "home.services.title": "Beauty treatments",
   "home.services.lead": "Pick one or combine several in a single visit.",
   "home.services.book": "Book",
@@ -157,6 +185,13 @@ export const en = {
   "auth.signUp.lead": "It takes a minute and lets you manage every appointment in one place.",
   "auth.signUp.switch": "Already have an account?",
   "auth.signUp.switchLink": "Sign in",
+  "oauth.signIn.title": "Connect an app",
+  "oauth.signIn.desktopTitle": "Sign in to Nileo Desktop",
+  "oauth.signIn.appTitle": "Sign in to the Nileo app",
+  "oauth.signIn.desktopLead":
+    "Use your owner or team account at {salon}. You will return to the app when you are done.",
+  "oauth.signIn.desktopAccounts":
+    "Team accounts are created by whoever runs the salon, from the dashboard.",
   "oauth.signIn.lead": "Sign in to continue connecting an app to your account.",
   "oauth.signUp.lead": "Create your account to continue connecting an app.",
   "oauth.consent.title": "Connect {app}?",
@@ -165,6 +200,8 @@ export const en = {
   "oauth.consent.leadUnnamed": "An app is asking to act for you at {salon}.",
   "oauth.consent.signedInAs": "Signed in as",
   "oauth.consent.redirect": "After you choose, you will be sent back to {host}.",
+  "oauth.consent.redirectDesktop": "After you choose, you will go back to Nileo Desktop.",
+  "oauth.consent.redirectApp": "After you choose, you will go back to the Nileo app.",
   "oauth.consent.unverified":
     "This app registered itself and has not been verified by the salon. Only continue if you just started this connection yourself.",
   "oauth.consent.scopes": "This app will be able to",
@@ -177,10 +214,12 @@ export const en = {
   "oauth.consent.invalid.title": "This link is not valid",
   "oauth.consent.invalid.body": "Start the connection again from the app you want to connect.",
   "oauth.consent.meta.description": "Review what an app is asking to do for you.",
-  "desktop.devices.title": "Desktop devices",
+  "desktop.devices.title": "Linked devices",
   "desktop.devices.lead":
-    "Each device stays linked until you disconnect it. Disconnecting a device stops it from syncing with this account.",
-  "desktop.devices.empty": "No desktop devices linked.",
+    "Nileo Desktop computers and Nileo app phones stay linked until you disconnect them. Disconnecting a device stops it from using this account.",
+  "desktop.devices.empty": "No devices linked.",
+  "desktop.devices.kind.desktop": "Nileo Desktop",
+  "desktop.devices.kind.app": "Nileo app",
   "desktop.devices.linked": "Linked on",
   "desktop.devices.activity": "Last sync access",
   "desktop.devices.revoke": "Disconnect",
@@ -193,11 +232,15 @@ export const en = {
   "oauth.connections.unnamed": "Unnamed app",
   "oauth.connections.revoke": "Remove access",
   "oauth.connections.confirm": "Confirm removal",
+  "oauth.connections.confirmDesktop":
+    "This disconnects every Desktop device linked to your account.",
+  "oauth.connections.confirmApp": "This disconnects every Nileo app device linked to your account.",
   "oauth.connections.removed": "Access removed",
   "oauth.connections.failed": "Could not remove access",
   "oauth.scope.mcp:read": "View services, availability and the appointments you can see",
   "oauth.scope.mcp:book": "Book and cancel appointments for you",
-  "oauth.scope.desktop:sign-in": "Sign in to Citame Desktop with your centre account",
+  "oauth.scope.desktop:sign-in": "Sign in to Nileo Desktop with your centre account",
+  "oauth.scope.app:sign-in": "Sign in to the Nileo app with your centre account",
   "oauth.scope.schedule:read": "Read the staff schedule and look up clients",
   "oauth.scope.operations:read":
     "Read centre operations including sales, stock, reports, loyalty and appointment notices",
@@ -225,7 +268,7 @@ export const en = {
   "booking.stepper.label": "Booking progress",
   "booking.step.services": "Services",
   "booking.step.professional": "Professional",
-  "booking.step.time": "Time",
+  "booking.step.time": "Date and time",
   "booking.step.review": "Review",
   "booking.services.title": "Choose your services",
   "booking.services.lead": "Select one or more. You can combine them in a single visit.",
@@ -233,7 +276,7 @@ export const en = {
   "booking.services.empty.body": "Please check back soon.",
   "booking.cta.continue": "Continue",
   "booking.cta.confirm": "Confirm booking",
-  "booking.cta.signInToConfirm": "Sign in to confirm",
+  "booking.cta.signInToConfirm": "Confirm",
   "booking.professional.title": "Choose a professional",
   "booking.professional.lead":
     "Pick who you would like, or let us find the earliest time across the team.",
@@ -243,9 +286,9 @@ export const en = {
   "booking.professional.none.body": "Remove a service or book them in separate visits.",
   "booking.professional.none.back": "Back to services",
   "booking.time.title": "Pick a date and time",
-  "booking.time.lead": "All times are shown in the salon's timezone ({timezone}).",
+  "booking.time.lead": "Pick a day and time. You can change the professional here too.",
   "booking.time.tzDifference":
-    "Your device is set to {zone}. The times below are salon time ({salonZone}).",
+    "Your device uses another time zone ({zone}). The times below are in {salonZone}, the salon's time.",
   "booking.time.taken":
     "That time was just booked by someone else. We refreshed the available times and kept your other choices.",
   "booking.review.title": "Review and confirm",
@@ -270,7 +313,7 @@ export const en = {
   "booking.review.failed": "We could not confirm your booking",
   "booking.review.where": "Where",
   "booking.review.total": "Total",
-  "booking.confirmed.title": "You're booked!",
+  "booking.confirmed.title": "You're booked",
   "booking.confirmed.lead": "Your appointment is confirmed. We look forward to seeing you.",
   "booking.confirmed.calendar": "Add to calendar",
   "booking.confirmed.manage": "Manage appointment",
@@ -327,7 +370,10 @@ export const en = {
   ...inventoryEn,
   ...commerceEn,
   ...notificationsEn,
+  ...operationsEn,
+  ...paymentHooksEn,
   ...accountSecurityEn,
+  ...uxRefreshEn,
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import type {
+  CommissionDefaults,
   CommissionPayoutInput,
   CommissionPolicyInput,
+  CommissionRates,
   SalesReportQuery,
 } from "@sob/contracts";
 import { permissionsFor } from "@sob/contracts";
@@ -10,6 +12,7 @@ import {
   checkout,
   checkoutLine,
   commissionAccrual,
+  commissionDefault,
   commissionPayout,
   commissionPolicy,
   type Database,
@@ -35,9 +38,99 @@ function ownStatement(principal: Principal, staffId: string) {
   requirePermission(principal, "commerce");
   if (
     !permissionsFor(principal.role, principal.accessPreset).financialReports &&
-    principal.staffId !== staffId
+    principal.staffId !== staffId.toLowerCase()
   )
     throw new DomainError("forbidden", "Only your own commission statement is available");
+}
+const RATE_KEYS = [
+  "serviceBasisPoints",
+  "productBasisPoints",
+  "giftCardBasisPoints",
+  "packageBasisPoints",
+  "membershipBasisPoints",
+] as const;
+type RateKey = (typeof RATE_KEYS)[number];
+/** The rate column that pays each sale line kind; other kinds earn nothing. */
+const LINE_RATE: Partial<Record<string, RateKey>> = {
+  service: "serviceBasisPoints",
+  product: "productBasisPoints",
+  gift_card: "giftCardBasisPoints",
+  package_purchase: "packageBasisPoints",
+  membership_period: "membershipBasisPoints",
+};
+const ZERO_RATES: CommissionRates = {
+  serviceBasisPoints: 0,
+  productBasisPoints: 0,
+  giftCardBasisPoints: 0,
+  packageBasisPoints: 0,
+  membershipBasisPoints: 0,
+};
+async function readDefaults(db: Connection, lock = false) {
+  const query = db.select().from(commissionDefault).where(eq(commissionDefault.id, 1));
+  const [row] = await (lock ? query.for("update") : query);
+  return row ?? null;
+}
+const ratesOf = (row: CommissionRates | null): CommissionRates =>
+  row
+    ? (Object.fromEntries(RATE_KEYS.map((key) => [key, row[key]])) as CommissionRates)
+    : ZERO_RATES;
+function effectiveRates(
+  policy: Partial<Record<RateKey, number | null>> | null,
+  defaults: CommissionRates,
+): CommissionRates {
+  return Object.fromEntries(
+    RATE_KEYS.map((key) => [key, policy?.[key] ?? defaults[key]]),
+  ) as CommissionRates;
+}
+export async function getCommissionDefaults(
+  db: Database,
+  principal: Principal,
+): Promise<CommissionDefaults> {
+  requirePermission(principal, "commerce");
+  const row = await readDefaults(db);
+  return { ...ratesOf(row), version: row?.version ?? null };
+}
+export async function setCommissionDefaults(
+  db: Database,
+  input: CommissionDefaults,
+  principal: Principal,
+): Promise<CommissionDefaults> {
+  requirePermission(principal, "manageCommissions");
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('commission-defaults', 0))`);
+    const row = await readDefaults(tx, true);
+    if ((row?.version ?? null) !== input.version)
+      throw new DomainError("version_conflict", "Team commissions changed; reload before editing");
+    const values = { ...ratesOf(input), version: (row?.version ?? 0) + 1 };
+    await tx
+      .insert(commissionDefault)
+      .values({ id: 1, ...values })
+      .onConflictDoUpdate({ target: commissionDefault.id, set: values });
+    await recordAudit(tx, {
+      actorUserId: principal.userId,
+      action: "commission.defaults_updated",
+      entity: "commission_default",
+      entityId: "1",
+      metadata: values,
+    });
+    return values;
+  });
+}
+function policyView(
+  staffId: string,
+  row: typeof commissionPolicy.$inferSelect | undefined,
+  defaults: CommissionRates,
+) {
+  return {
+    staffId,
+    serviceBasisPoints: row?.serviceBasisPoints ?? null,
+    productBasisPoints: row?.productBasisPoints ?? null,
+    giftCardBasisPoints: row?.giftCardBasisPoints ?? null,
+    packageBasisPoints: row?.packageBasisPoints ?? null,
+    membershipBasisPoints: row?.membershipBasisPoints ?? null,
+    effective: effectiveRates(row ?? null, defaults),
+    version: row?.version ?? null,
+  };
 }
 export async function getPolicy(db: Database, staffId: string, principal: Principal) {
   ownStatement(principal, staffId);
@@ -46,14 +139,7 @@ export async function getPolicy(db: Database, staffId: string, principal: Princi
     .select()
     .from(commissionPolicy)
     .where(eq(commissionPolicy.staffId, staffId));
-  return row
-    ? {
-        staffId,
-        serviceBasisPoints: row.serviceBasisPoints,
-        productBasisPoints: row.productBasisPoints,
-        version: row.version,
-      }
-    : { staffId, serviceBasisPoints: 0, productBasisPoints: 0, version: null };
+  return policyView(staffId, row, ratesOf(await readDefaults(db)));
 }
 export async function setPolicy(
   db: Database,
@@ -65,7 +151,7 @@ export async function setPolicy(
   await requireStaff(db, staffId);
   return db.transaction(async (tx) => {
     await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`commission-policy:${staffId}`}, 0))`,
+      sql`select pg_advisory_xact_lock(hashtextextended(${`commission-policy:${staffId.toLowerCase()}`}, 0))`,
     );
     const [row] = await tx
       .select()
@@ -74,9 +160,22 @@ export async function setPolicy(
       .for("update");
     if ((row?.version ?? null) !== input.version)
       throw new DomainError("version_conflict", "Commission policy changed; reload before editing");
+    // Older clients send only service and product; the other kinds keep their saved override.
     const values = {
       serviceBasisPoints: input.serviceBasisPoints,
       productBasisPoints: input.productBasisPoints,
+      giftCardBasisPoints:
+        input.giftCardBasisPoints === undefined
+          ? (row?.giftCardBasisPoints ?? null)
+          : input.giftCardBasisPoints,
+      packageBasisPoints:
+        input.packageBasisPoints === undefined
+          ? (row?.packageBasisPoints ?? null)
+          : input.packageBasisPoints,
+      membershipBasisPoints:
+        input.membershipBasisPoints === undefined
+          ? (row?.membershipBasisPoints ?? null)
+          : input.membershipBasisPoints,
       version: (row?.version ?? 0) + 1,
     };
     const [saved] = row
@@ -97,22 +196,53 @@ export async function setPolicy(
       entityId: staffId,
       metadata: values,
     });
-    return { staffId, ...values };
+    return policyView(staffId, saved, ratesOf(await readDefaults(tx)));
   });
 }
 /** Called once under the checkout row lock, in the settlement transaction. */
 export async function accrueCommissions(tx: Tx, checkoutId: string) {
   const [sale] = await tx.select().from(checkout).where(eq(checkout.id, checkoutId));
-  if (!sale?.staffId || sale.fulfilledAt) return;
-  const [policy] = await tx
-    .select()
-    .from(commissionPolicy)
-    .where(eq(commissionPolicy.staffId, sale.staffId))
-    .for("share");
-  if (!policy) return;
+  if (!sale || sale.fulfilledAt) return;
   const lines = await tx.select().from(checkoutLine).where(eq(checkoutLine.checkoutId, checkoutId));
+  await accrueLines(tx, sale, lines);
+}
+
+/**
+ * Each line earns for its own professional, or for the receipt's seller when it names none.
+ * A professional's own rate wins; a missing one follows the team default. Without either a
+ * policy or team defaults nobody earns, as before team defaults existed.
+ */
+export async function accrueLines(
+  tx: Tx,
+  sale: typeof checkout.$inferSelect,
+  lines: (typeof checkoutLine.$inferSelect)[],
+) {
+  const policies = new Map<string, typeof commissionPolicy.$inferSelect | null>();
+  let defaults: typeof commissionDefault.$inferSelect | null | undefined;
   for (const line of lines) {
-    if (line.kind !== "service" && line.kind !== "product") continue;
+    const rateKey = LINE_RATE[line.kind];
+    if (!rateKey) continue;
+    const staffId = line.staffId ?? sale.staffId;
+    if (!staffId) continue;
+    if (!policies.has(staffId)) {
+      const [found] = await tx
+        .select()
+        .from(commissionPolicy)
+        .where(eq(commissionPolicy.staffId, staffId))
+        .for("share");
+      policies.set(staffId, found ?? null);
+    }
+    if (defaults === undefined) {
+      const [row] = await tx
+        .select()
+        .from(commissionDefault)
+        .where(eq(commissionDefault.id, 1))
+        .for("share");
+      defaults = row ?? null;
+    }
+    const policy = policies.get(staffId) ?? null;
+    if (!policy && !defaults) continue;
+    const rateBasisPoints = effectiveRates(policy, ratesOf(defaults))[rateKey];
     const [redemption] = await tx
       .select()
       .from(passRedemption)
@@ -122,12 +252,10 @@ export async function accrueCommissions(tx: Tx, checkoutId: string) {
     const basisCents = redemption
       ? redemption.allocatedCents - redemption.taxCents
       : line.quantity * line.unitAmountCents - line.discountCents - line.taxCents;
-    const rateBasisPoints =
-      line.kind === "service" ? policy.serviceBasisPoints : policy.productBasisPoints;
     const earnedCents = multiplyDivide(basisCents, rateBasisPoints, 10000);
     await tx.insert(commissionAccrual).values({
-      staffId: sale.staffId,
-      checkoutId,
+      staffId,
+      checkoutId: sale.id,
       checkoutLineId: line.id,
       basisCents,
       rateBasisPoints,
@@ -135,19 +263,21 @@ export async function accrueCommissions(tx: Tx, checkoutId: string) {
     });
   }
 }
-// Net earned commission follows retained sale money. Excess captures never earn more commission.
+const saleBasis = sql`(c.total_cents-(select coalesce(sum(pr.amount_cents),0) from pass_redemption pr where pr.checkout_id=c.id))`;
+const retained = sql`((select coalesce(sum(p.amount_cents),0) from checkout_payment p where p.checkout_id=c.id and p.status in ('succeeded','reconciliation') and p.method not in ('package','membership')) -
+ (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=c.id and r.status='succeeded' and p.method not in ('package','membership')))`;
+// Clamp before multiplication. Adding half the denominator rounds an exact
+// half-cent up without converting the retained percentage to floating point.
 const adjustedEarned = sql`case when exists(select 1 from pass_redemption pr where pr.checkout_line_id=a.checkout_line_id) then
  coalesce((select case when pr.refunded_at is null then a.earned_cents else 0 end from pass_redemption pr where pr.checkout_line_id=a.checkout_line_id order by pr.created_at desc, pr.id desc limit 1),0)::bigint
- else coalesce(round(a.earned_cents * least(1::numeric, greatest(0::numeric,
- ((select coalesce(sum(p.amount_cents),0) from checkout_payment p where p.checkout_id=c.id and p.status in ('succeeded','reconciliation') and p.method not in ('package','membership')) -
- (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=c.id and r.status='succeeded' and p.method not in ('package','membership')))::numeric /
- nullif(c.total_cents-(select coalesce(sum(pr.amount_cents),0) from pass_redemption pr where pr.checkout_id=c.id),0)))),0)::bigint end`;
+ else coalesce((a.earned_cents::bigint * least(${saleBasis}, greatest(0, ${retained})) + ${saleBasis} / 2)
+ / nullif(${saleBasis},0),0)::bigint end`;
 async function balances(db: Connection, staffId: string) {
   const [earned] = await db.execute<{ amount: string | number }>(
-    sql`select coalesce(sum(${adjustedEarned}),0)::bigint as amount from commission_accrual a join checkout c on c.id = a.checkout_id where a.staff_id = ${staffId}`,
+    sql`select coalesce(sum(${adjustedEarned}),0)::bigint as amount from commission_accrual a join checkout c on c.id = a.checkout_id where a.staff_id = ${staffId}::uuid`,
   );
   const [paid] = await db.execute<{ amount: string | number }>(
-    sql`select coalesce(sum(amount_cents),0)::bigint as amount from commission_payout where staff_id = ${staffId}`,
+    sql`select coalesce(sum(amount_cents),0)::bigint as amount from commission_payout where staff_id = ${staffId}::uuid`,
   );
   const earnedCents = Number(earned?.amount ?? 0);
   const paidCents = Number(paid?.amount ?? 0);
@@ -191,7 +321,7 @@ export async function commissionStatement(
         adjusted_cents: string | number;
         created_at: Date;
       }>(
-        sql`select a.id, a.checkout_id, l.description, l.kind, a.basis_cents, a.rate_basis_points, a.earned_cents, ${adjustedEarned} as adjusted_cents, a.created_at from commission_accrual a join checkout c on c.id = a.checkout_id join checkout_line l on l.id = a.checkout_line_id where a.staff_id = ${staffId} order by a.created_at desc, a.id desc limit 20 offset ${(page - 1) * 20}`,
+        sql`select a.id, a.checkout_id, l.description, l.kind, a.basis_cents, a.rate_basis_points, a.earned_cents, ${adjustedEarned} as adjusted_cents, a.created_at from commission_accrual a join checkout c on c.id = a.checkout_id join checkout_line l on l.id = a.checkout_line_id where a.staff_id = ${staffId}::uuid order by a.created_at desc, a.id desc limit 20 offset ${(page - 1) * 20}`,
       );
       const payouts = await tx
         .select()
@@ -259,7 +389,7 @@ export async function recordPayout(
   await requireStaff(db, staffId);
   return db.transaction(async (tx) => {
     await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`commission-payout:${staffId}`}, 0))`,
+      sql`select pg_advisory_xact_lock(hashtextextended(${`commission-payout:${staffId.toLowerCase()}`}, 0))`,
     );
     const requestHash = createHash("sha256")
       .update(JSON.stringify({ amountCents: input.amountCents, reference: input.reference }))
@@ -334,15 +464,16 @@ export async function salesReport(db: Database, query: SalesReportQuery, princip
       const scope = checkoutReportScope(query.staffId, client?.id);
       const movements = await tx.execute<{
         method: string;
+        label: string | null;
         collected: string | number;
         refunded: string | number;
       }>(sql`
-        select method::text,
+        select method::text, method_label as label,
           coalesce(sum(amount) filter (where not refund), 0)::bigint as collected,
           coalesce(sum(amount) filter (where refund), 0)::bigint as refunded
         from (${recordedCheckoutMovements(fromAt, toAt, scope)}) movements
-        group by method::text
-        order by method::text
+        group by method::text, method_label
+        order by method::text, method_label nulls first
       `);
       const sales = await settledSales(tx, fromAt, toAt, scope);
       const [costs] = await tx.execute<{ cost: string | number; unknown: number }>(
@@ -372,8 +503,9 @@ export async function salesReport(db: Database, query: SalesReportQuery, princip
               .from(cashSession)
               .where(and(gte(cashSession.openedAt, fromAt), lt(cashSession.openedAt, toAt)))
               .orderBy(desc(cashSession.openedAt));
-      const methods = movements.map(({ method, collected, refunded }) => ({
+      const methods = movements.map(({ method, label, collected, refunded }) => ({
         method,
+        ...(label ? { label } : {}),
         collectedCents: Number(collected),
         refundedCents: Number(refunded),
       }));

@@ -1,8 +1,8 @@
 import { z } from "zod";
+import { instantSchema, localDateSchema } from "./common";
 import { timeOfDaySchema } from "./staff";
 
 const ref = z.string().trim().min(1).max(200);
-const instant = z.iso.datetime({ offset: true });
 const raw = z.record(z.string(), z.unknown());
 const named = z.object({ sourceId: ref, name: z.string().min(1), raw });
 const amount = z.number().int().nonnegative();
@@ -41,8 +41,8 @@ export const booksyVisitSchema = z.object({
   sourceId: ref,
   clientRef: ref,
   staffRef: ref,
-  startsAt: instant,
-  endsAt: instant,
+  startsAt: instantSchema,
+  endsAt: instantSchema,
   status: z.enum(["booked", "completed", "cancelled", "no_show"]),
   customerComment: z.string().nullable(),
   internalNote: z.string().nullable(),
@@ -77,11 +77,11 @@ export const booksyTransferSchema = z
   .object({
     version: z.literal(1),
     businessId: ref,
-    capturedAt: instant,
+    capturedAt: instantSchema,
     timezone: z.literal("Europe/Madrid"),
-    fromDate: z.iso.date(),
+    fromDate: localDateSchema,
     horizon: z.object({
-      lastAppointmentAt: instant.nullable(),
+      lastAppointmentAt: instantSchema.nullable(),
       lastAppointmentProven: z.boolean(),
       evidence: z.array(z.string()).min(1),
     }),
@@ -130,8 +130,8 @@ export const booksyTransferSchema = z
       z.object({
         sourceId: ref,
         staffRef: ref,
-        startsAt: instant,
-        endsAt: instant,
+        startsAt: instantSchema,
+        endsAt: instantSchema,
         reason: z.string().nullable(),
         raw,
       }),

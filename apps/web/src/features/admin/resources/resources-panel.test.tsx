@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import type { ServiceResources } from "@sob/contracts";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderApp } from "../../../../test/render";
-import { ResourcesPanel } from "./resources-panel";
+import { parseResourceHours, ResourcesPanel } from "./resources-panel";
 
 const ID = "0198f5a0-7b1c-7000-8000-000000000101";
 const SERVICE = "0198f5a0-7b1c-7000-8000-000000000102";
@@ -161,4 +161,32 @@ test("saved requirements remain visible after closing and reopening the panel", 
     target: { value: SERVICE },
   });
   await waitFor(() => expect(screen.getByLabelText("Units of Room A")).toHaveValue(1));
+});
+test("a new resource can keep its own weekly hours, one or more ranges per day", async () => {
+  await open();
+  fireEvent.click(screen.getByRole("button", { name: "New resource" }));
+  fireEvent.change(screen.getByLabelText("Resource name"), { target: { value: "Cabina láser" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /Own opening hours/ }));
+  fireEvent.change(screen.getByLabelText("Monday"), {
+    target: { value: "9:00-14:00, 16:00-20:00" },
+  });
+  fireEvent.change(screen.getByLabelText("Friday"), { target: { value: "mornings" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save resource" }));
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(writes).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText("Friday"), { target: { value: "10:00-13:00" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save resource" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]?.body.weeklyHours).toEqual([
+    { weekday: 1, startTime: "09:00", endTime: "14:00" },
+    { weekday: 1, startTime: "16:00", endTime: "20:00" },
+    { weekday: 5, startTime: "10:00", endTime: "13:00" },
+  ]);
+});
+test("hour ranges parse per weekday and reject malformed text", () => {
+  expect(parseResourceHours({ 2: "08:30 – 12:00" })).toEqual([
+    { weekday: 2, startTime: "08:30", endTime: "12:00" },
+  ]);
+  expect(parseResourceHours({ 0: "all day" })).toBeNull();
+  expect(parseResourceHours({})).toEqual([]);
 });

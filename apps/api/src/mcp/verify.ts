@@ -31,8 +31,12 @@ const KEY_SET_TTL_MS = 5 * 60_000;
 /** Do not refetch the key set more often than this when a `kid` is unknown (forged tokens). */
 export const DEFAULT_KEY_REFETCH_MS = 10_000;
 
+export type LinkedDeviceAccess = { deviceId: string; userId: string; expiresAt: number };
+
 export interface TokenVerifier {
-  verify(authorizationHeader: string | undefined): Promise<McpIdentity>;
+  verify(
+    authorizationHeader: string | undefined,
+  ): Promise<McpIdentity & { device?: LinkedDeviceAccess }>;
 }
 
 /**

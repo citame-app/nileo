@@ -210,14 +210,10 @@ impl Root {
                     .flex_wrap()
                     .gap_1()
                     .children(EVENTS.into_iter().enumerate().map(|(index, event)| {
-                        self.button(
+                        self.chip(
                             ("whatsapp-rule-event", index),
                             self.t(event_key(event)),
-                            if index == editor.selected {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                            index == editor.selected,
                             cx.listener(move |root, _, _, cx| {
                                 if let Overlay::Whatsapp(desk) = &mut root.overlay
                                     && let Some(editor) = &mut desk.editor
@@ -281,19 +277,14 @@ impl Root {
                                 .child(div().flex().flex_wrap().gap_1().children(
                                     VARIABLES.into_iter().enumerate().map(
                                         |(position, variable)| {
-                                            self.button(
+                                            self.chip(
                                                 (
                                                     "whatsapp-variable",
                                                     index * VARIABLES.len() + position,
                                                 ),
                                                 self.t(variable_key(variable)),
-                                                if selected.variables.get(index).copied().flatten()
-                                                    == Some(variable)
-                                                {
-                                                    Kind::Primary
-                                                } else {
-                                                    Kind::Ghost
-                                                },
+                                                selected.variables.get(index).copied().flatten()
+                                                    == Some(variable),
                                                 cx.listener(move |root, _, _, cx| {
                                                     if let Overlay::Whatsapp(desk) =
                                                         &mut root.overlay
@@ -351,10 +342,10 @@ impl Root {
         selected: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
-        self.button(
+        self.chip(
             ("whatsapp-template", index.map_or(0, |i| i + 1)),
             label,
-            if selected { Kind::Primary } else { Kind::Ghost },
+            selected,
             cx.listener(move |root, _, _, cx| {
                 if let Overlay::Whatsapp(desk) = &mut root.overlay
                     && desk.can_edit_rules()

@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { errorResponseSchema, meResponseSchema } from "@sob/contracts";
 import { account, clientProfile, session, user } from "@sob/db";
 import { eq } from "drizzle-orm";
-import { json, PASSWORD, setupApiTest, signIn, signUp } from "../../test/helpers";
+import { actor, json, PASSWORD, setupApiTest, signIn, signUp } from "../../test/helpers";
+import { mailTo } from "../../test/mail";
+import { FakeEmailProvider } from "../notifications/providers/fake";
 
 let t: Awaited<ReturnType<typeof setupApiTest>>;
 
@@ -21,6 +23,47 @@ async function me(cookie?: string) {
 }
 
 describe("sign-up", () => {
+  test("closed registration rejects password sign-up but provisioned staff can sign in", async () => {
+    const closed = await setupApiTest({ env: { NILEO_DISABLE_PUBLIC_SIGNUP: "true" } });
+    try {
+      const res = await json(closed.app, "/api/auth/sign-up/email", "POST", {
+        email: "new@example.com",
+        name: "New",
+        password: PASSWORD,
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "EMAIL_PASSWORD_SIGN_UP_DISABLED" });
+      const staff = await actor(closed, "staff", "staff@example.com");
+      const profile = await json(closed.app, "/me", "GET", undefined, staff.cookie);
+      expect(await profile.json()).toMatchObject({ user: { role: "staff" } });
+    } finally {
+      await closed.close();
+    }
+  });
+
+  test.each([false, true])(
+    "new addresses receive sign-in codes only when public signup is open (disabled=%s)",
+    async (disabled) => {
+      const mail = new FakeEmailProvider();
+      const instance = await setupApiTest({
+        env: disabled ? { NILEO_DISABLE_PUBLIC_SIGNUP: "true" } : {},
+        deps: { emailProvider: mail },
+      });
+      const email = "new@example.com";
+      try {
+        const res = await json(instance.app, "/api/auth/email-otp/send-verification-otp", "POST", {
+          email,
+          type: "sign-in",
+        });
+        expect(res.status).toBe(200);
+        if (!disabled) await mailTo(mail, email);
+      } finally {
+        await instance.close();
+      }
+      expect(mail.calls).toHaveLength(disabled ? 0 : 1);
+    },
+  );
+
   test("creates a client user, a linked client profile and a session cookie", async () => {
     const { cookie, userId } = await signUp(t.app, "lucia@example.com", "Lucia");
     expect(cookie).toContain("session_token=");
@@ -91,6 +134,29 @@ describe("sign-in and session", () => {
     expect(body.clientId).not.toBeNull();
   });
 
+  test("loads the principal once on the account and appointment routes", async () => {
+    const { cookie } = await signUp(t.app, "lucia@example.com");
+    const queries = spyOn(t.db.$client, "unsafe");
+    try {
+      const cases = [
+        { path: "/me", method: "GET", body: undefined, status: 200 },
+        { path: "/me/desktop-workspaces", method: "GET", body: undefined, status: 200 },
+        { path: "/appointments", method: "POST", body: {}, status: 400 },
+      ];
+      for (const { path, method, body, status } of cases) {
+        queries.mockClear();
+        expect((await json(t.app, path, method, body, cookie)).status).toBe(status);
+        const staffReads = queries.mock.calls.filter(
+          ([query]) =>
+            query.includes('from "staff_profile"') && query.includes('"staff_profile"."user_id"'),
+        );
+        expect(staffReads).toHaveLength(1);
+      }
+    } finally {
+      queries.mockRestore();
+    }
+  });
+
   test("rejects a wrong password and an unknown email without leaking which one", async () => {
     await signUp(t.app, "lucia@example.com");
     const wrong = await signIn(t.app, "lucia@example.com", "not the password at all");
@@ -123,17 +189,16 @@ describe("sign-in and session", () => {
   });
 });
 
-describe("Valkey session storage", () => {
-  test("sessions are served from Valkey under the configured prefix and kept durably in Postgres", async () => {
+describe("session storage", () => {
+  test("a session is cached in its namespace and saved durably", async () => {
     await signUp(t.app, "lucia@example.com");
-    const keys = (await t.valkey.client.send("KEYS", [`${t.valkey.prefix}*`])) as string[];
-    expect(keys.length).toBeGreaterThan(0);
+    expect(await t.valkey.keyCount()).toBeGreaterThan(0);
     // The OAuth provider links refresh tokens to the session row (ADR 0009), so the durable copy
     // must exist.
     expect(await t.db.select().from(session)).toHaveLength(1);
   });
 
-  test("flushing Valkey does not log anyone out: the database copy repopulates the cache", async () => {
+  test("the database copy repopulates a cleared cache without logging anyone out", async () => {
     await signUp(t.app, "lucia@example.com");
     const { cookie } = await signIn(t.app, "lucia@example.com");
     expect((await me(cookie)).status).toBe(200);

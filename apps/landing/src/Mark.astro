@@ -1,0 +1,18 @@
+---
+const shapes = {
+  out: "M5 5h14v14h-3V10L6 20l-2-2L14 8H5z",
+  next: "M3 11c8 0 11 0 14-1l-5-5 2-2 9 9-9 9-2-2 5-5H2z",
+  menu: "M2 6h20l-1 3H1zM2 15h13l-1 3H1z M18 16.5a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+  close: "M4 6l2-2 6 6 6-6 2 2-6 6 6 6-2 2-6-6-6 6-2-2 6-6z",
+  expand: "M3 8h4l5 6 5-6h4l-9 10z",
+  confirmed: "M2 12l3-2 5 5 8-11 4 1-12 16z",
+};
+interface Props {
+  name: keyof typeof shapes;
+  size?: number;
+}
+const { name, size = 24 } = Astro.props;
+---
+<svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+  <path d={shapes[name]} />
+</svg>

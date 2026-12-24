@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { idempotencyKeySchema, moneyCentsSchema } from "./commerce";
 import { idSchema, syncGenerationSchema } from "./common";
-import { eligibleGiftServiceSchema, giftOfferThemeSchema, maximumGiftServices } from "./gift-cards";
+import {
+  eligibleGiftServiceSchema,
+  giftDedicationSchema,
+  giftOfferThemeSchema,
+  maximumGiftServices,
+} from "./gift-cards";
 
 export const giftOfferTermsSchema = z
   .object({
@@ -44,6 +49,7 @@ export const giftOfferOrderSchema = z
     offerId: idSchema,
     version: versionSchema,
     idempotencyKey: idempotencyKeySchema,
+    dedication: giftDedicationSchema.optional(),
   })
   .strict();
 

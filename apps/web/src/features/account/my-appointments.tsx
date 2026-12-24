@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import type { Appointment } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -8,7 +9,6 @@ import { CalendarIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { myAppointmentsQuery, staffQuery } from "~/lib/queries";
 import { AppointmentCard } from "./appointment-card";
@@ -104,13 +104,16 @@ export function MyAppointments({
           {t("account.upcoming")}
         </h2>
         {split.upcoming.length === 0 ? (
-          <EmptyState title={t("account.upcoming.none")}>
+          <EmptyState
+            icon={<CalendarIcon width={24} height={24} />}
+            title={t("account.upcoming.none")}
+          >
             <Link to="/book" className={buttonClasses({ variant: "secondary" })}>
               {t("home.cta")}
             </Link>
           </EmptyState>
         ) : (
-          <ul className="space-y-4">
+          <ul className="appointment-grid">
             {split.upcoming.map((appointment) => (
               <li key={appointment.id}>
                 <AppointmentCard
@@ -133,7 +136,7 @@ export function MyAppointments({
           <h2 id="history-title" className="mb-4 text-heading">
             {t("account.history")}
           </h2>
-          <ul className="space-y-4">
+          <ul className="appointment-grid">
             {split.history.map((appointment) => (
               <li key={appointment.id}>
                 <AppointmentCard

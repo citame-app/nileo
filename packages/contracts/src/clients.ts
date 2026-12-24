@@ -2,6 +2,7 @@ import { z } from "zod";
 import { appointmentSchema } from "./appointments";
 import { clientTagsSchema } from "./client-controls";
 import { clientContactDetailsSchema } from "./client-details";
+import { clientFilterFields } from "./client-segments";
 import {
   idSchema,
   instantSchema,
@@ -10,6 +11,7 @@ import {
   pageSchema,
   pageSizeSchema,
 } from "./common";
+import { phoneSchema } from "./salon";
 
 export const CLIENT_PAGE_SIZE_DEFAULT = 20;
 export const CLIENT_PAGE_SIZE_MAX = 100;
@@ -21,11 +23,11 @@ export type ClientSort = z.infer<typeof clientSortSchema>;
 export const clientListQuerySchema = z.object({
   page: pageSchema.default(1),
   pageSize: pageSizeSchema(CLIENT_PAGE_SIZE_MAX).default(CLIENT_PAGE_SIZE_DEFAULT),
-  search: z.string().trim().max(100).optional(),
-  tag: clientTagsSchema.element.optional(),
+  ...clientFilterFields,
   sort: clientSortSchema.default("name"),
   order: z.enum(["asc", "desc"]).default("asc"),
 });
+// Kept as a plain object so tools can extend it; a reversed booking range simply matches nobody.
 export type ClientListQuery = z.infer<typeof clientListQuerySchema>;
 
 export const adminClientSchema = z.object({
@@ -89,13 +91,20 @@ export const updateClientRequestSchema = z
     contactDetails: clientContactDetailsSchema.optional(),
     detailsVersion: z.number().int().positive().optional(),
     name: z.string().trim().min(1).max(LIMITS.name),
-    phone: z.string().trim().min(3).max(LIMITS.phone).nullable(),
+    phone: phoneSchema.nullable(),
     notes: z.string().max(LIMITS.notes).nullable(),
+    /**
+     * The `updatedAt` the editor showed. When given, the save is refused with
+     * `version_conflict` if the client changed since (name, phone, notes or anything else).
+     */
+    expectedUpdatedAt: instantSchema,
   })
   .partial()
   .refine(
     (value) =>
-      Object.entries(value).some(([key, v]) => key !== "detailsVersion" && v !== undefined),
+      Object.entries(value).some(
+        ([key, v]) => key !== "detailsVersion" && key !== "expectedUpdatedAt" && v !== undefined,
+      ),
     {
       message: "Provide at least one change",
       path: ["name"],
@@ -114,7 +123,7 @@ export const createClientRequestSchema = z
     contactDetails: clientContactDetailsSchema.optional(),
     tags: clientTagsSchema.optional(),
     name: z.string().trim().min(1).max(LIMITS.name),
-    phone: z.string().trim().min(3).max(LIMITS.phone).nullable().optional(),
+    phone: phoneSchema.nullable().optional(),
     email: z.email().max(LIMITS.email).nullable().optional(),
     notes: z.string().max(LIMITS.notes).nullable().optional(),
   })

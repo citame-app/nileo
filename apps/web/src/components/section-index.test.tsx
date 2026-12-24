@@ -15,7 +15,7 @@ describe("section index", () => {
           ]}
         />
         <section id="salon">
-          <input aria-label="Salon name" defaultValue="Sisters" />
+          <input aria-label="Salon name" defaultValue="Centro" />
         </section>
         <section id="policy">Policy</section>
       </>,
@@ -25,7 +25,7 @@ describe("section index", () => {
       "#policy",
     );
     expect((screen.getByRole("textbox", { name: "Salon name" }) as HTMLInputElement).value).toBe(
-      "Sisters",
+      "Centro",
     );
   });
 });

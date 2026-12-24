@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { idSchema, instantSchema, pageInfoSchema, pageSchema } from "./common";
 
+export const CALENDAR_INBOX_SCOPE_HEADER = "x-citame-calendar-inbox-scope";
+
 export const calendarNoticeKindSchema = z.enum(["new", "rescheduled", "cancelled"]);
 export const calendarNoticeSchema = z.object({
   id: idSchema,
@@ -30,8 +32,13 @@ export const calendarArchiveInputSchema = z
   })
   .strict();
 
-export const NOTIFICATION_LOCALES = ["en", "es-AR"] as const;
-export const notificationLocaleSchema = z.enum(NOTIFICATION_LOCALES);
+export const NOTIFICATION_LOCALES = ["en", "es-ES"] as const;
+/** `es-AR` was the Spanish code before Spain Spanish: older clients may still send it. */
+export const notificationLocaleSchema = z
+  .enum([...NOTIFICATION_LOCALES, "es-AR"])
+  .transform((locale): (typeof NOTIFICATION_LOCALES)[number] =>
+    locale === "es-AR" ? "es-ES" : locale,
+  );
 export type NotificationLocale = z.infer<typeof notificationLocaleSchema>;
 
 const categoryPrefsSchema = z.object({
@@ -97,6 +104,14 @@ export const notificationStatsSchema = z.object({
   accountEmails: z.record(z.string(), z.number().int()),
   worker: z.record(z.string(), z.number().int()),
   channels: z.object({ email: z.boolean(), sms: z.boolean() }),
+  /** Push providers, queue depth per status plus `active_devices`, and this process's counters. */
+  push: z
+    .object({
+      providers: z.object({ fcm: z.boolean(), apns: z.boolean() }),
+      queue: z.record(z.string(), z.number().int()),
+      worker: z.record(z.string(), z.number().int()),
+    })
+    .optional(),
 });
 export type NotificationStats = z.infer<typeof notificationStatsSchema>;
 

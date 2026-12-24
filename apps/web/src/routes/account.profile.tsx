@@ -1,15 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
+import { AccountThemePicker } from "~/features/account/appearance";
 import { ProfileForm } from "~/features/account/profile-form";
 import { UnsavedGuard } from "~/features/admin/unsaved-guard";
+import { FamilyManager } from "~/features/family/family";
 import { IntakeRecord } from "~/features/intake/record";
 import { OAuthConnections } from "~/features/oauth/connections";
 import { DesktopDevices } from "~/features/oauth/desktop-devices";
 import { useI18n } from "~/i18n/react";
 import { bootstrapQuery } from "~/server/request";
+import { accountHead } from "~/features/account/route-head";
 
-export const Route = createFileRoute("/account/profile")({ component: ProfilePage });
+export const Route = createFileRoute("/account/profile")({
+  head: accountHead("account.profile.title"),
+  component: ProfilePage,
+});
 
 function ProfilePage() {
   const { t } = useI18n();
@@ -19,12 +25,9 @@ function ProfilePage() {
   const [intakeDirty, setIntakeDirty] = useState(false);
   if (!session) return null;
   return (
-    <section aria-labelledby="profile-title" className="max-w-lg">
+    <section aria-label={t("account.profile.title")} className="account-profile">
       <UnsavedGuard dirty={intakeDirty} />
-      <h2 id="profile-title" className="text-heading">
-        {t("account.profile.title")}
-      </h2>
-      <p className="mt-1 mb-6 text-muted">{t("account.profile.lead")}</p>
+      <p className="mb-6 text-muted">{t("account.profile.lead")}</p>
       <ProfileForm
         initial={{ name: session.user.name, email: session.user.email, phone: session.phone }}
         onSaved={(me) => {
@@ -34,12 +37,22 @@ function ProfilePage() {
           void router.invalidate();
         }}
       />
-      {session.user.role !== "client" && <DesktopDevices userId={session.user.id} />}
-      <div className="mt-8" id="connected-apps">
-        <OAuthConnections />
+      <div id="appearance" className="account-profile-block">
+        <AccountThemePicker themeId={session.themeId} />
+      </div>
+      {session.user.role !== "client" && (
+        <DesktopDevices key={session.user.id} userId={session.user.id} />
+      )}
+      <div className="account-profile-block" id="connected-apps">
+        <OAuthConnections key={session.user.id} userId={session.user.id} />
       </div>
       {session.user.role === "client" && session.clientId && (
-        <div className="mt-8">
+        <div className="account-profile-block" id="family">
+          <FamilyManager scope="own" />
+        </div>
+      )}
+      {session.user.role === "client" && session.clientId && (
+        <div className="account-profile-block">
           <IntakeRecord onDirtyChange={setIntakeDirty} />
         </div>
       )}

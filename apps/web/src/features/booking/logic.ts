@@ -30,7 +30,8 @@ export type PartOfDay = "morning" | "afternoon" | "evening";
 export function partOfDay(instant: string, timeZone: string): PartOfDay {
   const hour = hourOf(instant, timeZone);
   if (hour < 12) return "morning";
-  if (hour < 17) return "afternoon";
+  // Spanish afternoons run late: 17:00–19:59 is still "tarde"; "noche" starts at 20:00.
+  if (hour < 20) return "afternoon";
   return "evening";
 }
 

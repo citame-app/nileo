@@ -55,3 +55,30 @@ test("entitlement purchases use a catalog plan and never accept caller prices or
     }).success,
   ).toBe(false);
 });
+test("package lines give each service its own visits and must add up to the total", () => {
+  const other = "0198f5a0-7b1c-7000-8000-000000000102";
+  const lines = [
+    { serviceIds: [serviceId], uses: 5 },
+    { serviceIds: [other], uses: 3 },
+  ];
+  const parsed = createBenefitPlanSchema.safeParse({
+    ...plan,
+    includedUses: 8,
+    serviceIds: [serviceId, other],
+    lines,
+    internalNote: "Solo para la campaña de otoño",
+  });
+  expect(parsed.success).toBe(true);
+  expect(createBenefitPlanSchema.parse(plan).lines).toEqual([]);
+  expect(
+    createBenefitPlanSchema.safeParse({
+      ...plan,
+      includedUses: 7,
+      serviceIds: [serviceId, other],
+      lines,
+    }).success,
+  ).toBe(false);
+  expect(createBenefitPlanSchema.safeParse({ ...plan, includedUses: 8, lines }).success).toBe(
+    false,
+  );
+});

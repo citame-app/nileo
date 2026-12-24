@@ -318,7 +318,7 @@ mod tests {
             staff: serde_json::from_value(json!([
                 {"id":staff,"displayName":"Synthetic","serviceIds":[base,extra]},
             ])).unwrap(),
-            salon_name: r#"Citame "&<>"'"#.into(),
+            salon_name: r#"Nileo "&<>"'"#.into(),
         };
         let mut selection = Selection::default();
         assert!(!selection.toggle(&catalog, extra, Some(base)));
@@ -362,7 +362,7 @@ mod tests {
         let catalog = PublicCatalog {
             services: Vec::new(),
             staff: Vec::new(),
-            salon_name: "Citame".into(),
+            salon_name: "Nileo".into(),
         };
         let selection = Selection::default();
         for origin in [

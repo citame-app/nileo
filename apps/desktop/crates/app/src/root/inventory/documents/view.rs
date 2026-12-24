@@ -228,14 +228,10 @@ impl Root {
                             ]
                             .into_iter()
                             .map(|(active, label)| {
-                                self.button(
+                                self.chip(
                                     ("supplier-filter", label as usize),
                                     self.t(label),
-                                    if panel.supplier_filter == active {
-                                        Kind::Primary
-                                    } else {
-                                        Kind::Ghost
-                                    },
+                                    panel.supplier_filter == active,
                                     cx.listener(move |root, _, _, cx| {
                                         if let Some(panel) = root.document_panel() {
                                             panel.supplier_filter = active;
@@ -675,17 +671,13 @@ impl Root {
         busy: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
-        self.button(
+        self.chip(
             SharedString::from(format!(
                 "receipt-warehouse-{}",
                 id.map_or_else(|| "main".into(), |id| id.to_string())
             )),
             name,
-            if id == selected {
-                Kind::Primary
-            } else {
-                Kind::Ghost
-            },
+            id == selected,
             cx.listener(move |root, _, _, cx| {
                 if !busy
                     && let Some(panel) = root.document_panel()
@@ -859,7 +851,7 @@ impl Root {
                                     .map(|row| {
                                         let id = row.id;
                                         div().when(!busy, |div| {
-                                            div.child(self.button(
+                                            div.child(self.chip(
                                                 SharedString::from(format!(
                                                     "receipt-supplier-{id}"
                                                 )),
@@ -872,11 +864,7 @@ impl Root {
                                                     .or(row.fields.email.as_deref())
                                                     .unwrap_or("")
                                             ),
-                                                if form.supplier_id == Some(id) {
-                                                    Kind::Primary
-                                                } else {
-                                                    Kind::Ghost
-                                                },
+                                                form.supplier_id == Some(id),
                                                 cx.listener(move |root, _, _, cx| {
                                                     if let Some(panel) = root.document_panel()
                                                         && let Some(Editor::Receipt(form)) =
@@ -905,6 +893,19 @@ impl Root {
                         .flex()
                         .flex_col()
                         .gap_2()
+                        .when(
+                            draft_order && online && !busy && form.lines.len() < MAX_LINES,
+                            |column| {
+                                column.child(self.button(
+                                    "order-add-low-stock",
+                                    self.t(Key::InventoryAddLowStock),
+                                    Kind::Ghost,
+                                    cx.listener(|root, _, _, cx| {
+                                        root.request_document(Request::LowStock, cx)
+                                    }),
+                                ))
+                            },
+                        )
                         .child(self.label(Key::InventoryProductName))
                         .child(
                             div()
@@ -1042,6 +1043,7 @@ impl Root {
                         },
                     )
                     .child(self.document_field(Key::InventoryReceiptQuantity, &line.quantity))
+                    .child(self.document_field(Key::InventoryPurchaseCost, &line.cost))
                     .when(!busy && !linked, |row| {
                         row.child(self.button(
                             SharedString::from(format!("receipt-remove-{id}")),
@@ -1158,14 +1160,10 @@ impl Root {
                     ]
                     .into_iter()
                     .map(|status| {
-                        self.button(
+                        self.chip(
                             SharedString::from(format!("order-filter-{status:?}")),
                             self.t(status.map_or(Key::InventoryOrderAll, order_status_key)),
-                            if status == panel.order_filter {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                            status == panel.order_filter,
                             cx.listener(move |root, _, _, cx| {
                                 if let Some(panel) = root.document_panel()
                                     && panel.request.is_none()
@@ -1257,6 +1255,13 @@ impl Root {
                     .border_b_1()
                     .border_color(theme::line())
                     .child(format!("{} · {}", line.name, line.sku))
+                    .when_some(line.unit_cost_cents, |row, cents| {
+                        row.child(format!(
+                            "{} · {}",
+                            self.t(Key::InventoryPurchaseCost),
+                            self.amount_label(cents, "EUR")
+                        ))
+                    })
                     .child(div().text_sm().child(format!(
                         "{}: {} · {}: {} · {}: {}",
                         self.t(Key::InventoryOrderRequested),

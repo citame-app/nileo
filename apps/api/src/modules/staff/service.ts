@@ -3,11 +3,14 @@ import { type Database, serviceStaff, staffPortrait, staffProfile } from "@sob/d
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { DomainError } from "../../errors";
 
+/** The team offered to clients: active professionals who take online bookings. */
 export async function listStaff(db: Database): Promise<Staff[]> {
   const members = await db
     .select({
       id: staffProfile.id,
       displayName: staffProfile.displayName,
+      jobTitle: staffProfile.jobTitle,
+      bio: staffProfile.bio,
       portraitVersion: staffPortrait.version,
     })
     .from(staffProfile)
@@ -15,7 +18,13 @@ export async function listStaff(db: Database): Promise<Staff[]> {
       staffPortrait,
       and(eq(staffPortrait.staffId, staffProfile.id), eq(staffPortrait.published, true)),
     )
-    .where(and(eq(staffProfile.active, true), isNull(staffProfile.deletedAt)))
+    .where(
+      and(
+        eq(staffProfile.active, true),
+        eq(staffProfile.onlineBookable, true),
+        isNull(staffProfile.deletedAt),
+      ),
+    )
     .orderBy(asc(staffProfile.displayName));
 
   const links = await db
@@ -23,8 +32,10 @@ export async function listStaff(db: Database): Promise<Staff[]> {
     .from(serviceStaff)
     .where(isNull(serviceStaff.deletedAt));
 
-  return members.map(({ portraitVersion, ...member }) => ({
+  return members.map(({ portraitVersion, jobTitle, bio, ...member }) => ({
     ...member,
+    ...(jobTitle ? { jobTitle } : {}),
+    ...(bio ? { bio } : {}),
     ...(portraitVersion ? { portraitVersion } : {}),
     serviceIds: links.filter((l) => l.staffId === member.id).map((l) => l.serviceId),
   }));
@@ -45,6 +56,26 @@ export async function assertStaffExists(
       ),
     );
   if (!row) throw new DomainError("not_found", `Staff member ${staffId} not found`);
+}
+
+/** The given professionals who take online bookings, in the same order. */
+export async function onlineBookableStaff(
+  db: Pick<Database, "select">,
+  staffIds: readonly string[],
+): Promise<string[]> {
+  if (!staffIds.length) return [];
+  const rows = await db
+    .select({ id: staffProfile.id })
+    .from(staffProfile)
+    .where(and(inArray(staffProfile.id, [...staffIds]), eq(staffProfile.onlineBookable, true)));
+  const allowed = new Set(rows.map((row) => row.id));
+  return staffIds.filter((id) => allowed.has(id));
+}
+
+/** Clients may only book professionals who take online bookings. */
+export async function assertOnlineBookable(db: Pick<Database, "select">, staffId: string) {
+  if (!(await onlineBookableStaff(db, [staffId])).length)
+    throw new DomainError("not_found", "This professional does not take online bookings");
 }
 
 /** Active professional assignments for the requested services. */

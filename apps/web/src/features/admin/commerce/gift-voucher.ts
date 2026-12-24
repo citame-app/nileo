@@ -13,6 +13,7 @@ type Voucher = Pick<
   | "expiresAt"
   | "eligibleServices"
   | "offerTheme"
+  | "dedication"
 >;
 export function printableGiftVoucher(
   doc: Document,
@@ -21,6 +22,7 @@ export function printableGiftVoucher(
   locale: string,
   t: Translator,
   timeZone: string,
+  salonName: string | null = null,
 ) {
   const main = doc.createElement("main");
   main.style.cssText =
@@ -34,9 +36,15 @@ export function printableGiftVoucher(
     node.textContent = value;
     main.append(node);
   };
-  append("h1", "Sisters of Beauty");
+  if (salonName) append("h1", salonName);
   append("h2", t("gift.title"));
   append("p", card.label);
+  if (card.dedication) {
+    append("h3", t("gift.for.to", { name: card.dedication.recipientName }));
+    if (card.dedication.senderName)
+      append("p", t("gift.for.from", { name: card.dedication.senderName }));
+    if (card.dedication.message) append("p", card.dedication.message);
+  }
   append("p", t(`gift.status.${card.status}`));
   append("p", t("gift.value", { amount: formatMoney(card.amountCents, "EUR", locale) }));
   append("p", t("gift.available", { amount: formatMoney(card.availableCents, "EUR", locale) }));
@@ -69,8 +77,9 @@ export function printGiftVoucher(
   locale: string,
   t: Translator,
   timeZone: string,
+  salonName: string | null = null,
 ) {
   printDocument(t("gift.title"), locale, (doc) =>
-    printableGiftVoucher(doc, card, code, locale, t, timeZone),
+    printableGiftVoucher(doc, card, code, locale, t, timeZone, salonName),
   );
 }

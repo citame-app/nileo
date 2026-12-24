@@ -5,7 +5,15 @@ import {
   waitlistEntrySchema,
   waitlistListSchema,
 } from "@sob/contracts";
-import { appointment, clientProfile, reminder, service, waitlistOffer } from "@sob/db";
+import {
+  appointment,
+  clientProfile,
+  reminder,
+  salonSettings,
+  service,
+  waitlistEntry,
+  waitlistOffer,
+} from "@sob/db";
 import { eq, sql } from "drizzle-orm";
 import {
   type Actor,
@@ -150,6 +158,31 @@ test("paused online booking leaves waitlist requests and offers intact until reo
   expect((await call(client, `/me/waitlist/${entry.id}/accept`, "POST", request)).status).toBe(201);
 });
 
+test("paused expiry finds an elapsed request behind a full batch of open dates", async () => {
+  const { id } = await join();
+  const [entry] = await t.db.select().from(waitlistEntry);
+  await t.db.insert(waitlistEntry).values(
+    Array.from({ length: 20 }, (_, i) => ({
+      ...entry!,
+      id: crypto.randomUUID(),
+      selectionHash: `future-${i}`,
+      idempotencyKey: `future-${i}`,
+      toDate: "2026-03-11",
+      createdAt: new Date(entry!.createdAt.getTime() - 60000),
+    })),
+  );
+  await t.db.update(salonSettings).set({ onlineBookingEnabled: false });
+  const midnight = new Date("2026-03-10T03:00:00Z");
+  expect(await runWaitlist(t.db, { now: midnight })).toMatchObject({
+    entriesScanned: 1,
+    offersCreated: 0,
+  });
+  const entries = await t.db.select().from(waitlistEntry);
+  expect(entries.find((row) => row.id === id)?.state).toBe("expired");
+  expect(entries.filter((row) => row.state === "waiting" && !row.lastScannedAt)).toHaveLength(20);
+  expect((await runWaitlist(t.db, { now: midnight })).entriesScanned).toBe(0);
+});
+
 test("expired offers release capacity, reject late acceptance and pass the same scarce slot to the next customer", async () => {
   await join();
   await join(other);
@@ -271,14 +304,23 @@ test("accepted protected offers still need the current deposit consent and do no
   };
   expect((await call(client, `/me/waitlist/${entry.id}/accept`, "POST", request)).status).toBe(409);
   expect(await t.db.select().from(appointment)).toHaveLength(0);
-  const r = await call(client, `/me/waitlist/${entry.id}/accept`, "POST", {
+  const acceptedTerms = {
     ...request,
     protectionAcceptedVersion: offered.offer.policy.version,
     protectionAcceptedTotalCents: offered.offer.priceCents,
-  });
+  };
+  const r = await call(client, `/me/waitlist/${entry.id}/accept`, "POST", acceptedTerms);
   expect(r.status, await r.clone().text()).toBe(201);
   const result = waitlistAcceptedSchema.parse(await r.json());
   expect(result.appointment.protection).toMatchObject({ state: "pending", depositCents: 2500 });
+  expect(await t.db.select().from(reminder)).toHaveLength(0);
+  requestNow = new Date(Date.parse(offered.offer.expiresAt) + 1);
+  const replay = await call(client, `/me/waitlist/${entry.id}/accept`, "POST", acceptedTerms);
+  expect(replay.status, await replay.clone().text()).toBe(201);
+  const recovered = waitlistAcceptedSchema.parse(await replay.json());
+  expect(recovered.appointment.id).toBe(result.appointment.id);
+  expect(recovered.entry.state).toBe("booked");
+  expect(await t.db.select().from(appointment)).toHaveLength(1);
   expect(await t.db.select().from(reminder)).toHaveLength(0);
 });
 test("a blocked profile is not offered capacity and a block after an offer prevents acceptance", async () => {
@@ -464,4 +506,57 @@ test("a waitlist offer shows the exact surcharge and a later schedule change can
   expect(refused.status).toBe(409);
   expect(await t.db.select().from(appointment)).toHaveLength(1);
   expect((await call(client, path, "POST", request)).status).toBe(201);
+});
+
+test("offer deadline is enforced after waiting for the offer lock", async () => {
+  const entry = await join();
+  await runWaitlist(t.db, { now });
+  const offered = (await list()).entries[0];
+  const offer = offered?.offer;
+  if (!offered || !offer) throw new Error("No offer");
+  let response!: ReturnType<typeof call>;
+  await t.db.transaction(async (tx) => {
+    await tx.select().from(waitlistOffer).where(eq(waitlistOffer.id, offer.id)).for("update");
+    response = call(client, `/me/waitlist/${entry.id}/accept`, "POST", {
+      version: offered.version,
+      offerId: offer.id,
+      expectedTotalCents: offer.priceCents,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    for (let i = 0; i < 200; i++) {
+      const waiting = await t.db.execute(
+        sql`select 1 from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query ilike '%waitlist_offer%'`,
+      );
+      if (waiting.length) {
+        requestNow = new Date(offer.expiresAt);
+        return;
+      }
+      await Bun.sleep(10);
+    }
+    throw new Error("Acceptance did not reach the offer lock");
+  });
+  expect((await response).status).toBe(409);
+  expect(await t.db.select().from(appointment)).toHaveLength(0);
+});
+
+test("accepting a waitlist offer as a client respects manual approval", async () => {
+  await t.db
+    .update(salonSettings)
+    .set({ onlineApprovalRequired: true, onlineApprovalExpiryHours: 12 });
+  const entry = await join();
+  await runWaitlist(t.db, { now });
+  const offered = (await list()).entries[0];
+  if (!offered?.offer) throw new Error("No offer");
+  const response = await call(client, `/me/waitlist/${entry.id}/accept`, "POST", {
+    version: offered.version,
+    offerId: offered.offer.id,
+    expectedTotalCents: offered.offer.priceCents,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  expect(response.status, await response.clone().text()).toBe(201);
+  const result = waitlistAcceptedSchema.parse(await response.json());
+  expect(result.appointment.approvalState).toBe("pending");
+  expect(
+    await t.db.select().from(reminder).where(eq(reminder.appointmentId, result.appointment.id)),
+  ).toHaveLength(0);
 });

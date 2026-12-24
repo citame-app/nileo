@@ -4,11 +4,14 @@ import {
   resourcePool,
   resourceReservation,
   serviceResource,
+  staffReservation,
   waitlistOffer,
 } from "@sob/db";
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, is, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { PgProxyTransaction } from "drizzle-orm/pg-proxy";
 import { DomainError } from "../../errors";
 import type { Tx } from "../../tx";
+import { getSalonSettings } from "../settings/service";
 import {
   createResourceCalendar,
   createResourceCapacityCalendar,
@@ -16,6 +19,7 @@ import {
   type OccupiedUnit,
   type ResourceWindow,
   repackResourceUnits,
+  withinResourceHours,
 } from "./plan";
 
 type Connection = Database | Tx;
@@ -236,10 +240,24 @@ export async function filterResourceAvailability<T extends { startsAt: Date; end
     now,
     excludeAppointmentId,
   );
-  const calendars = new Map(
+  const timeZone = groups.some(({ pool }) => pool.weeklyHours)
+    ? (await getSalonSettings(db)).timezone
+    : "UTC";
+  const capacity = new Map(
     groups.map(({ pool }) => [
       pool.id,
       createResourceCapacityCalendar(pool.capacity, busy(rows, pool.id)),
+    ]),
+  );
+  // A resource with its own hours is never offered outside them; null follows staff hours only.
+  const calendars = new Map(
+    groups.map(({ pool }) => [
+      pool.id,
+      (windows: ResourceWindow[]) =>
+        windows.every(
+          (w) =>
+            !pool.weeklyHours || withinResourceHours(pool.weeklyHours, timeZone, w.start, w.end),
+        ) && Boolean(capacity.get(pool.id)?.(windows)),
     ]),
   );
   if (groups.every(({ windows }) => windows.every((window) => !window.alternative)))
@@ -336,23 +354,39 @@ export async function reserveResources(
       await repackFutureResources(tx, repack, now, { flexibleIds: inserted.map((r) => r.id) });
   }
 }
-export async function applyUnitPlan(tx: Tx, plan: { id: string; unitIndex: number }[]) {
-  if (!plan.length) return;
-  const clauses = sql.join(
-    plan.map((p) => sql`when ${p.id}::uuid then ${p.unitIndex}::int`),
-    sql` `,
-  );
-  await tx
-    .update(resourceReservation)
-    .set({
-      unitIndex: sql`case ${resourceReservation.id} ${clauses} else ${resourceReservation.unitIndex} end`,
-    })
-    .where(
-      inArray(
-        resourceReservation.id,
-        plan.map((p) => p.id),
-      ),
+
+// Each update binds the ID twice and the unit once. Limit the Worker proxy
+// to 96 bindings and 32 OR terms. PostgreSQL needs a single statement for
+// swaps when exclusion constraints are immediate.
+export function* reservationBatches<T>(tx: Tx, rows: readonly T[]) {
+  const size = 32;
+  if (rows.length <= size || !is(tx, PgProxyTransaction)) {
+    if (rows.length) yield rows;
+    return;
+  }
+  for (let i = 0; i < rows.length; i += size) yield rows.slice(i, i + size);
+}
+
+export async function applyUnitPlan(
+  tx: Tx,
+  plan: { id: string; unitIndex: number }[],
+  table: typeof resourceReservation | typeof staffReservation = resourceReservation,
+) {
+  for (const batch of reservationBatches(tx, plan)) {
+    const clauses = sql.join(
+      batch.map((p) => sql`when ${p.id}::uuid then ${p.unitIndex}::int`),
+      sql` `,
     );
+    await tx
+      .update(table)
+      .set({ unitIndex: sql`case ${table.id} ${clauses} else ${table.unitIndex} end` })
+      .where(
+        inArray(
+          table.id,
+          batch.map((p) => p.id),
+        ),
+      );
+  }
 }
 /** Moving a visit preserves its frozen resources and quantities; only interchangeable units may change. */
 export async function reassignAppointmentResources(tx: Tx, id: string, now: Date) {

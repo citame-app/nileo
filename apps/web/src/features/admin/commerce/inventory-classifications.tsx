@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import type {
   InventoryClassification,
   InventoryClassificationAssignment,
@@ -6,12 +7,12 @@ import type {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { UnsavedGuard } from "../unsaved-guard";
 import { BrandLogo, BrandLogoEditor } from "./brand-logo";
@@ -57,8 +58,8 @@ export function InventoryClassifications({
   const logoBrand = entries.find((entry) => entry.id === logoBrandId && entry.kind === "brand");
   const stale = Boolean(
     draft &&
-      review &&
-      (draft.generation !== review.generation || (current?.version ?? 0) !== draft.version),
+    review &&
+    (draft.generation !== review.generation || (current?.version ?? 0) !== draft.version),
   );
   const editing = canWrite && draft !== undefined;
   useEffect(() => {
@@ -197,8 +198,7 @@ export function InventoryClassifications({
           />
         )}
         <label className="flex min-h-11 items-center gap-2">
-          <input
-            type="checkbox"
+          <Checkbox
             name="active"
             checked={draft.active}
             onChange={(event) => setDraft({ ...draft, active: event.target.checked })}

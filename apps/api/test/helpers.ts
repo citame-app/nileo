@@ -17,8 +17,9 @@ import type { Hono } from "hono";
 import { type App, type AppDeps, createApp } from "../src/app";
 import { createAccount } from "../src/auth/accounts";
 import { createAuth } from "../src/auth/auth";
+import type { StateBackend } from "../src/auth/secondary-storage";
 import { type AppConfig, loadConfig } from "../src/config";
-import { createTestValkey, type TestValkey } from "./valkey";
+import { createTestValkey, type TestState } from "./valkey";
 
 /** Fixed clock for deterministic availability: a Monday, 09:00 in Buenos Aires. */
 export const NOW = new Date("2026-03-02T12:00:00Z");
@@ -36,9 +37,13 @@ export interface Fixtures {
 
 export const TEST_SECRET = "test-secret-test-secret-test-secret-0123";
 
+export interface ApiTestDatabase extends TestDatabase {
+  testState?: TestState<StateBackend>;
+}
+
 export interface ApiTest extends TestDatabase {
   app: App;
-  valkey: TestValkey;
+  valkey: TestState<StateBackend>;
   config: AppConfig;
   /** Epoch-ms clock used by the rate limiter; move it to cross window boundaries. */
   clock: { now: () => number; advance: (seconds: number) => void };
@@ -56,16 +61,25 @@ export interface SetupOptions {
       | "jwksRefetchMs"
       | "emailProvider"
       | "paymentGateway"
+      | "turnstileFetch"
       | "now"
       | "whatsappFetch"
+      | "instagramFetch"
+      | "calendarFetch"
+      | "calendarLookup"
+      | "chainFetch"
+      | "hookFetch"
+      | "hookLookup"
+      | "chainLookup"
       | "emailFetch"
+      | "smsFetch"
     >
   >;
 }
 
 export async function setupApiTest(options: SetupOptions = {}): Promise<ApiTest> {
-  const t = await createTestDatabase(options.dbSuffix ?? "api");
-  const valkey = await createTestValkey(options.dbSuffix ?? "api");
+  const t: ApiTestDatabase = await createTestDatabase(options.dbSuffix ?? "api");
+  const valkey = t.testState ?? (await createTestValkey(options.dbSuffix ?? "api"));
   const config = loadConfig({
     BETTER_AUTH_SECRET: TEST_SECRET,
     VALKEY_KEY_PREFIX: valkey.prefix,
@@ -74,6 +88,8 @@ export async function setupApiTest(options: SetupOptions = {}): Promise<ApiTest>
     RATE_LIMIT_AUTH_MAX: "100000",
     // Most suites sign clients up and book straight away; the verification suites opt in.
     AUTH_REQUIRE_EMAIL_VERIFICATION: "false",
+    // The suites assert English messages; the product default is Spanish.
+    NOTIFY_DEFAULT_LOCALE: "en",
     ...options.env,
   });
   let nowMs = Date.parse("2026-03-02T12:00:00Z");
@@ -122,12 +138,23 @@ export async function seedFixtures(db: Database): Promise<Fixtures> {
     slotGranularityMinutes: 30,
     minNoticeMinutes: 60,
     maxDaysAhead: 90,
+    // The fixture salon is not Spanish: its services and new products carry no VAT unless a
+    // test sets a rate. The migration's own defaults (21 %) are covered by the tax tests.
+    defaultServiceTaxBasisPoints: 0,
+    defaultProductTaxBasisPoints: 0,
   });
   const [haircut, color] = await db
     .insert(service)
     .values([
-      { name: "Haircut", durationMinutes: 45, bufferMinutes: 15, priceCents: 10000 },
-      { name: "Color", durationMinutes: 90, bufferMinutes: 0, priceCents: 25000 },
+      // ARS on purpose: many tests rely on a catalogue currency that differs from the EUR till.
+      {
+        name: "Haircut",
+        durationMinutes: 45,
+        bufferMinutes: 15,
+        priceCents: 10000,
+        currency: "ARS",
+      },
+      { name: "Color", durationMinutes: 90, bufferMinutes: 0, priceCents: 25000, currency: "ARS" },
     ])
     .returning();
   const [ana, bea] = await db
@@ -200,7 +227,7 @@ export async function countOverlaps(db: Database): Promise<number> {
     join appointment b
       on a.staff_id = b.staff_id and a.id < b.id
      and a.status <> 'cancelled' and b.status <> 'cancelled'
-     and tstzrange(a.starts_at, a.ends_at, '[)') && tstzrange(b.starts_at, b.ends_at, '[)')
+     and a.starts_at < b.ends_at and b.starts_at < a.ends_at
   `);
   return rows[0]?.n ?? -1;
 }

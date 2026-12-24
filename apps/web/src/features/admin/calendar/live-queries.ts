@@ -1,19 +1,23 @@
+import {
+  intakeAdminQueryKey,
+  intakeHistoryQueryKey,
+  loyaltyPolicyQueryKey,
+  reviewRequestQueryKey,
+  stampCardsQueryKey,
+  stampNoticesQueryKey,
+  stampProgramQueryKey,
+} from "@sob/api-client";
 import type { SyncEntity, SyncLiveView } from "@sob/contracts";
 import {
+  calendarEntryQueryKey,
+  calendarInboxQueryKey,
   calendarResourceQueryKey,
   inventoryNumberingQueryKey,
   teamShiftWeekKey,
 } from "~/lib/admin-queries";
-import { intakeAdminQueryKey, intakeHistoryQueryKey } from "~/lib/api/intake-endpoints";
-import { reviewRequestQueryKey } from "~/lib/api/review-endpoints";
-import {
-  loyaltyPolicyQueryKey,
-  stampCardsQueryKey,
-  stampNoticesQueryKey,
-  stampProgramQueryKey,
-} from "~/lib/api/reward-endpoints";
+import { waitlistQueryKey } from "~/lib/waitlist-queries";
 
-const calendar = [["admin", "calendar"], ["availability"]] as const;
+const calendar = [["admin", "calendar"], calendarEntryQueryKey(), ["availability"]] as const;
 const report = ["admin", "report"] as const;
 const staffSchedule = [
   ...calendar,
@@ -43,7 +47,7 @@ const shared: Record<SyncEntity | SyncLiveView, readonly (readonly string[])[]> 
     ["admin", "clients"],
     ["admin", "report"],
     ["commerce", "unpaid"],
-    ["calendar-inbox"],
+    calendarInboxQueryKey,
   ],
   client: [
     reviewRequestQueryKey,
@@ -54,6 +58,7 @@ const shared: Record<SyncEntity | SyncLiveView, readonly (readonly string[])[]> 
     report,
     ["waitlist"],
   ],
+  client_care: [["client-care"]],
   service: [
     ...calendar,
     ["admin", "services"],
@@ -98,8 +103,8 @@ const shared: Record<SyncEntity | SyncLiveView, readonly (readonly string[])[]> 
     teamShiftWeekKey,
   ],
   commerce: [...commerce, ["admin", "calendar"], ["admin", "appointment-context"]],
-  waitlist: [["waitlist"], calendarResourceQueryKey],
-  inbox: [["calendar-inbox"]],
+  waitlist: [waitlistQueryKey, calendarResourceQueryKey],
+  inbox: [calendarInboxQueryKey],
   review_requests: [reviewRequestQueryKey, moderation],
   portfolio: [["portfolio"]],
   marketing: [["marketing"]],
@@ -123,6 +128,7 @@ const shared: Record<SyncEntity | SyncLiveView, readonly (readonly string[])[]> 
   resource_catalogue: [...calendar, ["appointments"], ["admin", "resources"]],
   service_combinations: [["combinations"]],
   peak_prices: [["peak-price-policy"], ["booking-peak-price"]],
+  messages: [["messages"]],
 };
 
 export function liveQueryKeys(changes?: Iterable<SyncEntity | SyncLiveView>) {

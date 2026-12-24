@@ -9,6 +9,9 @@
       "dependsOn": ["^typecheck"]
     },
     "lint": {},
+    "format": {
+      "cache": false
+    },
     "test": {
       "dependsOn": ["^build"],
       "env": ["DATABASE_URL", "VALKEY_URL"]

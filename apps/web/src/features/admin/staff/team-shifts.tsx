@@ -9,6 +9,7 @@ import { useId } from "react";
 import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
 import { ChevronLeftIcon, ChevronRightIcon } from "~/components/ui/icons";
+import { SelectField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useCalendarLive } from "~/features/admin/calendar/live-provider";
 import { useNow } from "~/features/admin/use-now";
@@ -31,14 +32,26 @@ function absenceTimes(startsAt: string, endsAt: string, timeZone: string, locale
     : { start, end };
 }
 
+/** Minutes between two "HH:MM" wall times. */
+function rangeMinutes(range: { startTime: string; endTime: string }) {
+  const minutes = (time: string) => {
+    const [h = "0", m = "0"] = time.split(":");
+    return Number(h) * 60 + Number(m);
+  };
+  return Math.max(0, minutes(range.endTime) - minutes(range.startTime));
+}
+
 export function TeamShifts({
   week: selectedWeek,
   onWeekChange,
   onOpenMember,
+  onAddAbsence,
 }: {
   week?: string;
   onWeekChange: (week: string) => void;
   onOpenMember: (id: string, week: string) => void;
+  /** Opens the member's time off tab to add an absence. */
+  onAddAbsence?: (id: string) => void;
 }) {
   const { t, locale, timeZone } = useI18n();
   const salon = useQuery(salonQuery);
@@ -101,7 +114,26 @@ export function TeamShifts({
         <Button variant="secondary" onClick={() => onWeekChange(thisWeek)}>
           {t("shifts.thisWeek")}
         </Button>
+        {onAddAbsence && schedule.data && schedule.data.members.length > 0 && (
+          <div className="ms-auto min-w-48">
+            <SelectField
+              label={t("staffUx.shifts.addAbsence")}
+              value=""
+              options={[
+                { value: "", label: t("staffUx.shifts.choosePerson") },
+                ...schedule.data.members.map((member) => ({
+                  value: member.id,
+                  label: member.name,
+                })),
+              ]}
+              onChange={(id) => {
+                if (id) onAddAbsence(id);
+              }}
+            />
+          </div>
+        )}
       </div>
+      <p className="text-sm text-muted">{t("staffUx.shifts.help")}</p>
       {schedule.isPending ? (
         <Skeleton className="h-64" />
       ) : schedule.isError ? (
@@ -116,7 +148,7 @@ export function TeamShifts({
       ) : (
         <section
           aria-labelledby={caption}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to focus this scroll region.
+          // Keyboard users need to focus this scroll region.
           tabIndex={0}
           className="max-h-[65dvh] overflow-auto rounded-xl border border-line bg-surface focus-visible:outline-2 focus-visible:outline-ring"
         >
@@ -147,6 +179,12 @@ export function TeamShifts({
                     </time>
                   </th>
                 ))}
+                <th
+                  scope="col"
+                  className="whitespace-nowrap border-b border-line px-3 py-3 text-start"
+                >
+                  {t("staffUx.shifts.total")}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -167,38 +205,64 @@ export function TeamShifts({
                   {member.days.map((day) => (
                     <td
                       key={day.date}
-                      className="min-w-28 space-y-1 border-b border-s border-line px-3 py-3 align-top"
+                      className="min-w-28 space-y-1 border-b border-s border-line px-1 py-1 align-top"
                     >
-                      {day.ranges.length ? (
-                        day.ranges.map((range) => (
-                          <p
-                            key={`${range.startTime}-${range.endTime}`}
-                            className="whitespace-nowrap tabular-nums"
+                      <button
+                        type="button"
+                        onClick={() => onOpenMember(member.id, week)}
+                        aria-label={t("staffUx.shifts.edit", {
+                          name: member.name,
+                          date: dayLabel.format(new Date(`${day.date}T12:00:00Z`)),
+                        })}
+                        className="block min-h-11 w-full space-y-1 rounded-md px-2 py-2 text-start hover:bg-sunken"
+                      >
+                        {day.ranges.length ? (
+                          day.ranges.map((range) => (
+                            <span
+                              key={`${range.startTime}-${range.endTime}`}
+                              className="block whitespace-nowrap tabular-nums"
+                            >
+                              {range.startTime}–{range.endTime}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="block text-muted">{t("shifts.closed")}</span>
+                        )}
+                        {day.custom && (
+                          <span className="block text-xs text-muted">{t("shifts.custom")}</span>
+                        )}
+                        {day.absences.map((absence) => (
+                          <span
+                            key={absence.id}
+                            className="block rounded bg-sunken px-2 py-1 text-xs"
                           >
-                            {range.startTime}–{range.endTime}
-                          </p>
-                        ))
-                      ) : (
-                        <p className="text-muted">{t("shifts.closed")}</p>
-                      )}
-                      {day.custom && <p className="text-xs text-muted">{t("shifts.custom")}</p>}
-                      {day.absences.map((absence) => (
-                        <p key={absence.id} className="rounded bg-sunken px-2 py-1 text-xs">
-                          {absence.fullDay
-                            ? t("shifts.absentAllDay")
-                            : t(
-                                "shifts.absenceHours",
-                                absenceTimes(
-                                  absence.startsAt,
-                                  absence.endsAt,
-                                  schedule.data.timezone,
-                                  locale,
-                                ),
-                              )}
-                        </p>
-                      ))}
+                            {absence.fullDay
+                              ? t("shifts.absentAllDay")
+                              : t(
+                                  "shifts.absenceHours",
+                                  absenceTimes(
+                                    absence.startsAt,
+                                    absence.endsAt,
+                                    schedule.data.timezone,
+                                    locale,
+                                  ),
+                                )}
+                          </span>
+                        ))}
+                      </button>
                     </td>
                   ))}
+                  <td className="whitespace-nowrap border-b border-s border-line px-3 py-3 align-top font-medium tabular-nums">
+                    {t("staffUx.shifts.hours", {
+                      hours: new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(
+                        member.days.reduce(
+                          (sum, day) =>
+                            sum + day.ranges.reduce((s, range) => s + rangeMinutes(range), 0),
+                          0,
+                        ) / 60,
+                      ),
+                    })}
+                  </td>
                 </tr>
               ))}
             </tbody>

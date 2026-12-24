@@ -1,7 +1,7 @@
+import { ApiError } from "@sob/api-client";
 import { useEffect, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 
 export interface CheckInboxProps {
   email: string;

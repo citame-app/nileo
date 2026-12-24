@@ -19,10 +19,12 @@ let dueReceipt:
     }
   | undefined;
 let externalBalance: { paidInBooksyCents: number; dueInCitameCents: number } | undefined;
+let appointmentVersion: number;
 beforeEach(() => {
   cash = null;
   externalBalance = undefined;
   dueReceipt = undefined;
+  appointmentVersion = 1;
   calls = [];
   globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
     const path = new URL(String(input), "http://localhost").pathname;
@@ -42,7 +44,7 @@ beforeEach(() => {
             updatedAt: startsAt,
             status: "completed",
             notes: null,
-            version: 1,
+            version: appointmentVersion,
             services: [],
             serviceNames: ["Catalog treatment"],
             clientName: "Test customer",
@@ -98,6 +100,14 @@ beforeEach(() => {
         pagination: { page: 1, pageSize: 20, total: 1 },
       });
     if (path.endsWith("/cash-sessions/current")) return Response.json({ session: cash });
+    if (path.endsWith("/cash-sessions/drawers"))
+      return Response.json({
+        sessions: cash && !cash.closedAt ? [cash] : [],
+        closed: cash?.closedAt ? [cash] : [],
+        maxOpen: 1,
+        perStaff: false,
+        canReopen: true,
+      });
     if (path.endsWith("/cash-sessions") && init?.method === "POST") {
       cash = {
         id: body.sessionId,
@@ -186,6 +196,51 @@ test.each([false, true])(
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith(id));
   },
 );
+
+test("selling from a product detail opens the sale with that product in the basket", async () => {
+  const product = {
+    id,
+    name: "Repair shampoo",
+    priceCents: 2420,
+    available: 4,
+  };
+  renderApp(
+    <PointOfSale
+      role="owner"
+      sales={[]}
+      onCreated={() => {}}
+      onBenefits={() => {}}
+      preset={{ key: "first", product }}
+    />,
+  );
+  const basket = screen.getByRole("complementary", { name: "Current receipt" });
+  expect(await within(basket).findByText("Repair shampoo")).toBeInTheDocument();
+  expect(within(basket).getByRole("button", { name: "Remove Repair shampoo" })).toBeEnabled();
+  expect(within(basket).getAllByText("Repair shampoo")).toHaveLength(1);
+});
+
+test("the open till creates a new checkout for a corrected Booksy balance", async () => {
+  externalBalance = { paidInBooksyCents: 3500, dueInCitameCents: 6500 };
+  const onCreated = mock(() => {});
+  const { queryClient } = renderApp(
+    <PointOfSale role="owner" sales={[]} onCreated={onCreated} onBenefits={() => {}} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "To collect" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Collect €65" }));
+  await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Collect €65" }));
+  await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(2));
+  expect(calls[1]?.body.idempotencyKey).toBe(calls[0]?.body.idempotencyKey);
+
+  appointmentVersion = 2;
+  externalBalance = { paidInBooksyCents: 8000, dueInCitameCents: 2000 };
+  await queryClient.invalidateQueries({ queryKey: ["commerce", "unpaid"] });
+  fireEvent.click(await screen.findByRole("button", { name: "Collect €20" }));
+  await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(3));
+  expect(calls[2]?.body.idempotencyKey).toEqual(expect.any(String));
+  expect(calls[2]?.body.idempotencyKey).not.toBe(calls[0]?.body.idempotencyKey);
+});
+
 test("the unpaid desk identifies the existing receipt and its confirmed balance without another create", async () => {
   dueReceipt = {
     id: receiptId,
@@ -232,7 +287,9 @@ test("owner can open and close the register with a counted discrepancy", async (
   expect(calls[0]?.body).toEqual({ openingCents: 5000, sessionId: expect.any(String) });
   fireEvent.change(screen.getByLabelText("Counted cash"), { target: { value: "49.50" } });
   fireEvent.click(screen.getByRole("button", { name: "Close and reconcile" }));
-  await screen.findByText("Difference");
+  const closed = await screen.findByRole("region", { name: "Closed drawers" });
+  expect(within(closed).getByText("€49.50")).toBeVisible();
+  expect(within(closed).getByText("-€0.50")).toBeVisible();
   expect(calls[1]?.body).toEqual({ countedCents: 4950, reviewedExpectedCents: 5000 });
 });
 
@@ -252,7 +309,9 @@ test("a concurrent cash movement clears the stale count and asks for a fresh cou
   await waitFor(() => expect(field).toBeEnabled());
   fireEvent.change(field, { target: { value: "60.00" } });
   fireEvent.click(screen.getByRole("button", { name: "Close and reconcile" }));
-  await screen.findByText("Difference");
+  const closed = await screen.findByRole("region", { name: "Closed drawers" });
+  expect(within(closed).getAllByText("€60").length).toBeGreaterThan(0);
+  expect(within(closed).getByText("€0")).toBeVisible();
   expect(calls[1]?.body).toEqual({ countedCents: 5000, reviewedExpectedCents: 5000 });
   expect(calls[2]?.body).toEqual({ countedCents: 6000, reviewedExpectedCents: 6000 });
 });
@@ -299,9 +358,13 @@ test("owner can attribute a retail or custom sale to a professional", async () =
 test("opening rewards and returning to sales preserves a valid render lifecycle", async () => {
   renderApp(<CommerceView role="owner" />);
   await screen.findByText("Your basket is empty");
-  fireEvent.click(screen.getByRole("button", { name: "Gift cards & rewards" }));
-  await screen.findByRole("heading", { name: "Gift cards", level: 2 });
-  fireEvent.click(screen.getByRole("button", { name: "Back to sales" }));
+  fireEvent.click(screen.getByRole("button", { name: "Gifts and passes" }));
+  await screen.findByLabelText("Show");
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "Sales & register" })).getByRole("button", {
+      name: "New sale",
+    }),
+  );
   await screen.findByText("Your basket is empty");
 });
 
@@ -311,7 +374,11 @@ test("catalog selection stays local until payment review and preserves the baske
   expect(calls).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "Inventory" }));
   await screen.findByRole("heading", { name: "Inventory" });
-  fireEvent.click(screen.getByRole("button", { name: "Back to sales" }));
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "Sales & register" })).getByRole("button", {
+      name: "New sale",
+    }),
+  );
   const receipt = screen.getByRole("complementary", { name: "Current receipt" });
   expect(within(receipt).getByText("Catalog treatment")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Select payment method" }));
@@ -320,4 +387,28 @@ test("catalog selection stays local until payment review and preserves the baske
     { kind: "service", serviceId: id, quantity: 1, taxBasisPoints: 0 },
   ]);
   expect(calls[0]?.body).not.toHaveProperty("appointmentId");
+});
+
+test("closing a reopened register sends the reopening reviewed with the count", async () => {
+  cash = {
+    id,
+    openingCents: 5000,
+    expectedCents: 5000,
+    countedCents: null,
+    differenceCents: null,
+    openedAt: "2026-03-09T12:00:00.000Z",
+    closedAt: null,
+    movements: [],
+    reopenCount: 2,
+  };
+  renderApp(<CommerceView role="owner" />);
+  fireEvent.click(screen.getByRole("button", { name: "Cash registers" }));
+  fireEvent.change(await screen.findByLabelText("Counted cash"), { target: { value: "50.00" } });
+  fireEvent.click(screen.getByRole("button", { name: "Close and reconcile" }));
+  await screen.findByRole("region", { name: "Closed drawers" });
+  expect(calls[0]?.body).toEqual({
+    countedCents: 5000,
+    reviewedExpectedCents: 5000,
+    reopenCount: 2,
+  });
 });

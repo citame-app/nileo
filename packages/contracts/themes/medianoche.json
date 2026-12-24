@@ -1,0 +1,45 @@
+{
+  "id": "medianoche",
+  "name": {
+    "es": "Medianoche",
+    "en": "Midnight"
+  },
+  "fonts": {
+    "display": "inter",
+    "text": "inter",
+    "baseSize": 16,
+    "displayWeight": 600
+  },
+  "radius": {
+    "sm": 2,
+    "md": 3,
+    "lg": 4,
+    "xl": 6
+  },
+  "dark": {
+    "bg": "#0f1420",
+    "surface": "#171e2e",
+    "surfaceSunken": "#0a0e17",
+    "border": "#2a3448",
+    "borderStrong": "#7b89a6",
+    "fg": "#e8edf7",
+    "fgMuted": "#aab5cc",
+    "accent": "#8ab4ff",
+    "accentHover": "#a8c7ff",
+    "accentFg": "#0b1833",
+    "accentText": "#9dc0ff",
+    "accentSoft": "#1c2c4d",
+    "accentSoftFg": "#c9dbff",
+    "ring": "#8ab4ff",
+    "dangerSoft": "#43211f",
+    "dangerFg": "#ffb4ab",
+    "successSoft": "#1c3426",
+    "successFg": "#8fd6a9",
+    "warningSoft": "#3b2f12",
+    "warningFg": "#f1c76b",
+    "rail": "#0a0e17",
+    "railFg": "#e8edf7",
+    "railMuted": "#aab5cc",
+    "railActive": "#1c2740"
+  }
+}

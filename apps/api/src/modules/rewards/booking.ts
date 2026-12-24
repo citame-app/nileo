@@ -1,5 +1,5 @@
 import type { BookingPromotionQuoteRequest, CreateAppointmentRequest } from "@sob/contracts";
-import { needsFinalPrice } from "@sob/contracts";
+import { needsFinalPrice, withStaffPrices } from "@sob/contracts";
 import type { Database } from "@sob/db";
 import { loadPrincipal, type Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
@@ -10,6 +10,7 @@ import { membershipDiscounts } from "../passes/value";
 import { quotePeakSlot } from "../peak-prices/service";
 import { assertCombinationStaff, resolveBookingSelection } from "../services/combination-booking";
 import { assertOnlineServices } from "../services/service";
+import { serviceTaxRates } from "../services/tax";
 import { getSalonSettings } from "../settings/service";
 import { assertStaffExists } from "../staff/service";
 import { rewardHash } from "./accounts";
@@ -26,7 +27,14 @@ async function quoteInTransaction(
   const p = await loadPrincipal(tx, principal.userId);
   if (p?.role !== "client" || !p.clientId)
     throw new DomainError("forbidden", "A customer booking account is required");
-  const { services, fixed } = await resolveBookingSelection(tx, input);
+  const selection = await resolveBookingSelection(tx, input);
+  const { fixed } = selection;
+  const services = fixed
+    ? selection.services
+    : withStaffPrices(
+        selection.services,
+        input.professionalPreference === "any" ? null : input.staffId,
+      );
   if (fixed) {
     if (!fixed.onlineBooking)
       throw new DomainError("not_found", "Combination unavailable for online booking");
@@ -64,6 +72,10 @@ async function quoteInTransaction(
     source,
     new Date(input.startsAt),
   );
+  const rates = await serviceTaxRates(
+    tx,
+    services.map((s) => s.id),
+  );
   const lines: RewardPricingLine[] = services.map((s, index) => ({
     id: s.id,
     kind: "service",
@@ -71,7 +83,7 @@ async function quoteInTransaction(
     quantity: 1,
     unitAmountCents: prices.get(s.id) ?? s.priceCents,
     discountCents: discounts[index]?.amountCents ?? 0,
-    taxBasisPoints: 0,
+    taxBasisPoints: rates.of(s.id),
   }));
   const subtotalCents = lines.reduce((sum, line) => sum + line.unitAmountCents, 0);
   if (subtotalCents > 999999999)
@@ -152,6 +164,7 @@ export async function applyBookingPromotion(
     {
       code: input.promotion.code,
       staffId: input.staffId,
+      professionalPreference: input.professionalPreference,
       serviceIds: input.serviceIds,
       combination: input.combination,
       serviceQuotes: input.serviceQuotes,

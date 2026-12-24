@@ -101,6 +101,8 @@ export type PromotionTerms = {
     startMinute: number;
     endMinute: number;
     lastMinuteHours: number | null;
+    /** Happy Hours: every weekly window with its own discount value. */
+    windows?: { weekdays: number[]; startMinute: number; endMinute: number; value: number }[];
   };
 };
 export const promotion = pgTable(

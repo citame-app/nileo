@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   appointmentSchema,
   errorResponseSchema,
@@ -68,6 +68,21 @@ async function bookFive() {
 }
 
 describe("paging", () => {
+  test("loading a larger page does not issue extra selects per appointment", async () => {
+    await bookFive();
+    const selects = spyOn(t.db, "select");
+    try {
+      await list(owner, "&pageSize=1");
+      const single = selects.mock.calls.length;
+      expect(single).toBeGreaterThan(0);
+      selects.mockClear();
+      expect((await list(owner, "&pageSize=5")).appointments).toHaveLength(5);
+      expect(selects.mock.calls.length).toBe(single);
+    } finally {
+      selects.mockRestore();
+    }
+  });
+
   test("without paging parameters everything (up to the default page size) comes back with an envelope", async () => {
     const created = await bookFive();
     const body = await list(owner);

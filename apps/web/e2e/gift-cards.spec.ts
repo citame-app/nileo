@@ -11,19 +11,21 @@ for (const scheme of ["light", "dark"] as const) {
     }) => {
       const label = `Birthday ${crypto.randomUUID()}`;
       await signInAs(page, OWNER_EMAIL, "/admin/commerce");
-      await page.getByRole("button", { name: "Gift cards & rewards", exact: true }).click();
-      await page.getByRole("button", { name: "New gift card", exact: true }).click();
+      await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
+      await page.getByRole("button", { name: "New gift card", exact: true }).first().click();
       await page.getByLabel("Gift value (EUR)", { exact: true }).fill("50");
       await page.getByLabel("Recipient or reference", { exact: true }).fill(label);
-      await page.getByRole("button", { name: "Create gift purchase", exact: true }).click();
+      await page.getByRole("button", { name: "Sell gift card", exact: true }).click();
       const detail = page.getByRole("region", { name: "View gift card", exact: true });
       await expect(detail.getByText("Awaiting purchase payment", { exact: true })).toBeVisible();
       await expect(detail.getByRole("button", { name: "Show gift code", exact: true })).toHaveCount(
         0,
       );
       const purchase = detail.getByRole("region", { name: "Receipt", exact: true });
-      await purchase.getByLabel("Payment method", { exact: true }).selectOption("external_card");
-      await purchase.getByRole("button", { name: "Record payment", exact: true }).click();
+      await purchase
+        .getByRole("radio", { name: "Card (terminal)", exact: true })
+        .check({ force: true });
+      await purchase.getByRole("button", { name: /^Charge / }).click();
       await expect(detail.getByText("Active", { exact: true })).toBeVisible();
       await detail.getByRole("button", { name: "Show gift code", exact: true }).click();
       const codeGroup = detail.getByRole("group", { name: "Gift card code", exact: true });
@@ -55,12 +57,15 @@ for (const scheme of ["light", "dark"] as const) {
       expect(printed).not.toContain("Record payment");
       await expectNoHorizontalScroll(page);
       await expectNoSeriousA11yViolations(page, `gift voucher ${scheme}`);
-      await page.getByRole("button", { name: "Back to sales", exact: true }).click();
+      await page
+        .getByRole("navigation", { name: "Sales & register" })
+        .getByRole("button", { name: "New sale", exact: true })
+        .click();
       await page.getByRole("button", { name: "New sale", exact: true }).click();
       await addCustomItem(page, `Gift redemption ${label}`, "20");
       await reviewReceipt(page);
       const receipt = page.getByRole("region", { name: "Receipt", exact: true });
-      await receipt.getByLabel("Payment method", { exact: true }).selectOption("gift_card");
+      await receipt.getByRole("radio", { name: "Gift card", exact: true }).check({ force: true });
       await receipt.getByLabel("Gift card code", { exact: true }).fill(code);
       await receipt.getByRole("button", { name: "Redeem gift card", exact: true }).click();
       await expect(receipt.getByRole("status").filter({ hasText: /^Paid$/ })).toBeVisible();
@@ -74,7 +79,7 @@ for (const scheme of ["light", "dark"] as const) {
         receipt.getByRole("status").filter({ hasText: /^Partially refunded$/ }),
       ).toBeVisible();
       await closeReceipt(page);
-      await page.getByRole("button", { name: "Gift cards & rewards", exact: true }).click();
+      await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
       await page.getByLabel("Gift card code", { exact: true }).fill(code);
       await page.getByRole("button", { name: "Check gift balance", exact: true }).click();
       const checker = page

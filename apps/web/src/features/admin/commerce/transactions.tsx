@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
-import { ChevronLeftIcon, ChevronRightIcon } from "~/components/ui/icons";
+import { ChevronLeftIcon, ChevronRightIcon, CreditCardIcon } from "~/components/ui/icons";
 import { SelectField } from "~/components/ui/select-field";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
@@ -12,6 +12,7 @@ import { addDaysLocal, formatDateLong, formatMoney, formatTime, localDateOf } fr
 import { salonQuery } from "~/lib/queries";
 import { localDayBounds } from "~/lib/zoned";
 import { useDebounced } from "../use-debounced";
+import { paymentMethodName } from "./payment-method";
 
 export function Transactions({
   onOpen,
@@ -126,13 +127,15 @@ export function Transactions({
               [
                 "cash",
                 "external_card",
-                "redsys_card",
-                "redsys_bizum",
+                "online_card",
+                "online_bizum",
                 "gift_card",
                 "package",
                 "membership",
+                "chain",
+                "external_other",
               ] as const
-            ).map((value) => ({ value, label: t(`commerce.${value}`) })),
+            ).map((value) => ({ value, label: paymentMethodName(t, value) })),
           ]}
           onChange={(value) => {
             setMethod((value || undefined) as typeof method);
@@ -168,7 +171,11 @@ export function Transactions({
       ) : result.isError ? (
         <ErrorState error={result.error} onRetry={() => void result.refetch()} />
       ) : !rows.length ? (
-        <EmptyState title={t("commerce.noSales")} description={t("commerce.noSalesHelp")} />
+        <EmptyState
+          icon={<CreditCardIcon width={24} height={24} />}
+          title={t("commerce.noSales")}
+          description={t("commerce.noSalesHelp")}
+        />
       ) : (
         <div className="space-y-5">
           {groupTotals && <p className="text-sm text-muted">{t("pos.transactionTotalsHelp")}</p>}
@@ -207,7 +214,7 @@ export function Transactions({
                       ))}
                     </dl>
                   )}
-                  {/* biome-ignore lint/a11y/noRedundantRoles: Safari needs this role when list markers are hidden. */}
+                  {/* Safari needs this role when list markers are hidden. */}
                   <ol role="list">
                     {sales.map((sale) => (
                       <li key={sale.id}>

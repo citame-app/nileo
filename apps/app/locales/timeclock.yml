@@ -1,0 +1,71 @@
+_version: 2
+
+timeclock.title:
+  en: Time clock
+  es: Fichaje
+timeclock.working:
+  en: Clocked in
+  es: Fichado
+timeclock.notWorking:
+  en: Not clocked in
+  es: Sin fichar
+timeclock.inSince:
+  en: "Clocked in since %{time}"
+  es: "Fichado desde las %{time}"
+timeclock.out:
+  en: You're not clocked in
+  es: No has fichado
+timeclock.running:
+  en: "%{time} so far"
+  es: "Llevas %{time}"
+timeclock.todayTotal:
+  en: "Today: %{time}"
+  es: "Hoy llevas %{time}"
+timeclock.clockIn:
+  en: Clock in
+  es: Fichar entrada
+timeclock.clockOut:
+  en: Clock out
+  es: Fichar salida
+timeclock.today:
+  en: Today
+  es: Hoy
+timeclock.yesterday:
+  en: Yesterday
+  es: Ayer
+timeclock.thisWeek:
+  en: This week
+  es: Esta semana
+timeclock.emptyWeek:
+  en: No entries this week yet.
+  es: Esta semana aún no hay fichajes.
+timeclock.span:
+  en: "%{from} – %{to}"
+  es: "%{from} – %{to}"
+timeclock.now:
+  en: now
+  es: ahora
+timeclock.ongoing:
+  en: Ongoing
+  es: En curso
+timeclock.corrected:
+  en: "Corrected: %{reason}"
+  es: "Corregido: %{reason}"
+timeclock.correctionsHint:
+  en: If an entry is wrong, ask a manager to correct it.
+  es: Si algún fichaje está mal, pide a tu responsable que lo corrija.
+timeclock.noProfileTitle:
+  en: No professional profile
+  es: Sin ficha de profesional
+timeclock.noProfileMessage:
+  en: Your account has no professional profile, so it can't clock in.
+  es: Tu cuenta no tiene ficha de profesional, así que no puede fichar.
+timeclock.tooLong:
+  en: This entry has been open for more than 24 hours. Ask a manager to correct it.
+  es: Este fichaje lleva abierto más de 24 horas. Pide a tu responsable que lo corrija.
+timeclock.tooSoon:
+  en: Wait a moment before clocking out.
+  es: Espera un momento antes de fichar la salida.
+timeclock.changed:
+  en: Your record had changed on another device. It's up to date now.
+  es: Tu fichaje había cambiado en otro dispositivo. Ya está actualizado.

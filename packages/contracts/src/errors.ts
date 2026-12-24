@@ -24,6 +24,11 @@ export const errorCodeSchema = z.enum([
   "rate_limited",
   "payment_unavailable",
   "email_unavailable",
+  /**
+   * The database could not take a lock in time (a burst of bookings or a slow disk). Nothing was
+   * written, so the same request can be sent again after `Retry-After`.
+   */
+  "busy",
   "internal_error",
 ]);
 
@@ -62,5 +67,6 @@ export const errorStatus = {
   rate_limited: 429,
   payment_unavailable: 503,
   email_unavailable: 503,
+  busy: 503,
   internal_error: 500,
 } as const satisfies Record<ErrorCode, number>;

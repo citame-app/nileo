@@ -1,5 +1,7 @@
 use super::*;
-use sob_core::reviews::{EmailStatus, LIVE_TOPIC, MAX_PAGE, ReviewRequests, ReviewVisit};
+use sob_core::reviews::{
+    AUTO_DELAY_HOURS, AutoRequests, EmailStatus, LIVE_TOPIC, MAX_PAGE, ReviewRequests, ReviewVisit,
+};
 use sob_core::sync::TransportError;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
@@ -10,6 +12,8 @@ pub(super) struct Desk {
     submitted_search: String,
     page: u32,
     visits: Option<ReviewRequests>,
+    /// Automatic review emails; `None` until read (or on servers without them).
+    automatic: Option<AutoRequests>,
     pub(super) busy: bool,
     pub(super) confirm: Option<String>,
     error: Option<Key>,
@@ -21,10 +25,12 @@ pub(super) struct Desk {
 enum Action {
     ReadPage,
     SendEmail(String),
+    SetAutomatic(Option<u8>),
 }
 
 enum Reply {
-    Read(Result<ReviewRequests, TransportError>),
+    Read(Result<ReviewRequests, TransportError>, Option<AutoRequests>),
+    Automatic(Result<AutoRequests, TransportError>),
     Send(String, Result<EmailStatus, TransportError>),
 }
 
@@ -100,6 +106,7 @@ impl Root {
             submitted_search: String::new(),
             page: 1,
             visits: None,
+            automatic: None,
             busy: false,
             confirm: None,
             error: None,
@@ -194,7 +201,14 @@ impl Root {
                 .background_executor()
                 .spawn(async move {
                     match action {
-                        Action::ReadPage => Reply::Read(transport.review_requests(page, &search)),
+                        Action::ReadPage => Reply::Read(
+                            transport.review_requests(page, &search),
+                            // Best effort: the list works without the automatic setting.
+                            transport.review_auto_requests().ok(),
+                        ),
+                        Action::SetAutomatic(hours) => {
+                            Reply::Automatic(transport.set_review_auto_requests(hours))
+                        }
                         Action::SendEmail(id) => {
                             let result = transport.request_review_email(&id);
                             Reply::Send(id, result)
@@ -214,8 +228,11 @@ impl Root {
                 };
                 desk.busy = false;
                 match result {
-                    Reply::Read(Ok(data)) => {
+                    Reply::Read(Ok(data), automatic) => {
                         desk.visits = Some(data);
+                        if automatic.is_some() {
+                            desk.automatic = automatic;
+                        }
                         if desk
                             .confirm
                             .as_ref()
@@ -225,7 +242,7 @@ impl Root {
                         }
                         desk.poll_if_pending();
                     }
-                    Reply::Read(Err(error)) => {
+                    Reply::Read(Err(error), _) => {
                         let retry = matches!(
                             &error,
                             TransportError::Offline(_) | TransportError::Server(_)
@@ -234,6 +251,17 @@ impl Root {
                         if retry {
                             desk.poll_after = Some(Instant::now() + POLL_INTERVAL);
                         }
+                    }
+                    Reply::Automatic(Ok(automatic)) => {
+                        desk.automatic = Some(automatic);
+                        desk.poll_if_pending();
+                    }
+                    Reply::Automatic(Err(error)) => {
+                        desk.set_error(error, false);
+                        desk.error = desk.error.map(|key| match key {
+                            Key::ReviewRequestUnavailable => Key::ReviewAutoError,
+                            key => key,
+                        });
                     }
                     Reply::Send(id, Ok(status)) => {
                         desk.confirm = None;
@@ -280,29 +308,24 @@ impl Root {
         let browse = desk.confirm.is_none() && connected;
         let width = (viewport.width - px(32.)).clamp(px(280.), px(720.));
         let height = (viewport.height - px(32.)).clamp(px(180.), px(740.));
+        let (width, height) = self.page_size_or((width, height));
         let mut body = div().child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .text_lg()
-                        .font_weight(FontWeight::BOLD)
-                        .child(self.t(Key::ReviewRequests)),
-                )
-                .child(self.button(
-                    "reviews-open-moderation",
-                    self.t(Key::ReviewModeration),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.open_review_moderation(cx)),
-                ))
-                .child(self.button(
-                    "reviews-close",
-                    self.t(Key::Close),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-                )),
+            self.page_header(
+                self.t(Key::ReviewRequests),
+                div()
+                    .child(self.button(
+                        "reviews-open-moderation",
+                        self.t(Key::ReviewModeration),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| root.open_review_moderation(cx)),
+                    ))
+                    .child(self.button(
+                        "reviews-close",
+                        self.t(Key::Close),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                    )),
+            ),
         );
         body = body.child(
             div()
@@ -354,6 +377,12 @@ impl Root {
                         .filter(|error| connected || *error != Key::ReviewRequestOffline),
                     |panel, error| panel.child(div().text_sm().child(self.t(error))),
                 )
+                .when_some(
+                    desk.automatic.filter(|automatic| automatic.email_enabled),
+                    |panel, automatic| {
+                        panel.child(self.render_review_automatic(automatic, desk, browse, cx))
+                    },
+                )
                 .when_some(desk.visits.as_ref(), |panel, requests| {
                     panel
                         .when(requests.email_enabled, |panel| {
@@ -365,7 +394,10 @@ impl Root {
                             )
                         })
                         .when(requests.visits.is_empty(), |panel| {
-                            panel.child(div().text_sm().child(self.t(Key::ReviewRequestEmpty)))
+                            panel.child(self.empty_state(
+                                crate::ui::Icon::Star,
+                                self.t(Key::ReviewRequestEmpty),
+                            ))
                         })
                         .children(
                             requests
@@ -406,6 +438,72 @@ impl Root {
         self.modal_with_height(body, width, height, Some(cx))
     }
 
+    fn render_review_automatic(
+        &self,
+        automatic: AutoRequests,
+        desk: &Desk,
+        browse: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let choices = std::iter::once(None).chain(AUTO_DELAY_HOURS.into_iter().map(Some));
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded(crate::theme::radius_md())
+            .border_1()
+            .border_color(theme::line())
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.t(Key::ReviewAutoTitle)),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(self.t(Key::ReviewAutoHint)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .children(choices.map(|hours| {
+                        let selector = format!(
+                            "reviews-auto-{}",
+                            hours.map_or_else(|| "off".to_owned(), |hours| hours.to_string())
+                        );
+                        let label = match hours {
+                            None => self.t(Key::ReviewAutoOff).to_owned(),
+                            Some(hours) => i18n::fill(
+                                self.t(Key::ReviewAutoHours),
+                                &[("hours", &hours.to_string())],
+                            ),
+                        };
+                        let kind = if automatic.delay_hours == hours {
+                            Kind::Primary
+                        } else {
+                            Kind::Ghost
+                        };
+                        let button = self.button(
+                            SharedString::from(selector.clone()),
+                            label,
+                            kind,
+                            cx.listener(move |root, _, _, cx| {
+                                root.run_review_action(Action::SetAutomatic(hours), cx)
+                            }),
+                        );
+                        if browse && !desk.busy {
+                            button.debug_selector(move || selector.clone())
+                        } else {
+                            button
+                        }
+                    })),
+            )
+    }
+
     fn render_review_visit(
         &self,
         visit: &ReviewVisit,
@@ -420,7 +518,7 @@ impl Root {
             .flex_col()
             .gap_2()
             .p_3()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .child(
@@ -534,7 +632,7 @@ mod tests {
     ) {
         let (_dir, config) = super::super::tests::desk();
         let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
-        cx.simulate_resize(gpui::size(px(590.), px(420.)));
+        cx.simulate_resize(gpui::size(px(590.), px(500.)));
         let visit = "0198f5a0-7b1c-7000-8000-000000000001";
         let action = "review-email-0198f5a0-7b1c-7000-8000-000000000001";
         root.update(cx, |root, cx| {
@@ -571,5 +669,52 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("reviews-confirm-send").is_none());
         assert!(cx.debug_bounds(action).is_some());
+    }
+
+    #[gpui::test]
+    async fn automatic_review_emails_show_the_chosen_delay_when_email_works(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = super::super::tests::desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(900.), px(700.)));
+        let set = |enabled: bool, root: &Entity<Root>, cx: &mut gpui::VisualTestContext| {
+            root.update(cx, |root, cx| {
+                let Overlay::Reviews(desk) = &mut root.overlay else {
+                    panic!("missing review requests");
+                };
+                desk.busy = false;
+                desk.visits = Some(
+                    serde_json::from_value(
+                        serde_json::json!({ "visits": [], "hasMore": false, "emailEnabled": enabled }),
+                    )
+                    .unwrap(),
+                );
+                desk.automatic = Some(AutoRequests {
+                    delay_hours: Some(24),
+                    email_enabled: enabled,
+                });
+                cx.notify();
+            });
+            cx.run_until_parked();
+        };
+        root.update(cx, |root, cx| {
+            root.svc.stop_sync();
+            root.open_review_requests(cx);
+            root.status.connectivity = Connectivity::Online;
+        });
+        set(false, &root, cx);
+        assert!(cx.debug_bounds("reviews-auto-24").is_none());
+        set(true, &root, cx);
+        for selector in [
+            "reviews-auto-off",
+            "reviews-auto-2",
+            "reviews-auto-6",
+            "reviews-auto-24",
+            "reviews-auto-48",
+            "reviews-auto-72",
+        ] {
+            assert!(cx.debug_bounds(selector).is_some(), "{selector}");
+        }
     }
 }

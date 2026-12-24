@@ -3,9 +3,15 @@ import { clientPhotoUploadSchema } from "./client-photos";
 import { idSchema, instantSchema, LIMITS } from "./common";
 import { staffAccessPresetSchema } from "./permissions";
 
+const jobTitleSchema = z.string().trim().min(1).max(80);
+const bioSchema = z.string().trim().min(1).max(1000);
 export const staffSchema = z.object({
   id: idSchema,
   displayName: z.string().min(1),
+  /** Public job title, e.g. "Estilista sénior". */
+  jobTitle: z.string().nullable().optional(),
+  /** Public description shown on the booking page. */
+  bio: z.string().nullable().optional(),
   serviceIds: z.array(idSchema),
   portraitVersion: idSchema.optional(),
 });
@@ -28,6 +34,12 @@ export const adminStaffSchema = z.object({
   portraitPublished: z.boolean().optional(),
   portraitAbsenceVersion: idSchema.optional(),
   serviceIds: z.array(idSchema),
+  jobTitle: z.string().nullable().optional(),
+  bio: z.string().nullable().optional(),
+  /** Shown as a calendar column by default; absent means shown. */
+  calendarVisible: z.boolean().optional(),
+  /** Offered in public availability and online booking; absent means bookable. */
+  onlineBookable: z.boolean().optional(),
 });
 export type AdminStaff = z.infer<typeof adminStaffSchema>;
 
@@ -51,7 +63,14 @@ export const staffPortraitResultSchema = z.object({ version: idSchema.nullable()
 export type ListAdminStaffResponse = z.infer<typeof listAdminStaffResponseSchema>;
 
 export const updateStaffRequestSchema = z
-  .object({ displayName: z.string().trim().min(1).max(LIMITS.name), active: z.boolean() })
+  .object({
+    displayName: z.string().trim().min(1).max(LIMITS.name),
+    active: z.boolean(),
+    jobTitle: jobTitleSchema.nullable(),
+    bio: bioSchema.nullable(),
+    calendarVisible: z.boolean(),
+    onlineBookable: z.boolean(),
+  })
   .partial()
   .refine((value) => Object.values(value).some((v) => v !== undefined), {
     message: "Provide at least one change",
@@ -142,6 +161,8 @@ export const timeOffSchema = z.object({
   startsAt: instantSchema,
   endsAt: instantSchema,
   reason: z.string().nullable(),
+  /** Busy time copied from an external calendar; it can only be changed there. */
+  external: z.literal(true).optional(),
 });
 export type TimeOff = z.infer<typeof timeOffSchema>;
 

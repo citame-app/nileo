@@ -88,7 +88,7 @@ for (const scheme of ["light", "dark"] as const)
         expect(created.status(), await created.text()).toBe(201);
         const bill = await created.json();
         await signInThroughUi(page, fixture.ownerEmail, "/admin/commerce");
-        await page.getByRole("button", { name: "Gift cards & rewards", exact: true }).click();
+        await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
         await page.getByRole("button", { name: "Loyalty & promotions", exact: true }).click();
         await page.getByRole("button", { name: "New promotion", exact: true }).click();
         await page.getByLabel("Offer name", { exact: true }).fill(name);

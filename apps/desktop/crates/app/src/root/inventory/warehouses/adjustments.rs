@@ -18,6 +18,10 @@ pub(super) struct AdjustmentEditor {
     kind: StockKind,
     quantity: Entity<TextField>,
     reason: Entity<TextField>,
+    /// Typed reason and people of a queued quick adjustment, kept when it is reviewed again.
+    reason_code: Option<sob_core::inventory::ReasonCode>,
+    client_id: Option<Uuid>,
+    staff_id: Option<Uuid>,
 }
 
 impl AdjustmentEditor {
@@ -31,6 +35,9 @@ impl AdjustmentEditor {
             reviewed_on_hand: self.balance.on_hand,
             version: self.balance.version,
             reason: self.reason.read(cx).text().to_owned(),
+            reason_code: self.reason_code,
+            client_id: self.client_id,
+            staff_id: self.staff_id,
         })
     }
 
@@ -52,6 +59,9 @@ impl AdjustmentEditor {
             balance,
             quantity,
             reason,
+            reason_code: command.reason_code,
+            client_id: command.client_id,
+            staff_id: command.staff_id,
         }
     }
 }
@@ -113,6 +123,9 @@ impl Root {
             kind: StockKind::Receive,
             quantity: cx.new(|cx| TextField::new("", false, cx)),
             reason: cx.new(|cx| TextField::new("", false, cx)),
+            reason_code: None,
+            client_id: None,
+            staff_id: None,
         }));
         panel.notice = None;
         cx.notify();
@@ -154,14 +167,10 @@ impl Root {
                         .into_iter()
                         .enumerate()
                         .map(|(index, kind)| {
-                            self.button(
+                            self.chip(
                                 ("warehouse-adjustment-kind", index),
                                 self.t(adjustment_label(kind)),
-                                if kind == form.kind {
-                                    Kind::Primary
-                                } else {
-                                    Kind::Ghost
-                                },
+                                kind == form.kind,
                                 cx.listener(move |root, _, _, cx| {
                                     if let Some(panel) = root.warehouse_panel()
                                         && let Some(Draft::Adjustment(editor)) = &mut panel.draft

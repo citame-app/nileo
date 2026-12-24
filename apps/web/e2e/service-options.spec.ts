@@ -99,9 +99,7 @@ for (const priceType of ["variable", "from"] as const)
             .getByRole("button")
             .click();
           const receipt = page.getByRole("region", { name: "Receipt", exact: true });
-          await expect(
-            receipt.getByRole("button", { name: "Record payment", exact: true }),
-          ).toHaveCount(0);
+          await expect(receipt.getByRole("button", { name: /^Charge / })).toHaveCount(0);
           if (priceType === "from") {
             await receipt.getByLabel(name, { exact: true }).fill("29.99");
             await receipt.getByRole("button", { name: "Set final prices", exact: true }).click();
@@ -118,13 +116,15 @@ for (const priceType of ["variable", "from"] as const)
           const priced = await prices.json();
           expect(priced.totalCents).toBe(7550);
           expect(priced.lines[0].pricePending).toBe(false);
-          await receipt.getByLabel("Payment method", { exact: true }).selectOption("external_card");
+          await receipt
+            .getByRole("radio", { name: "Card (terminal)", exact: true })
+            .check({ force: true });
           const paidResponse = page.waitForResponse(
             (r) =>
               r.url().endsWith(`/checkouts/${order.id}/payments`) &&
               r.request().method() === "POST",
           );
-          await receipt.getByRole("button", { name: "Record payment", exact: true }).click();
+          await receipt.getByRole("button", { name: /^Charge / }).click();
           const paid = await paidResponse;
           expect(paid.status(), await paid.text()).toBe(201);
           paymentId = (await paid.json()).payment.id;
@@ -324,7 +324,7 @@ for (const scheme of ["light", "dark"] as const) {
         await signInThroughUi(page, fixture.ownerEmail, "/admin/services");
         await expect(page).toHaveURL(/\/admin\/services$/);
         const label = `Long ${crypto.randomUUID().slice(0, 8)}`;
-        const name = `Haircut · ${label}`;
+        const name = `Corte de pelo · ${label}`;
         const addonName = `Conditioning ${crypto.randomUUID().slice(0, 8)}`;
         await page.goto(`/admin/services?service=${fixture.haircut}`);
         const parent = page.getByRole("dialog", { name: "Edit service", exact: true });

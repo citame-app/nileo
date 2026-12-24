@@ -13,6 +13,7 @@ use crate::calendar;
 use crate::store::Store;
 use crate::sync::{self, SyncError, Transport};
 
+const LIVE_POLL_INTERVAL: Duration = Duration::from_secs(15 * 60);
 pub const POLL_INTERVAL: Duration = Duration::from_secs(60);
 /// While the session is gone there is nothing to retry until the user signs in again.
 pub const AUTH_WAIT: Duration = Duration::from_secs(3600);
@@ -62,11 +63,21 @@ pub type SharedStatus = Arc<Mutex<SyncStatus>>;
 pub enum Wake {
     /// The user changed something locally.
     Local,
-    /// "Sync now" or a reconnect.
+    /// A connection catches up immediately. A disconnect only shortens the timer.
+    Stream(bool),
+    /// "Sync now".
     Manual,
+    /// Restore unreadable server copies of appointments before the next ordered pull.
+    RepairCalendar,
     /// The server announced a change at `seq`.
     Nudge(i64),
     Stop,
+}
+
+enum CalendarRepairState {
+    Idle,
+    Requested,
+    Reading(sync::CalendarRepair),
 }
 
 /// The synchronous heart of the runner: one cycle, one status update, the next wait.
@@ -75,6 +86,8 @@ pub struct RunnerCore {
     transport: Arc<dyn Transport>,
     backoff: Backoff,
     rate_limited: bool,
+    legacy_theme_read: Option<Instant>,
+    calendar_repair: CalendarRepairState,
     jitter: Box<dyn FnMut() -> f64 + Send>,
     status: SharedStatus,
 }
@@ -86,6 +99,8 @@ impl RunnerCore {
             transport,
             backoff: Backoff::default(),
             rate_limited: false,
+            legacy_theme_read: None,
+            calendar_repair: CalendarRepairState::Idle,
             jitter: Box::new(|| {
                 let mut buf = [0u8; 8];
                 getrandom::fill(&mut buf).expect("system randomness");
@@ -115,14 +130,89 @@ impl RunnerCore {
         self
     }
 
+    fn request_calendar_repair(&mut self) {
+        if matches!(self.calendar_repair, CalendarRepairState::Idle) {
+            self.calendar_repair = CalendarRepairState::Requested;
+        }
+    }
+
+    fn resume_calendar_repair(
+        state: &mut CalendarRepairState,
+        store: &mut Store,
+        transport: &dyn Transport,
+    ) -> Result<(), SyncError> {
+        if matches!(state, CalendarRepairState::Requested) {
+            match sync::CalendarRepair::new(store) {
+                Ok(repair) => *state = CalendarRepairState::Reading(repair),
+                Err(error) => {
+                    if !error.is_transient() {
+                        *state = CalendarRepairState::Idle;
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        let CalendarRepairState::Reading(repair) = state else {
+            return Ok(());
+        };
+        let result = repair.run(store, transport);
+        if !result.as_ref().is_err_and(SyncError::is_transient) {
+            *state = CalendarRepairState::Idle;
+        }
+        result
+    }
+
+    fn cache_theme(&mut self, pulled: Option<String>) {
+        // Older servers omit the theme. Bound the fallback even during a burst of edits.
+        let theme = pulled.or_else(|| {
+            if self
+                .legacy_theme_read
+                .is_some_and(|last| last.elapsed() < LIVE_POLL_INTERVAL)
+            {
+                return None;
+            }
+            self.legacy_theme_read = Some(Instant::now());
+            self.transport.appearance()
+        });
+        if let Some(theme) = theme
+            && self
+                .store
+                .get_meta(sync::THEME_META)
+                .is_ok_and(|saved| saved.as_deref() != Some(&theme))
+        {
+            let _ = self.store.set_meta(sync::THEME_META, &theme);
+        }
+    }
+
+    fn poll_interval(&self) -> Duration {
+        let live_and_idle = {
+            let status = self.status.lock().expect("status lock");
+            status.stream_live && status.pending == 0
+        };
+        if live_and_idle
+            && self.store.open_offline_payments().is_ok_and(|payments| {
+                payments.iter().all(|payment| {
+                    payment.state != crate::store::offline_payments::OfflinePaymentState::Pending
+                })
+            })
+        {
+            LIVE_POLL_INTERVAL
+        } else {
+            POLL_INTERVAL
+        }
+    }
+
     /// Runs one sync cycle and returns how long to wait before the next one.
     pub fn run_cycle(&mut self) -> Duration {
         self.update(|s| s.syncing = true);
-        let result = sync::sync_cycle(&mut self.store, &*self.transport);
+        let result =
+            sync::sync_cycle_before_pull(&mut self.store, &*self.transport, |store, transport| {
+                Self::resume_calendar_repair(&mut self.calendar_repair, store, transport)
+            });
         self.rate_limited = false;
         self.refresh_counts();
         let wait = match result {
-            Ok(_) => {
+            Ok(report) => {
                 // Older replicas may already be past the most recent settings upsert.
                 if self
                     .store
@@ -132,6 +222,12 @@ impl RunnerCore {
                 {
                     let _ = self.store.cache_salon_configuration(&settings);
                 }
+                // Payments taken while offline are registered once the replica is current.
+                let _ = crate::store::offline_payments::settle_pending(
+                    &mut self.store,
+                    &*self.transport,
+                );
+                self.cache_theme(report.pull.viewer_theme_id);
                 self.backoff.reset();
                 self.update(|s| {
                     s.connectivity = Connectivity::Online;
@@ -139,7 +235,7 @@ impl RunnerCore {
                     s.last_error = None;
                     s.retry_in = None;
                 });
-                POLL_INTERVAL
+                self.poll_interval()
             }
             Err(error @ (SyncError::AuthRequired | SyncError::Forbidden(_))) => {
                 let e = error.to_string();
@@ -175,6 +271,8 @@ impl RunnerCore {
                 wait
             }
         };
+        // Local snapshots do not depend on Cloud: they also run while offline.
+        let _ = self.store.create_backup_if_due(Utc::now());
         self.update(|s| s.syncing = false);
         wait
     }
@@ -201,7 +299,27 @@ impl SyncRunner {
                 let mut deadline = Instant::now();
                 'outer: loop {
                     let timeout = deadline.saturating_duration_since(Instant::now());
-                    match rx.recv_timeout(timeout) {
+                    let received = rx.recv_timeout(timeout);
+                    if received == Ok(Wake::RepairCalendar) {
+                        core.request_calendar_repair();
+                    }
+                    if let Ok(Wake::Stream(live)) = received {
+                        core.update(|s| s.stream_live = live);
+                        if !live {
+                            if !core.rate_limited
+                                && core
+                                    .status
+                                    .lock()
+                                    .expect("status lock")
+                                    .last_error
+                                    .is_none()
+                            {
+                                deadline = deadline.min(Instant::now() + POLL_INTERVAL);
+                            }
+                            continue;
+                        }
+                    }
+                    match received {
                         Ok(Wake::Stop) | Err(RecvTimeoutError::Disconnected) => break,
                         // Edits remain in SQLite and the scheduled cycle pulls from its cursor.
                         Ok(_) if core.rate_limited && Instant::now() < deadline => continue,
@@ -212,6 +330,12 @@ impl SyncRunner {
                     while let Ok(w) = rx.try_recv() {
                         if w == Wake::Stop {
                             break 'outer;
+                        }
+                        if let Wake::Stream(live) = w {
+                            core.update(|s| s.stream_live = live);
+                        }
+                        if w == Wake::RepairCalendar {
+                            core.request_calendar_repair();
                         }
                     }
                     let wait = core.run_cycle();

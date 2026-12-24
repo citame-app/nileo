@@ -73,7 +73,7 @@ async function enrolled(withReference = true) {
   expect(response.status, await response.clone().text()).toBe(201);
   const purchase = passPurchaseResponseSchema.parse(await response.json());
   const started = await call(client, `/me/checkouts/${purchase.checkout.id}/payments`, "POST", {
-    method: "redsys_card",
+    method: "online_card",
     amountCents: 1000,
     idempotencyKey: key(),
   });
@@ -143,7 +143,8 @@ beforeAll(async () => {
     environment: "test",
     supportsRecurring: true,
     checkout: (i) => bank.checkout(i),
-    verify: (fields, type) => bank.verify(fields, type),
+    supportsBizum: false,
+    receive: (request) => bank.receive(request),
     refund: async () => {
       throw new Error("Unexpected refund transport");
     },
@@ -357,7 +358,7 @@ test("returning an entire paid membership period revokes future billing without 
   const latest = current.periods[0];
   if (!latest) throw new Error("Missing renewal period");
   const [payment] = await t.db.execute<{ id: string }>(
-    sql`update checkout_payment set method='external_card' where checkout_id=${latest.checkoutId} returning id`,
+    sql`update checkout_payment set method='external_card', provider=null, provider_reference=null where checkout_id=${latest.checkoutId} returning id`,
   );
   if (!payment) throw new Error("Missing paid renewal");
   const returned = await call(owner, `/admin/commerce/payments/${payment.id}/refunds`, "POST", {

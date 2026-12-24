@@ -22,11 +22,11 @@ import { ownedClientIds, type Principal } from "../../auth/principal";
 import { lockClientRoot } from "../../client-identity";
 import { DomainError } from "../../errors";
 import type { Tx } from "../../tx";
-import { getCheckoutInTransaction } from "../commerce/service";
+import { assertActiveStaff, getCheckoutInTransaction } from "../commerce/service";
 import { getSalonSettings } from "../settings/service";
 import { intentHash, validateServices } from "./catalog";
 import { revokeCardMandate } from "./mandates";
-import { currentMembershipIndex, membershipTermsHash } from "./terms";
+import { currentMembershipIndex, membershipTermsHash, planLines } from "./terms";
 export type Connection = Database | Tx;
 export function authorizePass(p: Principal) {
   if (p.role !== "client") requirePermission(p, "commerce");
@@ -59,6 +59,16 @@ export async function periodView(
     .where(eq(checkoutLine.passPeriodId, row.id));
   if (!line) throw new Error("Pass period has no purchase invoice");
   const units = await db.select().from(passUnit).where(eq(passUnit.periodId, row.id));
+  const [contract] = await db
+    .select({
+      lines: passContract.lines,
+      includedUses: passContract.includedUses,
+      serviceIds: passContract.serviceIds,
+    })
+    .from(passContract)
+    .where(eq(passContract.id, row.contractId));
+  // Units funded before lines existed are all line 0, the single shared pool.
+  const lines = contract ? planLines(contract) : [];
   const status =
     row.status === "active"
       ? row.startsAt && row.startsAt.getTime() > Date.now()
@@ -83,6 +93,16 @@ export async function periodView(
     remainingAllocationCents: units
       .filter((u) => u.status === "available" || u.status === "held")
       .reduce((sum, u) => sum + u.allocatedCents, 0),
+    lines: lines.map((line, index) => {
+      const own = units.filter((u) => u.lineIndex === index);
+      return {
+        serviceIds: line.serviceIds,
+        uses: line.uses,
+        availableUses: own.filter((u) => u.status === "available").length,
+        usedUses: own.filter((u) => u.status === "used").length,
+        heldUses: own.filter((u) => u.status === "held").length,
+      };
+    }),
     version: row.version,
   };
 }
@@ -115,6 +135,7 @@ export async function passView(
     includedUses: row.includedUses,
     discountBasisPoints: row.discountBasisPoints,
     serviceIds: row.serviceIds,
+    lines: planLines(row),
     periodMonths: row.periodMonths,
     validityDays: row.validityDays,
     timezone: row.timezone,
@@ -133,6 +154,19 @@ export async function getPass(db: Database, id: string, p: Principal) {
     accessMode: "read only",
   });
 }
+/** A pass matches on its own name or on its holder's name, so "Ana" finds Ana's bonos. */
+function passMatches(db: Database, pattern: string) {
+  return or(
+    ilike(passContract.name, pattern),
+    inArray(
+      passContract.clientId,
+      db
+        .select({ id: clientProfile.id })
+        .from(clientProfile)
+        .where(ilike(clientProfile.name, pattern)),
+    ),
+  );
+}
 export async function listPasses(
   db: Database,
   p: Principal,
@@ -147,7 +181,7 @@ export async function listPasses(
     clientId
       ? sql`${passContract.clientId} in(select client_identity_ids(${clientId}::uuid))`
       : undefined,
-    search ? ilike(passContract.name, `%${search.replace(/[\\%_]/g, "\\$&")}%`) : undefined,
+    search ? passMatches(db, `%${search.replace(/[\\%_]/g, "\\$&")}%`) : undefined,
   );
   return db.transaction(
     async (tx) => {
@@ -173,6 +207,7 @@ export async function createPassPeriodInvoice(
   contract: typeof passContract.$inferSelect,
   index: number,
   actorUserId: string | null,
+  staffId: string | null = null,
 ) {
   const [period] = await tx
     .insert(passPeriod)
@@ -186,6 +221,7 @@ export async function createPassPeriodInvoice(
     .insert(checkout)
     .values({
       clientId: contract.clientId,
+      staffId,
       subtotalCents: contract.priceCents,
       totalCents: contract.priceCents,
       taxCents,
@@ -230,6 +266,8 @@ export async function purchasePass(
   const clientId = p.role === "client" ? p.clientId : input.clientId;
   if (!clientId || (p.role === "client" && input.clientId && input.clientId !== p.clientId))
     throw new DomainError("forbidden", "A pass requires its authenticated buyer");
+  if (input.staffId && p.role === "client")
+    throw new DomainError("forbidden", "Only the salon can credit a sale to a professional");
   return db.transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`pass:${p.userId}:${input.idempotencyKey}`},0))`,
@@ -286,6 +324,7 @@ export async function purchasePass(
     if (buyer.id !== clientId)
       throw new DomainError("client_merged", "Review the surviving buyer before purchasing a pass");
     await validateServices(tx, plan.serviceIds);
+    if (input.staffId) await assertActiveStaff(tx, [input.staffId]);
     const settings = await getSalonSettings(tx);
     const [contract] = await tx
       .insert(passContract)
@@ -299,6 +338,7 @@ export async function purchasePass(
         includedUses: plan.includedUses,
         discountBasisPoints: plan.discountBasisPoints,
         serviceIds: plan.serviceIds,
+        lines: planLines(plan),
         validityDays: plan.validityDays,
         periodMonths: plan.periodMonths,
         timezone: settings.timezone,
@@ -319,7 +359,7 @@ export async function purchasePass(
       })
       .returning();
     if (!contract) throw new Error("Pass insert failed");
-    const period = await createPassPeriodInvoice(tx, contract, 0, p.userId);
+    const period = await createPassPeriodInvoice(tx, contract, 0, p.userId, input.staffId ?? null);
     await recordAudit(tx, {
       actorUserId: p.userId,
       action: "pass.purchase_created",

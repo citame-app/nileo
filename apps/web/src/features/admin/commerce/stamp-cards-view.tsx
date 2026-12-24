@@ -1,3 +1,5 @@
+import type { CommerceMode } from "@sob/api-client";
+import { ApiError, stampCardsQueryKey } from "@sob/api-client";
 import {
   type ChangeStampCard,
   changeStampCardSchema,
@@ -14,12 +16,10 @@ import { useId, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
+import { StarIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
-import type { CommerceMode } from "~/lib/api/commerce-endpoints";
 import { api } from "~/lib/api/instance";
-import { stampCardsQueryKey } from "~/lib/api/reward-endpoints";
 import { addDaysLocal, formatDateWithYear, localDateOf } from "~/lib/format";
 import { zonedInstant } from "~/lib/zoned";
 import { UnsavedGuard } from "../unsaved-guard";
@@ -36,8 +36,7 @@ const stampPositions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 type ActionKind = ChangeStampCard["type"];
 type Selection = { type: "issue" } | { type: ActionKind; card: StampCard };
 type Command =
-  | { kind: "issue"; input: IssueStampCard }
-  | { kind: "change"; id: string; input: ChangeStampCard };
+  { kind: "issue"; input: IssueStampCard } | { kind: "change"; id: string; input: ChangeStampCard };
 
 export function StampCardsView({
   mode,
@@ -78,7 +77,7 @@ export function StampCardsView({
       {permissions.clients && !clientId && (
         <div className="grid gap-3 rounded-xl border border-line bg-surface p-4 sm:grid-cols-2">
           <TextField
-            label={t("loyalty.searchClient")}
+            label={t("stamps.searchClient")}
             type="search"
             value={search}
             disabled={editing}
@@ -227,7 +226,8 @@ function CardList({
   choose?: (selection: Selection) => void;
 }) {
   const { t } = useI18n();
-  if (!cards.length) return <EmptyState title={t("stamps.empty")} />;
+  if (!cards.length)
+    return <EmptyState icon={<StarIcon width={24} height={24} />} title={t("stamps.empty")} />;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       {cards.map((card) => (

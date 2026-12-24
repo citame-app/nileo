@@ -80,13 +80,13 @@ for (const scheme of ["light", "dark"] as const)
         await page.getByRole("button", { name: "New combination", exact: true }).click();
         let form = page.getByRole("dialog", { name: "New combination", exact: true });
         await form.getByLabel("Combination name", { exact: true }).fill(name);
-        await form.getByRole("checkbox", { name: "Haircut", exact: true }).check();
+        await form.getByRole("checkbox", { name: "Corte de pelo", exact: true }).check();
         await form.getByRole("checkbox", { name: extra.name, exact: true }).check();
         await expect(
           form
             .getByRole("region", { name: "Order of treatments and extras", exact: true })
             .getByRole("listitem"),
-        ).toHaveText(["Haircut", extra.name]);
+        ).toHaveText(["Corte de pelo", extra.name]);
         await expectNoSeriousA11yViolations(page, `combination editor ${scheme}`);
         let lost = false;
         await page.route("**/api/admin/services/combinations", async (route) => {
@@ -157,7 +157,7 @@ for (const scheme of ["light", "dark"] as const)
         await choice.click();
         await expect(choice).toHaveAttribute("aria-pressed", "true");
         await expect(
-          customer.getByRole("checkbox", { name: "Haircut", exact: true }),
+          customer.getByRole("checkbox", { name: "Corte de pelo", exact: true }),
         ).toBeChecked();
         await expect(
           customer.getByRole("checkbox", { name: extra.name, exact: true }),
@@ -297,10 +297,10 @@ test("publishes reviewed fixed terms in the catalogue and books the displayed to
     await page.getByRole("button", { name: "New combination", exact: true }).click();
     const form = page.getByRole("dialog", { name: "New combination" });
     await form.getByLabel("Combination name").fill(name);
-    await form.getByRole("checkbox", { name: "Haircut", exact: true }).check();
+    await form.getByRole("checkbox", { name: "Corte de pelo", exact: true }).check();
     await form.getByRole("checkbox", { name: extra.name, exact: true }).check();
     await form.getByRole("checkbox", { name: "Set a fixed price" }).check();
-    await form.getByRole("textbox", { name: "Haircut (EUR)" }).fill("12,00");
+    await form.getByRole("textbox", { name: "Corte de pelo (EUR)" }).fill("12,00");
     await form.getByRole("textbox", { name: `${extra.name} (EUR)` }).fill("8.00");
     await form.getByRole("checkbox", { name: "Stylist A", exact: true }).check();
     await form.getByLabel("Availability to customers").selectOption("public");

@@ -109,5 +109,5 @@ export const combinationsEs = {
   "combinations.discardBody":
     "Un envío incierto puede haberse guardado. Descarta este borrador y recarga la lista actual antes de intentar otro cambio.",
   "combinations.failed":
-    "No se pudo guardar la combinación. Se conserva tu selección. Recarga la lista y revisa el registro actual si ha cambiado.",
+    "No se ha podido guardar la combinación. Se conserva tu selección. Recarga la lista y revisa el registro actual si ha cambiado.",
 } as const;

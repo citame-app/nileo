@@ -89,7 +89,7 @@ test("the admin can issue a card with a separate reviewed sale price", async () 
   fireEvent.click(screen.getByRole("button", { name: "New gift card" }));
   const value = screen.getByLabelText("Gift value (EUR)");
   const price = screen.getByLabelText("Sale price (EUR, optional)");
-  const submit = screen.getByRole("button", { name: "Create gift purchase" });
+  const submit = screen.getByRole("button", { name: "Sell gift card" });
   fireEvent.change(value, { target: { value: "30" } });
   fireEvent.change(price, { target: { value: "0" } });
   fireEvent.click(submit);
@@ -113,7 +113,7 @@ test("an uncertain purchase keeps the reviewed amounts and reuses its receipt ke
   const price = screen.getByLabelText("Sale price (EUR, optional)");
   fireEvent.change(value, { target: { value: "30" } });
   fireEvent.change(price, { target: { value: "24,50" } });
-  fireEvent.click(screen.getByRole("button", { name: "Create gift purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sell gift card" }));
 
   // The fixture sends a malformed success body after logging the request.
   const retry = await screen.findByRole("button", { name: "Retry the same purchase" });
@@ -132,7 +132,7 @@ test("the reviewed purchase includes only the chosen treatments", async () => {
   fireEvent.change(screen.getByLabelText("Gift value (EUR)"), { target: { value: "30" } });
   fireEvent.click(screen.getByRole("button", { name: "Choose treatments" }));
   fireEvent.click(await screen.findByRole("checkbox", { name: "Facial" }));
-  fireEvent.click(screen.getByRole("button", { name: "Create gift purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sell gift card" }));
   await waitFor(() => expect(posts).toHaveLength(1));
   expect(posts[0]?.body).toMatchObject({ eligibleServiceIds: [id] });
 });
@@ -149,7 +149,7 @@ test("a treatment stays removable when the catalog archives it during review", a
   expect(archived).toBeChecked();
   fireEvent.click(archived);
   expect(screen.queryByRole("checkbox", { name: /Facial/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Create gift purchase" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sell gift card" }));
   await waitFor(() => expect(posts).toHaveLength(1));
   expect(posts[0]?.body).not.toHaveProperty("eligibleServiceIds");
 });

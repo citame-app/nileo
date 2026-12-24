@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   index,
@@ -10,7 +11,7 @@ import {
   text,
   uuid,
 } from "drizzle-orm/pg-core";
-import { createdAt, deletedAt, primaryId, updatedAt } from "./helpers";
+import { createdAt, deletedAt, primaryId, timestamptz, updatedAt } from "./helpers";
 
 export const service = pgTable(
   "service",
@@ -22,6 +23,8 @@ export const service = pgTable(
     color: text(),
     sortOrder: integer().notNull().default(0),
     onlineBooking: boolean().notNull().default(true),
+    /** Can be performed at the client's home. */
+    homeVisit: boolean().notNull().default(false),
     clientInstructions: text(),
     bookingIntervalMinutes: integer(),
     durationMinutes: integer().notNull(),
@@ -34,7 +37,11 @@ export const service = pgTable(
       .$type<"fixed" | "variable" | "hidden" | "free" | "from">()
       .notNull()
       .default("fixed"),
-    currency: text().notNull().default("ARS"),
+    currency: text().notNull().default("EUR"),
+    /** VAT included in the price, in basis points; null applies the salon default. */
+    taxBasisPoints: integer(),
+    /** Exemption cause (E1–E6) of a 0 % rate; null reports it as not subject (N1). */
+    taxExemption: text(),
     resourceVersion: integer().notNull().default(1),
     catalogKind: text().$type<"service" | "variant" | "addon">().notNull().default("service"),
     parentServiceId: uuid().references((): AnyPgColumn => service.id),
@@ -69,6 +76,14 @@ export const service = pgTable(
       "service_category_valid",
       sql`${t.category} is null or (length(trim(${t.category})) between 1 and 100 and ${t.category}=trim(${t.category}))`,
     ),
+    check(
+      "service_tax_valid",
+      sql`${t.taxBasisPoints} is null or ${t.taxBasisPoints} between 0 and 10000`,
+    ),
+    check(
+      "service_tax_exemption_valid",
+      sql`${t.taxExemption} is null or ${t.taxExemption} in ('E1','E2','E3','E4','E5','E6')`,
+    ),
     check("service_sort_order_valid", sql`${t.sortOrder} between 0 and 100000`),
     check(
       "service_booking_interval_valid",
@@ -97,4 +112,20 @@ export const serviceAddon = pgTable(
     check("service_addon_not_self", sql`${t.addonId}<>${t.serviceId}`),
     index("service_addon_target_idx").on(t.serviceId),
   ],
+);
+
+/** Written only by the `service_price_history_record` trigger (migration 0136). */
+export const servicePriceHistory = pgTable(
+  "service_price_history",
+  {
+    id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    serviceId: uuid()
+      .notNull()
+      .references(() => service.id, { onDelete: "cascade" }),
+    priceCents: integer().notNull(),
+    priceType: text().notNull(),
+    currency: text().notNull(),
+    validFrom: timestamptz().notNull().defaultNow(),
+  },
+  (t) => [index("service_price_history_service_idx").on(t.serviceId, t.validFrom)],
 );

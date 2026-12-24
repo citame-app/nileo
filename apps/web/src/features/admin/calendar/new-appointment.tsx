@@ -1,15 +1,20 @@
+import { ApiError, NetworkError, ResponseShapeError } from "@sob/api-client";
 import {
   type Appointment,
   type AppointmentSeriesInput,
   type AppointmentSeriesPreview,
+  type CalendarResponse,
+  CLIENT_MESSAGE_MAX,
   type CreateAppointmentRequest,
   permissionsFor,
   type StaffAccessPreset,
   type UserRole,
+  withStaffPrices,
 } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox, Radio } from "~/components/ui/checkbox";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
@@ -21,19 +26,22 @@ import {
   fixedCombinationServices,
   matchesFixedCombinationQuote,
 } from "~/features/booking/fixed-combination";
+import { HomeAddressField, PlacePicker } from "~/features/booking/home-visit";
 import { createBookingIntent } from "~/features/booking/intent";
 import { BookingPeakPrice, useBookingPeakPrice } from "~/features/booking/peak-price";
 import { acceptedServiceQuotes } from "~/features/booking/quotes";
+import { AttendeePicker } from "~/features/family/family";
 import { BookingForms, useBookingForms } from "~/features/intake/booking-forms";
 import { useI18n } from "~/i18n/react";
 import { adminStaffQuery, clientsQuery } from "~/lib/admin-queries";
-import { ApiError, NetworkError, ResponseShapeError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { formatDateLong, formatDuration, formatMoney, formatTime, localDateOf } from "~/lib/format";
 import { availabilityQuery, salonQuery } from "~/lib/queries";
 import { minutesIntoLocalDay, zonedInstant } from "~/lib/zoned";
 import { describeProblem } from "../problems";
 import { useDebounced } from "../use-debounced";
+import { calendarCreateKey, rememberLocalCreation } from "./appointment-writes";
+import { emptyGuest, GroupGuests, type GuestDraft, guestRequest } from "./group-guests";
 import {
   buildWalkInRequest,
   validateWalkIn,
@@ -45,7 +53,14 @@ export interface NewAppointmentInitial {
   staffId?: string;
   date: string;
   minutesOfDay?: number;
+  /** "Book again": start from this client and these services. */
+  clientId?: string;
+  clientName?: string;
+  serviceIds?: string[];
 }
+
+type DraftInitial = Required<Pick<NewAppointmentInitial, "staffId" | "date" | "minutesOfDay">> &
+  Pick<NewAppointmentInitial, "clientId" | "clientName" | "serviceIds">;
 
 const hhmm = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
@@ -82,6 +97,10 @@ export function NewAppointmentSheet({ open, ownStaffId, ...props }: NewAppointme
     date: props.initial.date,
     minutesOfDay: props.initial.minutesOfDay ?? 9 * 60,
     staffId: props.initial.staffId ?? ownStaffId ?? "",
+    ...(props.initial.clientId
+      ? { clientId: props.initial.clientId, clientName: props.initial.clientName ?? "" }
+      : {}),
+    ...(props.initial.serviceIds?.length ? { serviceIds: props.initial.serviceIds } : {}),
   };
   return <AppointmentDraft key={JSON.stringify(initial)} {...props} initial={initial} />;
 }
@@ -93,7 +112,7 @@ function AppointmentDraft({
   accessPreset,
   onCreated,
 }: Omit<NewAppointmentProps, "open" | "initial" | "ownStaffId"> & {
-  initial: Required<NewAppointmentInitial>;
+  initial: DraftInitial;
 }) {
   const { t, locale, timeZone: contextTimeZone } = useI18n();
   const toast = useToast();
@@ -118,23 +137,30 @@ function AppointmentDraft({
 
   const [values, setValues] = useState<WalkInValues>({
     clientMode: "existing",
-    clientId: "",
+    clientId: initial.clientId ?? "",
     newName: "",
     newPhone: "",
-    serviceIds: [],
+    serviceIds: initial.serviceIds ?? [],
     staffId: initial.staffId,
     startsAt: "",
     notes: "",
+    clientMessage: "",
     override: true,
   });
   const [waiver, setWaiver] = useState("");
+  const [attendeeId, setAttendeeId] = useState("");
+  const [homePostcode, setHomePostcode] = useState<string | undefined>(undefined);
+  const [homeAddress, setHomeAddress] = useState("");
   const [intent] = useState(() => createBookingIntent());
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(hhmm(initial.minutesOfDay));
   const [search, setSearch] = useState("");
-  const [pickedName, setPickedName] = useState("");
+  const [pickedName, setPickedName] = useState(initial.clientName ?? "");
   const [showErrors, setShowErrors] = useState(false);
   const [failure, setFailure] = useState<ReturnType<typeof describeProblem> | null>(null);
+  /** Who holds the time that was refused, when the calendar already shows it. */
+  const [takenBy, setTakenBy] = useState<{ client: string; same: boolean } | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [cadence, setCadence] = useState<"none" | "weekly" | "monthly">("none");
   const [interval, setInterval] = useState("1");
   const [count, setCount] = useState("3");
@@ -150,6 +176,12 @@ function AppointmentDraft({
     series: cadence !== "none",
   });
   const [seriesError, setSeriesError] = useState(false);
+  const [groupMode, setGroupMode] = useState(false);
+  const [guests, setGuests] = useState<GuestDraft[]>([]);
+  const [groupErrors, setGroupErrors] = useState(false);
+  const [overbookAsk, setOverbookAsk] = useState(false);
+  const groupId = useRef(crypto.randomUUID());
+  const canOverbook = permissionsFor(role, accessPreset).overbook;
   const [discardIntake, setDiscardIntake] = useState(false);
   const [review, setReview] = useState<{
     signature: string;
@@ -168,6 +200,7 @@ function AppointmentDraft({
     interval,
     count,
     timeZone,
+    guests: groupMode ? guests : [],
   });
   const reviewed = review?.signature === signature ? review : null;
   const recoverable = requests.current.has(signature);
@@ -192,15 +225,15 @@ function AppointmentDraft({
   const selectedCombo = activeCombinations.find((row) => row.id === combinationId);
   const selectionChanged = Boolean(
     selectedCombo &&
-      (selectedCombo.serviceIds.length !== values.serviceIds.length ||
-        selectedCombo.serviceIds.some((id, index) => id !== values.serviceIds[index])),
+    (selectedCombo.serviceIds.length !== values.serviceIds.length ||
+      selectedCombo.serviceIds.some((id, index) => id !== values.serviceIds[index])),
   );
   const applicableStaff = selectedCombo?.fixedTerms
     ? activeStaff.filter((member) => selectedCombo.fixedTerms?.staffIds.includes(member.id))
     : activeStaff;
   const chosenStaff = applicableStaff.find((s) => s.id === values.staffId);
   const offered = (services.data ?? []).filter((s) => chosenStaff?.serviceIds.includes(s.id));
-  const chosen = combinationId
+  const listed = combinationId
     ? !selectionChanged && chosenStaff && selectedCombo
       ? (fixedCombinationServices(selectedCombo, services.data ?? []) ?? [])
       : []
@@ -221,6 +254,7 @@ function AppointmentDraft({
     }));
     if (next) setCadence("none");
   }
+  const chosen = combinationId ? listed : withStaffPrices(listed, chosenStaff?.id);
   const totalMinutes = chosen.reduce((sum, s) => sum + s.durationMinutes, 0);
   const offeredTimes = useQuery({
     ...availabilityQuery({
@@ -239,6 +273,7 @@ function AppointmentDraft({
     cadence === "none" ? startsAt : undefined,
     true,
     combinationId || undefined,
+    combinationId ? undefined : chosenStaff?.id,
   );
   const matchesCombination =
     !combinationId || matchesFixedCombinationQuote(selectedCombo, chosen, peak.data);
@@ -256,11 +291,53 @@ function AppointmentDraft({
     onSuccess: setReview,
     onError: (error) => setFailure(describeProblem(error)),
   });
+  const grouped = groupMode && guests.length > 0 && cadence === "none" && !combinationId;
+  /** Keep "More options" open while one of them is in use, so nothing set stays hidden. */
+  const advancedInUse =
+    groupMode ||
+    cadence !== "none" ||
+    Boolean(values.clientMessage?.trim()) ||
+    Boolean(waiver.trim()) ||
+    !values.override;
   const create = useMutation({
-    mutationFn: async ({ startsAt, draft }: { startsAt: string; draft: string }) => {
-      const previous = requests.current.get(draft);
+    mutationKey: calendarCreateKey,
+    mutationFn: async ({
+      startsAt,
+      draft,
+      overbook = false,
+    }: {
+      startsAt: string;
+      draft: string;
+      overbook?: boolean;
+    }) => {
+      const previous = overbook ? undefined : requests.current.get(draft);
       if (previous) return api().appointments.create(previous);
       if (!intake.ready) throw new Error("Complete the current forms");
+      if (grouped) {
+        const main = buildWalkInRequest({ ...values, startsAt });
+        const others = guests.map(guestRequest);
+        if (others.some((guest) => guest === null)) throw new Error("Complete every person");
+        const result = await api().appointments.createGroup({
+          id: groupId.current,
+          startsAt,
+          guests: [
+            {
+              ...(main.clientId ? { clientId: main.clientId } : { client: main.client }),
+              staffId: main.staffId,
+              serviceIds: main.serviceIds,
+              ...(main.notes ? { notes: main.notes } : {}),
+            },
+            ...others.flatMap((guest) => (guest ? [guest] : [])),
+          ],
+          ...(main.clientMessage ? { clientMessage: main.clientMessage } : {}),
+          ...(main.override ? { override: true } : {}),
+          ...(overbook ? { overbook: true } : {}),
+        });
+        rememberLocalCreation(result.appointments.map((row) => row.id));
+        const first = result.appointments[0];
+        if (!first) throw new Error("The group has no appointments");
+        return first;
+      }
       if (cadence !== "none") {
         if (!reviewed) throw new Error("Review the recurring visits first");
         const series = await api().appointmentSeries.create({
@@ -275,6 +352,7 @@ function AppointmentDraft({
               }
             : {}),
         });
+        rememberLocalCreation(series.appointments.map((row) => row.id));
         const first = series.appointments[0];
         if (!first) throw new Error("The series has no appointments");
         return first;
@@ -286,20 +364,31 @@ function AppointmentDraft({
         ...(peak.data.review ? { peakPriceReview: peak.data.review } : {}),
         ...(peak.data.combination ? { combination: peak.data.combination } : {}),
         ...buildWalkInRequest({ ...values, startsAt }),
+        ...(values.clientMode === "existing" && values.clientId && attendeeId
+          ? { attendeeId }
+          : {}),
+        ...(homePostcode && !combinationId
+          ? { homeVisit: { address: homeAddress.trim(), postcode: homePostcode } }
+          : {}),
         serviceQuotes: acceptedServiceQuotes(chosen),
         ...(waiver.trim() ? { protectionWaiverReason: waiver.trim() } : {}),
+        ...(overbook ? { overbook: true } : {}),
       };
       const packet = { ...request, id: intent(request) };
       requests.current.set(draft, packet);
       return api().appointments.create(packet);
     },
     onSuccess: (appointment, { draft }) => {
+      rememberLocalCreation([appointment.id]);
       requests.current.delete(draft);
       toast.success(
-        cadence === "none"
-          ? t("calendar.toast.created")
-          : t("series.created", { count: Number(count) }),
+        grouped
+          ? t("bookingControls.group.created", { count: guests.length + 1 })
+          : cadence === "none"
+            ? t("calendar.toast.created")
+            : t("series.created", { count: Number(count) }),
       );
+      groupId.current = crypto.randomUUID();
       void queryClient.invalidateQueries({ queryKey: ["admin"] });
       void queryClient.invalidateQueries({ queryKey: ["appointments"] });
       void queryClient.invalidateQueries({ queryKey: ["availability"] });
@@ -307,13 +396,11 @@ function AppointmentDraft({
       onOpenChange(false);
     },
     onError: (error, { draft }) => {
-      if (
-        !(
-          error instanceof NetworkError ||
-          error instanceof ResponseShapeError ||
-          (error instanceof ApiError && error.status >= 500)
-        )
-      ) {
+      if (!(
+        error instanceof NetworkError ||
+        error instanceof ResponseShapeError ||
+        (error instanceof ApiError && error.status >= 500)
+      )) {
         requests.current.delete(draft);
       }
       if (error instanceof ApiError && error.code === "peak_price_changed") {
@@ -322,8 +409,21 @@ function AppointmentDraft({
         return;
       }
       if (error instanceof ApiError && error.code === "intake_required") void intake.refresh();
+      // A full calendar can be overridden by reception after an explicit confirmation.
+      if (
+        error instanceof ApiError &&
+        error.code === "slot_taken" &&
+        canOverbook &&
+        cadence === "none"
+      )
+        setOverbookAsk(true);
       const problem = describeProblem(error);
       setFailure(problem);
+      setTakenBy(
+        error instanceof ApiError && error.code === "slot_taken"
+          ? occupiedBy(queryClient, values.staffId, startsAt, totalMinutes, values.clientId)
+          : null,
+      );
       if (problem.recovery === "reload") {
         void queryClient.invalidateQueries({ queryKey: ["appointment-catalog"] });
         void queryClient.invalidateQueries({ queryKey: ["admin", "booking-combinations"] });
@@ -361,6 +461,7 @@ function AppointmentDraft({
     const found = validateWalkIn({ ...values, startsAt });
     setShowErrors(Object.keys(found).length > 0);
     setFailure(null);
+    setTakenBy(null);
     const validSeries =
       Number.isInteger(Number(interval)) &&
       Number(interval) >= 1 &&
@@ -369,7 +470,14 @@ function AppointmentDraft({
       Number(count) >= 2 &&
       Number(count) <= 12;
     setSeriesError(cadence !== "none" && !validSeries);
-    if (Object.keys(found).length !== 0 || (cadence !== "none" && !validSeries) || !intake.ready)
+    const incompleteGroup = grouped && guests.some((guest) => guestRequest(guest) === null);
+    setGroupErrors(incompleteGroup);
+    if (
+      Object.keys(found).length !== 0 ||
+      (cadence !== "none" && !validSeries) ||
+      !intake.ready ||
+      incompleteGroup
+    )
       return;
     if (cadence !== "none" && !reviewed) {
       const { id: _id, ...booking } = buildWalkInRequest({ ...values, startsAt });
@@ -418,7 +526,16 @@ function AppointmentDraft({
       title={t("walkin.title")}
       description={t("walkin.description")}
       footer={
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
+          <p className="text-sm sm:mr-auto" aria-live="polite">
+            <span className="text-muted">{t("walkin.footerTotal")} </span>
+            <span className="font-semibold tabular-nums">
+              {t("walkin.total", {
+                duration: formatDuration(totalMinutes, locale),
+                price: formatMoney(totalCents, chosen[0]?.currency ?? "EUR", locale),
+              })}
+            </span>
+          </p>
           <Button
             variant="secondary"
             onClick={close}
@@ -430,16 +547,24 @@ function AppointmentDraft({
             loading={create.isPending || preview.isPending}
             disabled={
               !recoverable &&
-              (!intake.ready || unavailableVisit || (cadence === "none" && peak.isFetching))
+              (!intake.ready ||
+                unavailableVisit ||
+                (cadence === "none" && peak.isFetching) ||
+                (cadence === "none" &&
+                  !combinationId &&
+                  Boolean(homePostcode) &&
+                  homeAddress.trim().length < 5))
             }
             type="submit"
             form={formId}
           >
-            {cadence === "none"
-              ? t("walkin.submit")
-              : reviewed
-                ? t("series.confirm", { count: Number(count) })
-                : t("series.review")}
+            {grouped
+              ? t("bookingControls.group.submit")
+              : cadence === "none"
+                ? t("walkin.submit")
+                : reviewed
+                  ? t("series.confirm", { count: Number(count) })
+                  : t("series.review")}
           </Button>
         </div>
       }
@@ -459,26 +584,22 @@ function AppointmentDraft({
             role="alert"
             className="rounded-lg border border-danger-fg/40 bg-danger-soft p-3 text-danger-fg"
           >
-            <p className="font-medium">{t(failure.messageKey)}</p>
+            <p className="font-medium">
+              {takenBy
+                ? t(takenBy.same ? "walkin.slotTaken.same" : "walkin.slotTaken.by", {
+                    client: takenBy.client,
+                  })
+                : t(failure.messageKey)}
+            </p>
           </div>
         )}
 
-        {permissionsFor(role, accessPreset).refunds && (
-          <TextField
-            label={t("protection.waiver")}
-            value={waiver}
-            maxLength={300}
-            hint={t("protection.waiverHelp")}
-            onChange={(e) => setWaiver(e.target.value)}
-          />
-        )}
         <fieldset className="space-y-3">
           <legend className="mb-1 text-sm font-medium">{t("walkin.client")}</legend>
           <div className="flex gap-2">
             {(["existing", "new"] as const).map((mode) => (
               <label key={mode} className="relative flex-1">
-                <input
-                  type="radio"
+                <Radio
                   name="client-mode"
                   className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0"
                   checked={values.clientMode === mode}
@@ -503,6 +624,7 @@ function AppointmentDraft({
                 onChange={(e) => {
                   setSearch(e.target.value);
                   set("clientId", "");
+                  setAttendeeId("");
                 }}
                 error={errorText("client")}
                 autoComplete="off"
@@ -512,6 +634,17 @@ function AppointmentDraft({
                   {t("walkin.client.selected", { name: pickedName })}
                 </p>
               )}
+              {values.clientId &&
+                cadence === "none" &&
+                permissionsFor(role, accessPreset).clients && (
+                  <AttendeePicker
+                    key={values.clientId}
+                    scope={{ clientId: values.clientId }}
+                    selfLabel={pickedName}
+                    value={attendeeId}
+                    onChange={setAttendeeId}
+                  />
+                )}
               {debounced.length >= 1 && clients.data && (
                 <fieldset className="space-y-1">
                   <legend className="sr-only">{t("walkin.client.results")}</legend>
@@ -523,13 +656,13 @@ function AppointmentDraft({
                       key={client.id}
                       className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-line px-3 hover:bg-sunken has-[:checked]:border-accent has-[:checked]:bg-accent-soft"
                     >
-                      <input
-                        type="radio"
+                      <Radio
                         name="client"
                         checked={values.clientId === client.id}
                         onChange={() => {
                           set("clientId", client.id);
                           setPickedName(client.name);
+                          setAttendeeId("");
                         }}
                       />
                       <span>
@@ -563,6 +696,25 @@ function AppointmentDraft({
             </>
           )}
         </fieldset>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField
+            label={t("walkin.date")}
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            error={errors.time ? errorText("time") : undefined}
+          />
+          <TextField
+            ref={timeRef}
+            label={t("walkin.time")}
+            type="time"
+            step={granularity * 60}
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+            hint={t("walkin.timeHint", { minutes: granularity })}
+          />
+        </div>
 
         <SelectField
           label={t("walkin.staff")}
@@ -605,6 +757,7 @@ function AppointmentDraft({
           )}
           {!combinationId && (
             <CatalogChoices
+              dense
               catalog={offered}
               allCatalog={services.data ?? []}
               selected={values.serviceIds}
@@ -625,37 +778,7 @@ function AppointmentDraft({
               {errorText("services")}
             </p>
           )}
-          {chosen.length > 0 && (
-            <p className="pt-1 text-sm text-muted">
-              {t("walkin.total", {
-                duration: formatDuration(totalMinutes, locale),
-                price: formatMoney(totalCents, chosen[0]?.currency ?? "ARS", locale),
-              })}
-            </p>
-          )}
         </fieldset>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <TextField
-            label={t("walkin.date")}
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            error={errors.time ? errorText("time") : undefined}
-          />
-          <TextField
-            ref={timeRef}
-            label={t("walkin.time")}
-            type="time"
-            step={granularity * 60}
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-            hint={t("walkin.timeHint", {
-              timezone: timeZone.replaceAll("_", " "),
-              minutes: granularity,
-            })}
-          />
-        </div>
 
         {combinationId && offeredTimes.isError && (
           <ErrorState error={offeredTimes.error} onRetry={() => void offeredTimes.refetch()} />
@@ -686,136 +809,235 @@ function AppointmentDraft({
           <BookingPeakPrice quote={peak} currency={chosen[0]?.currency ?? "EUR"} />
         )}
 
+        {cadence === "none" && !combinationId && (
+          <PlacePicker services={chosen} postcode={homePostcode} onChange={setHomePostcode} />
+        )}
+        {cadence === "none" && !combinationId && homePostcode && (
+          <HomeAddressField postcode={homePostcode} value={homeAddress} onChange={setHomeAddress} />
+        )}
+
         <TextAreaField
           label={t("walkin.notes")}
           value={values.notes}
           onChange={(e) => set("notes", e.target.value)}
         />
 
-        <fieldset
-          hidden={Boolean(combinationId)}
-          className="min-w-0 space-y-4 rounded-lg border border-line p-4"
+        <BookingForms state={intake} />
+        <details
+          className="booking-more rounded-lg border border-line"
+          open={moreOpen || advancedInUse}
+          onToggle={(event) => setMoreOpen(event.currentTarget.open)}
         >
-          <legend className="px-1 text-sm font-medium">{t("series.repeat")}</legend>
-          <SelectField
-            label={t("series.repeat")}
-            value={cadence}
-            onChange={(v) => setCadence(v as typeof cadence)}
-            options={[
-              { value: "none", label: t("series.none") },
-              { value: "weekly", label: t("series.weekly") },
-              { value: "monthly", label: t("series.monthly") },
-            ]}
-          />
-          {cadence !== "none" && (
-            <>
-              <p className="text-sm text-muted">{t("series.help")}</p>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <TextField
-                  label={t("series.interval")}
-                  hint={t(cadence === "weekly" ? "series.intervalWeeks" : "series.intervalMonths")}
-                  type="number"
-                  min={1}
-                  max={12}
-                  step={1}
-                  value={interval}
-                  onChange={(e) => setInterval(e.target.value)}
-                />
-                <TextField
-                  label={t("series.count")}
-                  type="number"
-                  min={2}
-                  max={12}
-                  step={1}
-                  value={count}
-                  onChange={(e) => setCount(e.target.value)}
-                />
-              </div>
-              {seriesError && (
-                <p role="alert" className="text-sm text-danger-fg">
-                  {t("series.validation")}
-                </p>
+          <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-medium">
+            {t("walkin.moreOptions")}
+          </summary>
+          <div className="space-y-6 border-t border-line p-4">
+            <fieldset className="min-w-0 space-y-4 rounded-lg border border-line p-4">
+              <legend className="px-1 text-sm font-medium">
+                {t("bookingControls.group.title")}
+              </legend>
+              {cadence !== "none" || combinationId ? (
+                <p className="text-sm text-muted">{t("bookingControls.group.unavailable")}</p>
+              ) : (
+                <>
+                  <label className="flex items-start gap-3">
+                    <Checkbox
+                      className="mt-1 size-5 accent-[var(--accent)]"
+                      checked={groupMode}
+                      disabled={create.isPending}
+                      onChange={(event) => {
+                        const next = event.currentTarget.checked;
+                        setGroupMode(next);
+                        if (next && guests.length === 0) setGuests([emptyGuest(values.staffId)]);
+                      }}
+                    />
+                    <span>
+                      <span className="font-medium">{t("bookingControls.group.toggle")}</span>
+                      <span className="block text-sm text-muted">
+                        {t("bookingControls.group.help")}
+                      </span>
+                    </span>
+                  </label>
+                  {groupMode && (
+                    <GroupGuests
+                      guests={guests}
+                      onChange={setGuests}
+                      staff={activeStaff}
+                      services={services.data ?? []}
+                      disabled={create.isPending}
+                      showErrors={groupErrors}
+                    />
+                  )}
+                </>
               )}
-              {reviewed && (
-                <section aria-label={t("series.dates")} className="space-y-3" aria-live="polite">
-                  {!reviewed.data.occurrences.some(
-                    (occurrence) => occurrence.peakSurchargeCents,
-                  ) && (
-                    <p className="text-sm font-medium">
-                      {t("series.price", {
-                        price: formatMoney(
-                          reviewed.data.perVisitCents,
-                          reviewed.data.currency,
-                          locale,
-                        ),
-                      })}
+            </fieldset>
+            {cadence === "none" && (
+              <TextAreaField
+                label={t("calendar.clientMessage.label")}
+                hint={t("calendar.clientMessage.hint")}
+                maxLength={CLIENT_MESSAGE_MAX}
+                value={values.clientMessage ?? ""}
+                onChange={(e) => set("clientMessage", e.target.value)}
+              />
+            )}
+            <fieldset
+              hidden={Boolean(combinationId)}
+              className="min-w-0 space-y-4 rounded-lg border border-line p-4"
+            >
+              <legend className="px-1 text-sm font-medium">{t("series.repeat")}</legend>
+              <SelectField
+                label={t("series.repeat")}
+                value={cadence}
+                onChange={(v) => setCadence(v as typeof cadence)}
+                options={[
+                  { value: "none", label: t("series.none") },
+                  { value: "weekly", label: t("series.weekly") },
+                  { value: "monthly", label: t("series.monthly") },
+                ]}
+              />
+              {cadence !== "none" && (
+                <>
+                  <p className="text-sm text-muted">{t("series.help")}</p>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <TextField
+                      label={t("series.interval")}
+                      hint={t(
+                        cadence === "weekly" ? "series.intervalWeeks" : "series.intervalMonths",
+                      )}
+                      type="number"
+                      min={1}
+                      max={12}
+                      step={1}
+                      value={interval}
+                      onChange={(e) => setInterval(e.target.value)}
+                    />
+                    <TextField
+                      label={t("series.count")}
+                      type="number"
+                      min={2}
+                      max={12}
+                      step={1}
+                      value={count}
+                      onChange={(e) => setCount(e.target.value)}
+                    />
+                  </div>
+                  {seriesError && (
+                    <p role="alert" className="text-sm text-danger-fg">
+                      {t("series.validation")}
                     </p>
                   )}
-                  <ol className="space-y-2">
-                    {reviewed.data.occurrences.map((o) => (
-                      <li key={o.startsAt} className="rounded-md bg-sunken p-3 text-sm">
-                        <p>
-                          {formatDateLong(localDateOf(o.startsAt, reviewed.data.timezone), locale)}{" "}
-                          · {formatTime(o.startsAt, reviewed.data.timezone, locale)}
-                        </p>
-                        {reviewed.data.occurrences.some(
-                          (occurrence) => occurrence.peakSurchargeCents,
-                        ) && (
-                          <p>
-                            {formatMoney(
-                              o.priceCents ?? reviewed.data.perVisitCents,
+                  {reviewed && (
+                    <section
+                      aria-label={t("series.dates")}
+                      className="space-y-3"
+                      aria-live="polite"
+                    >
+                      {!reviewed.data.occurrences.some(
+                        (occurrence) => occurrence.peakSurchargeCents,
+                      ) && (
+                        <p className="text-sm font-medium">
+                          {t("series.price", {
+                            price: formatMoney(
+                              reviewed.data.perVisitCents,
                               reviewed.data.currency,
                               locale,
-                            )}
-                            {o.peakSurchargeCents
-                              ? ` · ${t("bookingPeak.surcharge", {
-                                  amount: formatMoney(
-                                    o.peakSurchargeCents,
-                                    reviewed.data.currency,
-                                    locale,
-                                  ),
-                                })}`
-                              : null}
-                          </p>
-                        )}
-                        <p className={o.available ? "text-success-fg" : "text-danger-fg"}>
-                          {t(o.available ? "series.available" : "series.unavailable")}
+                            ),
+                          })}
                         </p>
-                      </li>
-                    ))}
-                  </ol>
-                  <Button
-                    variant="secondary"
-                    loading={preview.isPending}
-                    disabled={create.isPending}
-                    onClick={() =>
-                      void runSubmission(() =>
-                        preview.mutateAsync({ signature, input: reviewed.input }),
-                      )
-                    }
-                  >
-                    {t("series.refresh")}
-                  </Button>
-                </section>
+                      )}
+                      <ol className="space-y-2">
+                        {reviewed.data.occurrences.map((o) => (
+                          <li key={o.startsAt} className="rounded-md bg-sunken p-3 text-sm">
+                            <p>
+                              {formatDateLong(
+                                localDateOf(o.startsAt, reviewed.data.timezone),
+                                locale,
+                              )}{" "}
+                              · {formatTime(o.startsAt, reviewed.data.timezone, locale)}
+                            </p>
+                            {reviewed.data.occurrences.some(
+                              (occurrence) => occurrence.peakSurchargeCents,
+                            ) && (
+                              <p>
+                                {formatMoney(
+                                  o.priceCents ?? reviewed.data.perVisitCents,
+                                  reviewed.data.currency,
+                                  locale,
+                                )}
+                                {o.peakSurchargeCents
+                                  ? ` · ${t("bookingPeak.surcharge", {
+                                      amount: formatMoney(
+                                        o.peakSurchargeCents,
+                                        reviewed.data.currency,
+                                        locale,
+                                      ),
+                                    })}`
+                                  : null}
+                              </p>
+                            )}
+                            <p className={o.available ? "text-success-fg" : "text-danger-fg"}>
+                              {t(o.available ? "series.available" : "series.unavailable")}
+                            </p>
+                          </li>
+                        ))}
+                      </ol>
+                      <Button
+                        variant="secondary"
+                        loading={preview.isPending}
+                        disabled={create.isPending}
+                        onClick={() =>
+                          void runSubmission(() =>
+                            preview.mutateAsync({ signature, input: reviewed.input }),
+                          )
+                        }
+                      >
+                        {t("series.refresh")}
+                      </Button>
+                    </section>
+                  )}
+                </>
               )}
-            </>
-          )}
-        </fieldset>
-
-        <BookingForms state={intake} />
-        <label className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            className="mt-1 size-5 accent-[var(--accent)]"
-            checked={values.override}
-            onChange={(e) => set("override", e.target.checked)}
-          />
-          <span>
-            <span className="font-medium">{t("walkin.override")}</span>
-            <span className="block text-sm text-muted">{t("walkin.override.hint")}</span>
-          </span>
-        </label>
+            </fieldset>
+            <label className="flex items-start gap-3">
+              <Checkbox
+                className="mt-1 size-5 accent-[var(--accent)]"
+                checked={values.override}
+                onChange={(e) => set("override", e.target.checked)}
+              />
+              <span>
+                <span className="font-medium">{t("walkin.override")}</span>
+                <span className="block text-sm text-muted">{t("walkin.override.hint")}</span>
+              </span>
+            </label>
+            {/* Rarely needed, so it follows the booking itself instead of coming before the client. */}
+            {permissionsFor(role, accessPreset).refunds && (
+              <TextField
+                label={t("protection.waiver")}
+                value={waiver}
+                maxLength={300}
+                hint={t("protection.waiverHelp")}
+                onChange={(e) => setWaiver(e.target.value)}
+              />
+            )}
+          </div>
+        </details>
       </form>
+      <ConfirmDialog
+        open={overbookAsk}
+        onOpenChange={setOverbookAsk}
+        title={t("bookingControls.overbook.title")}
+        description={t("bookingControls.overbook.body")}
+        confirmLabel={t("bookingControls.overbook.confirm")}
+        cancelLabel={t("admin.cancel")}
+        pending={create.isPending}
+        onConfirm={() => {
+          setOverbookAsk(false);
+          setFailure(null);
+          void runSubmission(() =>
+            create.mutateAsync({ startsAt, draft: signature, overbook: true }),
+          );
+        }}
+      />
       <ConfirmDialog
         open={discardIntake}
         onOpenChange={setDiscardIntake}
@@ -832,4 +1054,29 @@ function AppointmentDraft({
       />
     </Sheet>
   );
+}
+
+/** The visit already on the calendar at a refused time, so the message can name it. */
+function occupiedBy(
+  queryClient: ReturnType<typeof useQueryClient>,
+  staffId: string,
+  startsAt: string,
+  minutes: number,
+  clientId: string,
+): { client: string; same: boolean } | null {
+  const from = Date.parse(startsAt);
+  if (!staffId || !Number.isFinite(from)) return null;
+  const to = from + Math.max(minutes, 1) * 60_000;
+  for (const [, calendar] of queryClient.getQueriesData<CalendarResponse>({
+    queryKey: ["admin", "calendar"],
+  }))
+    for (const row of calendar?.appointments ?? [])
+      if (
+        row.staffId === staffId &&
+        row.status !== "cancelled" &&
+        Date.parse(row.startsAt) < to &&
+        Date.parse(row.endsAt) > from
+      )
+        return { client: row.clientName, same: Boolean(clientId) && row.clientId === clientId };
+  return null;
 }

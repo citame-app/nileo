@@ -10,6 +10,7 @@ import {
   inventoryWarehouse,
   pgErrorCode,
   retailProduct,
+  retailProductPhoto,
   stockMovement,
   stockTransfer,
   warehouseStock,
@@ -123,7 +124,16 @@ export async function warehouseInventory(
   requirePermission(principal, "readInventory");
   return db.transaction(
     async (tx) => {
-      const { page, pageSize, search, warehouseId, productId, availableOnly, includeEmpty } = query;
+      const {
+        page,
+        pageSize,
+        search,
+        warehouseId,
+        productId,
+        availableOnly,
+        includeEmpty,
+        activeOnly,
+      } = query;
       const term = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
       const [warehouse] =
         warehouseId === "main"
@@ -143,6 +153,7 @@ export async function warehouseInventory(
         availableOnly && warehouse.id === null
           ? gt(primaryOnHand, retailProduct.stockReserved)
           : undefined,
+        activeOnly ? eq(retailProduct.active, true) : undefined,
         search
           ? or(
               ilike(retailProduct.name, term),
@@ -155,6 +166,7 @@ export async function warehouseInventory(
         productId: retailProduct.id,
         sku: retailProduct.sku,
         name: retailProduct.name,
+        photoVersion: retailProductPhoto.version,
         active: retailProduct.active,
         version: retailProduct.version,
         onHand:
@@ -179,6 +191,7 @@ export async function warehouseInventory(
         .select(selection)
         .from(retailProduct)
         .leftJoin(warehouseStock, join)
+        .leftJoin(retailProductPhoto, eq(retailProductPhoto.productId, retailProduct.id))
         .where(where)
         .orderBy(asc(retailProduct.name), asc(retailProduct.id))
         .limit(pageSize)
@@ -186,7 +199,10 @@ export async function warehouseInventory(
       return {
         warehouse: warehouseView(warehouse),
         generation,
-        products: rows,
+        products: rows.map(({ photoVersion, ...row }) => ({
+          ...row,
+          ...(photoVersion ? { photoVersion } : {}),
+        })),
         pagination: { page, pageSize, total: total?.total ?? 0 },
       };
     },

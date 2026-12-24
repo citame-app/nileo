@@ -1,0 +1,8 @@
+{
+  "$schema": "./theme.schema.json",
+  "id": "lavanda",
+  "name": { "es": "Lavanda", "en": "Lavender" },
+  "fonts": { "display": "playfair-display", "text": "nunito-sans", "displayWeight": 500 },
+  "radius": { "sm": 6, "md": 10, "lg": 14, "xl": 20 },
+  "light": { "bg": "#f8f6fc", "fg": "#251f30", "accent": "#6b4fa8" }
+}

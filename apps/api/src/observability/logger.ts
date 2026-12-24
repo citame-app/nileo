@@ -24,7 +24,7 @@ export interface LoggerOptions {
 }
 
 const SENSITIVE_KEY =
-  /pass(word|wd)?|token|secret|cookie|authorization|e-?mail|phone|api[-_]?key|signature|hash|session|credential|smtp_?url|database_?url|dsn/i;
+  /pass(word|wd)?|token|secret|cookie|authorization|e-?mail|phone|api[-_]?key|signature|bundle|private[-_]?key|^key$|hash|session|credential|smtp_?url|database_?url|dsn/i;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const URL_CREDENTIALS = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi;
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
@@ -32,6 +32,7 @@ const JWT = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g;
 
 export function scrubString(value: string): string {
   return value
+    .replace(/Failed query:[\s\S]*?\nparams:[\s\S]*$/i, "Database query failed [redacted]")
     .replace(URL_CREDENTIALS, "$1[redacted]@")
     .replace(BEARER, "$1 [redacted]")
     .replace(JWT, "[redacted]")

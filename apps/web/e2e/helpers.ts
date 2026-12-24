@@ -2,7 +2,11 @@ import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
 import { firstLink, pathOf, waitForMail } from "./mail";
 
-export const SERVICES = { haircut: "Haircut", blowDry: "Blow dry", manicure: "Manicure" } as const;
+export const SERVICES = {
+  haircut: "Corte de pelo",
+  blowDry: "Secado",
+  manicure: "Manicura",
+} as const;
 
 let counter = 0;
 export function uniqueEmail(label = "user"): string {
@@ -89,16 +93,45 @@ export async function expectNoSeriousA11yViolations(page: Page, context = "") {
 }
 
 /** Opens the booking flow with a service preselected and walks to the time step. */
+/**
+ * Services → time. When someone can do every picked service the flow goes straight to the time
+ * step with "any available professional"; otherwise it stops on the professional page.
+ */
 export async function startBooking(page: Page, service: string = SERVICES.haircut) {
   await page.goto("/book");
   await page.getByRole("checkbox", { name: new RegExp(service) }).check();
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page).toHaveURL(/\/book\/professional/);
+  await expect(page).toHaveURL(/\/book\/(time|professional)/);
 }
 
+/**
+ * Chooses who does the work. On the time step that is the inline "Professional" select; the
+ * full professional page (several professionals, bios) still uses radios and a Continue button.
+ */
 export async function pickProfessional(page: Page, name: string | RegExp) {
-  await page.getByRole("radio", { name }).check();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page).toHaveURL(/\/book\/(time|professional)/);
+  if (new URL(page.url()).pathname === "/book/time") {
+    const select = page.getByRole("main").getByLabel("Professional", { exact: true });
+    // The options arrive with the team list, after "Any professional": wait for the one asked for.
+    let label: string | undefined;
+    await expect
+      .poll(
+        async () => {
+          const options = await select.locator("option").allTextContents();
+          label = options.find((text) =>
+            typeof name === "string" ? text.trim() === name : name.test(text),
+          );
+          return label !== undefined;
+        },
+        { message: `a professional option matching ${name}` },
+      )
+      .toBe(true);
+    if (label === undefined) throw new Error(`no professional option matches ${name}`);
+    await select.selectOption({ label: label.trim() });
+  } else {
+    await page.getByRole("radio", { name }).check();
+    await page.getByRole("button", { name: "Continue" }).click();
+  }
   await expect(page).toHaveURL(/\/book\/time/);
 }
 

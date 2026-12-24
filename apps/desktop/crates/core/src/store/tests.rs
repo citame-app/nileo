@@ -461,6 +461,87 @@ fn an_upgrade_refreshes_legacy_billing_holds_without_discarding_the_mirror_or_ou
 }
 
 #[test]
+fn a_changed_imported_balance_replaces_the_previous_collectible_balance() {
+    let mut store = Store::open_in_memory().unwrap();
+    let mut current = appt_change(1, A1, 1);
+    current.data.as_mut().unwrap()["externalBalance"] =
+        json!({"paidInBooksyCents": 3500, "dueInCitameCents": 6500});
+    store.apply_page(&[current], 1).unwrap();
+    assert!(
+        store
+            .appointment(A1)
+            .unwrap()
+            .unwrap()
+            .external_balance
+            .is_some()
+    );
+
+    let mut changed = appt_change(2, A1, 2);
+    changed.data.as_mut().unwrap()["billingReviewReasons"] = json!(["booksy_balance_changed"]);
+    store.apply_page(&[changed], 2).unwrap();
+    let stored = store.appointment(A1).unwrap().unwrap();
+    assert!(stored.external_balance.is_none());
+    assert_eq!(
+        stored.billing_review_reasons().collect::<Vec<_>>(),
+        vec![crate::model::BillingReviewReason::BooksyBalanceChanged]
+    );
+}
+
+#[test]
+fn upgrading_pulls_the_services_again_to_learn_each_professional_price() {
+    let conn = Connection::open_in_memory().unwrap();
+    let previous = MIGRATIONS.len() - 1;
+    for sql in &MIGRATIONS[..previous] {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.pragma_update(None, "user_version", i32::try_from(previous).unwrap())
+        .unwrap();
+    conn.execute_batch(
+        "INSERT INTO service (id, json) VALUES ('cut', '{}');
+         INSERT INTO meta (key, value) VALUES ('cursor', '42');
+         INSERT INTO outbox (mutation_id, created_at, kind, entity_id, payload)
+         VALUES ('queued', '2026-12-09T09:00:00Z', 'service.configure', 'cut', '{}');",
+    )
+    .unwrap();
+    let store = Store::init(conn).unwrap();
+    assert_eq!(store.cursor().unwrap(), 0);
+    assert_eq!(store.outbox(1).unwrap()[0].mutation_id, "queued");
+}
+
+#[test]
+fn upgrading_a_legacy_booksy_balance_hold_replays_without_dropping_edits() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    let previous = MIGRATIONS
+        .iter()
+        .rposition(|sql| *sql == REPLAY_LEGACY_BOOKSY_HOLDS)
+        .unwrap();
+    for sql in &MIGRATIONS[..previous] {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.pragma_update(None, "user_version", i32::try_from(previous).unwrap())
+        .unwrap();
+    let mut legacy = appt_change(9, A1, 2);
+    let data = legacy.data.as_mut().unwrap();
+    data["importedFromBooksy"] = json!(true);
+    data["billingReviewReasons"] = json!(["unknown_amount"]);
+    let tx = conn.transaction().unwrap();
+    apply_change(&tx, &legacy, false).unwrap();
+    tx.execute("INSERT INTO meta (key,value) VALUES ('cursor','9')", [])
+        .unwrap();
+    tx.execute(
+        "INSERT INTO outbox (mutation_id, created_at, kind, entity_id, payload)
+         VALUES ('queued','2026-11-25T09:00:00Z','appointment.move',?1,'{}')",
+        [A1],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    let store = Store::init(conn).unwrap();
+    assert_eq!(store.cursor().unwrap(), 0);
+    assert!(store.appointment(A1).unwrap().is_some());
+    assert_eq!(store.outbox(1).unwrap()[0].mutation_id, "queued");
+}
+
+#[test]
 fn upgrading_booked_resources_preserves_the_live_cursor_notices_and_unsent_work() {
     let mut conn = Connection::open_in_memory().unwrap();
     for sql in &MIGRATIONS[..9] {
@@ -1024,7 +1105,7 @@ fn device_id_is_generated_once_and_stable() {
 }
 
 #[test]
-fn calendar_inbox_keeps_separate_pages_and_clears_on_replica_reset() {
+fn calendar_inbox_preserves_unaffected_filters_and_clears_pages_on_visibility_changes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("inbox.db");
     let page = CalendarInbox {
@@ -1038,16 +1119,75 @@ fn calendar_inbox_keeps_separate_pages_and_clears_on_replica_reset() {
         ..page.clone()
     };
     {
-        let store = Store::open(&path).unwrap();
-        store.cache_calendar_inbox(false, &page).unwrap();
-        store.cache_calendar_inbox(true, &archived).unwrap();
+        let mut store = Store::open(&path).unwrap();
+        let scope = store.calendar_cache_scope().unwrap();
+        store
+            .cache_calendar_inbox(&scope, false, None, &page)
+            .unwrap();
+        store
+            .cache_calendar_inbox(&scope, true, Some(CalendarNoticeKind::Cancelled), &archived)
+            .unwrap();
     }
     let mut store = Store::open(&path).unwrap();
-    assert_eq!(store.calendar_inbox_cache(false).unwrap(), Some(page));
-    assert_eq!(store.calendar_inbox_cache(true).unwrap(), Some(archived));
+    let scope = store.calendar_cache_scope().unwrap();
+    assert_eq!(store.calendar_inbox_cache(false, None).unwrap(), Some(page));
+    assert_eq!(
+        store
+            .calendar_inbox_cache(true, Some(CalendarNoticeKind::Cancelled))
+            .unwrap(),
+        Some(archived.clone())
+    );
+    assert!(store.calendar_inbox_cache(true, None).unwrap().is_none());
+    store
+        .invalidate_calendar_inbox_filters(&[CalendarNoticeKind::Rescheduled])
+        .unwrap();
+    assert!(store.calendar_inbox_cache(false, None).unwrap().is_none());
+    assert_eq!(
+        store
+            .calendar_inbox_cache(true, Some(CalendarNoticeKind::Cancelled))
+            .unwrap(),
+        Some(archived.clone())
+    );
+    store
+        .apply_visibility_scopes(Some(true), Some("none"), INITIAL_GENERATION)
+        .unwrap();
+    assert!(store.calendar_inbox_cache(false, None).unwrap().is_none());
+    assert!(
+        store
+            .calendar_inbox_cache(true, Some(CalendarNoticeKind::Cancelled))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        !store
+            .cache_calendar_inbox(&scope, true, Some(CalendarNoticeKind::Cancelled), &archived)
+            .unwrap()
+    );
+    store
+        .apply_visibility_scopes(Some(true), Some("all"), INITIAL_GENERATION)
+        .unwrap();
+    let scope = store.calendar_cache_scope().unwrap();
+    store
+        .cache_calendar_inbox(&scope, true, Some(CalendarNoticeKind::Cancelled), &archived)
+        .unwrap();
     store.reset_replica().unwrap();
-    assert!(store.calendar_inbox_cache(false).unwrap().is_none());
-    assert!(store.calendar_inbox_cache(true).unwrap().is_none());
+    assert!(
+        store
+            .calendar_inbox_cache(true, Some(CalendarNoticeKind::Cancelled))
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        !store
+            .cache_calendar_inbox(&scope, true, Some(CalendarNoticeKind::Cancelled), &archived)
+            .unwrap()
+    );
+    assert!(
+        store
+            .calendar_inbox_cache(true, Some(CalendarNoticeKind::Cancelled))
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -1463,7 +1603,11 @@ fn visit_group_reads_only_related_cached_appointments_with_current_outcomes() {
     assert_eq!(group[0].status, crate::model::AppointmentStatus::Cancelled);
     store.set_meta("calendar_scope", "st1").unwrap();
     store
-        .enqueue("appointment.reschedule", A2, json!({"staffId":"st2"}))
+        .enqueue(
+            "appointment.reschedule",
+            A2,
+            json!({"id": A2, "version": 1, "staffId":"st2"}),
+        )
         .unwrap();
     assert!(
         crate::calendar::related_visit_appointments(&store, &current)
@@ -1704,4 +1848,52 @@ fn resource_denial_survives_a_busy_write_and_offline_restart() {
             .unwrap()
     );
     assert!(reopened.resource_day(date).unwrap().is_some());
+}
+
+#[test]
+fn changes_queued_at_the_front_desk_carry_who_unlocked_it() {
+    let mut store = Store::open_in_memory().unwrap();
+    store.set_desk_operator(Some("ana")).unwrap();
+    store
+        .enqueue("client.create", "c1", json!({"id": "c1", "name": "Lucía"}))
+        .unwrap();
+    store.set_desk_operator(None).unwrap();
+    store
+        .enqueue("client.create", "c2", json!({"id": "c2", "name": "Marta"}))
+        .unwrap();
+    let wire: Vec<_> = store
+        .outbox(10)
+        .unwrap()
+        .iter()
+        .map(OutboxEntry::to_wire)
+        .collect();
+    assert_eq!(wire[0].operator_staff_id.as_deref(), Some("ana"));
+    assert_eq!(wire[0].payload, json!({"id": "c1", "name": "Lucía"}));
+    assert_eq!(wire[1].operator_staff_id, None);
+    assert_eq!(
+        serde_json::to_value(&wire[0]).unwrap()["operatorStaffId"],
+        json!("ana")
+    );
+
+    let desk = crate::desk::DeskOperators {
+        enabled: true,
+        idle_minutes: 2,
+        operators: vec![],
+    };
+    store.cache_desk_operators(&desk).unwrap();
+    assert_eq!(store.desk_operators().unwrap(), Some(desk));
+}
+
+#[test]
+fn the_salon_logo_is_kept_for_offline_starts_and_cleared_when_removed() {
+    let store = Store::open_in_memory().unwrap();
+    assert_eq!(store.app_logo().unwrap(), None);
+    let jpeg = [255u8, 216, 255, 0, 1, 2];
+    store.cache_app_logo(Some(("v1", &jpeg))).unwrap();
+    assert_eq!(
+        store.app_logo().unwrap(),
+        Some(("v1".to_owned(), jpeg.to_vec()))
+    );
+    store.cache_app_logo(None).unwrap();
+    assert_eq!(store.app_logo().unwrap(), None);
 }

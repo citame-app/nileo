@@ -10,7 +10,7 @@ impl Root {
         self.login.server.update(cx, |field, cx| {
             field.set_text(&self.svc.config.api_url, cx);
         });
-        self.login.server.read(cx).focus(window);
+        self.login.server.read(cx).handle().focus(window, cx);
         cx.notify();
     }
 
@@ -33,6 +33,19 @@ impl Root {
             cx.notify();
             return;
         }
+        if let Err(error) = self.switch_server(origin, cx) {
+            self.login.server_error = Some(error);
+            cx.notify();
+        }
+    }
+
+    /// Opens another centre's server. Each server keeps its own session and replica, so a saved
+    /// session opens straight into the calendar and this centre's pending changes wait for return.
+    pub(super) fn switch_server(
+        &mut self,
+        origin: String,
+        cx: &mut Context<Self>,
+    ) -> Result<(), Key> {
         let mut config = self.svc.config.clone();
         config.api_url = config.retained_server_key(origin);
         let next = Services::open(config).and_then(|services| {
@@ -41,9 +54,7 @@ impl Root {
             Ok(services)
         });
         let Ok(next) = next else {
-            self.login.server_error = Some(Key::ServerSaveFailed);
-            cx.notify();
-            return;
+            return Err(Key::ServerSaveFailed);
         };
 
         let mut previous = std::mem::replace(&mut self.svc, next);
@@ -54,6 +65,13 @@ impl Root {
         self.calendar_scope = None;
         self.notices.clear();
         self.notice_cursor = 0;
+        self.waitlist_count = Default::default();
+        self.calendar_badge = inbox::CalendarBadge::default();
+        self.reward_badge = inbox::RewardBadge::default();
+        self.pending_loyalty = None;
+        self.pending_stamp = None;
+        self.sign_out_armed = false;
+        self.centre_menu = None;
         self.login.server_editor = false;
         self.login.server_error = None;
         self.login.error = None;
@@ -64,6 +82,7 @@ impl Root {
         } else {
             self.reload(cx);
         }
+        Ok(())
     }
 
     pub(super) fn render_server_editor(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -79,13 +98,14 @@ impl Root {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .rounded_lg()
+                    .rounded(crate::theme::radius_lg())
                     .border_1()
                     .border_color(theme::line())
                     .bg(theme::panel())
                     .child(
                         div()
                             .text_xl()
+                            .font_family(crate::theme::display_font())
                             .font_weight(FontWeight::BOLD)
                             .child(self.t(Key::ServerUrl)),
                     )
@@ -144,7 +164,7 @@ mod tests {
             api_url: "http://127.0.0.1:3000".into(),
             api_url_locked: false,
             data_dir: profile.path().to_path_buf(),
-            locale: Locale::EsAr,
+            locale: Locale::Es,
             start_date: None,
             start_view: None,
         };

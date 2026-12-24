@@ -2,6 +2,7 @@ import type { ScheduleConflict, TimeOff } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { ClockIcon, PlusIcon, TrashIcon } from "~/components/ui/icons";
@@ -89,10 +90,20 @@ export function TimeOffPanel({ staffId, editable }: { staffId: string; editable:
           {entries.map((entry) => (
             <li key={entry.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
               <div className="min-w-0 flex-1">
-                <p className="font-medium">{entry.reason ?? t("timeoff.title")}</p>
-                <p className="text-sm text-muted">{when(entry)}</p>
+                <p className="font-medium">
+                  {entry.reason ?? t("timeoff.title")}
+                  {entry.external && (
+                    <span className="ml-2 rounded-full bg-sunken px-2 py-0.5 text-xs text-muted">
+                      {t("extcal.badge")}
+                    </span>
+                  )}
+                </p>
+                <p className="text-sm text-muted">
+                  {when(entry)}
+                  {entry.external && ` · ${t("extcal.readOnly")}`}
+                </p>
               </div>
-              {editable && (
+              {editable && !entry.external && (
                 <div className="flex gap-1">
                   <Button
                     variant="ghost"
@@ -163,6 +174,7 @@ export function TimeOffSheet({
   title,
   staffSelector,
   initialAllDay,
+  submitLabel,
 }: {
   staffId: string;
   entry: TimeOff | null;
@@ -172,6 +184,8 @@ export function TimeOffSheet({
   title?: string;
   staffSelector?: ReactNode;
   initialAllDay?: boolean;
+  /** Matches the action that opened the sheet, e.g. "Block time". */
+  submitLabel?: string;
 }) {
   const { t, timeZone } = useI18n();
   const toast = useToast();
@@ -251,7 +265,7 @@ export function TimeOffSheet({
             {t("admin.cancel")}
           </Button>
           <Button loading={save.isPending} onClick={submit}>
-            {t("timeoff.save")}
+            {submitLabel ?? t("timeoff.save")}
           </Button>
         </div>
       }
@@ -267,7 +281,7 @@ export function TimeOffSheet({
         {staffSelector}
         {initialAllDay !== undefined && (
           <label className="flex min-h-11 items-center gap-3">
-            <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
+            <Checkbox checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
             {t("calendar.allDay")}
           </label>
         )}

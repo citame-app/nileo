@@ -6,8 +6,8 @@ import {
   errorResponseSchema,
   listClientsResponseSchema,
 } from "@sob/contracts";
-import { auditLog, clientProfile, marketingConsent } from "@sob/db";
-import { asc, eq } from "drizzle-orm";
+import { appointment, auditLog, clientProfile, marketingConsent } from "@sob/db";
+import { asc, eq, sql } from "drizzle-orm";
 import {
   type Actor,
   actor,
@@ -70,6 +70,16 @@ const list = async (who: Actor, query = "") =>
 const audit = (action: string) =>
   t.db.select().from(auditLog).where(eq(auditLog.action, action)).orderBy(asc(auditLog.createdAt));
 
+test("unsupported Unicode never leaves a partial contact", async () => {
+  for (const name of ["Entrada\0Salida", "Test\ud800", "\udfff"]) {
+    const id = crypto.randomUUID();
+    const response = await call(owner, "POST", "/admin/clients", { id, name });
+    expect(response.status).toBe(400);
+    expect(await errorCode(response)).toBe("validation_error");
+    expect(await t.db.select().from(clientProfile).where(eq(clientProfile.id, id))).toHaveLength(0);
+  }
+});
+
 async function book(clientId: string, startsAt = MONDAY_0900, staffId = f.anaId) {
   const res = await call(owner, "POST", "/appointments", {
     staffId,
@@ -80,6 +90,13 @@ async function book(clientId: string, startsAt = MONDAY_0900, staffId = f.anaId)
   expect(res.status).toBe(201);
   return appointmentSchema.parse(await res.json());
 }
+
+/** Moves every appointment two weeks back, so visits booked for later have already happened. */
+const elapse = () =>
+  t.db.update(appointment).set({
+    startsAt: sql`${appointment.startsAt} - interval '14 days'`,
+    endsAt: sql`${appointment.endsAt} - interval '14 days'`,
+  });
 
 describe("access control", () => {
   test("anonymous callers get 401 and clients get 403", async () => {
@@ -161,13 +178,14 @@ describe("GET /admin/clients", () => {
 
     await book(zoe, "2026-03-09T12:00:00.000Z");
     await book(marta, "2026-03-09T15:00:00.000Z");
+    await elapse();
     const recent = await list(owner, "?sort=lastVisitAt&order=desc");
     expect(recent.clients.map((c) => c.name)).toEqual(["Marta Gomez", "Zoe Ruiz", "Lucia", "nina"]);
     const oldest = await list(owner, "?sort=lastVisitAt&order=asc");
     expect(oldest.clients.map((c) => c.name)).toEqual(["Zoe Ruiz", "Marta Gomez", "Lucia", "nina"]);
   });
 
-  test("counts only non-cancelled appointments and reports the latest start", async () => {
+  test("counts only non-cancelled appointments and reports the latest one that has started", async () => {
     await book(f.clientId, "2026-03-09T12:00:00.000Z");
     const later = await book(f.clientId, "2026-03-09T15:00:00.000Z");
     const cancelled = await book(f.clientId, "2026-03-09T17:00:00.000Z");
@@ -175,8 +193,14 @@ describe("GET /admin/clients", () => {
       version: cancelled.version,
       status: "cancelled",
     });
-    const lucia = (await list(owner)).clients.find((c) => c.id === f.clientId);
-    expect(lucia).toMatchObject({ appointmentCount: 2, lastVisitAt: later.startsAt });
+    const lucia = async () => (await list(owner)).clients.find((c) => c.id === f.clientId);
+    // A future booking is not a visit yet.
+    expect(await lucia()).toMatchObject({ appointmentCount: 2, lastVisitAt: null });
+    await elapse();
+    expect(await lucia()).toMatchObject({
+      appointmentCount: 2,
+      lastVisitAt: new Date(Date.parse(later.startsAt) - 14 * 86_400_000).toISOString(),
+    });
   });
 
   test("rejects bad paging and sort keys with 400", async () => {
@@ -310,6 +334,35 @@ describe("PATCH /admin/clients/:id", () => {
     const [row] = await audit("client.update");
     expect(row).toMatchObject({ actorUserId: owner.userId, entity: "client", entityId: marta });
     expect(row?.metadata).toEqual({ changed: ["name", "notes", "phone"] });
+  });
+
+  test("a reviewed updatedAt refuses a save over newer changes", async () => {
+    const path = `/admin/clients/${marta}`;
+    const shown = clientDetailResponseSchema.parse(
+      await (await call(owner, "GET", path)).json(),
+    ).client;
+    await Bun.sleep(5);
+    const saved = await call(owner, "PATCH", path, {
+      notes: "Prefers mornings",
+      expectedUpdatedAt: shown.updatedAt,
+    });
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    const after = adminClientSchema.parse(await saved.json());
+    expect(after.updatedAt).not.toBe(shown.updatedAt);
+
+    const stale = await call(owner, "PATCH", path, {
+      name: "Marta Stale",
+      expectedUpdatedAt: shown.updatedAt,
+    });
+    expect(stale.status).toBe(409);
+    expect(await errorCode(stale)).toBe("version_conflict");
+    const current = clientDetailResponseSchema.parse(
+      await (await call(owner, "GET", path)).json(),
+    ).client;
+    expect(current).toMatchObject({ name: "Marta Gomez", notes: "Prefers mornings" });
+    expect((await call(owner, "PATCH", path, { expectedUpdatedAt: after.updatedAt })).status).toBe(
+      400,
+    );
   });
 
   test("null clears phone and notes", async () => {

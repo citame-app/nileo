@@ -1,0 +1,193 @@
+/* Hallmark · shape: app screen · genre: editorial · theme: brand · redesign: full
+ * paper: var(--bg) · accent: var(--accent) · display: var(--font-display) · body: var(--font-text) · hero: none · nav: the site bar, a section list beside the content · footer: kept · signature: the next appointment as the first card
+ * axes: skin paper/skin display/skin accent · posture: Restrained · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P3 H4 E4 S3 R5 V3 · weakest: S, a customer account is familiar by design; the specificity comes from the appointment card, kept as the salon's own ledger of visits */
+
+/* The customer's own area: one container with the site bar, a quiet section list, the content. */
+.page-container:has(> .account-layout) {
+  max-width: var(--container);
+  padding-inline: var(--gutter);
+}
+.account-layout {
+  padding-block: var(--space-2xl) var(--space-3xl);
+}
+.account-layout > .page-heading {
+  margin-bottom: var(--space-xl);
+  padding-bottom: var(--space-lg);
+  border-bottom: 1px solid var(--fg);
+}
+.account-layout > .page-heading h1 {
+  font-size: var(--step-section);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+/* ---- Section list ---- */
+.account-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xl);
+}
+.account-navigation nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+.account-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 44px;
+  padding-inline: var(--space-md);
+  border-radius: var(--radius-md);
+  color: var(--fg-muted);
+  font-weight: 600;
+  transition:
+    color var(--dur-short) var(--ease-out),
+    background-color var(--dur-short) var(--ease-out);
+}
+.account-tab:hover {
+  background: var(--surface-sunken);
+  color: var(--fg);
+}
+.account-tab:active {
+  background: var(--border);
+}
+.account-tab.active {
+  background: var(--surface-sunken);
+  box-shadow: inset 2px 0 0 var(--accent);
+  color: var(--fg);
+}
+.account-tab-count {
+  min-width: 24px;
+  padding-inline: var(--space-2xs);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-soft-fg);
+  font-size: var(--step-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.account-content {
+  min-width: 0;
+  max-width: 60rem;
+}
+
+/* ---- Appointments: the salon's ledger of visits ---- */
+.appointment-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+}
+.client-appointment {
+  padding: var(--space-lg);
+  border-radius: var(--radius-lg);
+}
+.client-appointment > div:first-child {
+  padding-bottom: var(--space-md);
+  border-bottom: 1px solid var(--border);
+}
+.client-appointment > div:first-child h3 {
+  max-width: 24ch;
+  font-family: var(--font-display);
+  font-size: var(--step-title);
+  font-weight: var(--display-weight, 400);
+  line-height: 1.2;
+}
+.client-appointment > div:first-child p {
+  font-size: var(--step-sm);
+}
+.client-appointment > ul {
+  padding-block: var(--space-2xs);
+}
+
+/* ---- Profile: one block per concern, parted by hairlines ---- */
+.account-profile {
+  max-width: 48rem;
+}
+.account-profile > h2 {
+  font-family: var(--font-display);
+  font-size: var(--step-title);
+  font-weight: var(--display-weight, 400);
+}
+.account-profile > form,
+.account-profile > :where(div, section):not(.account-profile-block) {
+  max-width: 32rem;
+}
+.account-profile-block {
+  margin-top: var(--space-2xl);
+  padding-top: var(--space-xl);
+  border-top: 1px solid var(--border);
+}
+.account-profile-block legend,
+.account-profile-block > :where(section, div) > :where(h2, h3):first-child {
+  font-family: var(--font-display);
+  font-size: var(--step-title);
+  font-weight: var(--display-weight, 400);
+}
+#appearance .grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (min-width: 64rem) {
+  .account-layout {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr);
+    column-gap: var(--space-2xl);
+  }
+  .account-layout > .page-heading {
+    grid-column: 1 / -1;
+  }
+  .account-navigation {
+    position: sticky;
+    top: calc(72px + var(--space-lg));
+    align-self: start;
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 0;
+  }
+  .account-navigation nav {
+    flex-direction: column;
+  }
+  .account-navigation > button {
+    justify-content: start;
+    padding-top: var(--space-md);
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+  }
+  .appointment-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 63.99rem) {
+  .account-navigation {
+    flex-wrap: nowrap;
+    padding-bottom: var(--space-sm);
+    border-bottom: 1px solid var(--border);
+  }
+  .account-navigation nav {
+    flex: 1;
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    position: relative;
+    scrollbar-width: none;
+    /* The fade says there are more sections past the edge. */
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+    padding-right: 2.5rem;
+  }
+  .account-tab {
+    white-space: nowrap;
+  }
+  .account-tab.active {
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+}
+@media (max-width: 40rem) {
+  #appearance .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

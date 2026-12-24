@@ -47,7 +47,7 @@ test("the price review announces the current surcharge in Spanish and drops it f
       ],
     });
   }) as unknown as typeof fetch;
-  renderApp(<Harness />, { locale: "es-AR" });
+  renderApp(<Harness />, { locale: "es-ES" });
   await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/Recargo.*7,50/));
   peakSurcharge = 1000;
   fireEvent.click(screen.getByRole("button", { name: "Review the latest price" }));

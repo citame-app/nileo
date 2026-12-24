@@ -21,7 +21,12 @@ import { createAppointment, updateAppointment } from "../modules/appointments/se
 import { createMetrics } from "./metrics";
 import { phoneHash } from "./preferences";
 import { FakeEmailProvider, FakeSmsProvider } from "./providers/fake";
-import { PermanentProviderError, TransientProviderError } from "./providers/types";
+import { createTwilioProvider } from "./providers/twilio";
+import {
+  PermanentProviderError,
+  type SmsProvider,
+  TransientProviderError,
+} from "./providers/types";
 import { claimDue } from "./queue";
 import { tokenCipher } from "./whatsapp/meta";
 import { disableWhatsApp, mapRules } from "./whatsapp/service";
@@ -70,7 +75,8 @@ function worker(
   over: {
     cfg?: Partial<NotificationConfig>;
     email?: FakeEmailProvider | null;
-    sms?: FakeSmsProvider | null;
+    sms?: SmsProvider | null;
+    metrics?: ReturnType<typeof createMetrics>;
   } = {},
 ) {
   return createNotificationWorker({
@@ -84,7 +90,7 @@ function worker(
     workerId: id,
     random: () => 0.5,
     log: () => {},
-    metrics: createMetrics(),
+    metrics: over.metrics ?? createMetrics(),
   });
 }
 
@@ -152,11 +158,11 @@ describe("delivery", () => {
   test("uses the client's locale", async () => {
     await t.db
       .update(clientProfile)
-      .set({ locale: "es-AR" })
+      .set({ locale: "es-ES" })
       .where(eq(clientProfile.id, f.clientId));
     await book();
     await worker("w1").runOnce();
-    expect([...email.delivered.values()][0]?.subject).toContain("Turno confirmado");
+    expect([...email.delivered.values()][0]?.subject).toContain("Cita confirmada");
   });
 
   test("sends a cancellation notice after cancelling", async () => {
@@ -172,6 +178,43 @@ describe("delivery", () => {
     const kinds = [...email.delivered.values()].map((m) => m.subject);
     expect(kinds).toHaveLength(1);
     expect(kinds[0]?.toLowerCase()).toContain("cancel");
+  });
+
+  test("the cancellation notice carries the salon's note to the client", async () => {
+    const appt = await book();
+    await updateAppointment(
+      t.db,
+      appt.id,
+      {
+        version: 1,
+        status: "cancelled",
+        cancellationReason: "staff_unavailable",
+        cancellationNote: "Ana is ill, we will call you to rebook",
+      },
+      { userId: owner.userId, role: "owner" },
+      { now: NOW },
+    );
+    await worker("w1").runOnce();
+    const [sent] = [...email.delivered.values()];
+    expect(sent?.text).toContain("Ana is ill, we will call you to rebook");
+  });
+
+  test("the confirmation carries the message given when booking", async () => {
+    await createAppointment(
+      t.db,
+      {
+        staffId: f.anaId,
+        serviceIds: [f.haircutId],
+        startsAt: MONDAY_0900,
+        clientId: f.clientId,
+        clientMessage: "Come with clean hair",
+      },
+      { userId: owner.userId, role: "owner" },
+      { now: NOW },
+    );
+    await worker("w1").runOnce();
+    const [sent] = [...email.delivered.values()];
+    expect(sent?.text).toContain("Come with clean hair");
   });
 });
 
@@ -386,6 +429,67 @@ describe("crash recovery and visibility timeout", () => {
     expect(email.calls).toHaveLength(0);
   });
 
+  test("an expired lease during SMTP dispatch never starts a second delivery", async () => {
+    await book();
+    Object.assign(email, { requiresDispatchMarker: true });
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    email.beforeDeliver = () => {
+      started.resolve();
+      return gate.promise;
+    };
+    const running = worker("slow", { sms: null }).runOnce();
+    await started.promise;
+    try {
+      clock = new Date(clock.getTime() + 61_000);
+      email.beforeDeliver = undefined;
+      await worker("fast", { sms: null }).runOnce();
+    } finally {
+      gate.resolve();
+      await running;
+    }
+    expect(email.calls).toHaveLength(1);
+    expect(await byKind("confirmation")).toMatchObject({
+      status: "failed",
+      lastError: "delivery_unknown",
+    });
+  });
+
+  test("Twilio retries throttling but stops after a lost response", async () => {
+    await book();
+    await t.db.insert(notificationPreference).values({
+      clientId: f.clientId,
+      channel: "sms",
+      category: "transactional",
+      enabled: true,
+    });
+    let calls = 0;
+    const provider = createTwilioProvider({
+      accountSid: "test",
+      authToken: "test",
+      from: "+15005550006",
+      fetch: Object.assign(
+        async () => {
+          if (++calls === 1) return new Response(null, { status: 429 });
+          throw new Error("response lost");
+        },
+        { preconnect: fetch.preconnect },
+      ),
+    });
+    const sender = worker("sender", { sms: provider });
+    await sender.runOnce();
+    expect((await byKind("confirmation", "sms"))?.status).toBe("pending");
+    clock = new Date(clock.getTime() + 61_000);
+    await sender.runOnce();
+    clock = new Date(clock.getTime() + 61_000);
+    await sender.runOnce();
+    expect(calls).toBe(2);
+    expect(await byKind("confirmation", "sms")).toMatchObject({
+      status: "failed",
+      lastError: "delivery_unknown",
+    });
+  });
+
   test("a worker that lost its lease does not overwrite the new owner's result", async () => {
     await book();
     let release: () => void = () => {};
@@ -517,6 +621,41 @@ describe("leases and supersession", () => {
 });
 
 describe("concurrency", () => {
+  test("a late confirmation receipt cannot undo a cancellation or trigger a resend", async () => {
+    const appt = await book();
+    const confirmation = await byKind("confirmation");
+    if (!confirmation) throw new Error("Missing confirmation");
+    const metrics = createMetrics();
+    email.beforeDeliver = async () => {
+      email.beforeDeliver = undefined;
+      await updateAppointment(
+        t.db,
+        appt.id,
+        { version: 1, status: "cancelled" },
+        { userId: owner.userId },
+        { now: clock },
+      );
+    };
+    await worker("first", { sms: null, metrics }).runOnce();
+    expect(metrics.snapshot().lease_lost).toBe(1);
+    expect(await byKind("confirmation")).toMatchObject({
+      status: "cancelled",
+      attempts: 1,
+      lockedUntil: null,
+    });
+    clock = new Date(clock.getTime() + 120_000);
+    const next = worker("next", { sms: null });
+    await next.runOnce();
+    await next.runOnce();
+    const cancellation = await byKind("cancellation");
+    if (!cancellation) throw new Error("Missing cancellation");
+    expect(cancellation.status).toBe("sent");
+    expect(email.calls.map((call) => call.idempotencyKey)).toEqual([
+      confirmation.id,
+      cancellation.id,
+    ]);
+  });
+
   test("many workers never send the same reminder twice", async () => {
     const appt = await book();
     await t.db.delete(reminder);

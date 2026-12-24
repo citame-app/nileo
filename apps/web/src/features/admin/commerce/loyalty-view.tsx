@@ -1,3 +1,4 @@
+import type { CommerceMode } from "@sob/api-client";
 import { permissionsFor, type StaffAccessPreset, type UserRole } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -5,15 +6,14 @@ import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
+import { StarIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import type { CommerceMode } from "~/lib/api/commerce-endpoints";
 import { api } from "~/lib/api/instance";
 import { formatMoney } from "~/lib/format";
 import { useDebounced } from "../use-debounced";
 import { CheckoutPanel } from "./checkout-panel";
 import { LoyaltyPolicyForm } from "./loyalty-policy-form";
-import { PromotionsView } from "./promotions-view";
 
 export function LoyaltyView({
   mode,
@@ -81,7 +81,6 @@ export function LoyaltyView({
       ) : (
         <p className="text-sm text-muted">{t("loyalty.emptyClient")}</p>
       )}
-      {mode === "admin" && !clientId && permissions.editCatalog && <PromotionsView />}
     </section>
   );
 }
@@ -92,6 +91,8 @@ const movementKeys = {
   redemption_return: "loyalty.movement.redemption_return",
   refund_adjustment: "loyalty.movement.refund_adjustment",
   expiry: "loyalty.movement.expiry",
+  chain_redemption: "loyalty.movement.chain_redemption",
+  chain_reversal: "loyalty.movement.chain_reversal",
 } as const;
 function ClientStatement({
   clientId,
@@ -152,7 +153,7 @@ function ClientStatement({
       {canAdjust && clientId && p.enabled && <PointAdjustment clientId={clientId} />}
       <h3 className="font-semibold">{t("loyalty.history")}</h3>
       {!data.movements.length ? (
-        <EmptyState title={t("loyalty.empty")} />
+        <EmptyState icon={<StarIcon width={24} height={24} />} title={t("loyalty.empty")} />
       ) : (
         <ul className="divide-y divide-line">
           {data.movements.map((m) => (

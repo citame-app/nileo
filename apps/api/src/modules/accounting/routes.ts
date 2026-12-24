@@ -2,6 +2,7 @@ import {
   appointmentDirectCostInputSchema,
   appointmentProfitabilityQuerySchema,
   type CommissionScope,
+  commissionDefaultsInputSchema,
   commissionPayoutInputSchema,
   commissionPolicyInputSchema,
   idSchema,
@@ -25,9 +26,11 @@ import {
 import {
   commissionStatement,
   findRecordedPayout,
+  getCommissionDefaults,
   getPolicy,
   recordPayout,
   salesReport,
+  setCommissionDefaults,
   setPolicy,
 } from "./service";
 
@@ -90,6 +93,20 @@ export function accountingRoutes(deps: AppDeps) {
         { "Cache-Control": "private, no-store" },
       );
     })
+    .get("/commission-defaults", async (c) =>
+      c.json(await getCommissionDefaults(deps.db, c.get("principal")), 200, {
+        "Cache-Control": "private, no-store",
+      }),
+    )
+    .put("/commission-defaults", async (c) =>
+      c.json(
+        await setCommissionDefaults(
+          deps.db,
+          parseOrThrow(commissionDefaultsInputSchema, await readJson(c)),
+          c.get("principal"),
+        ),
+      ),
+    )
     .get("/staff/:id/policy", async (c) =>
       c.json(
         await getPolicy(deps.db, parseOrThrow(idSchema, c.req.param("id")), c.get("principal")),

@@ -1,4 +1,4 @@
-import { DESKTOP_CLIENT_ID } from "@sob/contracts";
+import { APP_CLIENT_ID, DESKTOP_CLIENT_ID } from "@sob/contracts";
 import type { Database } from "@sob/db";
 import { sql } from "drizzle-orm";
 import { compactSyncLog } from "./modules/sync/compact";
@@ -118,7 +118,7 @@ export async function runMaintenance(
 
     done.oauthClientsRemoved = await removed(sql`
       delete from oauth_client c
-      where c.client_id <> ${DESKTOP_CLIENT_ID}
+      where c.client_id not in (${DESKTOP_CLIENT_ID}, ${APP_CLIENT_ID})
         and c.created_at < ${daysBefore(now, r.idleClientDays)}
         and not exists (select 1 from oauth_access_token t where t.client_id = c.client_id)
         and not exists (select 1 from oauth_refresh_token t where t.client_id = c.client_id)

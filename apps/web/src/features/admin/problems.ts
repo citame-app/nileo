@@ -1,5 +1,5 @@
+import { ApiError, NetworkError } from "@sob/api-client";
 import type { TranslationKey } from "~/i18n";
-import { ApiError, NetworkError } from "~/lib/api/client";
 
 export type Recovery = "pickAnotherTime" | "reload" | "retry" | "resolveAppointments" | "none";
 
@@ -41,6 +41,8 @@ export function describeProblem(error: unknown): Problem {
         return { messageKey: "problem.validation", recovery: "none" };
       case "rate_limited":
         return { messageKey: "problem.rateLimited", recovery: "retry" };
+      case "busy":
+        return { messageKey: "problem.busy", recovery: "retry" };
     }
   }
   return { messageKey: "problem.generic", recovery: "retry" };

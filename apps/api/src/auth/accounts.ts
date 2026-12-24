@@ -7,7 +7,15 @@ import type {
   UnlinkedAccountReview,
   UserRole,
 } from "@sob/contracts";
-import { account, clientProfile, type Database, pgErrorCode, staffProfile, user } from "@sob/db";
+import {
+  uuidv7,
+  account,
+  clientProfile,
+  type Database,
+  pgErrorCode,
+  staffProfile,
+  user,
+} from "@sob/db";
 import { and, asc, eq, getTableColumns, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit";
@@ -192,12 +200,12 @@ export async function createAccount(
 
   try {
     return await db.transaction(async (tx) => {
-      const userId = Bun.randomUUIDv7();
+      const userId = uuidv7();
       await tx
         .insert(user)
         .values({ id: userId, name: input.name, email, role: input.role, emailVerified });
       await tx.insert(account).values({
-        id: Bun.randomUUIDv7(),
+        id: uuidv7(),
         accountId: userId,
         providerId: "credential",
         userId,
@@ -481,7 +489,7 @@ export async function assignRole(
  * that address through public sign-up and would otherwise inherit the owner role.
  */
 export async function bootstrapOwner(
-  deps: AccountDeps,
+  deps: { auth: Auth; db: Database | Tx },
   input: { email: string; password: string; name: string },
 ): Promise<{ created: boolean; userId: string }> {
   assertPasswordPolicy(input.password);
@@ -533,4 +541,30 @@ export function ownerFromEnv(env: Record<string, string | undefined>) {
     throw new DomainError("validation_error", "OWNER_EMAIL is not a valid email address");
   }
   return { email, password, name: env.OWNER_NAME?.trim() || "Owner" };
+}
+
+/** Adding the owner's own calendar never assigns a role or reopens an archived calendar. */
+export async function createOwnerCalendar(db: Database, actorId: string, displayName: string) {
+  return db.transaction(async (tx) => {
+    const [actor] = await tx
+      .select({ role: user.role })
+      .from(user)
+      .where(eq(user.id, actorId))
+      .for("update");
+    if (actor?.role !== "owner")
+      throw new DomainError("forbidden", "Only the owner can add their own calendar");
+    const [created] = await tx
+      .insert(staffProfile)
+      .values({ userId: actorId, displayName, onlineBookable: false })
+      .onConflictDoNothing({ target: staffProfile.userId })
+      .returning({ staffId: staffProfile.id });
+    if (!created) throw new DomainError("invalid_state", "This account already has a calendar");
+    await recordAudit(tx, {
+      actorUserId: actorId,
+      action: "staff.create",
+      entity: "staff_profile",
+      entityId: created.staffId,
+    });
+    return created;
+  });
 }

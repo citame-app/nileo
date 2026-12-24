@@ -74,7 +74,7 @@ impl Input {
 
     fn value(self, fields: &ProductDraft, locale: Locale) -> String {
         let amount = |value: u32| {
-            let separator = if locale == Locale::EsAr { ',' } else { '.' };
+            let separator = if locale == Locale::Es { ',' } else { '.' };
             format!("{}{separator}{:02}", value / 100, value % 100)
         };
         match self {
@@ -300,7 +300,25 @@ impl Root {
             }
             (product.id, Some(baseline.clone()), baseline.fields)
         } else {
-            (uuid::Uuid::now_v7(), None, ProductDraft::default())
+            // New products start at the salon's default product VAT; staff without the owner's
+            // settings cached get the general rate, which is also the salon default unless changed.
+            let tax_basis_points = self
+                .svc
+                .store
+                .cached_salon_configuration()
+                .ok()
+                .flatten()
+                .map_or(2100, |salon| {
+                    salon.settings.default_product_tax_basis_points
+                });
+            (
+                uuid::Uuid::now_v7(),
+                None,
+                ProductDraft {
+                    tax_basis_points,
+                    ..ProductDraft::default()
+                },
+            )
         };
         if self
             .svc
@@ -671,7 +689,23 @@ impl Root {
         self.begin_product_form(true, cx);
     }
 
-    pub(super) fn render_product_writes(&self, desk: &Desk, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn new_product_button(
+        &self,
+        desk: &Desk,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<gpui::Div>> {
+        (desk.request.is_none() && self.svc.store.can_queue_product_edits()).then(|| {
+            self.icon_text_button(
+                "inventory-new-product",
+                crate::ui::Icon::Plus,
+                self.t(Key::InventoryNewProduct),
+                Kind::Primary,
+                cx.listener(|root, _, _, cx| root.begin_product_form(false, cx)),
+            )
+        })
+    }
+
+    pub(super) fn render_product_writes(&self, cx: &mut Context<Self>) -> gpui::Div {
         let content = div().flex().flex_wrap().gap_2();
         if !self.svc.store.can_queue_product_edits() {
             return content;
@@ -682,14 +716,6 @@ impl Root {
             Vec::new()
         };
         content
-            .when(desk.request.is_none(), |content| {
-                content.child(self.button(
-                    "inventory-new-product",
-                    self.t(Key::InventoryNewProduct),
-                    Kind::Primary,
-                    cx.listener(|root, _, _, cx| root.begin_product_form(false, cx)),
-                ))
-            })
             .children(
                 self.svc
                     .store
@@ -834,14 +860,10 @@ impl Root {
                             .chain(entries.map(|row| (Some(row.id), row.name.clone())))
                             .enumerate()
                             .map(|(index, (id, label))| {
-                                self.button(
+                                self.chip(
                                     ("product-classification-choice", field * 10000 + index),
                                     label,
-                                    if selected == id {
-                                        Kind::Primary
-                                    } else {
-                                        Kind::Ghost
-                                    },
+                                    selected == id,
                                     cx.listener(move |root, _, _, cx| {
                                         root.edit_product_form(cx, |form, _| {
                                             let assignment =
@@ -926,7 +948,7 @@ impl Root {
         let body = body.child(self.render_product_classification(form, cx));
         body.children(GROUPS.iter().map(|(title, inputs)| {
             div()
-                .rounded_md()
+                .rounded(crate::theme::radius_md())
                 .border_1()
                 .border_color(theme::line())
                 .p_2()
@@ -1026,35 +1048,27 @@ impl Root {
                 .flex()
                 .flex_wrap()
                 .gap_2()
-                .child(self.button(
+                .child(self.chip(
                     "product-toggle-sale",
                     self.t(if form.resellable {
                         Key::InventoryRetail
                     } else {
                         Key::InventoryInternal
                     }),
-                    if form.resellable {
-                        Kind::Primary
-                    } else {
-                        Kind::Ghost
-                    },
+                    form.resellable,
                     cx.listener(|root, _, _, cx| {
                         root.edit_product_form(cx, |form, _| form.resellable = !form.resellable)
                     }),
                 ))
                 .when(form.baseline.is_some(), |row| {
-                    row.child(self.button(
+                    row.child(self.chip(
                         "product-toggle-active",
                         self.t(if form.active {
                             Key::InventoryActive
                         } else {
                             Key::InventoryArchivedProduct
                         }),
-                        if form.active {
-                            Kind::Primary
-                        } else {
-                            Kind::Ghost
-                        },
+                        form.active,
                         cx.listener(|root, _, _, cx| {
                             root.edit_product_form(cx, |form, _| form.active = !form.active)
                         }),
@@ -1076,7 +1090,7 @@ impl Root {
             .flex()
             .flex_col()
             .gap_2()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .p_2()

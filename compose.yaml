@@ -63,6 +63,8 @@ services:
       # Development stack: off by default so you can sign up without a mail server. Turn it on
       # (and run `docker compose --profile mail up -d mailpit`, SMTP_URL=smtp://mailpit:1025) to
       # exercise the confirmation flow; compose.prod.yaml has it on.
+      NILEO_BOOKING_ORIGINS: ${NILEO_BOOKING_ORIGINS:-}
+      NILEO_DISABLE_PUBLIC_SIGNUP: ${NILEO_DISABLE_PUBLIC_SIGNUP:-false}
       AUTH_REQUIRE_EMAIL_VERIFICATION: ${AUTH_REQUIRE_EMAIL_VERIFICATION:-false}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # OAuth 2.1 / MCP (ADR 0009). The MCP resource defaults to ${BETTER_AUTH_URL}/mcp.
@@ -78,6 +80,7 @@ services:
       NOTIFY_WORKER_ENABLED: ${NOTIFY_WORKER_ENABLED:-false}
       NOTIFY_EXTERNAL_WORKER_ENABLED: ${NOTIFY_EXTERNAL_WORKER_ENABLED:-false}
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-none}
+      PAYMENT_HOOKS_ALLOW_PRIVATE: ${PAYMENT_HOOKS_ALLOW_PRIVATE:-false}
       REDSYS_ENVIRONMENT: ${REDSYS_ENVIRONMENT:-test}
       REDSYS_MERCHANT_CODE: ${REDSYS_MERCHANT_CODE:-}
       REDSYS_TERMINAL: ${REDSYS_TERMINAL:-}
@@ -85,6 +88,15 @@ services:
       REDSYS_BIZUM_ENABLED: ${REDSYS_BIZUM_ENABLED:-false}
       REDSYS_RECURRING_ENABLED: ${REDSYS_RECURRING_ENABLED:-false}
       PAYMENT_TOKEN_ENCRYPTION_KEY: ${PAYMENT_TOKEN_ENCRYPTION_KEY:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      STRIPE_LINK_ENABLED: ${STRIPE_LINK_ENABLED:-false}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      ADDON_ENVIRONMENT: ${ADDON_ENVIRONMENT:-test}
+      ADDON_MERCHANT_ID: ${ADDON_MERCHANT_ID:-}
+      ADDON_ACCOUNT: ${ADDON_ACCOUNT:-internet}
+      ADDON_SHARED_SECRET: ${ADDON_SHARED_SECRET:-}
+      ADDON_REBATE_PASSWORD: ${ADDON_REBATE_PASSWORD:-}
       META_WHATSAPP_APP_ID: ${META_WHATSAPP_APP_ID:-}
       META_WHATSAPP_CONFIG_ID: ${META_WHATSAPP_CONFIG_ID:-}
       META_WHATSAPP_APP_SECRET: ${META_WHATSAPP_APP_SECRET:-}
@@ -92,12 +104,14 @@ services:
       META_WHATSAPP_GRAPH_VERSION: ${META_WHATSAPP_GRAPH_VERSION:-v27.0}
       NOTIFY_EMAIL_PROVIDER: ${NOTIFY_EMAIL_PROVIDER:-none}
       SMTP_URL: ${SMTP_URL:-}
-      NOTIFY_EMAIL_FROM: ${NOTIFY_EMAIL_FROM:-Sisters of Beauty <no-reply@localhost>}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      NOTIFY_EMAIL_FROM: ${NOTIFY_EMAIL_FROM:-Nileo <no-reply@localhost>}
       NOTIFY_SMS_PROVIDER: ${NOTIFY_SMS_PROVIDER:-none}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
       TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
       TWILIO_FROM: ${TWILIO_FROM:-}
-      NOTIFY_DEFAULT_LOCALE: ${NOTIFY_DEFAULT_LOCALE:-en}
+      NOTIFY_CAMPAIGN_TEST_SMS_TO: ${NOTIFY_CAMPAIGN_TEST_SMS_TO:-}
+      NOTIFY_DEFAULT_LOCALE: ${NOTIFY_DEFAULT_LOCALE:-es-ES}
       NOTIFY_PUBLIC_URL: ${NOTIFY_PUBLIC_URL:-}
       PORT: "3000"
     # Loopback only: with TRUST_PROXY=true anything that reaches the API directly could spoof
@@ -142,19 +156,20 @@ services:
       META_WHATSAPP_GRAPH_VERSION: ${META_WHATSAPP_GRAPH_VERSION:-v27.0}
       NOTIFY_EMAIL_PROVIDER: ${NOTIFY_EMAIL_PROVIDER:-none}
       SMTP_URL: ${SMTP_URL:-}
-      NOTIFY_EMAIL_FROM: ${NOTIFY_EMAIL_FROM:-Sisters of Beauty <no-reply@localhost>}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      NOTIFY_EMAIL_FROM: ${NOTIFY_EMAIL_FROM:-Nileo <no-reply@localhost>}
       NOTIFY_SMS_PROVIDER: ${NOTIFY_SMS_PROVIDER:-none}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
       TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
       TWILIO_FROM: ${TWILIO_FROM:-}
-      NOTIFY_DEFAULT_LOCALE: ${NOTIFY_DEFAULT_LOCALE:-en}
+      NOTIFY_DEFAULT_LOCALE: ${NOTIFY_DEFAULT_LOCALE:-es-ES}
       NOTIFY_PUBLIC_URL: ${NOTIFY_PUBLIC_URL:-}
 
   # Local mail catcher for development: SMTP on 1025, inbox UI on http://localhost:8025.
   # `docker compose --profile mail up -d mailpit`, then SMTP_URL=smtp://localhost:1025.
   mailpit:
     profiles: ["mail"]
-    image: axllent/mailpit:v1.29
+    image: axllent/mailpit:v1.35.1
     restart: unless-stopped
     ports:
       - "127.0.0.1:1025:1025"
@@ -169,6 +184,7 @@ services:
       api:
         condition: service_healthy
     environment:
+      NILEO_ADMIN_ONLY: ${NILEO_ADMIN_ONLY:-false}
       API_INTERNAL_URL: http://api:3000
       # Set to true only when an edge proxy you operate sits in front of this service.
       WEB_TRUST_PROXY: ${WEB_TRUST_PROXY:-false}

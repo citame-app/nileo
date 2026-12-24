@@ -21,7 +21,9 @@ test("printed gift voucher contains the selected code and value as text without 
     "en",
     createTranslator("en"),
     "Europe/Madrid",
+    "Peluquería Lola",
   );
+  expect(voucher.querySelector("h1")?.textContent).toBe("Peluquería Lola");
   expect(voucher.textContent).toContain("SOB-ABCD-1234");
   expect(voucher.textContent).toContain("€15");
   expect(voucher.querySelector("img")).toBeNull();

@@ -256,7 +256,7 @@ export function registerManagementTools(
         try {
           // The SDK passes the validated output of the supplied input schema to this handler.
           const { path, query, body } = resolve(args as z.output<I>);
-          const url = new URL(path, "https://citame-internal.invalid");
+          const url = new URL(path, "https://nileo-internal.invalid");
           for (const [key, value] of Object.entries(query ?? {})) {
             if (value !== undefined) url.searchParams.set(key, String(value));
           }
@@ -812,7 +812,7 @@ export function registerManagementTools(
   );
   add(
     "record_imported_settlement",
-    "Record a verified full payment already made in Booksy. Confirm the appointment, full amount in euro cents and source evidence with the owner before saving. Citame will close the appointment to checkout.",
+    "Record a verified full payment already made in Booksy. Confirm the appointment, full amount in euro cents and source evidence with the owner before saving. Nileo will close the appointment to checkout.",
     ownerBilling,
     "PUT",
     withBody(C.importedSettlementSchema),
@@ -830,7 +830,7 @@ export function registerManagementTools(
   );
   add(
     "record_imported_partial_payment",
-    "Record an instalment already paid in Booksy. Confirm the appointment, paid amount in euro cents and source evidence with the owner. Citame will leave only the remaining balance collectible.",
+    "Record an instalment already paid in Booksy. Confirm the appointment, paid amount in euro cents and source evidence with the owner. Nileo will leave only the remaining balance collectible.",
     ownerBilling,
     "PUT",
     withBody(C.importedPartialPaymentSchema),
@@ -908,7 +908,7 @@ export function registerManagementTools(
   );
   add(
     "record_received_payment",
-    "Record cash or a payment already collected outside Citame. Never use this to charge a card. Confirm the checkout, amount and method with the operator and reuse the key for retries.",
+    "Record cash or a payment already collected outside Nileo. Never use this to charge a card. Confirm the checkout, amount and method with the operator and reuse the key for retries.",
     { ...cashWrite, idempotent: true },
     "POST",
     withBody(
@@ -979,7 +979,7 @@ export function registerManagementTools(
   );
   add(
     "record_commission_payout",
-    "Record a commission payout already made outside Citame. Confirm the professional, amount and payment reference with the operator and reuse the key for retries.",
+    "Record a commission payout already made outside Nileo. Confirm the professional, amount and payment reference with the operator and reuse the key for retries.",
     { ...commissions, idempotent: true },
     "POST",
     withBody(C.commissionPayoutInputSchema),

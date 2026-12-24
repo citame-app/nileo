@@ -1,3 +1,4 @@
+import { ApiError, stampCardsQueryKey, stampProgramQueryKey } from "@sob/api-client";
 import {
   type StampProgramInput,
   type StampProgramTerms,
@@ -6,13 +7,13 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
+import { Textarea } from "~/components/ui/textarea";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
-import { stampCardsQueryKey, stampProgramQueryKey } from "~/lib/api/reward-endpoints";
 import { UnsavedGuard } from "../unsaved-guard";
 import { useDebounced } from "../use-debounced";
 import { centsInput, inputCents } from "./money";
@@ -27,12 +28,78 @@ const serviceOptions = {
 };
 
 type Programme = Awaited<ReturnType<ReturnType<typeof api>["rewards"]["stampProgram"]>>;
-const editable = (terms: StampProgramTerms) => ({
+const editable = (terms: StampProgramTerms, locale: string) => ({
   terms,
-  minimum: centsInput(terms.minimumSpendCents),
+  minimum: centsInput(terms.minimumSpendCents, locale),
   discount:
-    terms.reward.discountBasisPoints === null ? "" : centsInput(terms.reward.discountBasisPoints),
+    terms.reward.discountBasisPoints === null
+      ? ""
+      : centsInput(terms.reward.discountBasisPoints, locale),
 });
+
+/** Names the server starts an unsaved programme with, in either language. */
+const DEFAULT_CARD_NAMES = new Set(["Loyalty card", "Tarjeta de fidelidad"]);
+const DEFAULT_REWARD_NAMES = new Set(["Loyalty reward", "Recompensa"]);
+
+/** An untouched programme shows its default names in the reader's language. */
+function localizedDefaults(
+  programme: Programme,
+  t: ReturnType<typeof useI18n>["t"],
+): StampProgramTerms {
+  const terms = programme.program;
+  if (programme.version !== 1 || terms.enabled) return terms;
+  return {
+    ...terms,
+    name: DEFAULT_CARD_NAMES.has(terms.name) ? t("stamps.defaultName") : terms.name,
+    reward: {
+      ...terms.reward,
+      name: DEFAULT_REWARD_NAMES.has(terms.reward.name)
+        ? t("stamps.defaultReward")
+        : terms.reward.name,
+    },
+  };
+}
+
+const APPEARANCE_COLORS: Record<StampProgramTerms["appearance"], { bg: string; fg: string }> = {
+  neutral: { bg: "var(--surface-sunken)", fg: "var(--fg)" },
+  rose: { bg: "#f7dbe3", fg: "#7a1f3d" },
+  mint: { bg: "#d5f0e3", fg: "#1d5e45" },
+};
+
+/** What the client's card looks like: its colour, name, goal and reward. */
+function StampCardPreview({ terms }: { terms: StampProgramTerms }) {
+  const { t } = useI18n();
+  const colors = APPEARANCE_COLORS[terms.appearance];
+  const goal = Math.min(Math.max(terms.goal || 0, 0), 15);
+  return (
+    <figure
+      className="space-y-3 rounded-xl border border-line p-4 sm:col-span-2"
+      style={{ background: colors.bg, color: colors.fg }}
+      aria-label={t("stamps.preview")}
+    >
+      <figcaption className="flex flex-wrap items-baseline justify-between gap-2">
+        <strong>{terms.name || t("stamps.defaultName")}</strong>
+        <span className="text-sm">{t("stamps.previewGoal", { count: goal })}</span>
+      </figcaption>
+      <ol className="flex flex-wrap gap-2" aria-hidden="true">
+        {Array.from({ length: goal }, (_, index) => (
+          <li
+            // static preview slots.
+            key={index}
+            className="size-7 rounded-full border-2"
+            style={{
+              borderColor: colors.fg,
+              background: index < terms.welcomeStamps ? colors.fg : "transparent",
+            }}
+          />
+        ))}
+      </ol>
+      <p className="text-sm">
+        {t("stamps.previewReward", { reward: terms.reward.name || t("stamps.defaultReward") })}
+      </p>
+    </figure>
+  );
+}
 
 export function StampProgramForm() {
   const base = useQuery(query);
@@ -42,7 +109,7 @@ export function StampProgramForm() {
 }
 
 function ProgrammeEditor({ current }: { current: Programme }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const online = useOnline();
   const heading = useId();
   const client = useQueryClient();
@@ -55,7 +122,7 @@ function ProgrammeEditor({ current }: { current: Programme }) {
   const [productSearch, setProductSearch] = useState("");
   const productName = useDebounced(productSearch.trim());
   const base = draft?.base ?? current;
-  const form = draft?.form ?? editable(current.program);
+  const form = draft?.form ?? editable(localizedDefaults(current, t), locale);
   const terms = form.terms;
   const sameGeneration = base.generation === current.generation;
   const possibleReplay =
@@ -168,8 +235,7 @@ function ProgrammeEditor({ current }: { current: Programme }) {
       <fieldset disabled={busy || Boolean(review)} className="grid gap-4 sm:grid-cols-2">
         <legend className="sr-only">{t("stamps.title")}</legend>
         <label className="flex min-h-11 items-center gap-3 sm:col-span-2">
-          <input
-            type="checkbox"
+          <Checkbox
             name="enabled"
             checked={terms.enabled}
             onChange={(e) => setTerms({ enabled: e.target.checked })}
@@ -194,6 +260,7 @@ function ProgrammeEditor({ current }: { current: Programme }) {
           }))}
           onChange={(value) => setTerms({ appearance: value as StampProgramTerms["appearance"] })}
         />
+        <StampCardPreview terms={terms} />
       </fieldset>
       <fieldset
         disabled={busy || Boolean(review)}
@@ -244,7 +311,7 @@ function ProgrammeEditor({ current }: { current: Programme }) {
           <TextField
             name="serviceSearch"
             type="search"
-            label={t("stamps.services")}
+            label={t("stamps.serviceSearch")}
             value={serviceSearch}
             onChange={(e) => setServiceSearch(e.target.value)}
           />
@@ -262,9 +329,8 @@ function ProgrammeEditor({ current }: { current: Programme }) {
           )}
           <div className="grid max-h-44 gap-1 overflow-auto rounded-md border border-line p-2 sm:grid-cols-2">
             {filteredServices.map((item) => (
-              <label key={item.id} className="flex min-h-9 items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+              <label key={item.id} className="flex min-h-11 items-center gap-2 text-sm">
+                <Checkbox
                   name="qualifyingServiceIds"
                   value={item.id}
                   checked={terms.qualifyingServiceIds.includes(item.id)}
@@ -282,8 +348,7 @@ function ProgrammeEditor({ current }: { current: Programme }) {
           </div>
         </fieldset>
         <label className="flex min-h-11 items-center gap-3 sm:col-span-2">
-          <input
-            type="checkbox"
+          <Checkbox
             name="automaticIssue"
             checked={terms.automaticIssue}
             onChange={(e) => setTerms({ automaticIssue: e.target.checked })}
@@ -373,9 +438,9 @@ function ProgrammeEditor({ current }: { current: Programme }) {
         />
         <label className="grid gap-1 text-sm sm:col-span-2">
           {t("stamps.terms")}
-          <textarea
+          <Textarea
             name="terms"
-            className="min-h-24 rounded-md border border-line bg-surface p-3"
+            className="min-h-24"
             maxLength={2000}
             value={terms.terms}
             onChange={(e) => setTerms({ terms: e.target.value })}

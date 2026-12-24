@@ -1,5 +1,16 @@
 import { z } from "zod";
+import { appointmentDepositStatusSchema, bookingProtectionSchema } from "./booking-protection";
 import { idSchema, LIMITS } from "./common";
+
+export const appointmentProtectionContextSchema = appointmentDepositStatusSchema
+  .extend(
+    bookingProtectionSchema
+      .pick({ checkoutId: true, depositCents: true, feeCents: true, refundDueCents: true })
+      .partial().shape,
+  )
+  .extend({
+    receiptRestricted: z.literal(true).optional(),
+  });
 
 export const appointmentContextInputSchema = z
   .object({
@@ -19,7 +30,9 @@ export const appointmentContextRowSchema = appointmentContextInputSchema.extend(
 export const appointmentContextSchema = z.object({
   appointmentVersion: z.number().int().positive().optional(),
   canEdit: z.boolean().optional(),
+  hasVisitCheckout: z.literal(true).optional(),
   defaultRequested: z.boolean().optional(),
+  protection: appointmentProtectionContextSchema.optional(),
   businessMessage: z.string().nullable().optional(),
   rows: z.array(appointmentContextRowSchema),
   customerComment: z.string().nullable().optional(),
@@ -46,6 +59,7 @@ export const booksyContextImportSchema = z
           appointmentVersion: z.number().int().positive(),
           contextVersion: z.number().int().nonnegative(),
           sourceRef: z.string().trim().min(1).max(160),
+          paymentEvidenceChanged: z.literal(true).optional(),
         }),
       )
       .min(1)
@@ -68,6 +82,7 @@ export const booksyContextReviewSchema = z.object({
   requested: z.number().int(),
   invoiced: z.number().int(),
   paid: z.number().int(),
+  paymentReviewsReopened: z.number().int().positive().optional(),
   items: z.array(
     z.object({
       appointmentId: idSchema,

@@ -1,5 +1,6 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import {
+  type CalendarAppointment,
   type CalendarResponse,
   DESKTOP_CLIENT_ID,
   DESKTOP_SIGN_IN_SCOPE,
@@ -63,6 +64,34 @@ export async function collectDesktopAppointments(
   return { appointments, cursor };
 }
 
+type CalendarDetails = Pick<CalendarAppointment, "services" | "resources" | "serviceBadges">;
+
+export function matchesRehearsalCalendarDetails(
+  actual: CalendarDetails,
+  expected: CalendarDetails,
+) {
+  const resources = (value: Pick<CalendarAppointment, "resources">) =>
+    (value.resources ?? []).toSorted((left, right) =>
+      (left.resourceId ?? left.name).localeCompare(right.resourceId ?? right.name),
+    );
+  const visibleBadges = (value: Pick<CalendarAppointment, "serviceBadges">) =>
+    (value.serviceBadges ?? [])
+      .filter(
+        (badge) =>
+          badge.requested ||
+          badge.invoiced ||
+          badge.paid ||
+          badge.internalNote ||
+          badge.customerComment,
+      )
+      .sort((left, right) => left.servicePosition - right.servicePosition);
+  return (
+    Bun.deepEquals(actual.services, expected.services) &&
+    Bun.deepEquals(resources(actual), resources(expected)) &&
+    Bun.deepEquals(visibleBadges(actual), visibleBadges(expected))
+  );
+}
+
 export async function hydrateRehearsalDesktop(
   get: (path: string) => Response | Promise<Response>,
   generation: string,
@@ -90,17 +119,7 @@ export async function hydrateRehearsalDesktop(
         data.startsAt !== visit.startsAt ||
         data.endsAt !== visit.endsAt ||
         data.importedFromBooksy !== visit.importedFromBooksy ||
-        data.services.length !== visit.services.length ||
-        data.services.some((service, position) => {
-          const expected = visit.services[position];
-          return (
-            !expected ||
-            expected.serviceId !== service.serviceId ||
-            expected.name !== service.name ||
-            expected.durationMinutes !== service.durationMinutes ||
-            expected.bufferMinutes !== service.bufferMinutes
-          );
-        })
+        !matchesRehearsalCalendarDetails(data, visit)
       );
     })
   )
@@ -188,6 +207,7 @@ export async function linkOperationalRehearsalDevice(
     resource,
     scope: DESKTOP_SIGN_IN_SCOPE,
     state,
+    prompt: "consent",
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
     code_challenge_method: "S256",
   });

@@ -108,7 +108,7 @@ for (const scheme of ["light", "dark"] as const)
         await page
           .getByLabel("Colour palette", { exact: true })
           .selectOption(scheme === "dark" ? "ink" : "cream");
-        await prepare(page, "Haircut");
+        await prepare(page, "Corte de pelo");
         await page
           .getByLabel(
             "I have reviewed the image, source permission and complete caption before exporting.",
@@ -135,7 +135,7 @@ for (const scheme of ["light", "dark"] as const)
         );
         await page.getByRole("button", { name: "Reload sources", exact: true }).click();
         await expect(page.getByText("€25 · 45m", { exact: true })).toBeVisible();
-        let image = await prepare(page, "Haircut");
+        let image = await prepare(page, "Corte de pelo");
         await exportArtwork(
           page,
           image,

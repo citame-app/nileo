@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type APIRequestContext, expect, type Page, request, test } from "@playwright/test";
 import {
   CALENDAR_FIXTURE_NOW,
   RECURRING_FIXTURE as fixture,
@@ -20,6 +20,38 @@ async function selectCalendarView(page: Page, value: "day" | "week" | "month" | 
       .click();
 }
 const staffId = "0198f5a0-7b1c-7000-8000-000000000201";
+
+/**
+ * A receptionist's own session. The calendar inbox leaves out what the reader did themselves, so
+ * changes meant to reach the owner's notifications must come from someone else.
+ */
+async function colleague(page: Page, origin: string, label: string): Promise<APIRequestContext> {
+  const email = `inbox-${label}-${crypto.randomUUID().slice(0, 8)}@example.com`;
+  const password = "synthetic inbox colleague";
+  const created = await page.request.post("/api/admin/staff-accounts", {
+    headers: { origin },
+    data: { name: `Inbox ${label}`, displayName: `Zz inbox ${label}`, email, password },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { staffId: memberId } = await created.json();
+  const reviewed = await (
+    await page.request.get(`/api/admin/staff/${memberId}/access/reviewed`)
+  ).json();
+  const access = await page.request.put(`/api/admin/staff/${memberId}/access/reviewed`, {
+    headers: { origin },
+    data: {
+      preset: "receptionist",
+      generation: reviewed.generation,
+      accountId: reviewed.accountId,
+      version: reviewed.access.version,
+    },
+  });
+  expect(access.status(), await access.text()).toBe(200);
+  const session = await request.newContext({ baseURL: origin, extraHTTPHeaders: { origin } });
+  const signedIn = await session.post("/api/auth/sign-in/email", { data: { email, password } });
+  expect(signedIn.ok(), await signedIn.text()).toBe(true);
+  return session;
+}
 
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date(CALENDAR_FIXTURE_NOW));
@@ -81,7 +113,7 @@ test("waitlist stays in the calendar; blocks and full-day absences persist with 
   await expect(block.getByLabel("Start date")).toHaveValue(date);
   const reason = `Bloqueo de prueba ${info.project.name}`;
   await block.getByLabel("Reason (optional)").fill(reason);
-  await block.getByRole("button", { name: "Save time off" }).click();
+  await block.getByRole("button", { name: "Block time", exact: true }).click();
   await expect(block).toHaveCount(0);
   const saved = await page.request.get(`/api/admin/staff/${staffId}/time-off`);
   const body = await saved.json();
@@ -126,8 +158,9 @@ test("notifications retain history after reload and archive independently of the
   await signInThroughUi(page, fixture.ownerEmail, path);
   await expect(page.getByRole("heading", { name: "Calendar", exact: true })).toBeVisible();
   const name = `Historial ${info.project.name}`;
-  const created = await page.request.post("/api/appointments", {
-    headers: { origin: baseURL ?? "http://localhost:4273" },
+  const origin = baseURL ?? "http://localhost:4273";
+  const receptionist = await colleague(page, origin, info.project.name);
+  const created = await receptionist.post("/api/appointments", {
     data: {
       staffId,
       serviceIds: [fixture.haircut],
@@ -231,6 +264,86 @@ test("four calendar views, local filters and reservation details across screen s
   void datePicker;
 });
 
+test("an external reschedule keeps the open note draft across dates", async ({
+  page,
+  baseURL,
+}, info) => {
+  const day = "2026-12-07";
+  const nextDay = "2026-12-08";
+  const headers = { origin: baseURL ?? "http://localhost:4273" };
+  const hour = info.project.name === "desktop" ? "09" : "11";
+  const name = `Live note review ${info.project.name}`;
+  await signInThroughUi(page, fixture.ownerEmail, `/admin/calendar?date=${day}`);
+  await expect(page.getByRole("img", { name: "Live updates connected" })).toBeVisible();
+  const created = await page.request.post("/api/appointments", {
+    headers,
+    data: {
+      staffId,
+      serviceIds: [fixture.haircut],
+      startsAt: `${day}T${hour}:30:00Z`,
+      client: { name },
+      override: true,
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const appointment = await created.json();
+  await page.getByRole("button", { name: new RegExp(name) }).click();
+  const dialog = page.getByRole("dialog", { name });
+  const notes = dialog.getByLabel("Appointment notes", { exact: true });
+  await notes.fill("My Web draft");
+  const endpoint = `/api/appointments/${appointment.id}`;
+  const { promise: firstRead, resolve: sawFirstRead } = Promise.withResolvers<void>();
+  const { promise: heldResponse, resolve: releaseFirstRead } = Promise.withResolvers<void>();
+  let entryReads = 0;
+  await page.route(
+    (url) => url.pathname === `${endpoint}/calendar-entry`,
+    async (route) => {
+      if (++entryReads !== 1) return route.continue();
+      const beforeEdit = await route.fetch();
+      sawFirstRead();
+      await heldResponse;
+      // The client cancels this first request when the second change arrives.
+      await route.fulfill({ response: beforeEdit }).catch(() => {});
+    },
+  );
+  try {
+    const remote = await page.request.patch(endpoint, {
+      headers,
+      data: {
+        version: appointment.version,
+        startsAt: `${nextDay}T${hour}:30:00Z`,
+        notes: "First external note",
+        override: true,
+      },
+    });
+    expect(remote.ok(), await remote.text()).toBe(true);
+    await firstRead;
+    await expect(notes).toHaveValue("My Web draft");
+    const newer = await page.request.patch(endpoint, {
+      headers,
+      data: { version: appointment.version + 1, notes: "New note from another session" },
+    });
+    expect(newer.ok(), await newer.text()).toBe(true);
+    await expect(dialog.getByText("New note from another session")).toBeVisible();
+    await expect(notes).toHaveValue("My Web draft");
+    expect(entryReads).toBeGreaterThanOrEqual(2);
+    const save = dialog.getByRole("button", { name: "Save notes", exact: true });
+    await expect(save).toBeDisabled();
+    await dialog.getByRole("button", { name: "Keep my draft" }).click();
+    await save.click();
+    await expect(page.getByText("Notes saved", { exact: true })).toBeVisible();
+    const latest = await page.request.get(`${endpoint}/calendar-entry`);
+    expect(latest.ok(), await latest.text()).toBe(true);
+    expect(await latest.json()).toMatchObject({
+      notes: "My Web draft",
+      startsAt: `${nextDay}T${hour}:30:00.000Z`,
+      version: appointment.version + 3,
+    });
+  } finally {
+    releaseFirstRead();
+  }
+});
+
 test("SSE announces a remote booking, opens its date and recovers after a disconnection", async ({
   page,
   browser,
@@ -254,7 +367,7 @@ test("SSE announces a remote booking, opens its date and recovers after a discon
     expect(response.status(), await response.text()).toBe(201);
     const appointment = await response.json();
     const committed = Date.now();
-    const toast = page.getByRole("region", { name: "You have a new appointment!" });
+    const toast = page.getByRole("region", { name: "You have a new appointment" });
     await expect(toast).toContainText(name);
     await expect(toast).toHaveCount(1);
     await info.attach("calendar-sse-latency", {
@@ -359,7 +472,8 @@ test("drag and keyboard moves keep conflict rollback and read the committed serv
   if (!box) throw new Error("Missing drag block");
   await page.mouse.move(box.x + 30, box.y + 10);
   await page.mouse.down();
-  await page.mouse.move(box.x + 30, box.y + 106, { steps: 15 });
+  // One hour down at the default compact density (1.15 px per minute).
+  await page.mouse.move(box.x + 30, box.y + 10 + 60 * 1.15, { steps: 15 });
   await page.mouse.up();
   await expect(page.getByText("Appointment moved", { exact: true }).last()).toBeVisible();
   await expect(block).toContainText("11:00 AM");
@@ -386,10 +500,15 @@ test("drag and keyboard moves keep conflict rollback and read the committed serv
 
 test("service badges preserve private notes, explicit professional preference and booking comments", async ({
   page,
+  baseURL,
 }) => {
   await signInThroughUi(page, fixture.ownerEmail, path);
+  await expect(page.getByRole("img", { name: "Live updates connected" })).toBeVisible();
   const card = page.getByRole("button", { name: /10:20.*11:20.*Invoiced in Booksy/ }).first();
   await expect(card.getByRole("img", { name: "Internal notes", exact: true })).toBeVisible();
+  const contextRequest = page.waitForRequest(
+    (r) => r.url().endsWith("/context") && r.method() === "GET",
+  );
   await card.click();
   const dialog = page.getByRole("dialog", { name: "Cliente de demostración", exact: true });
   await expect(dialog.getByRole("textbox", { name: "Internal notes", exact: true })).toHaveValue(
@@ -402,13 +521,44 @@ test("service badges preserve private notes, explicit professional preference an
   const save = dialog.getByRole("button", { name: "Save service details", exact: true });
   const original = await note.inputValue();
   await note.fill(`${original} · synthetic verification`);
+  const endpoint = new URL((await contextRequest).url()).pathname;
+  const context = await page.request.get(endpoint);
+  expect(context.ok(), await context.text()).toBe(true);
+  const saved = await context.json();
+  const headers = { origin: baseURL ?? "http://localhost:4273" };
+  const other = await page.request.patch(endpoint, {
+    headers,
+    data: {
+      appointmentVersion: saved.appointmentVersion,
+      servicePosition: 0,
+      version: saved.rows[0].version,
+      internalNote: "Updated in another session",
+      requested: true,
+    },
+  });
+  expect(other.status(), await other.text()).toBe(200);
+  await expect(dialog.getByText("Updated in another session", { exact: true })).toBeVisible();
+  await expect(note).toHaveValue(`${original} · synthetic verification`);
+  await expect(save).toBeDisabled();
+  const preference = dialog.getByRole("checkbox", {
+    name: "Client requested a specific professional",
+  });
+  await expect(preference).toBeChecked();
+  await dialog.getByRole("button", { name: "Keep my draft" }).click();
   const firstSave = page.waitForResponse(
     (r) => r.url().endsWith("/context") && r.request().method() === "PATCH",
   );
   await save.click();
-  expect((await firstSave).status()).toBe(200);
+  const committed = await firstSave;
+  expect(committed.status()).toBe(200);
+  expect((await (await page.request.get(endpoint)).json()).rows[0]).toMatchObject({
+    requestedStaffId: expect.any(String),
+    internalNote: `${original} · synthetic verification`,
+  });
   await expect(save).toBeDisabled();
+  await expect(preference).toBeChecked();
   await note.fill(original);
+  await preference.uncheck();
   const restored = page.waitForResponse(
     (r) => r.url().endsWith("/context") && r.request().method() === "PATCH",
   );
@@ -455,7 +605,7 @@ test("an imported price review leaves collection locked until its partial paymen
         partial: "Conciliar pago parcial de Booksy",
         amount: "Importe ya pagado (EUR)",
         confirm: "Guardar pago parcial y saldo pendiente",
-        collect: "Crear cobro",
+        collect: "Cobrar",
       }
     : {
         price: "Confirm imported amounts",
@@ -465,7 +615,7 @@ test("an imported price review leaves collection locked until its partial paymen
         partial: "Reconcile partial Booksy payment",
         amount: "Amount already paid (EUR)",
         confirm: "Save partial payment and remaining balance",
-        collect: "Create checkout",
+        collect: "Charge",
       };
   const details = page.getByRole("dialog", { name: "Cliente de demostración", exact: true });
   const price = details.getByRole("form", { name: text.price, exact: true });
@@ -480,7 +630,7 @@ test("an imported price review leaves collection locked until its partial paymen
     animations: "disabled",
   });
 
-  await price.getByLabel(/Haircut.*EUR/).fill("36.50");
+  await price.getByLabel(/Corte de pelo.*EUR/).fill("36.50");
   await price.getByLabel(text.reference, { exact: true }).fill("Synthetic quote");
   await price.getByRole("button", { name: text.save }).click();
   await expect(price).toHaveCount(0);
@@ -526,7 +676,7 @@ test("the owner confirms a missing Booksy payment before collecting", async ({ p
         confirm: "Confirmar que no hubo un pago previo",
         reviewed: "Sin pago previo en Booksy confirmado",
         settle: "Conciliar pago de Booksy",
-        collect: "Crear cobro",
+        collect: "Cobrar",
       }
     : {
         unknown: "Booksy payment status unknown",
@@ -535,7 +685,7 @@ test("the owner confirms a missing Booksy payment before collecting", async ({ p
         confirm: "Confirm no prior payment",
         reviewed: "No prior payment in Booksy confirmed",
         settle: "Reconcile Booksy payment",
-        collect: "Create checkout",
+        collect: "Charge",
       };
   const details = page.getByRole("dialog", { name: "Cliente de demostración", exact: true });
   const collect = details.getByRole("button", { name: text.collect, exact: true });
@@ -553,4 +703,18 @@ test("the owner confirms a missing Booksy payment before collecting", async ({ p
   await expect(collect).toBeVisible();
   await expect(details.getByText(text.reviewed, { exact: true })).toBeVisible();
   await expect(details.getByText(text.settle, { exact: true })).toBeVisible();
+});
+
+test("client search opens a new appointment with the client selected", async ({ page }) => {
+  await signInThroughUi(page, fixture.ownerEmail, "/admin/commerce");
+  await expect(page.getByRole("button", { name: "New sale", exact: true })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox", { name: "Search", exact: true }).fill("Cliente de demostración");
+  const book = page.getByRole("option", { name: /New appointment · Cliente de demostración/ });
+  await expect(book).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await book.click();
+  const dialog = page.getByRole("dialog", { name: "New appointment" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("Cliente de demostración");
 });

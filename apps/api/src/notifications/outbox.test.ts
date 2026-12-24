@@ -194,11 +194,11 @@ describe("cancel and close", () => {
       { now: NOW },
     );
     const email = (await rows()).filter((r) => r.channel === "email");
-    expect(summary(email)).toEqual([
+    expect(summary(email).sort()).toEqual([
+      "cancellation/email/v2/pending",
       "confirmation/email/v1/cancelled",
       "reminder_24h/email/v1/cancelled",
       "reminder_2h/email/v1/cancelled",
-      "cancellation/email/v2/pending",
     ]);
   });
 

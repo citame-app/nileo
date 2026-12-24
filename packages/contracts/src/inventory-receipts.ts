@@ -46,10 +46,21 @@ export const supplierListSchema = z.object({
 });
 
 const quantity = z.number().int().min(1).max(999999999);
+/** Optional lot details for received units; at least one of the two is required. */
+export const stockLotInputSchema = z
+  .strictObject({
+    code: requiredTextSchema(40).nullable(),
+    expiresOn: localDateSchema.nullable(),
+  })
+  .refine((lot) => lot.code !== null || lot.expiresOn !== null);
+export type StockLotInput = z.infer<typeof stockLotInputSchema>;
 const receiptLineSchema = z.strictObject({
   productId: idSchema.transform((value) => value.toLowerCase()),
   quantity,
   version: version.positive(),
+  lot: stockLotInputSchema.optional(),
+  /** Unit purchase price, net of tax; without it the product's reference cost is kept. */
+  unitCostCents: moneyCentsSchema.nullable().optional(),
 });
 export const MAX_STOCK_RECEIPT_LINES = 50;
 export const stockReceiptInputSchema = z.strictObject({
@@ -93,6 +104,9 @@ export const stockReceiptSchema = receiptHeader.extend({
       sku: z.string(),
       quantity,
       unitCostCents: moneyCentsSchema.nullable().optional(),
+      lot: z
+        .object({ code: z.string().nullable(), expiresOn: localDateSchema.nullable() })
+        .optional(),
     }),
   ),
 });

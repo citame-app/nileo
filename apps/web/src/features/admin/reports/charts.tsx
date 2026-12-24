@@ -5,6 +5,8 @@ import {
   BarChart,
   CartesianGrid,
   Legend,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -149,6 +151,124 @@ export function StatusChart({
             maxBarSize={28}
           />
         </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+type TrendPoint = {
+  month: string;
+  appointments: number;
+  netCollected: number | null;
+  forecastAppointments: number | null;
+  forecastNetCollected: number | null;
+};
+const monthLabel = (month: string, locale: string) =>
+  `${monthShort(`${month}-01`, locale)} ${month.slice(2, 4)}`;
+
+/** Twelve months: net collected on the left axis, appointments on the right; forecasts dashed. */
+export function TrendChart({
+  points,
+  labels,
+  showMoney,
+}: {
+  points: TrendPoint[];
+  labels: Record<
+    "appointments" | "netCollected" | "forecastAppointments" | "forecastNetCollected",
+    string
+  >;
+  showMoney: boolean;
+}) {
+  const { locale } = useI18n();
+  const mounted = useMounted();
+  if (!mounted) return <div className="h-64" />;
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+        <LineChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid vertical={false} stroke="var(--border)" />
+          <XAxis
+            dataKey="month"
+            tickFormatter={(v: string) => monthLabel(v, locale)}
+            tick={AXIS}
+            tickLine={false}
+            axisLine={{ stroke: "var(--border)" }}
+            minTickGap={8}
+          />
+          {showMoney && (
+            <YAxis
+              yAxisId="money"
+              tick={AXIS}
+              tickLine={false}
+              axisLine={false}
+              width={92}
+              tickFormatter={(v: number) => formatMoney(v * 100, "EUR", locale)}
+            />
+          )}
+          <YAxis
+            yAxisId="count"
+            orientation={showMoney ? "right" : "left"}
+            tick={AXIS}
+            tickLine={false}
+            axisLine={false}
+            width={36}
+            allowDecimals={false}
+          />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            labelFormatter={(v) => monthLabel(String(v), locale)}
+            formatter={(v, name) =>
+              String(name) === labels.netCollected || String(name) === labels.forecastNetCollected
+                ? formatMoney(Number(v) * 100, "EUR", locale)
+                : String(v)
+            }
+          />
+          <Legend wrapperStyle={{ fontSize: 12, color: "var(--fg-muted)" }} />
+          {showMoney && (
+            <Line
+              yAxisId="money"
+              dataKey="netCollected"
+              name={labels.netCollected}
+              stroke="var(--accent)"
+              strokeWidth={2}
+              dot={{ r: 3 }}
+              isAnimationActive="auto"
+            />
+          )}
+          {showMoney && (
+            <Line
+              yAxisId="money"
+              dataKey="forecastNetCollected"
+              name={labels.forecastNetCollected}
+              stroke="var(--accent)"
+              strokeWidth={2}
+              strokeDasharray="6 4"
+              dot={{ r: 3 }}
+              connectNulls={false}
+              isAnimationActive="auto"
+            />
+          )}
+          <Line
+            yAxisId="count"
+            dataKey="appointments"
+            name={labels.appointments}
+            stroke="var(--success-fg)"
+            strokeWidth={2}
+            dot={{ r: 3 }}
+            isAnimationActive="auto"
+          />
+          <Line
+            yAxisId="count"
+            dataKey="forecastAppointments"
+            name={labels.forecastAppointments}
+            stroke="var(--success-fg)"
+            strokeWidth={2}
+            strokeDasharray="6 4"
+            dot={{ r: 3 }}
+            connectNulls={false}
+            isAnimationActive="auto"
+          />
+        </LineChart>
       </ResponsiveContainer>
     </div>
   );

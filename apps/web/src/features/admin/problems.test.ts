@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ApiError, NetworkError } from "~/lib/api/client";
+import { ApiError, NetworkError } from "@sob/api-client";
 import { describeProblem } from "./problems";
 
 const api = (code: ConstructorParameters<typeof ApiError>[0], status = 409) =>

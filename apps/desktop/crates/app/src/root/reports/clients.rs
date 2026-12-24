@@ -98,7 +98,7 @@ impl Root {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .rounded_md()
+                                .rounded(crate::theme::radius_md())
                                 .border_1()
                                 .border_color(theme::line())
                                 .p_3()
@@ -125,7 +125,7 @@ impl Root {
                     div()
                         .id("client-report-table")
                         .debug_selector(|| "client-report-table".to_string())
-                        .rounded_md()
+                        .rounded(crate::theme::radius_md())
                         .border_1()
                         .border_color(theme::line())
                         .child(row(
@@ -300,7 +300,7 @@ impl Root {
                         div()
                             .id(table_id)
                             .debug_selector(move || table_id.to_string())
-                            .rounded_md()
+                            .rounded(crate::theme::radius_md())
                             .border_1()
                             .border_color(theme::line())
                             .child(self.render_client_breakdown_row(

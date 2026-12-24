@@ -51,7 +51,7 @@ export const dateShiftsEn = {
   "shifts.readOnly": "You can view your dated shifts. A manager can change them.",
   "shifts.timezone": "All shifts use {timezone} local time.",
 } as const;
-export const dateShiftsEsAR: Record<keyof typeof dateShiftsEn, string> = {
+export const dateShiftsEsES: Record<keyof typeof dateShiftsEn, string> = {
   "shifts.title": "Fechas y turnos",
   "shifts.teamWeek": "Turnos semanales del equipo",
   "shifts.thisWeek": "Esta semana",
@@ -98,7 +98,7 @@ export const dateShiftsEsAR: Record<keyof typeof dateShiftsEn, string> = {
   "shifts.stale":
     "Han cambiado el horario, las horas de origen o las citas afectadas. Actualiza y revisa las fechas actuales antes de aplicar.",
   "shifts.intentConflict":
-    "Este identificador de lote ya se usó para otra revisión. Recarga los turnos actuales antes de realizar otro cambio.",
+    "Este identificador de lote ya se ha usado para otra revisión. Recarga los turnos actuales antes de hacer otro cambio.",
   "shifts.reload": "Recargar turnos actuales",
   "shifts.discard": "Descartar cambios de turnos",
   "shifts.readOnly": "Puedes consultar tus turnos por fecha. Un responsable puede modificarlos.",

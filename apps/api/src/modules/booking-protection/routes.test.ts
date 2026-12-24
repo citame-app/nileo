@@ -3,12 +3,15 @@ import {
   appointment,
   bookingFeeMovement,
   bookingProtection,
+  cancellationFee,
   checkout,
   checkoutPayment,
   clientProfile,
   passPeriod,
   reminder,
+  salonSettings,
   service,
+  staffProfile,
 } from "@sob/db";
 import { eq } from "drizzle-orm";
 import {
@@ -21,10 +24,13 @@ import {
   seedFixtures,
   setupApiTest,
 } from "../../../test/helpers";
+import { pull } from "../../../test/sync";
+import { expirePendingApprovals } from "../appointments/approval";
 import { updateAppointment } from "../appointments/service";
 import { settleVerifiedBankPayment } from "../commerce/service";
 import { calendarProtections, expireBookingHolds, protectionView } from "./value";
 
+let clock = NOW;
 let t: Awaited<ReturnType<typeof setupApiTest>>;
 let f: Fixtures;
 let owner: Actor;
@@ -62,12 +68,13 @@ async function book(extra = {}, who = client) {
   });
 }
 beforeAll(async () => {
-  t = await setupApiTest({ dbSuffix: "booking_protection" });
+  t = await setupApiTest({ dbSuffix: "booking_protection", deps: { now: () => clock } });
 });
 afterAll(async () => {
   await t.close();
 });
 beforeEach(async () => {
+  clock = NOW;
   await t.reset();
   f = await seedFixtures(t.db);
   await t.db.update(service).set({ currency: "EUR" });
@@ -94,6 +101,111 @@ test("policy is disabled by default, public and editable only by the owner with 
     ).status,
   ).toBe(400);
 });
+test("private appointment context shows protection and redacts amounts without commerce access", async () => {
+  const p = await enable();
+  const response = await book({ protectionAcceptedVersion: p.version });
+  expect(response.status).toBe(201);
+  const { id, protection: booking } = (await response.json()) as {
+    id: string;
+    protection: { checkoutId: string };
+  };
+  const path = `/appointments/${id}/context`;
+  const pendingPage = await pull(t, owner, { since: 0, limit: 200 });
+  expect(pendingPage.appointmentDepositStatus).toBe(true);
+  const pending = pendingPage.changes.find(
+    (change) => change.entity === "appointment" && change.id === id,
+  );
+  expect(pending).toMatchObject({
+    data: {
+      depositStatus: {
+        state: "pending",
+        attendanceBlock: "pending_deposit",
+        expiresAt: expect.any(String),
+        cancellationCutoff: expect.any(String),
+      },
+    },
+  });
+  if (pending?.op !== "upsert" || pending.entity !== "appointment")
+    throw new Error("missing booking");
+  expect(Object.keys(pending.data.depositStatus ?? {}).sort()).toEqual([
+    "attendanceBlock",
+    "cancellationCutoff",
+    "expiresAt",
+    "state",
+  ]);
+  const details = await call(owner, path);
+  expect(details.status).toBe(200);
+  expect(details.headers.get("cache-control")).toBe("private, no-store");
+  expect(await details.json()).toMatchObject({
+    protection: {
+      state: "pending",
+      checkoutId: booking.checkoutId,
+      attendanceBlock: "pending_deposit",
+      depositCents: 2500,
+      feeCents: 0,
+      refundDueCents: 0,
+    },
+  });
+
+  const professional = await actor(t, "staff", "staff@deposits.test", { staffProfileId: f.anaId });
+  await t.db
+    .update(staffProfile)
+    .set({ accessPreset: "restricted" })
+    .where(eq(staffProfile.id, f.anaId));
+  expect((await call(client, path)).status).toBe(403);
+  const restricted = await call(professional, path);
+  expect(restricted.status).toBe(200);
+  const context = (await restricted.json()) as { protection: Record<string, unknown> };
+  expect(context).toMatchObject({
+    protection: {
+      state: "pending",
+      expiresAt: expect.any(String),
+      cancellationCutoff: expect.any(String),
+    },
+  });
+  expect(Object.keys(context.protection).sort()).toEqual([
+    "attendanceBlock",
+    "cancellationCutoff",
+    "expiresAt",
+    "receiptRestricted",
+    "state",
+  ]);
+
+  const receiptPath = `/admin/commerce/checkouts/${booking.checkoutId}`;
+  const receipt = await call(owner, receiptPath);
+  expect(receipt.status).toBe(200);
+  expect(await receipt.json()).toMatchObject({ id: booking.checkoutId, appointmentId: id });
+  expect((await call(professional, receiptPath)).status).toBe(403);
+
+  const restrictedReplica = await pull(t, professional, { since: 0, limit: 200 });
+  expect(
+    restrictedReplica.changes.find((change) => change.entity === "appointment" && change.id === id),
+  ).toMatchObject({
+    data: { depositStatus: { state: "pending", attendanceBlock: "pending_deposit" } },
+  });
+
+  const payment = await call(
+    owner,
+    `/admin/commerce/checkouts/${booking.checkoutId}/payments`,
+    "POST",
+    {
+      method: "external_card",
+      amountCents: 2500,
+      idempotencyKey: crypto.randomUUID(),
+    },
+  );
+  expect(payment.status).toBe(201);
+  expect(await (await call(owner, path)).json()).toMatchObject({
+    protection: { state: "confirmed", depositCents: 2500 },
+  });
+  const delta = await pull(t, owner, { since: pendingPage.nextCursor, limit: 200 });
+  expect(
+    delta.changes.find((change) => change.entity === "appointment" && change.id === id),
+  ).toMatchObject({
+    data: { depositStatus: { state: "confirmed" } },
+  });
+});
+
 test("a required signal needs explicit current policy acceptance and creates one server-priced appointment receipt", async () => {
   const p = await enable();
   expect((await book()).status).toBe(409);
@@ -210,6 +322,9 @@ test("early cancellation releases the slot and shows the whole signal due back w
   ).toBe(409);
   const [row] = await t.db.select().from(appointment).where(eq(appointment.id, a.id));
   expect(row?.status).toBe("cancelled");
+  expect(await (await call(owner, `/appointments/${a.id}/context`)).json()).toMatchObject({
+    protection: { state: "cancelled", attendanceBlock: "closed_protection", refundDueCents: 2500 },
+  });
   const projections = await calendarProtections(t.db, [a.id, crypto.randomUUID()]);
   expect(projections.get(a.id)).toEqual((await protectionView(t.db, a.id)) ?? undefined);
   expect(projections.get(a.id)?.refundDueCents).toBe(2500);
@@ -303,7 +418,8 @@ test("a bank success after hold expiry is refundable reconciliation and never re
   };
   await t.db.insert(checkoutPayment).values({
     checkoutId: a.protection.checkoutId,
-    method: "redsys_card",
+    method: "online_card",
+    provider: "redsys",
     amountCents: 2500,
     bankOrder: "1234deadbeef",
     idempotencyKey: crypto.randomUUID(),
@@ -373,7 +489,40 @@ test("no-show fee cannot exceed the paid signal and future service charges stop"
     fulfilledAt: null,
     protection: { state: "no_show", feeCents: 2500, refundDueCents: 0 },
   });
+  const reopen = await call(owner, "/admin/commerce/checkouts", "POST", {
+    appointmentId: a.id,
+    idempotencyKey: crypto.randomUUID(),
+  });
+  expect(reopen.status).toBe(201);
+  expect(await reopen.json()).toMatchObject({ id: a.protection.checkoutId, status: "void" });
+  expect(await t.db.select().from(checkout).where(eq(checkout.appointmentId, a.id))).toHaveLength(
+    1,
+  );
 });
+test("a reassigned professional can see the signal but cannot open the original seller's receipt", async () => {
+  const a = await funded();
+  const bea = await actor(t, "staff", "bea@deposits.test", { staffProfileId: f.beaId });
+  await updateAppointment(
+    t.db,
+    a.id,
+    { version: a.version, staffId: f.beaId },
+    { userId: owner.userId },
+    { now: new Date(NOW) },
+  );
+  const path = `/appointments/${a.id}/context`;
+  const reassigned = await call(bea, path);
+  expect(reassigned.status).toBe(200);
+  const context = (await reassigned.json()) as { protection: Record<string, unknown> };
+  expect(context.protection).toMatchObject({ state: "confirmed", receiptRestricted: true });
+  expect(context.protection.checkoutId).toBeUndefined();
+  expect((await call(bea, `/admin/commerce/checkouts/${a.protection.checkoutId}`)).status).toBe(
+    404,
+  );
+  expect(await (await call(owner, path)).json()).toMatchObject({
+    protection: { checkoutId: a.protection.checkoutId },
+  });
+});
+
 test("trusted exemption and an audited manager waiver do not allow customers to impersonate a waiver", async () => {
   await enable();
   expect((await book({ protectionWaiverReason: "Waive my own fee" })).status).toBe(403);
@@ -513,7 +662,7 @@ test("a requested bank refund still appears due back until the bank confirms it"
   const a = await funded();
   await t.db
     .update(checkoutPayment)
-    .set({ method: "redsys_card", bankOrder: "1234f00dfeed" })
+    .set({ method: "online_card", provider: "redsys", bankOrder: "1234f00dfeed" })
     .where(eq(checkoutPayment.id, a.paymentId));
   expect(
     (
@@ -544,7 +693,8 @@ test("manual reconciliation of an elapsed hold cannot confirm the expired reserv
     .insert(checkoutPayment)
     .values({
       checkoutId: a.protection.checkoutId,
-      method: "redsys_card",
+      method: "online_card",
+      provider: "redsys",
       bankOrder: "1234cafebabe",
       amountCents: 2500,
       idempotencyKey: crypto.randomUUID(),
@@ -590,3 +740,78 @@ test("returning part of a required signal cancels the confirmed reservation even
     protection: { state: "cancelled", feeCents: 0, refundDueCents: 2499 },
   });
 });
+test("clients become trusted automatically after the policy's completed visits", async () => {
+  const p = await enable({ trustedAfterCompleted: 2 });
+  expect(p).toMatchObject({ trustedAfterCompleted: 2 });
+  const past = (day: number, status: "completed" | "cancelled") => ({
+    staffId: f.beaId,
+    clientId: mustClient(other),
+    status,
+    startsAt: new Date(`2026-02-0${day}T12:00:00Z`),
+    endsAt: new Date(`2026-02-0${day}T13:00:00Z`),
+  });
+  await t.db.insert(appointment).values([past(2, "completed"), past(3, "cancelled")]);
+  // One completed visit is not enough: the deposit still applies and must be accepted.
+  expect((await book({ startsAt: "2026-03-09T13:00:00.000Z" }, other)).status).toBe(409);
+  await t.db.insert(appointment).values(past(4, "completed"));
+  const trusted = await book({ startsAt: "2026-03-09T13:00:00.000Z" }, other);
+  expect(trusted.status, await trusted.clone().text()).toBe(201);
+  expect(await trusted.json()).toMatchObject({ protection: { state: "waived", depositCents: 0 } });
+  // Turning the automatic rule off leaves only the manual flag.
+  await enable({ trustedAfterCompleted: null, version: p.version });
+  expect((await book({ startsAt: "2026-03-09T15:00:00.000Z" }, other)).status).toBe(409);
+});
+
+const afternoon = "2026-03-02T14:00:00.000Z";
+test.each(["reject", "expire"])(
+  "pending approval %s returns the full deposit without a debt",
+  async (decision) => {
+    await t.db
+      .update(salonSettings)
+      .set({ onlineApprovalRequired: true, onlineApprovalExpiryHours: 1 });
+    const a = await funded({ startsAt: afternoon }, { lateCancellationBasisPoints: 5000 });
+    if (decision === "reject") {
+      const r = await call(owner, `/appointments/${a.id}/approval`, "POST", {
+        version: a.version,
+        decision,
+      });
+      expect(r.status, await r.clone().text()).toBe(200);
+    } else {
+      expect(await expirePendingApprovals(t.db, new Date(NOW.getTime() + 3600000))).toBe(1);
+    }
+    expect(await protectionView(t.db, a.id)).toMatchObject({
+      state: "cancelled",
+      feeCents: 0,
+      refundDueCents: 2500,
+    });
+    expect(await t.db.select().from(cancellationFee)).toHaveLength(0);
+  },
+);
+
+test("expired unpaid deposit cannot create a cancellation debt before the sweep", async () => {
+  const p = await enable();
+  const booking = await book({ startsAt: afternoon, protectionAcceptedVersion: p.version });
+  expect(booking.status).toBe(201);
+  const a = (await booking.json()) as { id: string; version: number };
+  clock = new Date(NOW.getTime() + 15 * 60000);
+  const r = await call(client, `/appointments/${a.id}`, "PATCH", {
+    status: "cancelled",
+    version: a.version,
+  });
+  expect(r.status, await r.clone().text()).toBe(200);
+  expect(await t.db.select().from(cancellationFee)).toHaveLength(0);
+  expect(await protectionView(t.db, a.id)).toMatchObject({ state: "expired", feeCents: 0 });
+});
+
+test.each(["no_show", "completed"])(
+  "pending approval blocks %s even after deposit payment",
+  async (status) => {
+    await t.db.update(salonSettings).set({ onlineApprovalRequired: true });
+    const a = await funded({ startsAt: afternoon });
+    clock = new Date(afternoon);
+    const r = await call(owner, `/appointments/${a.id}`, "PATCH", { status, version: a.version });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ error: { code: "invalid_state" } });
+    expect(await protectionView(t.db, a.id)).toMatchObject({ state: "confirmed", feeCents: 0 });
+  },
+);

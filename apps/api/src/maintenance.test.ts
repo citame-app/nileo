@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { DESKTOP_CLIENT_ID } from "@sob/contracts";
+import { APP_CLIENT_ID, DESKTOP_CLIENT_ID } from "@sob/contracts";
 import { accountEmailOutbox } from "@sob/db";
 import { sql } from "drizzle-orm";
 import {
@@ -220,9 +220,9 @@ describe("OAuth housekeeping", () => {
 
   test("idle dynamic clients are removed; used, recent and first-party clients are not", async () => {
     await seedOAuth();
-    // The first-party desktop client is seeded at boot; make it look ancient and unused.
+    // The first-party desktop and app clients are seeded at boot; make them look ancient and unused.
     await t.db.execute(
-      sql`update oauth_client set created_at = ${daysAgo(400)} where client_id = ${DESKTOP_CLIENT_ID}`,
+      sql`update oauth_client set created_at = ${daysAgo(400)} where client_id in (${DESKTOP_CLIENT_ID}, ${APP_CLIENT_ID})`,
     );
     const report = await runMaintenance(t.db, { now: NOW, logger: silent });
     expect(report.oauthClientsRemoved).toBe(1);
@@ -230,7 +230,7 @@ describe("OAuth housekeeping", () => {
       sql`select client_id from oauth_client order by client_id`,
     );
     expect(left.map((r) => r.client_id)).toEqual(
-      [DESKTOP_CLIENT_ID, "idle-new", "used-old"].sort(),
+      [APP_CLIENT_ID, DESKTOP_CLIENT_ID, "idle-new", "used-old"].sort(),
     );
   });
 

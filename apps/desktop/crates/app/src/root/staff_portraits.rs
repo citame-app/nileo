@@ -526,23 +526,47 @@ impl Root {
             .flex_col()
             .gap_3()
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::BOLD)
-                            .text_lg()
-                            .child(self.t(Key::StaffPortraits)),
-                    )
-                    .child(self.button(
-                        "staff-photos-close",
-                        self.t(Key::Close),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-                    )),
+                self.page_header(
+                    self.t(Key::StaffPortraits),
+                    div()
+                        .when(
+                            !desk.busy
+                                && !desk.waiting_to_retry()
+                                && desk.draft.is_none()
+                                && !desk.unreadable_draft
+                                && !desk.confirming_removal
+                                && self.status.connectivity != Connectivity::Offline,
+                            |row| {
+                                row.child(self.button(
+                                    "staff-photos-refresh",
+                                    self.t(Key::InboxRefresh),
+                                    Kind::Ghost,
+                                    cx.listener(|root, _, _, cx| {
+                                        root.staff_portrait_request(None, Action::Load, cx)
+                                    }),
+                                ))
+                            },
+                        )
+                        .when(
+                            self.status.connectivity == Connectivity::Online && !desk.busy,
+                            |row| {
+                                row.child(self.button(
+                                    "staff-team-profiles",
+                                    self.t(Key::OpsTeam),
+                                    Kind::Ghost,
+                                    cx.listener(|root, _, _, cx| {
+                                        root.open_operations(super::operations::Tab::Team, cx)
+                                    }),
+                                ))
+                            },
+                        )
+                        .child(self.button(
+                            "staff-photos-close",
+                            self.t(Key::Close),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                        )),
+                ),
             )
             .when_some(desk.notice, |view, notice| {
                 view.child(div().text_sm().child(self.t(notice)))
@@ -572,24 +596,6 @@ impl Root {
                     cx.listener(|root, _, _, cx| root.discard_unreadable_staff_photo_draft(cx)),
                 ))
             })
-            .when(
-                !desk.busy
-                    && !desk.waiting_to_retry()
-                    && desk.draft.is_none()
-                    && !desk.unreadable_draft
-                    && !desk.confirming_removal
-                    && self.status.connectivity != Connectivity::Offline,
-                |view| {
-                    view.child(self.button(
-                        "staff-photos-refresh",
-                        self.t(Key::InboxRefresh),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| {
-                            root.staff_portrait_request(None, Action::Load, cx)
-                        }),
-                    ))
-                },
-            )
             .when_some(desk.draft.as_ref(), |view, draft| {
                 view.child(self.render_staff_photo_draft(desk, draft, cx))
             })
@@ -645,7 +651,7 @@ impl Root {
                                 row.child(
                                     gpui::img(preview.clone())
                                         .size(px(88.))
-                                        .rounded_md()
+                                        .rounded(crate::theme::radius_md())
                                         .object_fit(gpui::ObjectFit::Cover),
                                 )
                             })
@@ -697,6 +703,7 @@ impl Root {
             });
         let width = (viewport.width - px(32.)).clamp(px(260.), px(640.));
         let height = (viewport.height - px(32.)).max(px(180.));
+        let (width, height) = self.page_size_or((width, height));
         self.modal_with_height(
             div().child(
                 div()
@@ -1221,6 +1228,10 @@ mod tests {
                     portrait_version: Some("version".into()),
                     portrait_absence_version: None,
                     portrait_published: true,
+                    job_title: None,
+                    bio: None,
+                    calendar_visible: None,
+                    online_bookable: None,
                 }],
             },
             selected: Some("member".into()),

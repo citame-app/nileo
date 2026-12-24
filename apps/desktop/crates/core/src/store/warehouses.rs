@@ -1,14 +1,19 @@
 use super::*;
+use crate::inventory::StockKind;
 use crate::warehouses::{
-    ADJUST, PendingWarehouseChange, RecordedAdjustment, RecordedWarehouseTransfer, SAVE, TRANSFER,
-    WarehouseAdjustment, WarehouseBalance, WarehouseEdit, WarehouseList, WarehouseStock,
-    WarehouseTransfer, location_key,
+    ADJUST, CountedUnits, PendingWarehouseChange, RecordedAdjustment, RecordedWarehouseTransfer,
+    SAVE, TRANSFER, WarehouseAdjustment, WarehouseBalance, WarehouseEdit, WarehouseList,
+    WarehouseLocation, WarehouseStock, WarehouseTransfer, location_key,
 };
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 fn stock_key(id: Option<Uuid>, search: &str, page: u32) -> String {
     format!("warehouse:page:{}:{page}:{search}", location_key(id))
+}
+
+fn count_key(id: Option<Uuid>, search: &str, page: u32) -> String {
+    format!("warehouse:count:{}:{page}:{search}", location_key(id))
 }
 
 fn balance_key(id: Option<Uuid>, product: Uuid) -> String {
@@ -71,6 +76,42 @@ impl Store {
             return Ok(None);
         }
         self.read_warehouse_cache(&stock_key(id, search, page))
+    }
+
+    pub fn cached_count_stock(
+        &self,
+        id: Option<Uuid>,
+        search: &str,
+        page: u32,
+    ) -> Result<Option<WarehouseStock>> {
+        if !self.can_read_cached_orders() {
+            return Ok(None);
+        }
+        self.read_warehouse_cache(&count_key(id, search, page))
+    }
+
+    /// Keeps a stock count page and its balances, so the count can be reviewed and queued offline.
+    pub fn cache_count_stock(
+        &mut self,
+        list: &WarehouseList,
+        stock: &WarehouseStock,
+        search: &str,
+    ) -> Result<()> {
+        self.write_transaction(|store| {
+            if list.generation != stock.generation
+                || store.verified_reviewed_generation()? != list.generation
+                || !store.can_read_cached_orders()
+            {
+                return Err(CoreError::CalendarGenerationChanged);
+            }
+            Self::set_meta_at(&store.conn, "warehouse:list", &serde_json::to_string(list)?)?;
+            Self::set_meta_at(
+                &store.conn,
+                &count_key(stock.warehouse.id, search, stock.pagination.page),
+                &serde_json::to_string(stock)?,
+            )?;
+            store.cache_warehouse_balances(stock)
+        })
     }
 
     pub fn cache_warehouses(
@@ -266,27 +307,7 @@ impl Store {
         }
         self.write_transaction(|store| {
             let list = store.warehouses_for_write(generation)?;
-            let location = adjustment.warehouse_id.0;
-            if !list.has_active_location(location) {
-                return Err(CoreError::CatalogueVersionChanged);
-            }
-            let Some(balance) = store
-                .read_warehouse_cache::<WarehouseBalance>(&balance_key(
-                    location,
-                    adjustment.product_id,
-                ))?
-                .filter(|balance| adjustment.matches_balance(balance))
-            else {
-                return Err(CoreError::CatalogueVersionChanged);
-            };
-            if !adjustment.fits(&balance) {
-                return Err(CoreError::Invalid(
-                    "Invalid quantity for the reviewed warehouse balance".into(),
-                ));
-            }
-            if store.has_pending_location_stock(adjustment.product_id)? {
-                return Err(CoreError::CatalogueEditPending);
-            }
+            store.enqueue_adjustment(&list, &adjustment)?;
             let id = adjustment.id.to_string();
             if let Some(previous) = replaces {
                 store
@@ -298,6 +319,155 @@ impl Store {
             store.enqueue(ADJUST, &id, serde_json::to_value(adjustment)?)?;
             Ok(())
         })
+    }
+
+    /// Queues a ± adjustment made from the product list. The listed product is the reviewed
+    /// main-location balance; it is cached (unless a newer balance is) so the queue checks the
+    /// adjustment the same way as one made from the warehouse view.
+    pub fn queue_quick_adjustment(
+        &mut self,
+        product: &crate::inventory::Product,
+        mut adjustment: WarehouseAdjustment,
+    ) -> Result<()> {
+        if !adjustment.normalize() || adjustment.warehouse_id.0.is_some() {
+            return Err(CoreError::Invalid("Invalid stock adjustment".into()));
+        }
+        let balance = product.main_balance();
+        if !adjustment.matches_balance(&balance) {
+            return Err(CoreError::CatalogueVersionChanged);
+        }
+        self.write_transaction(|store| {
+            let generation = store.verified_reviewed_generation()?;
+            if !store.can_queue_product_edits() {
+                return Err(CoreError::CalendarGenerationChanged);
+            }
+            let list = match store
+                .cached_warehouses()?
+                .filter(|list| list.generation == generation)
+            {
+                Some(list) => list,
+                None => {
+                    // The main location always exists; other warehouses load with their view.
+                    let list = WarehouseList {
+                        warehouses: vec![crate::warehouses::Warehouse {
+                            id: None,
+                            name: None,
+                            active: true,
+                            version: 1,
+                        }],
+                        generation: generation.clone(),
+                    };
+                    Self::set_meta_at(
+                        &store.conn,
+                        "warehouse:list",
+                        &serde_json::to_string(&list)?,
+                    )?;
+                    list
+                }
+            };
+            let key = balance_key(None, product.id);
+            if store
+                .read_warehouse_cache::<WarehouseBalance>(&key)?
+                .is_none_or(|current| current.version <= balance.version)
+            {
+                Self::set_meta_at(&store.conn, &key, &serde_json::to_string(&balance)?)?;
+            }
+            store.enqueue_adjustment(&list, &adjustment)?;
+            store.enqueue(
+                ADJUST,
+                &adjustment.id.to_string(),
+                serde_json::to_value(&adjustment)?,
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Queues a physical stock count: one count adjustment for each product whose counted units
+    /// differ from the balance it was counted against. All lines are checked first and queued in
+    /// one transaction, so a count is never left half queued. Returns how many were queued.
+    pub fn queue_stock_count(
+        &mut self,
+        generation: &str,
+        location: Option<Uuid>,
+        reason: &str,
+        counts: &[CountedUnits],
+    ) -> Result<usize> {
+        let mut adjustments = Vec::new();
+        for line in counts {
+            if line.quantity == line.reviewed_on_hand {
+                continue;
+            }
+            if counts
+                .iter()
+                .filter(|other| other.product_id == line.product_id)
+                .count()
+                > 1
+            {
+                return Err(CoreError::Invalid("A product was counted twice".into()));
+            }
+            let mut adjustment = WarehouseAdjustment {
+                id: Uuid::now_v7(),
+                warehouse_id: WarehouseLocation(location),
+                product_id: line.product_id,
+                kind: StockKind::Count,
+                quantity: line.quantity,
+                version: line.version,
+                reviewed_on_hand: line.reviewed_on_hand,
+                reason: reason.to_owned(),
+                reason_code: None,
+                client_id: None,
+                staff_id: None,
+            };
+            if !adjustment.normalize() {
+                return Err(CoreError::Invalid("Invalid stock count".into()));
+            }
+            adjustments.push(adjustment);
+        }
+        if adjustments.is_empty() {
+            return Ok(0);
+        }
+        self.write_transaction(|store| {
+            let list = store.warehouses_for_write(generation)?;
+            for adjustment in &adjustments {
+                store.enqueue_adjustment(&list, adjustment)?;
+                store.enqueue(
+                    ADJUST,
+                    &adjustment.id.to_string(),
+                    serde_json::to_value(adjustment)?,
+                )?;
+            }
+            Ok(adjustments.len())
+        })
+    }
+
+    /// Checks an adjustment against the cached balance it was reviewed from.
+    fn enqueue_adjustment(
+        &self,
+        list: &WarehouseList,
+        adjustment: &WarehouseAdjustment,
+    ) -> Result<()> {
+        let location = adjustment.warehouse_id.0;
+        if !list.has_active_location(location) {
+            return Err(CoreError::CatalogueVersionChanged);
+        }
+        let Some(balance) = self
+            .read_warehouse_cache::<WarehouseBalance>(&balance_key(
+                location,
+                adjustment.product_id,
+            ))?
+            .filter(|balance| adjustment.matches_balance(balance))
+        else {
+            return Err(CoreError::CatalogueVersionChanged);
+        };
+        if !adjustment.fits(&balance) {
+            return Err(CoreError::Invalid(
+                "Invalid quantity for the reviewed warehouse balance".into(),
+            ));
+        }
+        if self.has_pending_location_stock(adjustment.product_id)? {
+            return Err(CoreError::CatalogueEditPending);
+        }
+        Ok(())
     }
 
     pub fn finish_warehouse_adjustment_review(

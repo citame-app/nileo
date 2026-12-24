@@ -1,0 +1,259 @@
+---
+import Mark from "../Mark.astro";
+import "../site.css";
+
+const repo = "https://github.com/citame-app/nileo";
+const docs = repo + "/blob/main/docs/";
+const install = docs + "self-hosting.md";
+const cloud = import.meta.env.PUBLIC_CLOUD_URL;
+if (cloud && new URL(cloud).protocol !== "https:")
+  throw new Error("PUBLIC_CLOUD_URL requiere HTTPS");
+const links = [
+  ["Funciones", "#funciones"],
+  ["Nileo Cloud", "#cloud"],
+  ["Precios", "#precios"],
+  ["Preguntas", "#preguntas"],
+];
+const appointments = [
+  ["10:00", "Corte y peinado", "Claudia", "45 min"],
+  ["11:00", "Color y lavado", "Inés", "90 min"],
+  ["12:30", "Flequillo", "Marta", "15 min"],
+];
+const features = [
+  [
+    "Agenda y equipo",
+    "Consulta los huecos de cada profesional, bloquea descansos y avisa a quienes esperan cuando se libera una hora.",
+  ],
+  [
+    "Historial de clientes",
+    "Antes de la próxima visita, revisa los tratamientos, las fotos y las notas que guardaste en la ficha del cliente.",
+  ],
+  [
+    "Cobros e inventario",
+    "Cobra el servicio, añade los productos que se lleva el cliente y consulta cuántas unidades quedan en el centro.",
+  ],
+];
+const questions = [
+  [
+    "¿Qué necesito para instalar Nileo?",
+    "Un servidor Linux con Docker, un dominio y un servicio de correo para los avisos. Puedes configurarlo tú o pedir ayuda a un técnico. La guía incluye los pasos para activar HTTPS y hacer copias de seguridad.",
+  ],
+  [
+    "¿Pueden reservar sin pasar por Cloud?",
+    "Sí. Comparte el enlace de tu propia web en redes, por mensaje o en tu perfil de negocio. Las citas entran directamente en la agenda del centro.",
+  ],
+  [
+    "¿Quién cobra las reservas?",
+    "Tu centro cobra al cliente. Puedes pedir una señal en línea o permitir el pago en el establecimiento. Las comisiones de la pasarela que elijas se pagan aparte.",
+  ],
+  [
+    "¿Cómo conecto mi centro a Nileo Cloud?",
+    "Publica tu ficha y tus servicios en Nileo. Como propietario, abre Ajustes → Integraciones → Nileo Cloud, elige «Vincular o gestionar centro», revisa el dominio y completa la suscripción en Stripe.",
+  ],
+  [
+    "¿Qué pasa si cancelo Cloud?",
+    "Puedes cancelar desde el portal de Stripe en Integraciones. Tu instalación, la agenda y las reservas directas siguen funcionando. Si también quieres cortar el acceso de Cloud a tu centro, revoca su clave en ese mismo apartado.",
+  ],
+  [
+    "¿Puedo conectar otras herramientas?",
+    "Sí. La API pública permite conectar tus aplicaciones. El servidor MCP permite consultar la agenda y gestionar reservas desde asistentes compatibles, según los permisos que concedas.",
+  ],
+];
+---
+<!doctype html>
+<html lang="es" data-type="software">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="software" />
+    <title>Nileo · Agenda y reservas para salones y centros de belleza</title>
+    <meta name="description" content="Gestiona las citas, el equipo y los cobros de tu centro con Nileo, software con código fuente disponible. Consulta las condiciones de uso comercial." />
+    <meta name="theme-color" content="#fbf9f3" />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body id="inicio">
+    <header class="wrap">
+      <a class="brand" href="#inicio"><img src="/nileo.svg" width="36" height="36" alt="" />Nileo</a>
+      <nav id="nav" aria-label="Principal">
+        {links.map(([label, href]) => <a href={href}>{label}</a>)}
+      </nav>
+      <a class="button ink" href={repo}>Ver en GitHub</a>
+      <button class="menu" aria-expanded="false" aria-controls="nav" aria-label="Menú"><Mark name="menu"/><Mark name="close"/></button>
+    </header>
+    <main>
+      <section class="hero wrap" data-enter>
+        <div class="intro">
+          <h1>Reservas<br/><em>para tu salón.</em></h1>
+          <p>La agenda para peluquerías, barberías y centros de belleza. Gestiona las reservas, los cobros y el día a día de tu equipo.</p>
+          <div class="actions">
+            <a class="button" href={install}>Instalar Nileo <Mark name="out" size={19}/></a>
+            <a class="more" href="#precios">Ver precios <Mark name="next" size={18}/></a>
+          </div>
+        </div>
+        <div class="visual">
+          <div class="photo"><img src="/hair-v1-1536.webp" width="1536" height="1024" fetchpriority="high" alt="Una profesional cepilla el pelo de una clienta en el salón" /></div>
+          <div class="agenda" aria-label="Ejemplo de agenda">
+            <div class="row">Agenda de hoy <small>3 citas</small></div>
+            {appointments.map(([time,service,client,duration]) => (
+              <div class="visit"><time>{time}</time><div><b>{service}</b><span>{client} · {duration}</span></div><Mark name="confirmed" size={17}/></div>
+            ))}
+          </div>
+        </div>
+      </section>
+      <section class="product" id="funciones">
+        <div class="wrap split">
+          <div>
+            <h2>Un día <em>en Nileo.</em></h2>
+            <div class="features">
+              {features.map(([label,body],i) => (
+                <details name="feature" open={i===0}>
+                  <summary>{label}<Mark name="expand" size={20}/></summary><p>{body}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+          <div class="demo" aria-label="Ejemplo interactivo de un día en el salón">
+            <article>
+              <span class="overline">Miércoles, 14 de mayo</span>
+              <h3>Agenda del equipo</h3>
+              <div class="staff"><b>Ana</b><b>Laura</b></div>
+              <div class="grid">
+                <time>10:00</time><div class="seafoam">Corte y peinado<span>Claudia · 45 min</span></div><div>Manicura<span>Julia · 60 min</span></div>
+                <time>11:00</time><div>Color y lavado<span>Inés · 90 min</span></div><div class="free">Disponible</div>
+                <time>12:30</time><div class="mint">Flequillo<span>Marta · 15 min</span></div><div class="seafoam">Pedicura<span>Iris · 45 min</span></div>
+              </div>
+            </article>
+            <article hidden>
+              <span class="overline">Ficha de cliente</span>
+              <h3>Claudia López</h3>
+              <img src="/nails-v1-800.webp" width="800" height="800" loading="lazy" alt="Manicura en tono granate" />
+              <b>Última visita · 7 de mayo</b><p>Manicura semipermanente. Prefiere las uñas cortas, con acabado brillante.</p>
+            </article>
+            <article hidden>
+              <span class="overline">Venta en el salón</span>
+              <h3>Claudia López</h3>
+              <div class="line">Corte y peinado <b>35 €</b></div>
+              <div class="line">Champú hidratante <b>18 €</b></div>
+              <div class="line"><strong>Total</strong><strong>53 €</strong></div>
+              <div class="receipt"><Mark name="confirmed" size={18}/> Pagado con tarjeta</div>
+              <p>Quedan 6 unidades de champú.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+      <section class="wrap split cloud" id="cloud">
+        <div class="discovery">
+          <div class="photo"><img src="/care-v1-800.webp" width="800" height="1000" loading="lazy" alt="Diseño de cejas en un centro de estética" /></div>
+          <div class="booking">
+            <div class="row"><img src="/nileo.svg" width="23" height="23" alt=""/>Nileo Cloud</div>
+            <h3>Diseño de cejas</h3>
+            <p>Con Alba · 30 min · 18 €</p>
+            <div class="slots" role="group" aria-label="Elige una hora de ejemplo">
+              {['16:00','16:30','17:00'].map((time,i) => <button aria-pressed={i===1}>{time}</button>)}
+            </div>
+            <small aria-live="polite">Ejemplo de cita de 16:30 a 17:00</small>
+          </div>
+        </div>
+        <div>
+          <h2>Tu centro en <em>Nileo Cloud.</em></h2>
+          <p>Quien busca un servicio en tu zona puede descubrir tu centro, elegir profesional y reservar sin salir del buscador.</p>
+          <p>La cita llega a la misma agenda que usas para las reservas de tu web.</p>
+          <a class="more" href={cloud || "#vincular"}>{cloud ? "Explorar Nileo Cloud" : "Cómo conectar mi centro"} <Mark name="out" size={19}/></a>
+        </div>
+      </section>
+      <section id="precios">
+        <div class="wrap">
+          <h2>¿Cuánto cuesta <em>Nileo?</em></h2>
+          <div class="plans">
+            <article>
+              <h3>Nileo</h3>
+              <p>Instala el software en tu servidor.</p>
+              <div class="price">0 € <span>de licencia</span></div>
+              <ul>
+                <li>Agenda y web de reservas propias</li>
+                <li>Clientes, equipo, caja e inventario</li>
+                <li>Código fuente disponible, API y servidor MCP</li>
+              </ul>
+              <a class="button ink" href={install}>Guía de instalación <Mark name="out" size={18}/></a>
+              <small>Uso comercial solo para grupos con facturación bruta anual inferior a 200.000 USD en el último ejercicio cerrado. Debes publicar todos los cambios, incluso los internos, con la misma licencia. <a href={repo+'/blob/main/LICENSE'}>Ver condiciones</a>.</small>
+            </article>
+            <article>
+              <h3>Nileo Cloud</h3>
+              <p>Añade tu centro al buscador de Nileo.</p>
+              <div class="price">10 € <span>+ IVA al mes por centro</span></div>
+              <ul>
+                <li>Ficha con servicios y precios</li>
+                <li>Búsqueda por zona, categoría y valoración</li>
+                <li>Reservas sincronizadas con tu agenda</li>
+              </ul>
+              <a class="button" href="#vincular">Cómo vincular mi centro <Mark name="next" size={18}/></a>
+              <small>Suscripción opcional para centros que ya tienen Nileo instalado.</small>
+            </article>
+          </div>
+        </div>
+      </section>
+      <section class="wrap faq" id="preguntas">
+        <div class="answers"><h2>Preguntas <em>frecuentes.</em></h2><a class="more" href={repo + "/tree/main/docs"}>Ver documentación <Mark name="out" size={18}/></a></div>
+        <div>
+          {questions.map(([title, body],i) => (
+            <details id={i===3 ? 'vincular' : undefined}>
+              <summary>{title}<Mark name="expand" size={21}/></summary>
+              <p>{body}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <a class="brand" href="#inicio"><img src="/nileo.svg" width="36" height="36" alt="" />Nileo</a>
+        <div><b>Software</b><a href={repo}>Código en GitHub</a><a href={install}>Instalación</a><a href={repo+'/tree/main/apps/desktop'}>Escritorio</a><a href={docs+'native-app.md'}>Aplicación móvil</a></div>
+        <div><b>Recursos</b><a href={repo+'#api'}>API pública</a><a href={docs+'mcp.md'}>Servidor MCP</a><a href={repo+'/blob/main/LICENSE'}>Nileo Community License 1.0</a></div>
+        <div><b>Nileo Cloud</b>{cloud && <a href={cloud}>Buscar centros</a>}<a href="#vincular">Vincular mi centro</a><a href="#precios">Precios</a></div>
+      </div>
+    </footer>
+    <script>
+      const menu = document.querySelector<HTMLButtonElement>('.menu')!;
+      const closeMenu = () => menu.setAttribute('aria-expanded', 'false');
+      menu.addEventListener('click', () => {
+        const opening = menu.getAttribute('aria-expanded') !== 'true';
+        menu.setAttribute('aria-expanded', String(opening));
+        if (opening) document.querySelector<HTMLAnchorElement>('#nav a')?.focus();
+      });
+      document.querySelector('header')!.addEventListener('focusout', event => {
+        if (!(event.relatedTarget as HTMLElement | null)?.closest('#nav, .menu')) closeMenu();
+      });
+      document.addEventListener('click', event => {
+        if (!menu.contains(event.target as Node)) closeMenu();
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+          closeMenu();
+          menu.focus();
+        }
+      });
+      const panels = document.querySelectorAll<HTMLElement>('.demo article');
+      document.querySelectorAll<HTMLDetailsElement>('.features details').forEach((item, index) => {
+        item.addEventListener('toggle', () => {
+          if (item.open) panels.forEach((panel, i) => panel.hidden = i !== index);
+        });
+      });
+      const slots = document.querySelectorAll<HTMLButtonElement>('.slots button');
+      slots.forEach(slot => slot.addEventListener('click', () => {
+        slots.forEach(other => other.setAttribute('aria-pressed',String(other === slot)));
+        const start = slot.innerText;
+        const [hour, minute] = start.split(':').map(Number);
+        const end = minute === 30 ? (hour+1)+':00' : hour+':30';
+        document.querySelector('.booking small')!.textContent = 'Ejemplo de cita de '+start+' a '+end;
+      }));
+      const openGuide = () => {
+        if (location.hash === '#vincular') document.querySelector<HTMLDetailsElement>('#vincular')!.open = true;
+      };
+      openGuide();
+      window.addEventListener('hashchange', openGuide);
+      document.querySelectorAll('a[href="#vincular"]').forEach(link => link.addEventListener('click', openGuide));
+    </script>
+  </body>
+</html>

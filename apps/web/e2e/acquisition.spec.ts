@@ -60,7 +60,7 @@ for (const scheme of ["light", "dark"] as const)
       const denied = await visitor.newPage();
       try {
         await signInThroughUi(page, fixture.ownerEmail, "/admin/reputation?tab=entry");
-        await page.getByRole("checkbox", { name: "Haircut", exact: true }).check();
+        await page.getByRole("checkbox", { name: "Corte de pelo", exact: true }).check();
         await page
           .getByLabel("Professional (optional)", { exact: true })
           .selectOption({ label: "Stylist A" });
@@ -131,9 +131,11 @@ for (const scheme of ["light", "dark"] as const)
         await parent.goto(`http://127.0.0.1:4274/?src=${encodeURIComponent(widgetUrl)}`);
         const widget = parent.frameLocator('iframe[title="Fixture booking widget"]');
         await expect(
-          widget.getByRole("heading", { name: "Book at Sisters of Beauty", exact: true }),
+          widget.getByRole("heading", { name: "Book at Nileo", exact: true }),
         ).toBeVisible();
-        await expect(widget.getByRole("checkbox", { name: "Haircut", exact: true })).toBeChecked();
+        await expect(
+          widget.getByRole("checkbox", { name: "Corte de pelo", exact: true }),
+        ).toBeChecked();
         await expect(widget.getByLabel("Professional (optional)", { exact: true })).toHaveValue(
           staffId,
         );
@@ -152,9 +154,9 @@ for (const scheme of ["light", "dark"] as const)
         expect(new URL(popup.url()).searchParams.get("staff")).toBe(staffId);
         expect(await popup.evaluate(() => window.opener === null)).toBe(true);
         await popup.close();
-        await widget.getByLabel("Widget language", { exact: true }).selectOption("es-AR");
+        await widget.getByLabel("Widget language", { exact: true }).selectOption("es-ES");
         await expect(
-          widget.getByRole("heading", { name: "Reserva en Sisters of Beauty", exact: true }),
+          widget.getByRole("heading", { name: "Reserva en Nileo", exact: true }),
         ).toBeVisible();
         await expectNoHorizontalScroll(parent);
         await expectNoSeriousA11yViolations(parent, `Spanish embedded public widget ${scheme}`);
@@ -185,7 +187,7 @@ for (const scheme of ["light", "dark"] as const)
         await expect(
           denied
             .frameLocator('iframe[title="Fixture booking widget"]')
-            .getByRole("heading", { name: "Book at Sisters of Beauty", exact: true }),
+            .getByRole("heading", { name: "Book at Nileo", exact: true }),
         ).toHaveCount(0);
       } finally {
         await visitor.close();

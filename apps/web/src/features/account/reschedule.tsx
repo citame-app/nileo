@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import type { Appointment } from "@sob/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -8,7 +9,6 @@ import { useToast } from "~/components/ui/toast";
 import { buildDateStrip } from "~/features/booking/logic";
 import { SlotPicker } from "~/features/booking/slot-picker";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { formatDateLong, formatTime, localDateOf } from "~/lib/format";
 

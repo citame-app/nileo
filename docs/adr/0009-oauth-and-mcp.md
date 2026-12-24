@@ -69,7 +69,17 @@ MCP hosts cannot be provisioned beforehand, so `POST /oauth2/register` is open (
 
 ### First-party desktop client
 
-`sob-desktop` is seeded at API start as a native public client with PKCE S256, a loopback redirect on an ephemeral port and explicit consent. It requests `desktop:sign-in offline_access` for the separate `/api/auth/desktop` audience. The system browser prompts for the account credentials. The native client uses a bearer token for the routes it needs, renews it with a first-party rotating refresh token and keeps the current owner or staff permissions. The web app and older desktop sessions still use session cookies. Existing MCP tokens cannot authorize sync and desktop tokens cannot call MCP.
+`sob-desktop` is seeded at API start as a native public client. To link a device, the system browser prompts for the account credentials and asks for consent when authorization is needed. The app uses PKCE S256, a loopback callback on an ephemeral port and the `desktop:sign-in` scope for the separate `/api/auth/desktop` audience. The authorization code exchange issues a token for enrolling the device key.
+
+A linked device signs a fresh proof with its private key to obtain a short-lived sync token. The device link has no scheduled expiry. The server checks the device link and the current account permissions when it authorizes requests. **My account → Profile → Linked devices** lists the linked devices and disconnects one at a time. Desktop can disconnect itself when online. Revoking the Desktop connection under **My account → Profile → Connected apps** disconnects all linked devices for that account.
+
+To open the agenda in the browser, the linked device requests a single-use ticket for the selected date, view and professionals. The server redeems it into a browser session for the same account. Browser and older desktop sessions can still use cookies. Older Desktop clients can also use the previous OAuth refresh flow. MCP and Desktop have separate audiences, scopes and route permissions.
+
+### First-party Nileo app client
+
+`sob-app` ([ADR 0033](0033-native-shell-app.md)) is seeded next to `sob-desktop` and reuses the same device machinery with its own audience (`/api/auth/app`), scope (`app:sign-in`), proof context, signing key and token prefix (`ca1.`), so a device, proof or token of one client never works for the other. It registers the private-use redirect `citame://oauth/callback` (RFC 8252 section 7.1, matched exactly) and the loopback `http://127.0.0.1/callback` (any port). Consent is required and no refresh token is issued: the device renews its access with a signed proof. `app:sign-in` is not in the MCP resource or the dynamic registration allowlist, so no other client can hold it.
+
+An app token is accepted for owner and staff accounts on every route that accepts a session cookie, without the Desktop route allowlist: the routes enforce role and permissions, so it grants nothing a signed-in browser lacks. It is refused on `/sync` (403) and for client accounts (403 "A centre account is required"). App devices appear in **My account → Profile → Linked devices** next to Desktop devices; revoking one, or the Nileo app connection, stops its tokens at once. The wire protocol for app developers is in [docs/native-app.md](../native-app.md#sign-in).
 
 ### MCP server
 
@@ -113,5 +123,5 @@ MCP hosts cannot be provisioned beforehand, so `POST /oauth2/register` is open (
 
 - Verified: OAuth flow tests, 34 MCP tests (authorization matrix, booking rules, concurrency), an end-to-end test with the official TypeScript SDK client (discovery, registration, PKCE, tools, refresh, concurrency) and a Playwright suite for sign-in and consent (both viewports, axe, es-AR).
 - Not verified: behaviour against real Claude Desktop or other hosts; the consent screen on a browser other than Chromium; TLS and a real public hostname (tests use `http://localhost`).
-- Follow-ups: desktop swap (above), DPoP, CIMD for verified clients and per-user MCP limits.
+- Follow-ups include DPoP for MCP tokens, CIMD for verified clients and per-user MCP limits.
 - Environment keys are listed in [the environment reference](../env-reference.md).

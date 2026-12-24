@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import {
+  booksyContextReviewSchema,
   calendarResponseSchema,
   checkoutListSchema,
   checkoutSchema,
@@ -31,6 +32,7 @@ import {
   setupApiTest,
 } from "../../../test/helpers";
 import { redsysSignature } from "../../payments/redsys";
+import { collectImportedBillingReview } from "../booksy-transfer/billing-review";
 
 const bankSecret = "sq7HjrUOBfKmC576ILgskD5srU870gJ7"; // Official public test fixture.
 let t: Awaited<ReturnType<typeof setupApiTest>>;
@@ -205,6 +207,63 @@ test("a Booksy charge indicator prevents a duplicate appointment checkout", asyn
   expect(JSON.stringify(body)).not.toContain("Private billing note");
 });
 
+test("the private import report agrees with checkout holds and omits reconciled payments", async () => {
+  await t.db
+    .update(appointment)
+    .set({
+      startsAt: new Date("2026-03-09T23:30:00Z"),
+      endsAt: new Date("2026-03-10T00:30:00Z"),
+    })
+    .where(eq(appointment.id, appointmentId));
+  await t.db.insert(appointmentContext).values({
+    appointmentId,
+    servicePosition: 0,
+    source: "booksy",
+    sourceRef: "synthetic-private-source",
+    paid: null,
+    internalNote: "Private billing note",
+  });
+  const source = {
+    appointmentId,
+    sourceBookingRef: "source-visit",
+    sourceLineRef: "source-service",
+  };
+  const read = () => collectImportedBillingReview(t.db, [source], "Europe/Madrid");
+  const desk =
+    "/admin/commerce/unpaid?from=2026-03-09T23:00:00Z&to=2026-03-10T23:00:00Z&booksyPaymentReview=1";
+  const readDesk = async () =>
+    unpaidAppointmentsSchema.parse(await (await call(owner, desk)).json());
+  const report = await read();
+  expect(report).toEqual({
+    pendingAppointments: 1,
+    pendingByDate: [{ date: "2026-03-10", appointments: 1 }],
+    rows: [
+      {
+        ...source,
+        calendarDate: "2026-03-10",
+        calendarPath: `/admin/calendar?date=2026-03-10&view=day&appointment=${appointmentId}`,
+        reasons: ["unknown_booksy_payment"],
+      },
+    ],
+  });
+  expect((await readDesk()).billingReview).toMatchObject([
+    { id: appointmentId, reasons: report.rows[0]?.reasons },
+  ]);
+  expect(JSON.stringify(report)).not.toContain("Private billing note");
+  const confirmed = await call(
+    owner,
+    `/admin/commerce/appointments/${appointmentId}/imported-unpaid`,
+    "PUT",
+    {
+      appointmentVersion: 1,
+      reference: "Synthetic payment evidence",
+    },
+  );
+  expect(confirmed.status, await confirmed.clone().text()).toBe(200);
+  expect(await read()).toEqual({ pendingAppointments: 0, pendingByDate: [], rows: [] });
+  expect((await readDesk()).billingReview).toBeUndefined();
+});
+
 test("an undocumented Booksy payment is held until the owner records evidence of no prior charge", async () => {
   await t.db.insert(appointmentContext).values({
     appointmentId,
@@ -300,40 +359,99 @@ test("an undocumented Booksy payment is held until the owner records evidence of
   expect((await call(owner, checkoutPath, "POST", attemptedSale)).status).toBe(409);
 });
 
-test("the owner can record a verified full payment when the Booksy marker is missing", async () => {
-  await t.db.insert(appointmentContext).values({
-    appointmentId,
-    servicePosition: 0,
-    source: "booksy",
-    sourceRef: "source-line-full-evidence",
-    paid: false,
-    sourcePaymentUnverified: true,
-  });
-  const path = `/admin/commerce/appointments/${appointmentId}/imported-settlement`;
-  const unpaid = `/admin/commerce/appointments/${appointmentId}/imported-unpaid`;
-  const before = await call(owner, "/admin/commerce/checkouts", "POST", {
-    appointmentId,
-    idempotencyKey: crypto.randomUUID(),
-  });
-  expect(before.status).toBe(409);
-  expect(
-    (
-      await call(owner, unpaid, "PUT", {
-        appointmentVersion: 1,
-        reference: "Prior inspection of the source records",
-      })
-    ).status,
-  ).toBe(200);
-  const input = { appointmentVersion: 2, amountCents: 10000, reference: "Full external receipt" };
-  expect((await call(owner, path, "PUT", { ...input, amountCents: 0 })).status).toBe(400);
-  const recorded = await call(owner, path, "PUT", input);
-  expect(recorded.status, await recorded.clone().text()).toBe(200);
-  expect(await recorded.json()).toMatchObject({
-    appointmentVersion: 3,
-    settlement: { amountCents: 10000 },
-  });
-  expect(await t.db.select().from(checkoutTable)).toHaveLength(0);
-});
+test.each(["unchanged", "null to false", "unmarked flag change", "no prior review"] as const)(
+  "new Booksy evidence freezes an appointment until the owner reconciles it (%s)",
+  async (kind) => {
+    const knownNegative = kind === "no prior review";
+    const unchanged = kind === "unchanged";
+    const currentVersion = knownNegative ? 1 : 2;
+    await t.db.insert(appointmentContext).values({
+      appointmentId,
+      servicePosition: 0,
+      source: "booksy",
+      sourceRef: "source-line-full-evidence",
+      paid: unchanged || knownNegative ? false : null,
+      invoiced: knownNegative ? false : null,
+      sourcePaymentUnverified: unchanged,
+    });
+    const path = `/admin/commerce/appointments/${appointmentId}/imported-settlement`;
+    const unpaid = `/admin/commerce/appointments/${appointmentId}/imported-unpaid`;
+    if (!knownNegative) {
+      const before = await call(owner, "/admin/commerce/checkouts", "POST", {
+        appointmentId,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      expect(before.status).toBe(409);
+      expect(
+        (
+          await call(owner, unpaid, "PUT", {
+            appointmentVersion: 1,
+            reference: "Prior inspection of the source records",
+          })
+        ).status,
+      ).toBe(200);
+      const current = await call(owner, `/appointments/${appointmentId}/calendar-entry`);
+      expect(await current.json()).toMatchObject({ booksyUnpaidConfirmed: true });
+    }
+    const context = {
+      rows: [
+        {
+          appointmentId,
+          appointmentVersion: currentVersion,
+          contextVersion: 1,
+          servicePosition: 0,
+          sourceRef: "source-line-full-evidence",
+          requestedStaffId: null,
+          internalNote: null,
+          customerComment: null,
+          invoiced: unchanged ? null : false,
+          paid: false,
+          paymentEvidenceChanged: kind === "unmarked flag change" ? undefined : true,
+        },
+      ],
+    };
+    const preview = await call(owner, "/appointments/booksy-context/preview", "POST", context);
+    expect(preview.status, await preview.clone().text()).toBe(200);
+    const plan = booksyContextReviewSchema.parse(await preview.json());
+    expect(plan.paymentReviewsReopened).toBe(knownNegative ? undefined : 1);
+    expect(plan.items[0]?.action).toBe("update");
+    const payload = { input: context, reviewHash: plan.reviewHash };
+    const apply = () => call(owner, "/appointments/booksy-context/import", "POST", payload);
+    expect((await apply()).status).toBe(200);
+    const retried = booksyContextReviewSchema.parse(await (await apply()).json());
+    expect(retried.paymentReviewsReopened).toBeUndefined();
+    expect(retried.items[0]?.action).toBe("unchanged");
+    const blocked = await call(owner, "/admin/commerce/checkouts", "POST", {
+      appointmentId,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    expect(blocked.status).toBe(409);
+    const restored = syncPullResponseSchema
+      .parse(await (await call(owner, "/sync/pull?since=0&booksyPaymentReview=1")).json())
+      .changes.find(({ id }) => id === appointmentId)?.data;
+    expect(restored).toMatchObject({
+      version: currentVersion + 1,
+      billingReviewReasons: ["unknown_booksy_payment"],
+    });
+    expect(restored).not.toHaveProperty("booksyUnpaidConfirmed");
+    expect(await t.db.select().from(appointmentContext)).toMatchObject([
+      { version: unchanged ? 1 : 2, paid: false, sourcePaymentUnverified: true },
+    ]);
+    const input = {
+      appointmentVersion: currentVersion + 1,
+      amountCents: 10000,
+      reference: "Full external receipt",
+    };
+    expect((await call(owner, path, "PUT", { ...input, amountCents: 0 })).status).toBe(400);
+    const recorded = await call(owner, path, "PUT", input);
+    expect(recorded.status, await recorded.clone().text()).toBe(200);
+    expect(await recorded.json()).toMatchObject({
+      appointmentVersion: currentVersion + 2,
+      settlement: { amountCents: 10000 },
+    });
+    expect(await t.db.select().from(checkoutTable)).toHaveLength(0);
+  },
+);
 
 test("the owner can reconcile a full Booksy settlement without a receipt or a second charge", async () => {
   const path = `/admin/commerce/appointments/${appointmentId}/imported-settlement`;
@@ -411,6 +529,443 @@ test("the owner can reconcile a full Booksy settlement without a receipt or a se
     .from(auditLog)
     .where(eq(auditLog.action, "commerce.imported_settlement_recorded"));
   expect(audit).toHaveLength(1);
+});
+
+test.each(["current", "legacy", "refunded"] as const)(
+  "changed Booksy payment evidence safely reopens a %s payment review",
+  async (kind) => {
+    await t.db.insert(appointmentContext).values({
+      appointmentId,
+      servicePosition: 0,
+      source: "booksy",
+      sourceRef: "synthetic-changing-partial",
+      paid: false,
+      invoiced: false,
+    });
+    const path = `/admin/commerce/appointments/${appointmentId}/imported-partial-payment`;
+    const first = { appointmentVersion: 1, amountCents: 3500, reference: "First source receipt" };
+    expect((await call(owner, path, "PUT", first)).status).toBe(200);
+    if (kind === "legacy") {
+      await t.db
+        .update(auditLog)
+        .set({
+          metadata: { paidInBooksyCents: 3500, dueInCitameCents: 6500, reference: first.reference },
+        })
+        .where(eq(auditLog.action, "commerce.imported_partial_payment_recorded"));
+    }
+    let range = "from=2026-03-09T00:00:00Z&to=2026-03-10T00:00:00Z";
+    const getDesk = async () =>
+      unpaidAppointmentsSchema.parse(
+        await (
+          await call(
+            owner,
+            `/admin/commerce/unpaid?${range}&booksyPaymentReview=1&booksyBalanceReview=1`,
+          )
+        ).json(),
+      );
+    await t.db
+      .update(appointmentContext)
+      .set({ internalNote: "Follow-up note" })
+      .where(eq(appointmentContext.appointmentId, appointmentId));
+    expect((await getDesk()).appointments[0]?.externalBalance).toEqual({
+      paidInBooksyCents: 3500,
+      dueInCitameCents: 6500,
+    });
+    const input = {
+      rows: [
+        {
+          appointmentId,
+          appointmentVersion: 2,
+          contextVersion: 1,
+          servicePosition: 0,
+          sourceRef: "synthetic-changing-partial",
+          requestedStaffId: null,
+          internalNote: "Follow-up note",
+          customerComment: null,
+          paid: true,
+          invoiced: true,
+        },
+      ],
+    };
+    const preview = await call(owner, "/appointments/booksy-context/preview", "POST", input);
+    expect(preview.status, await preview.clone().text()).toBe(200);
+    const { reviewHash, paymentReviewsReopened } = booksyContextReviewSchema.parse(
+      await preview.json(),
+    );
+    expect(paymentReviewsReopened).toBe(1);
+    expect(
+      (await call(owner, "/appointments/booksy-context/import", "POST", { input, reviewHash }))
+        .status,
+    ).toBe(200);
+    expect(await getDesk()).toMatchObject({
+      appointments: [],
+      billingReview: [{ id: appointmentId, reasons: ["booksy_balance_changed"] }],
+    });
+    const replica = syncPullResponseSchema.parse(
+      await (
+        await call(owner, "/sync/pull?since=0&booksyPaymentReview=1&booksyBalanceReview=1")
+      ).json(),
+    );
+    const synced = replica.changes.find(({ id }) => id === appointmentId)?.data;
+    expect(synced).toMatchObject({ version: 3, billingReviewReasons: ["booksy_balance_changed"] });
+    expect(synced).not.toHaveProperty("externalBalance");
+    const compatibility = syncPullResponseSchema.parse(
+      await (await call(owner, "/sync/pull?since=0&booksyPaymentReview=1")).json(),
+    );
+    expect(compatibility.changes.find(({ id }) => id === appointmentId)?.data).toMatchObject({
+      billingReviewReasons: ["unknown_amount"],
+    });
+    const detail = `/appointments/${appointmentId}/calendar-entry`;
+    expect(await (await call(owner, detail)).json()).toMatchObject({
+      billingReviewReasons: ["unknown_amount"],
+    });
+    expect(await (await call(owner, `${detail}?booksyBalanceReview=1`)).json()).toMatchObject({
+      billingReviewReasons: ["booksy_balance_changed"],
+    });
+    expect(
+      (
+        await call(owner, "/admin/commerce/checkouts", "POST", {
+          appointmentId,
+          idempotencyKey: crypto.randomUUID(),
+        })
+      ).status,
+    ).toBe(409);
+    expect((await call(owner, path, "PUT", first)).status).toBe(409);
+    if (kind === "legacy") {
+      const settled = await call(
+        owner,
+        `/admin/commerce/appointments/${appointmentId}/imported-settlement`,
+        "PUT",
+        { appointmentVersion: 3, amountCents: 10000, reference: "Verified full external payment" },
+      );
+      expect(settled.status, await settled.clone().text()).toBe(200);
+      expect(await getDesk()).toEqual({ appointments: [] });
+      expect(await t.db.select().from(checkoutPayment)).toHaveLength(0);
+      return;
+    }
+    const corrected = {
+      appointmentVersion: 3,
+      amountCents: 8000,
+      reference: "Latest source receipt",
+    };
+    expect((await call(owner, path, "PUT", corrected)).status).toBe(200);
+    const originalCheckoutKey = crypto.randomUUID();
+    const sale = await checkout(owner, { idempotencyKey: originalCheckoutKey });
+    expect(sale.totalCents).toBe(2000);
+    let paymentId: string | undefined;
+    if (kind === "refunded") {
+      const payment = await pay(sale.id, "external_card", 2000);
+      expect(payment.status).toBe(201);
+      paymentId = ((await payment.json()) as { payment: { id: string } }).payment.id;
+      await t.db
+        .update(appointment)
+        .set({
+          startsAt: new Date("2026-03-01T12:00:00Z"),
+          endsAt: new Date("2026-03-01T13:00:00Z"),
+          status: "completed",
+        })
+        .where(eq(appointment.id, appointmentId));
+      range = "from=2026-03-01T00:00:00Z&to=2026-03-02T00:00:00Z";
+    }
+    const correction = {
+      rows: [
+        {
+          ...input.rows[0],
+          appointmentVersion: 4,
+          contextVersion: 2,
+          paymentEvidenceChanged: true,
+        },
+      ],
+    };
+    if (kind === "refunded") {
+      const nonFinancial = {
+        rows: [{ ...correction.rows[0], internalNote: "Cannot change past notes" }],
+      };
+      expect(
+        (await call(owner, "/appointments/booksy-context/preview", "POST", nonFinancial)).status,
+      ).toBe(400);
+      const withoutEvidence = {
+        rows: [{ ...correction.rows[0], paymentEvidenceChanged: undefined }],
+      };
+      expect(
+        (await call(owner, "/appointments/booksy-context/preview", "POST", withoutEvidence)).status,
+      ).toBe(400);
+    }
+    const nextPreview = await call(
+      owner,
+      "/appointments/booksy-context/preview",
+      "POST",
+      correction,
+    );
+    expect(nextPreview.status, await nextPreview.clone().text()).toBe(200);
+    const next = (await nextPreview.json()) as {
+      reviewHash: string;
+      paymentReviewsReopened?: number;
+    };
+    expect(next.paymentReviewsReopened).toBe(1);
+    expect(
+      (
+        await call(owner, "/appointments/booksy-context/import", "POST", {
+          input: correction,
+          reviewHash: next.reviewHash,
+        })
+      ).status,
+    ).toBe(200);
+    const repeated = await call(owner, "/appointments/booksy-context/import", "POST", {
+      input: correction,
+      reviewHash: next.reviewHash,
+    });
+    expect(repeated.status).toBe(200);
+    expect(
+      booksyContextReviewSchema.parse(await repeated.json()).paymentReviewsReopened,
+    ).toBeUndefined();
+    expect((await pay(sale.id, "external_card", 2000)).status).toBe(409);
+    const readReceipt = async () =>
+      checkoutSchema.parse(
+        await (await call(owner, `/admin/commerce/checkouts/${sale.id}`)).json(),
+      );
+    expect((await readReceipt()).externalBalance).toEqual({
+      paidInBooksyCents: 8000,
+      dueInCitameCents: 2000,
+    });
+    expect((await call(owner, path, "PUT", { ...corrected, appointmentVersion: 5 })).status).toBe(
+      409,
+    );
+    if (paymentId) {
+      const refund = (amountCents: number) =>
+        call(owner, `/admin/commerce/payments/${paymentId}/refunds`, "POST", {
+          amountCents,
+          reason: "Return the previous Nileo balance",
+          idempotencyKey: crypto.randomUUID(),
+        });
+      const command = {
+        appointmentVersion: 5,
+        amountCents: 9000,
+        reference: "Verified revised source receipt",
+      };
+      await expect(refund(500)).resolves.toHaveProperty("status", 201);
+      expect((await call(owner, path, "PUT", command)).status).toBe(409);
+      await expect(refund(1500)).resolves.toHaveProperty("status", 201);
+      const oldReceipt = await readReceipt();
+      expect(oldReceipt).toMatchObject({
+        status: "refunded",
+        paidCents: 2000,
+        refundedCents: 2000,
+      });
+      expect(await (await call(owner, path)).json()).toEqual({
+        appointmentVersion: 5,
+        originalTotalCents: 10000,
+      });
+      expect((await call(staff, path, "PUT", command)).status).toBe(403);
+      expect((await call(owner, path, "PUT", { ...command, amountCents: 10000 })).status).toBe(400);
+      expect((await t.db.select().from(checkoutTable))[0]?.supersededAt).toBeNull();
+      const confirmations = await Promise.all(
+        [command, command].map((body) => call(owner, path, "PUT", body)),
+      );
+      const externalBalance = { paidInBooksyCents: 9000, dueInCitameCents: 1000 };
+      for (const response of confirmations) {
+        expect(response.status, await response.clone().text()).toBe(200);
+        expect(await response.json()).toEqual({ appointmentVersion: 6, externalBalance });
+      }
+      expect(await getDesk()).toMatchObject({
+        appointments: [{ id: appointmentId, externalBalance }],
+      });
+      expect((await checkout(owner, { idempotencyKey: originalCheckoutKey })).id).toBe(sale.id);
+      const replacements = await Promise.all([checkout(), checkout()]);
+      const [replacement] = replacements;
+      expect(replacement).toMatchObject({ externalBalance, totalCents: 1000, balanceCents: 1000 });
+      expect(replacements[1]?.id).toBe(replacement?.id);
+      expect(replacement?.id).not.toBe(sale.id);
+      if (!replacement) throw new Error("Missing balance checkout");
+      expect(await getDesk()).toMatchObject({
+        appointments: [
+          { id: appointmentId, receiptBalance: { id: replacement.id, balanceCents: 1000 } },
+        ],
+      });
+      expect((await pay(sale.id, "external_card", 1000)).status).toBe(409);
+      expect((await pay(replacement.id, "external_card", 1001)).status).toBe(409);
+      expect((await pay(replacement.id, "external_card", 1000)).status).toBe(201);
+      expect(await getDesk()).toEqual({ appointments: [] });
+      expect(await readReceipt()).toEqual(oldReceipt);
+      const recorded = await t.db.select().from(checkoutTable);
+      expect(recorded).toHaveLength(2);
+      expect(recorded.find(({ id }) => id === sale.id)?.supersededAt).toBeInstanceOf(Date);
+      expect(recorded.find(({ id }) => id === replacement.id)?.supersededAt).toBeNull();
+      const replica = syncPullResponseSchema.parse(
+        await (
+          await call(owner, `/sync/pull?since=${compatibility.nextCursor}&booksyBalanceReview=1`)
+        ).json(),
+      );
+      expect(replica.changes.find(({ id }) => id === appointmentId)?.data).toMatchObject({
+        version: 6,
+        externalBalance,
+        serviceBadges: [{ paid: true, billingSource: "citame" }],
+      });
+      return;
+    }
+    expect(await t.db.select().from(checkoutPayment)).toHaveLength(0);
+    expect((await call(owner, `/admin/commerce/checkouts/${sale.id}/void`, "POST")).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await call(owner, path, "PUT", {
+          appointmentVersion: 5,
+          amountCents: 9000,
+          reference: "Verified revised source receipt",
+        })
+      ).status,
+    ).toBe(200);
+    expect((await checkout()).totalCents).toBe(1000);
+    expect(await readReceipt()).toMatchObject({
+      status: "void",
+      externalBalance: { paidInBooksyCents: 8000, dueInCitameCents: 2000 },
+    });
+  },
+);
+
+test("the owner can verify a full Booksy payment after the Nileo receipt is fully refunded", async () => {
+  await t.db.insert(appointmentContext).values({
+    appointmentId,
+    servicePosition: 0,
+    source: "booksy",
+    sourceRef: "synthetic-refunded-balance",
+    paid: true,
+  });
+  const base = `/admin/commerce/appointments/${appointmentId}`;
+  expect(
+    (
+      await call(owner, `${base}/imported-partial-payment`, "PUT", {
+        appointmentVersion: 1,
+        amountCents: 3500,
+        reference: "First Booksy receipt",
+      })
+    ).status,
+  ).toBe(200);
+  const previous = await checkout();
+  const attempted = await pay(previous.id, "online_card", 6500);
+  expect(attempted.status).toBe(201);
+  const { payment: bankPayment } = (await attempted.json()) as {
+    payment: { id: string; order: string };
+  };
+  expect((await notify(bankPayment.order, { Ds_Response: "0190", Ds_Amount: "6500" })).status).toBe(
+    200,
+  );
+  expect((await call(owner, `/admin/commerce/checkouts/${previous.id}/void`, "POST")).status).toBe(
+    200,
+  );
+  const sale = await checkout();
+  const paid = await pay(sale.id, "external_card", 6500);
+  expect(paid.status).toBe(201);
+  const { payment } = (await paid.json()) as { payment: { id: string } };
+  const change = {
+    rows: [
+      {
+        appointmentId,
+        appointmentVersion: 2,
+        contextVersion: 1,
+        servicePosition: 0,
+        sourceRef: "synthetic-refunded-balance",
+        requestedStaffId: null,
+        internalNote: null,
+        customerComment: null,
+        invoiced: null,
+        paid: true,
+        paymentEvidenceChanged: true,
+      },
+    ],
+  };
+  const preview = await call(owner, "/appointments/booksy-context/preview", "POST", change);
+  expect(preview.status, await preview.clone().text()).toBe(200);
+  const { reviewHash } = booksyContextReviewSchema.parse(await preview.json());
+  expect(
+    (
+      await call(owner, "/appointments/booksy-context/import", "POST", {
+        input: change,
+        reviewHash,
+      })
+    ).status,
+  ).toBe(200);
+  const command = {
+    appointmentVersion: 3,
+    amountCents: 10000,
+    reference: "Verified full Booksy receipt",
+  };
+  const verify = (who = owner) => call(who, `${base}/imported-settlement`, "PUT", command);
+  expect((await verify()).status).toBe(409);
+  const refund = (amountCents: number) =>
+    call(owner, `/admin/commerce/payments/${payment.id}/refunds`, "POST", {
+      amountCents,
+      reason: "Returned the Nileo payment",
+      idempotencyKey: crypto.randomUUID(),
+    });
+  expect((await refund(2000)).status).toBe(201);
+  expect((await verify()).status).toBe(409);
+  expect((await refund(4500)).status).toBe(201);
+  const receiptPath = `/admin/commerce/checkouts/${sale.id}`;
+  const readReceipt = async () =>
+    checkoutSchema.parse(await (await call(owner, receiptPath)).json());
+  const before = await readReceipt();
+  expect(before).toMatchObject({ status: "refunded", paidCents: 6500, refundedCents: 6500 });
+  expect((await verify(staff)).status).toBe(403);
+  expect((await verify()).status).toBe(409);
+  expect((await notify(bankPayment.order, { Ds_Amount: "6500" })).status).toBe(200);
+  expect((await verify()).status).toBe(409);
+  const requested = await call(
+    owner,
+    `/admin/commerce/payments/${bankPayment.id}/refunds`,
+    "POST",
+    {
+      amountCents: 6500,
+      reason: "Return the late capture on the void receipt",
+      idempotencyKey: crypto.randomUUID(),
+    },
+  );
+  expect(requested.status, await requested.clone().text()).toBe(201);
+  const { id: bankRefundId } = (await requested.json()) as { id: string };
+  await t.db
+    .update(checkoutRefund)
+    .set({ status: "reconciliation" })
+    .where(eq(checkoutRefund.id, bankRefundId));
+  expect((await verify()).status).toBe(409);
+  expect(
+    (
+      await call(owner, `/admin/commerce/refunds/${bankRefundId}/reconcile`, "POST", {
+        outcome: "succeeded",
+        reference: "Synthetic bank refund proof",
+      })
+    ).status,
+  ).toBe(200);
+  const beforeSync = syncPullResponseSchema.parse(
+    await (await call(owner, "/sync/pull?since=0&limit=500")).json(),
+  );
+  const recorded = await verify();
+  expect(recorded.status, await recorded.clone().text()).toBe(200);
+  const saved = importedSettlementResponseSchema.parse(await recorded.json());
+  expect(saved).toMatchObject({ appointmentVersion: 4, settlement: { amountCents: 10000 } });
+  expect(await (await verify()).json()).toEqual(saved);
+  expect(await readReceipt()).toEqual(before);
+  expect(await t.db.select().from(checkoutTable)).toHaveLength(2);
+  expect(await t.db.select().from(checkoutRefund)).toHaveLength(3);
+  const synced = syncPullResponseSchema.parse(
+    await (await call(owner, `/sync/pull?since=${beforeSync.nextCursor}&limit=500`)).json(),
+  );
+  const updated = synced.changes.find(({ id }) => id === appointmentId);
+  expect(updated?.data).toMatchObject({
+    externallySettled: true,
+    version: 4,
+    serviceBadges: [{ paid: true, invoiced: false, billingSource: "booksy" }],
+  });
+  expect(updated?.data).not.toHaveProperty("externalBalance");
+  expect(updated?.data).not.toHaveProperty("reference");
+  const [audit] = await t.db
+    .select({ metadata: auditLog.metadata })
+    .from(auditLog)
+    .where(eq(auditLog.action, "commerce.imported_settlement_recorded"));
+  expect(audit?.metadata.refundedCheckoutId).toBe(sale.id);
+  const due = "/admin/commerce/unpaid?from=2026-03-09T00:00:00Z&to=2026-03-10T00:00:00Z";
+  expect(await (await call(owner, due)).json()).toEqual({ appointments: [] });
+  expect((await pay(sale.id, "external_card", 6500)).status).toBe(409);
 });
 
 test("a verified Booksy part-payment leaves only the outstanding balance collectible", async () => {
@@ -713,14 +1268,14 @@ test("builds totals from immutable appointment snapshots, not a browser total", 
 test("clients see and pay only their own orders and cannot record manual cash", async () => {
   const result = await checkout(client);
   expect((await call(other, `/me/checkouts/${result.id}`)).status).toBe(404);
-  expect((await pay(result.id, "redsys_card", 10000, crypto.randomUUID(), other)).status).toBe(404);
+  expect((await pay(result.id, "online_card", 10000, crypto.randomUUID(), other)).status).toBe(404);
   expect((await pay(result.id, "cash", 10000, crypto.randomUUID(), client)).status).toBe(403);
   expect((await call(null, "/admin/commerce/checkouts")).status).toBe(401);
   expect((await call(client, "/admin/commerce/checkouts")).status).toBe(403);
 });
 test("a hosted checkout stays unpaid until a matching signed bank notification", async () => {
   const sale = await checkout(client);
-  const response = await pay(sale.id, "redsys_card", 10000, crypto.randomUUID(), client);
+  const response = await pay(sale.id, "online_card", 10000, crypto.randomUUID(), client);
   expect(response.status).toBe(201);
   const started = (await response.json()) as {
     payment: { id: string; order: string; status: string };
@@ -766,7 +1321,7 @@ test("a stale generation in a Desktop cookie session cannot start a bank order",
       "x-citame-generation": "obsolete",
     },
     body: JSON.stringify({
-      method: "redsys_bizum",
+      method: "online_bizum",
       amountCents: 10000,
       idempotencyKey: crypto.randomUUID(),
     }),
@@ -781,17 +1336,17 @@ test("a stale generation in a Desktop cookie session cannot start a bank order",
 
 test("a bank decline releases the balance and pending attempts prevent a second collection", async () => {
   const sale = await checkout();
-  const started = (await (await pay(sale.id, "redsys_bizum", 10000)).json()) as {
+  const started = (await (await pay(sale.id, "online_bizum", 10000)).json()) as {
     payment: { order: string };
   };
-  expect((await pay(sale.id, "redsys_card", 10000)).status).toBe(409);
+  expect((await pay(sale.id, "online_card", 10000)).status).toBe(409);
   await notify(started.payment.order, { Ds_Response: "0190" });
   const current = checkoutSchema.parse(
     await (await call(owner, `/admin/commerce/checkouts/${sale.id}`)).json(),
   );
   expect(current).toMatchObject({ status: "open", paidCents: 0 });
   expect(current.payments[0]?.status).toBe("failed");
-  expect((await pay(sale.id, "redsys_card", 10000)).status).toBe(201);
+  expect((await pay(sale.id, "online_card", 10000)).status).toBe(201);
 });
 test("checkout and payment idempotency reject changed payloads and concurrent overspending", async () => {
   const key = crypto.randomUUID();
@@ -811,12 +1366,12 @@ test("checkout and payment idempotency reject changed payloads and concurrent ov
     ).status,
   ).toBe(409);
   const paymentKey = crypto.randomUUID();
-  const first = await pay(a.id, "redsys_card", 10000, paymentKey);
-  const second = await pay(a.id, "redsys_card", 10000, paymentKey);
+  const first = await pay(a.id, "online_card", 10000, paymentKey);
+  const second = await pay(a.id, "online_card", 10000, paymentKey);
   expect(((await first.json()) as { payment: { id: string } }).payment.id).toBe(
     ((await second.json()) as { payment: { id: string } }).payment.id,
   );
-  expect((await pay(a.id, "redsys_card", 1000, paymentKey)).status).toBe(409);
+  expect((await pay(a.id, "online_card", 1000, paymentKey)).status).toBe(409);
 });
 test("cash sessions reconcile partial payments, movements, tips and refunds exactly once", async () => {
   expect(
@@ -949,7 +1504,7 @@ test("currency mismatches and cross-origin browser mutations cannot create a cha
 });
 test("financial mutations are audited and duplicate callbacks do not create duplicate audit entries", async () => {
   const sale = await checkout();
-  const started = (await (await pay(sale.id, "redsys_card", 10000)).json()) as {
+  const started = (await (await pay(sale.id, "online_card", 10000)).json()) as {
     payment: { order: string };
   };
   await notify(started.payment.order);
@@ -1004,11 +1559,11 @@ test("oversized and repeated bank form fields are rejected as invalid notificati
 
 test("late successful bank notifications remain in the ledger as excess funds requiring a refund", async () => {
   const sale = await checkout();
-  const old = (await (await pay(sale.id, "redsys_card", 10000)).json()) as {
+  const old = (await (await pay(sale.id, "online_card", 10000)).json()) as {
     payment: { id: string; order: string };
   };
   await notify(old.payment.order, { Ds_Response: "0190" });
-  const current = (await (await pay(sale.id, "redsys_card", 10000)).json()) as {
+  const current = (await (await pay(sale.id, "online_card", 10000)).json()) as {
     payment: { order: string };
   };
   await notify(current.payment.order);
@@ -1027,7 +1582,7 @@ test("late successful bank notifications remain in the ledger as excess funds re
 });
 test("an abandoned bank attempt can be reconciled by an owner after checking the bank portal", async () => {
   const sale = await checkout();
-  const payment = (await (await pay(sale.id, "redsys_card", 10000)).json()) as {
+  const payment = (await (await pay(sale.id, "online_card", 10000)).json()) as {
     payment: { id: string };
   };
   const body = { outcome: "failed", reference: "Bank portal confirms no charge REF-902" };
@@ -1355,7 +1910,7 @@ test("the unpaid desk shows confirmed mixed tenders and keeps unresolved bank pa
     paymentInProgress: false,
   });
 
-  const initiated = await pay(sale.id, "redsys_card", 5000);
+  const initiated = await pay(sale.id, "online_card", 5000);
   expect(initiated.status).toBe(201);
   const { payment } = (await initiated.json()) as { payment: { id: string; order: string } };
   expect((await list()).appointments[0]?.receiptBalance).toEqual({
@@ -1430,7 +1985,7 @@ test("a provisional zero from a variable-price receipt stays in the unpaid desk"
 
 test("a refunded excess bank capture does not leave a collectible row or verification warning", async () => {
   const sale = await checkout();
-  const attempted = await pay(sale.id, "redsys_card", 10000);
+  const attempted = await pay(sale.id, "online_card", 10000);
   expect(attempted.status).toBe(201);
   const { payment } = (await attempted.json()) as { payment: { id: string; order: string } };
   await notify(payment.order, { Ds_Response: "0190" });
@@ -1562,4 +2117,46 @@ test("the selected profile discount is calculated by the server and clients cann
       })
     ).status,
   ).toBe(403);
+});
+
+test("cash adjustment without a session cannot replay into a new drawer", async () => {
+  const base = "/admin/commerce/cash-sessions";
+  const first = crypto.randomUUID();
+  const adjust = {
+    kind: "deposit",
+    amountCents: 1000,
+    reason: "Verified receipt",
+    idempotencyKey: crypto.randomUUID(),
+  };
+  const write = (path: string, input: object) => call(owner, base + path, "POST", input);
+  expect((await write("", { sessionId: first, openingCents: 5000 })).status).toBe(201);
+  expect((await write("/adjust", adjust)).status).toBe(200);
+  expect((await write("/adjust", adjust)).status).toBe(200);
+  expect((await write(`/${first}/close`, { countedCents: 6000 })).status).toBe(200);
+  expect((await write("", { openingCents: 100 })).status).toBe(201);
+  expect((await write("/adjust", adjust)).status).toBe(409);
+  expect(await (await call(owner, `${base}/current`)).json()).toMatchObject({
+    session: { expectedCents: 100, movements: [] },
+  });
+});
+
+test("cash close only applies to the reviewed reopening of a drawer", async () => {
+  const base = "/admin/commerce/cash-sessions";
+  const id = crypto.randomUUID();
+  const close = (reopenCount?: number) =>
+    call(owner, `${base}/${id}/close`, "POST", {
+      countedCents: 5000,
+      reviewedExpectedCents: 5000,
+      reopenCount,
+    });
+  expect((await call(owner, base, "POST", { sessionId: id, openingCents: 5000 })).status).toBe(201);
+  expect((await close()).status).toBe(200);
+  const reopen = await call(owner, `${base}/${id}/reopen`, "POST", {
+    reason: "Review previous close",
+  });
+  expect(reopen.status).toBe(200);
+  expect((await close()).status).toBe(409);
+  expect((await close(0)).status).toBe(409);
+  expect((await close(1)).status).toBe(200);
+  expect((await close(1)).status).toBe(200);
 });

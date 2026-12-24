@@ -1,21 +1,31 @@
 import {
   createProductSchema,
   idSchema,
+  internalUseSchema,
   inventoryBrandLogoInputSchema,
   inventoryClassificationInputSchema,
   inventoryClassificationReorderSchema,
+  lowStockAlertSettingsSchema,
+  productBulkInputSchema,
   productExportQuerySchema,
   productFiltersSchema,
+  productHistoryQuerySchema,
   productPhotoInputSchema,
   productQuerySchema,
   purchaseOrderCommandSchema,
   purchaseOrderQuerySchema,
+  serviceUsageInputSchema,
   stockLedgerFiltersSchema,
   stockLedgerQuerySchema,
+  stockLotDiscardSchema,
+  stockLotQuerySchema,
   stockMovementInputSchema,
   stockReceiptInputSchema,
   stockReceiptQuerySchema,
   stockReturnSchema,
+  stockTakeCommandSchema,
+  stockTakeDraftSchema,
+  stockTakeQuerySchema,
   stockTransferInputSchema,
   supplierInputSchema,
   supplierQuerySchema,
@@ -35,7 +45,11 @@ import {
   reorderInventoryClassifications,
   saveInventoryClassification,
 } from "./classifications";
+import { productHistory } from "./history";
+import { recordInternalUse } from "./internal-use";
 import { exportStockLedger, inventoryFacets, stockLedger } from "./ledger";
+import { discardLot, listLots } from "./lots";
+import { getLowStockAlerts, setLowStockAlerts } from "./low-stock-alerts";
 import { getPurchaseOrder, listPurchaseOrders, writePurchaseOrder } from "./orders";
 import { readProductPhoto, saveProductPhoto } from "./photo";
 import {
@@ -48,6 +62,7 @@ import {
 } from "./receipts";
 import { exportInventory, inventoryReport } from "./report";
 import {
+  bulkUpdateProducts,
   createProduct,
   getProduct,
   getStockAdjustment,
@@ -57,6 +72,14 @@ import {
   returnStock,
   updateProduct,
 } from "./service";
+import { listServiceUsage, setServiceUsage } from "./service-usage";
+import {
+  deleteStockTake,
+  finishStockTake,
+  getStockTake,
+  listStockTakes,
+  saveStockTakeDraft,
+} from "./stock-takes";
 import {
   getStockTransfer,
   listWarehouses,
@@ -74,6 +97,58 @@ export function inventoryRoutes(deps: AppDeps) {
         requirePermission(c.get("principal"), "writeInventory");
       await next();
     })
+    .get("/alerts", async (c) => c.json(await getLowStockAlerts(deps.db, c.get("principal"))))
+    .put("/alerts", async (c) =>
+      c.json(
+        await setLowStockAlerts(
+          deps.db,
+          parseOrThrow(lowStockAlertSettingsSchema, await readJson(c)),
+          c.get("principal"),
+        ),
+      ),
+    )
+    .get("/lots", async (c) =>
+      c.json(
+        await listLots(
+          deps.db,
+          parseOrThrow(stockLotQuerySchema, c.req.query()),
+          c.get("principal"),
+          deps.now?.() ?? new Date(),
+        ),
+      ),
+    )
+    .post("/lots/:id/discard", async (c) =>
+      c.json(
+        await discardLot(
+          deps.db,
+          parseOrThrow(idSchema, c.req.param("id")).toLowerCase(),
+          parseOrThrow(stockLotDiscardSchema, await readJson(c)),
+          c.get("principal"),
+        ),
+      ),
+    )
+    .post("/internal-use", async (c) =>
+      c.json(
+        await recordInternalUse(
+          deps.db,
+          parseOrThrow(internalUseSchema, await readJson(c)),
+          c.get("principal"),
+          generation,
+        ),
+        201,
+      ),
+    )
+    .get("/usage", async (c) => c.json(await listServiceUsage(deps.db, c.get("principal"))))
+    .put("/usage/:serviceId", async (c) =>
+      c.json(
+        await setServiceUsage(
+          deps.db,
+          parseOrThrow(idSchema, c.req.param("serviceId")).toLowerCase(),
+          parseOrThrow(serviceUsageInputSchema, await readJson(c)),
+          c.get("principal"),
+        ),
+      ),
+    )
     .get("/classifications", async (c) =>
       c.json(await listInventoryClassifications(deps.db, c.get("principal"), generation), 200, {
         "Cache-Control": "private, no-store",
@@ -180,6 +255,61 @@ export function inventoryRoutes(deps: AppDeps) {
         { "Cache-Control": "private, no-store" },
       ),
     )
+    .get("/stock-takes", async (c) =>
+      c.json(
+        await listStockTakes(
+          deps.db,
+          parseOrThrow(stockTakeQuerySchema, c.req.query()),
+          c.get("principal"),
+        ),
+        200,
+        { "Cache-Control": "private, no-store" },
+      ),
+    )
+    .get("/stock-takes/:id", async (c) =>
+      c.json(
+        await getStockTake(
+          deps.db,
+          parseOrThrow(idSchema, c.req.param("id")),
+          c.get("principal"),
+          generation,
+        ),
+        200,
+        { "Cache-Control": "private, no-store" },
+      ),
+    )
+    .put("/stock-takes/:id", async (c) =>
+      c.json(
+        await saveStockTakeDraft(
+          deps.db,
+          parseOrThrow(idSchema, c.req.param("id")).toLowerCase(),
+          parseOrThrow(stockTakeDraftSchema, await readJson(c)),
+          c.get("principal"),
+          generation,
+        ),
+      ),
+    )
+    .post("/stock-takes/:id/finish", async (c) =>
+      c.json(
+        await finishStockTake(
+          deps.db,
+          parseOrThrow(idSchema, c.req.param("id")),
+          parseOrThrow(stockTakeCommandSchema, await readJson(c)),
+          c.get("principal"),
+          generation,
+        ),
+      ),
+    )
+    .post("/stock-takes/:id/delete", async (c) => {
+      await deleteStockTake(
+        deps.db,
+        parseOrThrow(idSchema, c.req.param("id")),
+        parseOrThrow(stockTakeCommandSchema, await readJson(c)),
+        c.get("principal"),
+        generation,
+      );
+      return c.body(null, 204);
+    })
     .get("/facets", async (c) => c.json(await inventoryFacets(deps.db, c.get("principal"))))
     .get("/orders", async (c) =>
       c.json(
@@ -356,6 +486,16 @@ export function inventoryRoutes(deps: AppDeps) {
         201,
       ),
     )
+    .post("/products/bulk", async (c) =>
+      c.json({
+        ...(await bulkUpdateProducts(
+          deps.db,
+          parseOrThrow(productBulkInputSchema, await readJson(c)),
+          c.get("principal"),
+        )),
+        inventoryGeneration: generation,
+      }),
+    )
     .get("/products/:id", async (c) =>
       c.json(
         {
@@ -410,6 +550,20 @@ export function inventoryRoutes(deps: AppDeps) {
         inventoryGeneration: generation,
       }),
     )
+    .get("/products/:id/history", async (c) => {
+      const query = parseOrThrow(productHistoryQuerySchema, c.req.query());
+      return c.json(
+        await productHistory(
+          deps.db,
+          parseOrThrow(idSchema, c.req.param("id")),
+          query.page,
+          query.pageSize,
+          c.get("principal"),
+        ),
+        200,
+        { "Cache-Control": "private, no-store" },
+      );
+    })
     .get("/products/:id/movements", async (c) => {
       const query = parseOrThrow(productQuerySchema, c.req.query());
       return c.json(

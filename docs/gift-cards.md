@@ -16,6 +16,10 @@ An offer appears on the public profile while online payment is available and its
 
 Open **Pending online orders** in the gift register to locate orders awaiting payment and reopen their receipts. The list follows normal sales permissions and removes an order when it settles or is cancelled. Desktop can browse the latest authorized pending list offline and displays the age of that snapshot.
 
+## Gifts for someone else
+
+When buying (public offer, customer account or counter sale), tick **It is a gift for someone** to record who it is for, who it is from and a message; they appear on the card and the printed voucher. With the recipient's email, the code is emailed to them once the purchase is paid, or on the chosen salon date. It is sent once; if the code is later reissued, hand over the new one yourself. The card remains a bearer card: the recipient needs no account.
+
 ## Redeeming and refunding
 
 Choose **Gift card** in a receipt's payment methods, enter its code and the amount to apply. The amount must fit both the receipt's remaining balance and the card's available, unexpired value. The remaining receipt balance can be paid with another method. Checkout/card row locks and immutable movements prevent competing redemptions or repeated requests from spending value twice.

@@ -1,5 +1,6 @@
 use super::*;
 use sob_core::inventory::{StockKind, StockRequestId};
+use uuid::Uuid;
 
 #[derive(Default)]
 pub(super) struct Panel {
@@ -30,6 +31,11 @@ struct Draft {
     kind: StockKind,
     quantity: Entity<TextField>,
     reason: Entity<TextField>,
+    /// Who a salon use was for and who used it; only sent with consumption.
+    client: Option<(Uuid, String)>,
+    staff: Option<(Uuid, String)>,
+    client_search: Entity<TextField>,
+    _client_search_changed: Subscription,
 }
 
 fn kind_label(kind: StockKind) -> Key {
@@ -101,10 +107,16 @@ impl Root {
             }
             draft.kind = kind;
         } else {
+            let client_search = cx.new(|cx| TextField::new("", false, cx));
+            let changed = cx.observe(&client_search, |_, _, cx| cx.notify());
             panel.draft = Some(Draft {
                 kind,
                 quantity: cx.new(|cx| TextField::new("", false, cx)),
                 reason: cx.new(|cx| TextField::new("", false, cx)),
+                client: None,
+                staff: None,
+                client_search,
+                _client_search_changed: changed,
             });
         }
         desk.error = None;
@@ -130,7 +142,13 @@ impl Root {
                 draft.kind,
                 draft.quantity.read(cx).text(),
                 draft.reason.read(cx).text(),
-            ) else {
+            )
+            .map(|pending| {
+                pending.for_usage(
+                    draft.client.as_ref().map(|(id, _)| *id),
+                    draft.staff.as_ref().map(|(id, _)| *id),
+                )
+            }) else {
                 desk.error = Some(Key::InventoryStockInvalid);
                 cx.notify();
                 return;
@@ -329,14 +347,10 @@ impl Root {
             ];
             body = body.child(div().flex().flex_wrap().gap_2().children(actions.map(
                 |(kind, id)| {
-                    self.button(
+                    self.chip(
                         id,
                         self.t(kind_label(kind)),
-                        if panel.draft.as_ref().is_some_and(|draft| draft.kind == kind) {
-                            Kind::Primary
-                        } else {
-                            Kind::Ghost
-                        },
+                        panel.draft.as_ref().is_some_and(|draft| draft.kind == kind),
                         cx.listener(move |root, _, _, cx| root.begin_stock_movement(kind, cx)),
                     )
                 },
@@ -351,6 +365,9 @@ impl Root {
                     .child(draft.quantity.clone())
                     .child(self.t(Key::CashReason))
                     .child(draft.reason.clone())
+                    .when(draft.kind == StockKind::Consume, |body| {
+                        body.child(self.render_usage_people(draft, cx))
+                    })
                     .child(self.button(
                         "inventory-stock-save",
                         self.t(if ready {
@@ -382,6 +399,96 @@ impl Root {
                 cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
             ))
         })
+    }
+
+    /// Optional client and staff member of a salon use.
+    fn render_usage_people(&self, draft: &Draft, cx: &mut Context<Self>) -> gpui::Div {
+        let staff_chips = self
+            .staff
+            .iter()
+            .filter(|member| member.active)
+            .filter_map(|member| {
+                Some((
+                    Uuid::parse_str(&member.id).ok()?,
+                    member.display_name.clone(),
+                ))
+            })
+            .take(20)
+            .map(|(id, name)| {
+                let selected = draft
+                    .staff
+                    .as_ref()
+                    .is_some_and(|(chosen, _)| *chosen == id);
+                let label = name.clone();
+                self.chip(
+                    SharedString::from(format!("inventory-usage-staff-{id}")),
+                    name,
+                    selected,
+                    cx.listener(move |root, _, _, cx| {
+                        if let Some(draft) = root.stock_draft() {
+                            draft.staff = (!selected).then(|| (id, label.clone()));
+                            cx.notify();
+                        }
+                    }),
+                )
+            });
+        let needle = draft.client_search.read(cx).text().trim().to_lowercase();
+        let client_chips = self
+            .clients
+            .iter()
+            .filter(|(_, name)| !needle.is_empty() && name.to_lowercase().contains(&needle))
+            .filter_map(|(id, name)| Some((Uuid::parse_str(id).ok()?, name.clone())))
+            .take(6)
+            .map(|(id, name)| {
+                let label = name.clone();
+                self.chip(
+                    SharedString::from(format!("inventory-usage-client-{id}")),
+                    name,
+                    false,
+                    cx.listener(move |root, _, _, cx| {
+                        if let Some(draft) = root.stock_draft() {
+                            draft.client = Some((id, label.clone()));
+                            draft
+                                .client_search
+                                .update(cx, |field, cx| field.set_text("", cx));
+                            cx.notify();
+                        }
+                    }),
+                )
+            });
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(self.t(Key::InventoryUsageStaff))
+            .child(div().flex().flex_wrap().gap_2().children(staff_chips))
+            .when(self.directory_enabled(), |body| {
+                body.child(self.t(Key::InventoryUsageClient))
+                    .when_some(draft.client.clone(), |body, (_, name)| {
+                        body.child(self.chip(
+                            "inventory-usage-client-clear",
+                            format!("{name} ×"),
+                            true,
+                            cx.listener(|root, _, _, cx| {
+                                if let Some(draft) = root.stock_draft() {
+                                    draft.client = None;
+                                    cx.notify();
+                                }
+                            }),
+                        ))
+                    })
+                    .when(draft.client.is_none(), |body| {
+                        body.child(draft.client_search.clone())
+                            .child(div().flex().flex_wrap().gap_2().children(client_chips))
+                    })
+            })
+    }
+
+    fn stock_draft(&mut self) -> Option<&mut Draft> {
+        let Overlay::Inventory(desk) = &mut self.overlay else {
+            return None;
+        };
+        desk.stock.as_mut()?.draft.as_mut()
     }
 
     fn render_stock_history(
@@ -429,7 +536,7 @@ impl Root {
                         div()
                             .text_sm()
                             .text_color(theme::muted())
-                            .child(movement.reason.clone()),
+                            .child(self.stock_movement_detail(movement)),
                     )
             }))
             .when(ready, |body| {

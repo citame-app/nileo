@@ -185,10 +185,10 @@ impl Root {
                                                 .into_any_element();
                                         }
                                         let id = id.to_owned();
-                                        self.button(
+                                        self.chip(
                                             SharedString::from(format!("configure-addon-{id}")),
                                             label,
-                                            if chosen { Kind::Primary } else { Kind::Ghost },
+                                            chosen,
                                             cx.listener(move |root, _, _, cx| {
                                                 if let Overlay::ServiceCatalog(desk) =
                                                     &mut root.overlay

@@ -1,4 +1,4 @@
-//! Optional interactive check. Run it against an isolated Citame stack with an owner account.
+//! Optional interactive check. Run it against an isolated Nileo stack with an owner account.
 use std::sync::{Arc, RwLock, atomic::AtomicBool};
 
 use sob_core::auth::{AuthError, AuthProvider, BetterAuthSession, FileTokenStore, TokenStore};
@@ -10,9 +10,11 @@ use sob_core::sync;
 #[test]
 #[ignore = "opens a real OAuth flow and waits for browser sign-in on the synthetic stack"]
 fn browser_oauth_sign_in_authorizes_native_push_and_pull() {
-    let base = std::env::var("SOB_TEST_API_URL").expect("Set the synthetic Citame origin");
+    let base = std::env::var("SOB_TEST_API_URL").expect("Set the synthetic Nileo origin");
     let auth = Arc::new(BetterAuthSession::new(&base));
-    let flow = auth.begin_browser_sign_in().unwrap();
+    let flow = auth
+        .begin_browser_sign_in(sob_core::i18n::Locale::En)
+        .unwrap();
     eprintln!("Authorize at {}", flow.url);
     let session = auth
         .complete_browser_sign_in(flow, &AtomicBool::new(false))

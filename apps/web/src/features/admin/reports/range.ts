@@ -1,7 +1,7 @@
 import { idSchema, localDateSchema, reportQuerySchema } from "@sob/contracts";
 import { presetRange, REPORT_PRESETS, type ReportPreset } from "./logic";
 
-const reportSections = ["overview", "clients", "financial", "commissions"] as const;
+const reportSections = ["overview", "clients", "financial", "commissions", "chain"] as const;
 export type ReportSection = (typeof reportSections)[number];
 
 export interface ReportsSearch {

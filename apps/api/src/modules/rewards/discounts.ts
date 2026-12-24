@@ -28,7 +28,7 @@ import {
   rewardBalance,
   rewardHash,
 } from "./accounts";
-import { appointmentMatchesPromotionTiming } from "./timing";
+import { matchingPromotionWindow } from "./timing";
 
 const ordinary = (kind: string) => ["service", "product", "custom"].includes(kind);
 export async function checkoutRewardView(db: RewardConnection, checkoutId: string) {
@@ -169,23 +169,25 @@ export async function rewardPricing(
     )
       throw new DomainError("invalid_state", "This promotion is unavailable");
     const terms = promo.terms;
+    let value = terms.value;
     if (terms.timing) {
       const [storedVisit] = row.appointmentId
         ? await tx.select().from(appointment).where(eq(appointment.id, row.appointmentId))
         : [];
       const timezone = booking?.timeZone ?? (await getSalonSettings(tx)).timezone;
-      if (
-        !appointmentMatchesPromotionTiming(
-          terms.timing,
-          booking?.visit ?? storedVisit ?? null,
-          timezone,
-        )
-      )
+      const window = matchingPromotionWindow(
+        terms.timing,
+        booking?.visit ?? storedVisit ?? null,
+        timezone,
+      );
+      if (!window)
         throw new DomainError(
           "promotion_timing_mismatch",
           "This appointment does not meet the promotion's local start or booking lead conditions",
         );
       appointmentTiming = { timing: terms.timing, timeZone: timezone };
+      // Happy Hours: the matching window's own discount.
+      value = window.value ?? terms.value;
     }
     eligible = eligible.filter(
       (l) =>
@@ -224,7 +226,7 @@ export async function rewardPricing(
     const grossTotal = gross.reduce((a, b) => a + b, 0);
     const offerTotal = Math.min(
       terms.maximumDiscountCents ?? grossTotal,
-      terms.kind === "fixed" ? terms.value : Math.floor((grossTotal * terms.value) / 10000),
+      terms.kind === "fixed" ? value : Math.floor((grossTotal * value) / 10000),
     );
     const parts = allocateDiscount(gross, Math.min(offerTotal, grossTotal));
     for (const [i, line] of eligible.entries())

@@ -3,6 +3,7 @@ import { instantSchema, localDateSchema, syncGenerationSchema } from "./common";
 import { dateShiftRangesSchema } from "./date-shifts";
 import { reminderLeadSchema } from "./notifications";
 import { publicProfileImagesSchema } from "./salon-media";
+import { taxRegimeSchema } from "./tax";
 
 export const phoneSchema = z
   .string()
@@ -31,10 +32,13 @@ export const BUSINESS_AMENITIES = [
   "wifi",
   "parking",
   "accessibleEntrance",
+  "airConditioning",
   "cardPayments",
+  "bizum",
   "childrenWelcome",
   "petsWelcome",
 ] as const;
+export type BusinessAmenity = (typeof BUSINESS_AMENITIES)[number];
 export const OPENING_EXCEPTION_LIMIT = 366;
 const openingRanges = dateShiftRangesSchema.transform((ranges) =>
   [...ranges].sort((a, b) => a.startTime.localeCompare(b.startTime)),
@@ -121,10 +125,40 @@ export function applyOpeningScheduleEdits(
       .map(([date, ranges]) => ({ date, ranges })),
   };
 }
+export const BUSINESS_DESCRIPTION_MAX_LENGTH = 2_000;
+const BUSINESS_DESCRIPTION_MAX_LINES = 64;
+const businessDescription = z
+  .string()
+  .transform((value) => value.replace(/\r\n?/g, "\n"))
+  .pipe(
+    z
+      .string()
+      .max(BUSINESS_DESCRIPTION_MAX_LENGTH)
+      .refine((value) => value.split("\n").length <= BUSINESS_DESCRIPTION_MAX_LINES)
+      .refine((value) => !/[\p{Cc}\p{Cs}\u2028\u2029]/u.test(value.replaceAll("\n", ""))),
+  )
+  .transform((value) => value.trim() || null)
+  .nullable();
+
+export function parsePublicMapPin(input?: string | null) {
+  if (!input || !/^-?\d{1,2}(?:\.\d+)? *, *-?\d{1,3}(?:\.\d+)?$/.test(input)) return undefined;
+  const [lat, lng] = input.split(",").map(Number);
+  if (lat === undefined || lng === undefined || Math.abs(lat) > 85.05112878 || Math.abs(lng) > 180)
+    return undefined;
+  return { lat, lng };
+}
+
 export const businessProfileContentSchema = z.strictObject({
-  description: shortText(600),
+  description: businessDescription,
   category: shortText(80),
   address: shortText(240),
+  mapPin: z
+    .string()
+    .trim()
+    .max(64)
+    .refine((value) => !!parsePublicMapPin(value))
+    .nullable()
+    .optional(),
   phone: phoneSchema.regex(/^[^\p{Cc}]+$/u).nullable(),
   email: z.string().trim().max(254).pipe(z.email()).nullable(),
   website: httpsLink,
@@ -184,6 +218,22 @@ export const EMPTY_BUSINESS_PROFILE: BusinessProfile = {
   openingSchedule: EMPTY_OPENING_SCHEDULE,
 };
 
+const taxRateSchema = z.number().int().min(0).max(10000);
+/** Free text at the end of receipts, invoices and receipt emails. */
+export const RECEIPT_FOOTER_MAX = 500;
+const receiptFooterSchema = z.string().max(RECEIPT_FOOTER_MAX).nullable();
+const receiptFooterInputSchema = z
+  .string()
+  .trim()
+  .max(RECEIPT_FOOTER_MAX)
+  .nullable()
+  .transform((value) => (value ? value : null));
+
+/** Hours a pending online booking waits for the salon (1 h to 7 days); null waits forever. */
+const approvalExpirySchema = z.number().int().min(1).max(168).nullable();
+/** Minimum notice for clients to reschedule online (1 h to 30 days); null means no limit. */
+const rescheduleHoursSchema = z.number().int().min(1).max(720).nullable();
+
 /** Public salon information: what the booking flow needs to render dates and limits. */
 export const salonResponseSchema = z.object({
   name: z.string().min(1),
@@ -193,6 +243,10 @@ export const salonResponseSchema = z.object({
   minNoticeMinutes: z.number().int().min(0),
   maxDaysAhead: z.number().int().positive(),
   onlineBookingEnabled: z.boolean().optional(),
+  /** Online bookings wait for the salon's confirmation ("pendiente de confirmar"). */
+  onlineApprovalRequired: z.boolean().optional(),
+  /** Minimum hours before the start for clients to reschedule online; null means no limit. */
+  clientRescheduleMinHours: z.number().int().min(1).max(720).nullable().optional(),
 });
 export type SalonResponse = z.infer<typeof salonResponseSchema>;
 
@@ -202,6 +256,25 @@ export const ownerSalonSettingsSchema = salonResponseSchema.extend({
   reminderFirstLeadMinutes: reminderLeadSchema,
   /** Minutes before the start for the second reminder (default 120 = 2 h); null turns it off. */
   reminderSecondLeadMinutes: reminderLeadSchema,
+  /** VAT for services without their own rate, in basis points (2100 = 21 %). */
+  defaultServiceTaxBasisPoints: taxRateSchema,
+  /** VAT for new products created without a rate. */
+  defaultProductTaxBasisPoints: taxRateSchema,
+  /** Whether the counter offers a tip field. Older servers omit it: tips stay on. */
+  tipsEnabled: z.boolean().default(true),
+  receiptFooter: receiptFooterSchema.default(null),
+  /** Older servers omit it: IVA. */
+  taxRegime: taxRegimeSchema.default("iva"),
+  /** Cash drawers that may be open at the same time (1 keeps a single register). */
+  maxOpenCashDrawers: z.number().int().min(1).max(20).default(1),
+  /** Each professional opens and counts their own drawer. */
+  cashDrawerPerStaff: z.boolean().default(false),
+  onlineApprovalRequired: z.boolean().default(false),
+  /** Hours a pending online booking waits before it is rejected automatically; null never. */
+  onlineApprovalExpiryHours: approvalExpirySchema.default(null),
+  /** Online slots only next to other appointments or to the edges of shifts and breaks. */
+  avoidBookingGaps: z.boolean().default(false),
+  clientRescheduleMinHours: rescheduleHoursSchema.default(null),
 });
 export type OwnerSalonSettings = z.infer<typeof ownerSalonSettingsSchema>;
 
@@ -254,9 +327,22 @@ const salonSettingsChanges = z.object({
   onlineBookingEnabled: z.boolean(),
   reminderFirstLeadMinutes: reminderLeadSchema,
   reminderSecondLeadMinutes: reminderLeadSchema,
+  defaultServiceTaxBasisPoints: taxRateSchema,
+  defaultProductTaxBasisPoints: taxRateSchema,
+  tipsEnabled: z.boolean(),
+  receiptFooter: receiptFooterInputSchema,
+  taxRegime: taxRegimeSchema,
+  maxOpenCashDrawers: z.number().int().min(1).max(20),
+  cashDrawerPerStaff: z.boolean(),
+  onlineApprovalRequired: z.boolean(),
+  onlineApprovalExpiryHours: approvalExpirySchema,
+  avoidBookingGaps: z.boolean(),
+  clientRescheduleMinHours: rescheduleHoursSchema,
 });
 const hasChange = (value: object) => Object.values(value).some((field) => field !== undefined);
 const missingChange = { message: "Provide at least one change", path: ["name"] };
+
+export const initialSalonSettingsSchema = salonSettingsChanges.pick({ name: true, timezone: true });
 
 /** Legacy edits can change operational settings. Private profile writes require review. */
 export const updateSalonSettingsRequestSchema = salonSettingsChanges
@@ -288,3 +374,87 @@ export const reviewedSalonSettingsRequestSchema = z.strictObject({
   expectedRevision: instantSchema,
   changes: reviewedSalonChangesSchema,
 });
+
+/** What a complete public profile has, in the order the checklist shows it. */
+export const PROFILE_CHECKS = [
+  "photos",
+  "description",
+  "hours",
+  "servicePrices",
+  "staffPhotos",
+  "address",
+  "socialLinks",
+  "amenities",
+] as const;
+export const profileCheckSchema = z.enum(PROFILE_CHECKS);
+export type ProfileCheck = z.infer<typeof profileCheckSchema>;
+/** Published cover and gallery images a profile needs to count as illustrated. */
+export const PROFILE_PHOTO_TARGET = 3;
+export const profileCompletenessSchema = z.object({
+  items: z.array(
+    z.object({
+      key: profileCheckSchema,
+      done: z.boolean(),
+      /** What is there, or what is missing: photos published, services without a price… */
+      count: z.number().int().nonnegative().nullable(),
+      target: z.number().int().nonnegative().nullable(),
+    }),
+  ),
+  done: z.number().int().nonnegative(),
+  total: z.number().int().positive(),
+  /** 0–100. */
+  percent: z.number().int().min(0).max(100),
+  published: z.boolean(),
+});
+export type ProfileCompleteness = z.infer<typeof profileCompletenessSchema>;
+
+export interface ProfileCompletenessFacts {
+  publishedPhotos: number;
+  description: string | null;
+  weeklyHours: boolean;
+  bookableServices: number;
+  servicesWithoutPrice: number;
+  activeStaff: number;
+  staffWithoutPhoto: number;
+  address: string | null;
+  socialLinks: number;
+  amenities: number;
+  published: boolean;
+}
+
+/** The checklist from what the salon has; shared by the API and its tests. */
+export function profileCompleteness(f: ProfileCompletenessFacts): ProfileCompleteness {
+  const items: ProfileCompleteness["items"] = [
+    {
+      key: "photos",
+      done: f.publishedPhotos >= PROFILE_PHOTO_TARGET,
+      count: f.publishedPhotos,
+      target: PROFILE_PHOTO_TARGET,
+    },
+    { key: "description", done: Boolean(f.description?.trim()), count: null, target: null },
+    { key: "hours", done: f.weeklyHours, count: null, target: null },
+    {
+      key: "servicePrices",
+      done: f.bookableServices > 0 && f.servicesWithoutPrice === 0,
+      count: f.bookableServices - f.servicesWithoutPrice,
+      target: f.bookableServices,
+    },
+    {
+      key: "staffPhotos",
+      done: f.activeStaff > 0 && f.staffWithoutPhoto === 0,
+      count: f.activeStaff - f.staffWithoutPhoto,
+      target: f.activeStaff,
+    },
+    { key: "address", done: Boolean(f.address?.trim()), count: null, target: null },
+    { key: "socialLinks", done: f.socialLinks > 0, count: f.socialLinks, target: null },
+    { key: "amenities", done: f.amenities > 0, count: f.amenities, target: null },
+  ];
+  const done = items.filter((item) => item.done).length;
+  return {
+    items,
+    done,
+    total: items.length,
+    percent: Math.round((done / items.length) * 100),
+    published: f.published,
+  };
+}

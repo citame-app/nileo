@@ -28,13 +28,13 @@ export async function needsCardMandate(
     .where(eq(checkoutLine.checkoutId, sale.id));
   return Boolean(
     row &&
-      row.contract.clientId === p.clientId &&
-      row.contract.kind === "membership" &&
-      row.contract.renewalMode === "automatic" &&
-      !row.contract.cancelAtPeriodEnd &&
-      row.contract.consent &&
-      row.period.priceCents === amountCents &&
-      sale.totalCents === amountCents,
+    row.contract.clientId === p.clientId &&
+    row.contract.kind === "membership" &&
+    row.contract.renewalMode === "automatic" &&
+    !row.contract.cancelAtPeriodEnd &&
+    row.contract.consent &&
+    row.period.priceCents === amountCents &&
+    sale.totalCents === amountCents,
   );
 }
 export async function storeCardMandate(
@@ -44,7 +44,12 @@ export async function storeCardMandate(
   reference: MandateReference,
   settings: RecurringPaymentSettings,
 ) {
-  if (!payment.mandateRequested || payment.method !== "redsys_card") return;
+  if (
+    !payment.mandateRequested ||
+    payment.method !== "online_card" ||
+    payment.provider !== "redsys"
+  )
+    return;
   const [row] = await tx
     .select({ contract: passContract, period: passPeriod })
     .from(checkoutLine)

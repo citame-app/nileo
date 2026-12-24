@@ -9,7 +9,17 @@ export const bookingPolicyTermsSchema = z.object({
   cancellationWindowMinutes: z.number().int().min(0).max(43200),
   lateCancellationBasisPoints: z.number().int().min(0).max(10000),
   noShowBasisPoints: z.number().int().min(0).max(10000),
+  cloudContinuity: z
+    .object({
+      hours: z.number().int().min(0).max(24),
+      margin: z.number().int().min(1).max(24),
+      alerts: z.boolean(),
+    })
+    .optional(),
+  cloudCashAllowed: z.boolean().optional(),
   trustedExempt: z.boolean(),
+  /** Clients with at least this many completed visits count as trusted; null keeps it manual. */
+  trustedAfterCompleted: z.number().int().min(1).max(1000).nullable().optional(),
 });
 export const bookingPolicySchema = bookingPolicyTermsSchema.extend({
   version: z.number().int().positive(),
@@ -42,5 +52,12 @@ export const bookingProtectionSchema = z.object({
   feeCents: z.number().int().nonnegative(),
   refundDueCents: z.number().int().nonnegative(),
 });
+/** Operational deposit state safe to include in the calendar replica. */
+export const appointmentDepositStatusSchema = bookingProtectionSchema
+  .pick({ state: true, expiresAt: true, cancellationCutoff: true })
+  .extend({
+    attendanceBlock: z.enum(["pending_deposit", "closed_protection"]).optional(),
+  });
+
 export type BookingPolicy = z.infer<typeof bookingPolicySchema>;
 export type BookingProtection = z.infer<typeof bookingProtectionSchema>;

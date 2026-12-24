@@ -1,19 +1,40 @@
 use super::*;
+use sob_core::billing::counter::CounterChoice;
 use sob_core::billing::{
     AppointmentCheckout, CheckoutFinalPrice, PaymentAttempt, PaymentAttention, ReceiptTender,
     normalize_gift_card_code, parse_reviewed_amount,
 };
 use sob_core::sync::TransportError;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use uuid::Uuid;
 
+/// Whether prefilled amounts use a decimal comma (Spanish) rather than a point (English). Set once
+/// from the interface language; the parser accepts both either way.
+static DECIMAL_COMMA: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn use_decimal_comma(locale: Locale) {
+    DECIMAL_COMMA.store(locale == Locale::Es, Ordering::Relaxed);
+}
+
 mod cloud;
+mod invoices;
 mod passes;
 mod print;
+mod receipt_actions;
 mod reconciliation;
 mod refunds;
 mod rewards;
 mod stock_return;
+mod terminal;
+
+pub(super) use receipt_actions::{choice_label, method_name};
+
+enum DetailCheckoutSource {
+    Start(Option<ExternalBalance>),
+    Existing(Uuid),
+    Deposit(Uuid),
+}
 
 pub(super) enum CheckoutReview {
     Loading(Arc<()>),
@@ -27,6 +48,11 @@ impl CheckoutReview {
         observed_revision: i64,
         cx: &mut Context<Root>,
     ) -> Self {
+        // Reopened while a terminal was charging: pick its answer up again.
+        let root = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = root.update(cx, |root, cx| root.look_up_terminal(cx));
+        });
         let value = amount_entry(receipt.collectible_cents());
         let amount = cx.new(|cx| {
             let mut field = TextField::new("EUR", false, cx);
@@ -36,7 +62,11 @@ impl CheckoutReview {
         let amount_changed = cx.observe(&amount, |_, _, cx| cx.notify());
         let gift_code = cx.new(|cx| TextField::new("SOB-…", true, cx));
         let gift_code_changed = cx.observe(&gift_code, |_, _, cx| cx.notify());
+        let tendered = cx.new(|cx| TextField::new("", false, cx));
+        let tendered_changed = cx.observe(&tendered, |_, _, cx| cx.notify());
         Self::Receipt(Box::new(ReceiptForm {
+            tendered,
+            _tendered_changed: tendered_changed,
             price_fields: ReceiptForm::price_fields(&receipt, cx),
             receipt: Arc::new(receipt),
             selected: None,
@@ -51,7 +81,11 @@ impl CheckoutReview {
             confirming_void: false,
             amount,
             print_opening: None,
+            counter: None,
+            email: None,
+            assign: None,
             cloud_opening: None,
+            invoices: invoices::InvoiceDesk::default(),
             gift_code,
             _gift_code_changed: gift_code_changed,
             _amount_changed: amount_changed,
@@ -59,6 +93,7 @@ impl CheckoutReview {
             refreshing: false,
             observed_revision,
             error: None,
+            terminal: Default::default(),
         }))
     }
 
@@ -79,14 +114,22 @@ impl CheckoutReview {
 pub(super) struct ReceiptForm {
     receipt: Arc<AppointmentCheckout>,
     selected: Option<ReceiptTender>,
+    /// The counter method behind a cash, card or other selection.
+    counter: Option<CounterChoice>,
+    email: Option<receipt_actions::EmailEditor>,
+    assign: Option<receipt_actions::AssignEditor>,
     request: Option<PaymentAttempt>,
     pass_picker: Option<passes::PassPicker>,
     amount: Entity<TextField>,
     print_opening: Option<Arc<()>>,
     cloud_opening: Option<Arc<()>>,
+    invoices: invoices::InvoiceDesk,
     gift_code: Entity<TextField>,
     _gift_code_changed: Subscription,
     _amount_changed: Subscription,
+    /// Cash the client handed over, only to show the change; it is never recorded.
+    tendered: Entity<TextField>,
+    _tendered_changed: Subscription,
     price_fields: Vec<PriceField>,
     refund: Option<refunds::RefundEditor>,
     reward_editor: Option<rewards::Editor>,
@@ -99,6 +142,7 @@ pub(super) struct ReceiptForm {
     refreshing: bool,
     observed_revision: i64,
     error: Option<String>,
+    terminal: terminal::TerminalDesk,
 }
 
 struct PriceField {
@@ -111,8 +155,9 @@ fn tender_label(method: ReceiptTender) -> Key {
     match method {
         ReceiptTender::Cash => Key::CheckoutCash,
         ReceiptTender::ExternalCard => Key::CheckoutExternalCard,
-        ReceiptTender::RedsysCard => Key::SalesBankCard,
-        ReceiptTender::RedsysBizum => Key::SalesBizum,
+        ReceiptTender::ExternalOther => Key::CheckoutOtherMethod,
+        ReceiptTender::OnlineCard => Key::SalesBankCard,
+        ReceiptTender::OnlineBizum => Key::SalesBizum,
         ReceiptTender::GiftCard => Key::SalesGiftCard,
         ReceiptTender::Package => Key::SalesPackage,
         ReceiptTender::Membership => Key::SalesMembership,
@@ -169,7 +214,67 @@ impl Root {
         if !self.can_open_appointment_checkout(&appointment) {
             return;
         }
-        let balance = appointment.external_balance;
+        let source = receipt.map_or(
+            DetailCheckoutSource::Start(appointment.external_balance),
+            DetailCheckoutSource::Existing,
+        );
+        self.load_details_checkout(id, source, cx);
+    }
+
+    pub(super) fn ready_deposit_receipt(&self) -> Option<Uuid> {
+        let Overlay::Details(details) = &self.overlay else {
+            return None;
+        };
+        if self.status.connectivity != Connectivity::Online || details.checkout.is_some() {
+            return None;
+        }
+        if !matches!(
+            details.annotations,
+            Some(annotations::Annotations::Ready(_))
+        ) {
+            return None;
+        }
+        let appointment = calendar::effective_appointment(&self.svc.store, &details.id)
+            .ok()
+            .flatten();
+        let protection = details.deposit_view(appointment.as_ref())?.private?;
+        if protection.receipt_restricted {
+            return None;
+        }
+        protection.checkout_id
+    }
+
+    pub(super) fn open_deposit_receipt(&mut self, cx: &mut Context<Self>) {
+        if let Some(receipt) = self.ready_deposit_receipt()
+            && let Overlay::Details(details) = &self.overlay
+        {
+            self.load_details_checkout(
+                details.id.clone(),
+                DetailCheckoutSource::Deposit(receipt),
+                cx,
+            );
+        }
+    }
+
+    pub(super) fn open_visit_receipt(
+        &mut self,
+        appointment: Uuid,
+        receipt: Uuid,
+        cx: &mut Context<Self>,
+    ) {
+        self.load_details_checkout(
+            appointment.to_string(),
+            DetailCheckoutSource::Existing(receipt),
+            cx,
+        );
+    }
+
+    fn load_details_checkout(
+        &mut self,
+        id: String,
+        source: DetailCheckoutSource,
+        cx: &mut Context<Self>,
+    ) {
         let Some(transport) = self.svc.transport() else {
             return;
         };
@@ -180,21 +285,27 @@ impl Root {
             .unwrap_or_default();
         let token = Arc::new(());
         let session = self.svc.session.clone();
+        self.refresh_counter_setup(cx);
         if let Overlay::Details(details) = &mut self.overlay {
             details.checkout = Some(CheckoutReview::Loading(token.clone()));
+            details.checkout_access = Some(DetailsCheckoutAccess {
+                scope: self.time_off_scope.clone(),
+                deposit: matches!(source, DetailCheckoutSource::Deposit(_)),
+            });
         }
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor()
                 .spawn(async move {
-                    if let Some(receipt_id) = receipt {
-                        let receipt = transport.open_saved_checkout(receipt_id)?;
-                        if receipt.appointment_id.as_deref() != Some(id.as_str()) {
-                            return Err(sob_core::sync::TransportError::Server("Unexpected appointment on receipt".into()));
+                    match source {
+                        DetailCheckoutSource::Existing(receipt_id) | DetailCheckoutSource::Deposit(receipt_id) => {
+                            let receipt = transport.open_saved_checkout(receipt_id)?;
+                            if receipt.appointment_id.as_deref() != Some(id.as_str()) {
+                                return Err(sob_core::sync::TransportError::Server("Unexpected appointment on receipt".into()));
+                            }
+                            Ok(receipt)
                         }
-                        Ok(receipt)
-                    } else {
-                        transport.open_appointment_checkout(&id, balance)
+                        DetailCheckoutSource::Start(balance) => transport.open_appointment_checkout(&id, balance),
                     }
                 })
                 .await;
@@ -267,8 +378,9 @@ impl Root {
                 form.refreshing = false;
                 match result {
                     Ok(receipt) => {
-                        let suggested = amount_entry(previous.collectible_cents());
-                        if form.amount.read(cx).text() == suggested {
+                        // Follow the new balance only while the operator kept the suggestion.
+                        let suggested = previous.collectible_cents();
+                        if parse_reviewed_amount(form.amount.read(cx).text()) == Some(suggested) {
                             form.amount.update(cx, |field, cx| {
                                 field.set_text(&amount_entry(receipt.collectible_cents()), cx)
                             });
@@ -322,6 +434,7 @@ impl Root {
             || form.stock_return.is_some()
             || form.confirming_void
             || form.reward_editor.is_some()
+            || form.terminal.waiting()
             || collectible == 0
         {
             return;
@@ -340,6 +453,12 @@ impl Root {
                     })
                 } else if selected == ReceiptTender::GiftCard {
                     PaymentAttempt::with_gift_card(amount, form.gift_code.read(cx).text())
+                } else if let Some(choice) = form
+                    .counter
+                    .as_ref()
+                    .filter(|choice| choice.tender == selected)
+                {
+                    Some(PaymentAttempt::for_counter(choice, amount))
                 } else {
                     Some(PaymentAttempt::new(selected, amount))
                 }
@@ -365,6 +484,7 @@ impl Root {
         cx.notify();
 
         let submitted = request.clone();
+        let locale = self.locale;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -406,7 +526,7 @@ impl Root {
                         TransportError::BadRequest(message) | TransportError::Forbidden(message),
                     ) => {
                         form.request = None;
-                        form.error = Some(message);
+                        form.error = Some(sob_core::server_text::reason(locale, &message));
                     }
                     Err(TransportError::ReplicaGenerationChanged) if request.tender().is_bank() => {
                         form.request = None;
@@ -453,6 +573,7 @@ impl Root {
         form.busy = true;
         form.error = None;
         cx.notify();
+        let locale = self.locale;
         cx.spawn(async move |root, cx| {
             let (result, refreshed) = cx
                 .background_executor()
@@ -504,7 +625,9 @@ impl Root {
                         form.replace_receipt(receipt, cx);
                         form.selected = None;
                         form.error = Some(match error {
-                            TransportError::BadRequest(message) => message,
+                            TransportError::BadRequest(message) => {
+                                sob_core::server_text::reason(locale, &message)
+                            }
                             _ => fallback.to_owned(),
                         });
                     }
@@ -534,9 +657,15 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let history = self.overlay.sales_history().is_some();
+        let deposit_receipt = matches!(&self.overlay, Overlay::Details(details)
+            if details.checkout_access.as_ref().is_some_and(|access| access.deposit));
         let body = div().flex().flex_col().gap_3().child(
-            div().text_lg().font_weight(FontWeight::BOLD).child(self.t(
-                if history
+            div()
+                .text_lg()
+                .font_weight(FontWeight::BOLD)
+                .child(self.t(if deposit_receipt {
+                    Key::DepositReceipt
+                } else if history
                     || matches!(
                         self.overlay,
                         Overlay::WalkInReceipt(_) | Overlay::GiftCards(_)
@@ -545,10 +674,14 @@ impl Root {
                     Key::SaleCreateReceipt
                 } else {
                     Key::OpenAppointmentCheckout
-                },
-            )),
+                })),
         );
         let body = match review {
+            _ if deposit_receipt && self.status.connectivity != Connectivity::Online => body.child(
+                div()
+                    .debug_selector(|| "deposit-receipt-offline".to_owned())
+                    .child(self.t(Key::DepositReceiptOffline)),
+            ),
             CheckoutReview::Loading(_) => body.child(self.t(Key::CheckoutLoading)),
             CheckoutReview::Failed => body.child(self.t(Key::CheckoutUnavailable)),
             CheckoutReview::Receipt(form) if form.reward_editor.is_some() => {
@@ -560,33 +693,52 @@ impl Root {
                 let collectible = receipt.collectible_cents();
                 let money = |cents: i64| self.amount_label(cents, &receipt.currency);
                 let body = body
-                    .child(format!(
-                        "{}: {}",
-                        self.t(Key::CheckoutTotal),
-                        money(i64::from(receipt.total_cents))
-                    ))
-                    .when_some(receipt.external_balance, |view, balance| {
-                        view.child(format!(
-                            "{}: {}",
-                            self.t(Key::CheckoutBooksyPaid),
-                            money(i64::from(balance.paid_in_booksy_cents))
-                        ))
-                    })
-                    .when(receipt.paid_cents > 0, |view| {
-                        view.child(format!(
-                            "{}: {}",
-                            self.t(Key::CheckoutPaidInCitame),
-                            money(receipt.paid_cents as i64)
-                        ))
-                    })
-                    .when(receipt.discount_cents > 0, |view| {
-                        view.child(format!(
-                            "{}: {}",
-                            self.t(Key::CheckoutDiscount),
-                            money(i64::from(receipt.discount_cents))
-                        ))
-                    })
-                    .child(format!("{}: {due}", self.t(Key::CheckoutDue)))
+                    .children(
+                        (receipt.status == "open")
+                            .then(|| receipt.client())
+                            .flatten()
+                            .and_then(|client| {
+                                self.render_care_warning(
+                                    &client.to_string(),
+                                    "checkout-care-warning",
+                                )
+                            }),
+                    )
+                    .child(self.render_receipt_lines(form, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(amount_row(
+                                self.t(Key::CheckoutTotal),
+                                money(i64::from(receipt.total_cents)),
+                            ))
+                            .when_some(receipt.external_balance, |view, balance| {
+                                view.child(amount_row(
+                                    self.t(Key::CheckoutBooksyPaid),
+                                    money(i64::from(balance.paid_in_booksy_cents)),
+                                ))
+                            })
+                            .when(receipt.paid_cents > 0, |view| {
+                                view.child(amount_row(
+                                    self.t(Key::CheckoutPaidInCitame),
+                                    money(receipt.paid_cents as i64),
+                                ))
+                            })
+                            .when(receipt.discount_cents > 0, |view| {
+                                view.child(amount_row(
+                                    self.t(Key::CheckoutDiscount),
+                                    money(i64::from(receipt.discount_cents)),
+                                ))
+                            })
+                            .child(
+                                amount_row(self.t(Key::CheckoutDue), due)
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme::text()),
+                            ),
+                    )
                     .when(receipt.overpaid_cents > 0, |view| {
                         view.child(
                             div()
@@ -614,19 +766,30 @@ impl Root {
                                 .child(self.t(key)),
                         )
                     })
-                    .when(receipt.appointment_id.is_none() || history, |view| {
-                        view.children(receipt.lines.iter().map(|line| {
-                            div()
-                                .text_sm()
-                                .child(format!("{} × {}", line.quantity, line.description))
-                        }))
-                    })
                     .when_some(form.error.as_ref(), |view, message| {
                         view.child(
                             div()
                                 .text_sm()
                                 .text_color(theme::conflict_fg())
                                 .child(message.clone()),
+                        )
+                        .when(
+                            *message
+                                == sob_core::server_text::reason(
+                                    self.locale,
+                                    sob_core::server_text::REGISTER_CLOSED,
+                                ),
+                            |view| {
+                                view.child(
+                                    self.button(
+                                        "checkout-open-register",
+                                        self.t(Key::CashOpen),
+                                        Kind::Ghost,
+                                        cx.listener(|this, _, _, cx| this.load_register(cx)),
+                                    )
+                                    .self_start(),
+                                )
+                            },
                         )
                     });
                 let body = body.when(form.bank_outcome_changed, |view| {
@@ -639,20 +802,7 @@ impl Root {
                 });
                 let body = body
                     .child(self.render_checkout_reward(form, cx))
-                    .child(self.render_bank_transaction_review(form, cx))
-                    .when(form.reconciliation.is_none(), |view| {
-                        view.child(self.render_refunds(form, cx))
-                            .child(self.render_void_receipt(form, cx))
-                            .child(self.render_stock_returns(form, cx))
-                    })
-                    .when(form.can_print(), |view| {
-                        view.child(self.render_print_receipt(form, cx))
-                    })
-                    .when(
-                        self.status.connectivity == Connectivity::Online
-                            && form.can_open_in_cloud(),
-                        |view| view.child(self.render_cloud_receipt(form, cx)),
-                    );
+                    .child(self.render_bank_transaction_review(form, cx));
                 let reviewing_prices = form.refund.is_none()
                     && form.reconciliation.is_none()
                     && form.stock_return.is_none()
@@ -661,6 +811,7 @@ impl Root {
                     && self.status.connectivity == Connectivity::Online
                     && !form.busy
                     && !form.refreshing
+                    && !form.terminal.waiting()
                     && form.request.is_none();
                 let body = body.when(reviewing_prices, |view| {
                     let fields = form.price_fields.iter().filter_map(|field| {
@@ -707,23 +858,36 @@ impl Root {
                             }),
                     )
                 });
-                if form.refund.is_some()
+                let actions = self.render_receipt_actions(form, cx);
+                let body = body.children(self.render_terminal_outcome(form, cx));
+                let body = if form.refund.is_some()
                     || form.reconciliation.is_some()
                     || form.stock_return.is_some()
                     || form.confirming_void
                 {
                     body
                 } else if receipt.status == "paid" {
-                    body.child(self.t(Key::ReceiptPaid))
+                    body.child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::online())
+                            .child(self.t(Key::ReceiptPaid)),
+                    )
                 } else if self.status.connectivity != Connectivity::Online {
                     body.child(self.t(Key::CheckoutOffline))
                 } else if form.refreshing {
                     body.child(self.t(Key::CheckoutLoading))
                 } else if form.busy {
                     body.child(self.t(Key::CheckoutRecording))
+                } else if form.terminal.waiting() {
+                    body.child(self.render_terminal_waiting(form, cx))
                 } else if collectible == 0 {
                     body.when(!reviewing_prices, |view| {
-                        view.child(self.t(Key::CheckoutCannotCollect))
+                        view.child(self.t(if form.receipt.status == "refunded" {
+                            Key::ReceiptRefunded
+                        } else {
+                            Key::CheckoutCannotCollect
+                        }))
                     })
                 } else {
                     let reviewed = form.reviewed_amount(cx);
@@ -744,55 +908,125 @@ impl Root {
                         ))
                     })
                     .when(form.request.is_none(), |view| {
-                        let view = view.child(
-                            div()
-                                .text_sm()
-                                .child(self.t(Key::CheckoutAmount))
-                                .child(form.amount.clone()),
-                        );
-                        view.children(
-                            [
-                                (ReceiptTender::Cash, "checkout-cash"),
-                                (ReceiptTender::ExternalCard, "checkout-card"),
-                                (ReceiptTender::RedsysCard, "checkout-redsys-card"),
-                                (ReceiptTender::RedsysBizum, "checkout-bizum"),
-                                (ReceiptTender::GiftCard, "checkout-gift"),
-                            ]
-                            .into_iter()
-                            .filter(|(tender, _)| match tender {
-                                ReceiptTender::GiftCard => receipt.allows_gift_card(),
-                                tender if tender.is_bank() => {
-                                    receipt.bank_generation(*tender).is_some()
-                                }
-                                _ => true,
-                            })
-                            .map(|(tender, id)| {
-                                self.button(
-                                    id,
-                                    self.t(tender_label(tender)),
-                                    if form.selected == Some(tender) {
-                                        Kind::Primary
-                                    } else {
-                                        Kind::Ghost
-                                    },
-                                    cx.listener(move |this, _, _, cx| {
-                                        if let Some(CheckoutReview::Receipt(form)) =
-                                            this.checkout_review_mut()
-                                            && form.request.is_none()
-                                        {
-                                            form.selected = Some(tender);
-                                            form.error = None;
-                                            if tender != ReceiptTender::GiftCard {
+                        let view = view
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .child(self.t(Key::CheckoutAmount))
+                                    .child(form.amount.clone()),
+                            )
+                            .child(self.render_split(collectible, reviewed, cx));
+                        let counter_chips =
+                            self.counter_setup.choices().into_iter().enumerate().map(
+                                |(index, choice)| {
+                                    let id: SharedString = match (choice.id, choice.tender) {
+                                        (None, ReceiptTender::Cash) => "checkout-cash".into(),
+                                        (None, _) => "checkout-card".into(),
+                                        (Some(_), _) => format!("checkout-counter-{index}").into(),
+                                    };
+                                    let label = method_name(self, &choice);
+                                    let selected = form.counter.as_ref() == Some(&choice)
+                                        && form.selected == Some(choice.tender);
+                                    let selector = id.to_string();
+                                    self.method_tile(
+                                        id,
+                                        (choice.tender, choice.terminal),
+                                        label,
+                                        selected,
+                                        cx.listener(move |this, _, _, cx| {
+                                            if let Some(CheckoutReview::Receipt(form)) =
+                                                this.checkout_review_mut()
+                                                && form.request.is_none()
+                                            {
+                                                form.selected = Some(choice.tender);
+                                                form.counter = Some(choice.clone());
+                                                form.error = None;
                                                 form.gift_code
                                                     .update(cx, |field, cx| field.set_text("", cx));
+                                                cx.notify();
                                             }
-                                            cx.notify();
+                                        }),
+                                    )
+                                    .debug_selector(move || selector.clone())
+                                },
+                            );
+                        view.child(self.label(Key::CheckoutMethod)).child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_2()
+                                .children(counter_chips)
+                                .children(
+                                    [
+                                        (ReceiptTender::OnlineCard, "checkout-online-card"),
+                                        (ReceiptTender::OnlineBizum, "checkout-bizum"),
+                                        (ReceiptTender::GiftCard, "checkout-gift"),
+                                    ]
+                                    .into_iter()
+                                    .filter(|(tender, _)| match tender {
+                                        ReceiptTender::GiftCard => receipt.allows_gift_card(),
+                                        tender if tender.is_bank() => {
+                                            receipt.bank_generation(*tender).is_some()
                                         }
+                                        _ => true,
+                                    })
+                                    .map(|(tender, id)| {
+                                        self.method_tile(
+                                            id,
+                                            (tender, false),
+                                            self.t(tender_label(tender)),
+                                            form.selected == Some(tender),
+                                            cx.listener(move |this, _, _, cx| {
+                                                if let Some(CheckoutReview::Receipt(form)) =
+                                                    this.checkout_review_mut()
+                                                    && form.request.is_none()
+                                                {
+                                                    form.selected = Some(tender);
+                                                    form.counter = None;
+                                                    form.error = None;
+                                                    if tender != ReceiptTender::GiftCard {
+                                                        form.gift_code.update(cx, |field, cx| {
+                                                            field.set_text("", cx)
+                                                        });
+                                                    }
+                                                    cx.notify();
+                                                }
+                                            }),
+                                        )
                                     }),
-                                )
-                            }),
+                                ),
                         )
                     })
+                    .when(
+                        form.request.is_none()
+                            && form.selected == Some(ReceiptTender::Cash)
+                            && form.connected_terminal().is_none(),
+                        |view| {
+                            let tendered = parse_reviewed_amount(form.tendered.read(cx).text());
+                            let change = tendered
+                                .zip(reviewed)
+                                .map(|(given, charged)| i64::from(given) - i64::from(charged));
+                            view.child(self.label(Key::CheckoutTendered))
+                                .child(form.tendered.clone())
+                                .when_some(change, |view, change| {
+                                    view.child(if change >= 0 {
+                                        div()
+                                            .debug_selector(|| "checkout-change".to_owned())
+                                            .text_lg()
+                                            .font_weight(FontWeight::BOLD)
+                                            .child(i18n::fill(
+                                                self.t(Key::CheckoutChange),
+                                                &[("amount", &money(change))],
+                                            ))
+                                    } else {
+                                        div()
+                                            .text_sm()
+                                            .text_color(theme::conflict_fg())
+                                            .child(self.t(Key::CheckoutTenderedShort))
+                                    })
+                                })
+                        },
+                    )
                     .when(needs_gift_code, |view| {
                         view.child(self.label(Key::CheckoutGiftCode))
                             .child(form.gift_code.clone())
@@ -817,7 +1051,16 @@ impl Root {
                         )
                     })
                     .when_some(
-                        selected.zip(reviewed.filter(|_| valid_tender)),
+                        reviewed.filter(|_| form.connected_terminal().is_some()),
+                        |view, amount| {
+                            view.child(self.render_terminal_send(&money(i64::from(amount)), cx))
+                        },
+                    )
+                    .when_some(
+                        selected.zip(
+                            reviewed
+                                .filter(|_| valid_tender && form.connected_terminal().is_none()),
+                        ),
                         |view, (method, amount)| {
                             view.child(self.button(
                                 "checkout-confirm",
@@ -828,7 +1071,18 @@ impl Root {
                                     } else {
                                         Key::ConfirmCheckoutPayment
                                     }),
-                                    self.t(tender_label(method)),
+                                    form.counter
+                                        .as_ref()
+                                        .filter(|choice| {
+                                            choice.tender == method
+                                                && form.request.as_ref().is_none_or(|request| {
+                                                    request.counter_method() == choice.id
+                                                })
+                                        })
+                                        .map_or_else(
+                                            || self.t(tender_label(method)).to_owned(),
+                                            |choice| choice_label(self, choice)
+                                        ),
                                     money(i64::from(amount))
                                 ),
                                 Kind::Primary,
@@ -838,26 +1092,246 @@ impl Root {
                             ))
                         },
                     )
-                }
+                };
+                body.child(actions)
             }
         };
         let scrollable = div().id("checkout-keyboard").tab_group().child(
             div()
                 .id("checkout-content")
                 .min_h_0()
-                .max_h(px(530.))
+                .max_h((self.modal_viewport.height - px(132.)).clamp(px(200.), px(620.)))
                 .overflow_y_scroll()
                 .child(body),
         );
-        self.modal(div().child(scrollable.when(review.can_go_back(), |view| {
-            view.child(self.checkout_keyboard_button(
-                "back-from-checkout",
-                self.t(Key::Back),
-                Kind::Ghost,
-                cx.listener(|this, _, _, cx| this.dismiss_overlay(cx)),
-            ))
-        })))
+        // An open refund has its own way back.
+        let refunding = matches!(review, CheckoutReview::Receipt(form) if form.refund.is_some());
+        self.modal(
+            div().child(scrollable.when(review.can_go_back() && !refunding, |view| {
+                view.child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .pt_3()
+                        .child(self.checkout_keyboard_button(
+                            "back-from-checkout",
+                            self.t(Key::Back),
+                            Kind::Ghost,
+                            cx.listener(|this, _, _, cx| this.dismiss_overlay(cx)),
+                        )),
+                )
+            })),
+        )
     }
+
+    /// What is charged, who is credited with it and the booked price when it was changed.
+    fn render_receipt_lines(&self, form: &ReceiptForm, cx: &mut Context<Self>) -> gpui::Div {
+        let receipt = &form.receipt;
+        let money = |cents: u32| self.amount_label(i64::from(cents), &receipt.currency);
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .children(receipt.lines.iter().map(|line| {
+                let professional = line
+                    .staff_id
+                    .or(receipt.staff_id)
+                    .map(|id| id.to_string())
+                    .and_then(|id| self.staff.iter().find(|member| member.id == id))
+                    .map(|member| member.display_name.clone())
+                    .or_else(|| {
+                        self.can_assign_line(form, line)
+                            .then(|| self.t(Key::AssignmentUnassigned).to_owned())
+                    });
+                let before = line.adjusted_from_cents.map(|cents| {
+                    i18n::fill(
+                        self.t(Key::CheckoutPriceBefore),
+                        &[("amount", &money(cents))],
+                    )
+                });
+                let detail = [professional, before]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                let row = div()
+                    .debug_selector(|| "receipt-line".to_owned())
+                    .flex()
+                    .justify_between()
+                    .gap_4()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(if line.quantity == 1 {
+                                line.description.clone()
+                            } else {
+                                format!("{} × {}", line.quantity, line.description)
+                            })
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .when(!detail.is_empty(), |view| {
+                                        view.child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(theme::muted())
+                                                .child(detail),
+                                        )
+                                    })
+                                    .when(self.can_assign_line(form, line), |view| {
+                                        view.child(self.render_line_change(form, line.id, cx))
+                                    }),
+                            ),
+                    )
+                    .when(!line.price_pending, |row| {
+                        row.child(div().flex_none().child(self.amount_label(
+                            i64::from(line.unit_amount_cents) * i64::from(line.quantity),
+                            &receipt.currency,
+                        )))
+                    });
+                div().child(row).children(
+                    self.can_assign_line(form, line)
+                        .then(|| self.render_line_picker(form, line, cx))
+                        .flatten(),
+                )
+            }))
+    }
+
+    /// Equal parts of the balance, each to charge with its own method or to another person.
+    fn render_split(
+        &self,
+        collectible: u32,
+        entered: Option<u32>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        // The first part takes the odd cent, so the last one is never the larger.
+        let chips = (1..=4_u32)
+            .map(|count| (count, collectible.div_ceil(count)))
+            .filter(|(count, part)| *count == 1 || *part < collectible)
+            .map(|(count, part)| {
+                self.chip(
+                    ("checkout-split", count as usize),
+                    if count == 1 {
+                        self.t(Key::CheckoutSplitAll).to_owned()
+                    } else {
+                        format!("1/{count}")
+                    },
+                    entered == Some(part),
+                    cx.listener(move |root, _, _, cx| {
+                        if let Some(CheckoutReview::Receipt(form)) = root.checkout_review_mut()
+                            && form.request.is_none()
+                        {
+                            form.amount.update(cx, |field, cx| {
+                                field.set_text(&amount_entry(part), cx);
+                            });
+                            cx.notify();
+                        }
+                    }),
+                )
+                .debug_selector(move || format!("checkout-split-{count}"))
+            });
+        let rest = entered
+            .filter(|cents| *cents > 0)
+            .map(|cents| collectible.saturating_sub(cents))
+            .filter(|rest| *rest > 0);
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme::muted())
+                            .child(self.t(Key::CheckoutSplit)),
+                    )
+                    .children(chips),
+            )
+            .when_some(rest, |view, rest| {
+                view.child(div().text_sm().text_color(theme::muted()).child(i18n::fill(
+                    self.t(Key::CheckoutSplitRest),
+                    &[("amount", &self.amount_label(i64::from(rest), "EUR"))],
+                )))
+            })
+    }
+
+    /// What can be done with the receipt besides charging it: quiet buttons on
+    /// one line, with whatever is being edited opened at full width below.
+    fn render_receipt_actions(&self, form: &ReceiptForm, cx: &mut Context<Self>) -> gpui::Div {
+        let (mut row, mut open) = (Vec::new(), Vec::new());
+        let mut place = |view: gpui::Div, wide: bool| {
+            if wide { &mut open } else { &mut row }.push(view);
+        };
+        if self.status.connectivity == Connectivity::Online
+            && form.is_idle()
+            && !form.refreshing
+            && form.receipt.can_revise()
+        {
+            place(
+                div().child(
+                    self.button(
+                        "revise-receipt",
+                        self.t(Key::ReviseReceipt),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| {
+                            if let Some(CheckoutReview::Receipt(form)) = root.checkout_review_mut()
+                                && form.is_idle()
+                            {
+                                let receipt = form.receipt.clone();
+                                root.open_revision(receipt, cx);
+                            }
+                        }),
+                    )
+                    .debug_selector(|| "revise-receipt".to_owned()),
+                ),
+                false,
+            );
+        }
+        if form.can_print() {
+            place(self.render_print_receipt(form, cx), false);
+        }
+        if self.status.connectivity == Connectivity::Online && form.can_open_in_cloud() {
+            place(self.render_cloud_receipt(form, cx), false);
+        }
+        place(self.render_receipt_email(form, cx), form.email.is_some());
+        place(
+            self.render_receipt_invoices(form, cx),
+            form.invoices.is_open(),
+        );
+        if form.reconciliation.is_none() {
+            place(self.render_void_receipt(form, cx), form.confirming_void);
+            place(self.render_refunds(form, cx), true);
+            place(self.render_stock_returns(form, cx), true);
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .pt_3()
+            .border_t_1()
+            .border_color(theme::line_soft())
+            .child(div().flex().flex_wrap().gap_2().children(row))
+            .children(open)
+    }
+}
+
+/// A receipt figure: what it is on the left, the amount in the right column.
+fn amount_row(label: &str, amount: String) -> gpui::Div {
+    div()
+        .flex()
+        .justify_between()
+        .gap_4()
+        .text_color(theme::muted())
+        .child(label.to_owned())
+        .child(amount)
 }
 
 impl ReceiptForm {
@@ -873,6 +1347,7 @@ impl ReceiptForm {
             && self.reconciliation.is_none()
             && self.stock_return.is_none()
             && !self.confirming_void
+            && !self.terminal.waiting()
     }
 
     fn price_fields(receipt: &AppointmentCheckout, cx: &mut Context<Root>) -> Vec<PriceField> {
@@ -945,7 +1420,12 @@ impl ReceiptForm {
 }
 
 fn amount_entry(cents: u32) -> String {
-    format!("{}.{:02}", cents / 100, cents % 100)
+    let separator = if DECIMAL_COMMA.load(Ordering::Relaxed) {
+        ','
+    } else {
+        '.'
+    };
+    format!("{}{separator}{:02}", cents / 100, cents % 100)
 }
 
 #[cfg(test)]
@@ -953,6 +1433,119 @@ mod tests {
     use super::*;
     use gpui::TestAppContext;
     use serde_json::json;
+
+    #[gpui::test]
+    async fn cash_shows_the_change_without_changing_the_amount_charged(cx: &mut TestAppContext) {
+        let (_dir, config) = crate::root::tests::desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1280.), px(800.)));
+        root.update(cx, |root, cx| {
+            root.svc.stop_sync();
+            root.status.connectivity = Connectivity::Online;
+            let receipt = serde_json::from_value::<AppointmentCheckout>(json!({
+                "id": Uuid::now_v7(), "currency": "EUR", "status": "open",
+                "totalCents": 3750, "paidCents": 0, "discountCents": 0, "balanceCents": 3750,
+                "payments": []
+            }))
+            .unwrap();
+            root.overlay = Overlay::WalkInReceipt(CheckoutReview::from_receipt(receipt, 0, cx));
+            let Some(CheckoutReview::Receipt(form)) = root.checkout_review_mut() else {
+                panic!("missing receipt")
+            };
+            form.selected = Some(ReceiptTender::Cash);
+            form.tendered
+                .update(cx, |field, cx| field.set_text("50 €", cx));
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("checkout-change").is_some());
+        root.update(cx, |root, cx| {
+            let Some(CheckoutReview::Receipt(form)) = root.checkout_review_mut() else {
+                panic!("missing receipt")
+            };
+            assert_eq!(form.reviewed_amount(cx), Some(3750));
+            form.tendered
+                .update(cx, |field, cx| field.set_text("20", cx));
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("checkout-change").is_none());
+    }
+
+    #[gpui::test]
+    async fn the_counter_offers_the_salon_methods_and_names_the_chosen_one(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = crate::root::tests::desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1280.), px(800.)));
+        let bizum = Uuid::now_v7();
+        root.update(cx, |root, cx| {
+            root.svc.stop_sync();
+            root.status.connectivity = Connectivity::Online;
+            root.apply_counter_setup(
+                serde_json::from_value(json!({
+                    "permissions": {"manageCommissions": true},
+                    "tipsEnabled": false,
+                    "counterMethods": [
+                        {"id": Uuid::now_v7(), "builtin": "cash", "name": null, "kind": "cash",
+                         "enabled": true},
+                        {"id": Uuid::now_v7(), "builtin": "external_card", "name": null,
+                         "kind": "card", "enabled": false},
+                        {"id": bizum, "builtin": null, "name": "Bizum del salón",
+                         "kind": "other", "enabled": true}
+                    ]
+                }))
+                .unwrap(),
+                cx,
+            );
+            let receipt = serde_json::from_value::<AppointmentCheckout>(json!({
+                "id": Uuid::now_v7(), "currency": "EUR", "status": "open",
+                "totalCents": 2000, "paidCents": 0, "discountCents": 0, "balanceCents": 2000,
+                "lines": [{"id": Uuid::now_v7(), "kind": "service",
+                    "description": "Corte", "quantity": 1,
+                    "unitAmountCents": 2000}],
+                "payments": []
+            }))
+            .unwrap();
+            root.overlay = Overlay::WalkInReceipt(CheckoutReview::from_receipt(receipt, 0, cx));
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("checkout-card").is_none());
+        assert!(cx.debug_bounds("checkout-counter-0").is_some());
+        assert!(cx.debug_bounds("checkout-counter-2").is_none());
+        assert!(cx.debug_bounds("receipt-line-picker").is_none());
+        let change = cx.debug_bounds("receipt-line-staff").unwrap();
+        cx.simulate_click(change.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("receipt-line-picker").is_some());
+        let change = cx.debug_bounds("receipt-line-staff").unwrap();
+        cx.simulate_click(change.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("receipt-email").is_some());
+        assert!(cx.debug_bounds("receipt-line").is_some());
+        assert!(cx.debug_bounds("revise-receipt").is_none());
+        let third = cx.debug_bounds("checkout-split-3").unwrap();
+        cx.simulate_click(third.center(), Default::default());
+        cx.run_until_parked();
+        root.update(cx, |root, cx| {
+            let Some(CheckoutReview::Receipt(form)) = root.checkout_review_mut() else {
+                panic!("missing receipt")
+            };
+            assert_eq!(form.reviewed_amount(cx), Some(667));
+        });
+        let other = cx.debug_bounds("checkout-counter-1").unwrap();
+        cx.simulate_click(other.center(), Default::default());
+        cx.run_until_parked();
+        root.update(cx, |root, cx| {
+            let Some(CheckoutReview::Receipt(form)) = root.checkout_review_mut() else {
+                panic!("missing receipt")
+            };
+            assert_eq!(form.selected, Some(ReceiptTender::ExternalOther));
+            let choice = form.counter.clone().unwrap();
+            assert_eq!(choice.id, Some(bizum));
+            let attempt = PaymentAttempt::for_counter(&choice, form.reviewed_amount(cx).unwrap());
+            assert_eq!(attempt.counter_method(), Some(bizum));
+        });
+    }
 
     #[gpui::test]
     async fn a_final_price_requires_a_reviewed_amount_at_or_above_the_minimum(
@@ -975,7 +1568,11 @@ mod tests {
                 let amount_changed = cx.observe(&amount, |_, _, cx| cx.notify());
                 let gift_code = cx.new(|cx| TextField::new("SOB-…", true, cx));
                 let gift_code_changed = cx.observe(&gift_code, |_, _, cx| cx.notify());
+                let tendered = cx.new(|cx| TextField::new("", false, cx));
+                let tendered_changed = cx.observe(&tendered, |_, _, cx| cx.notify());
                 let form = ReceiptForm {
+                    tendered,
+                    _tendered_changed: tendered_changed,
                     price_fields: ReceiptForm::price_fields(&receipt, cx),
                     receipt: Arc::new(receipt),
                     selected: None,
@@ -990,7 +1587,11 @@ mod tests {
                     confirming_void: false,
                     amount,
                     print_opening: None,
+                    counter: None,
+                    email: None,
+                    assign: None,
                     cloud_opening: None,
+                    invoices: invoices::InvoiceDesk::default(),
                     gift_code,
                     _gift_code_changed: gift_code_changed,
                     _amount_changed: amount_changed,
@@ -998,6 +1599,7 @@ mod tests {
                     refreshing: false,
                     observed_revision: 0,
                     error: None,
+                    terminal: Default::default(),
                 };
                 let editor = &form.price_fields[0].editor;
                 assert!(form.reviewed_prices(cx).is_none());
@@ -1026,7 +1628,11 @@ mod tests {
                 let amount_changed = cx.observe(&amount, |_, _, cx| cx.notify());
                 let gift_code = cx.new(|cx| TextField::new("SOB-…", true, cx));
                 let gift_code_changed = cx.observe(&gift_code, |_, _, cx| cx.notify());
+                let tendered = cx.new(|cx| TextField::new("", false, cx));
+                let tendered_changed = cx.observe(&tendered, |_, _, cx| cx.notify());
                 let mut form = ReceiptForm {
+                    tendered,
+                    _tendered_changed: tendered_changed,
                     receipt: Arc::new(receipt),
                     price_fields: Vec::new(),
                     selected: Some(ReceiptTender::Cash),
@@ -1041,7 +1647,11 @@ mod tests {
                     confirming_void: false,
                     amount,
                     print_opening: None,
+                    counter: None,
+                    email: None,
+                    assign: None,
                     cloud_opening: None,
+                    invoices: invoices::InvoiceDesk::default(),
                     gift_code,
                     _gift_code_changed: gift_code_changed,
                     _amount_changed: amount_changed,
@@ -1049,6 +1659,7 @@ mod tests {
                     refreshing: false,
                     observed_revision: 0,
                     error: None,
+                    terminal: Default::default(),
                 };
                 form.amount
                     .update(cx, |field, cx| field.set_text("15,01", cx));

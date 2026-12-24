@@ -378,7 +378,8 @@ mod tests {
         );
         assert_eq!(ProductDraft::gross_from_net(999, 2100), Some(1209));
         assert_eq!(ProductDraft::money("12,09"), Some(1209));
-        assert_eq!(ProductDraft::money("1.000,23"), None);
+        assert_eq!(ProductDraft::money("1.000,23"), Some(100_023));
+        assert_eq!(ProductDraft::money("1.000"), None);
         let cloud = ProductDraft {
             price_cents: 1499,
             ..initial.clone()

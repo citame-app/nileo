@@ -1,11 +1,11 @@
 import { permissionsFor, type StockLedgerFilters, type StockLedgerQuery } from "@sob/contracts";
-import { type Database, retailProduct, stockMovement } from "@sob/db";
+import { clientProfile, type Database, retailProduct, staffProfile, stockMovement } from "@sob/db";
 import { and, asc, count, desc, eq, gt, ilike, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { requirePermission } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
 import { streamCsv } from "../../csv";
 import { DomainError } from "../../errors";
-import { movementView } from "./movement-view";
+import { movementPeople, movementView } from "./movement-view";
 
 export async function inventoryFacets(db: Database, principal: Principal) {
   requirePermission(principal, "readInventory");
@@ -35,6 +35,7 @@ function ledgerFilter(query: StockLedgerFilters) {
       : query.kind
         ? and(eq(stockMovement.kind, query.kind), isNull(stockMovement.transferId))
         : undefined,
+    query.reasonCode ? eq(stockMovement.reasonCode, query.reasonCode) : undefined,
     query.warehouseId === "main"
       ? isNull(stockMovement.warehouseId)
       : query.warehouseId
@@ -107,17 +108,24 @@ export async function stockLedger(
           movement: stockMovement,
           productName: retailProduct.name,
           sku: retailProduct.sku,
+          ...movementPeople,
         })
         .from(stockMovement)
         .innerJoin(retailProduct, eq(stockMovement.productId, retailProduct.id))
+        .leftJoin(clientProfile, eq(stockMovement.clientId, clientProfile.id))
+        .leftJoin(staffProfile, eq(stockMovement.staffId, staffProfile.id))
         .where(where)
         .orderBy(...movementOrder)
         .limit(query.pageSize)
         .offset((query.page - 1) * query.pageSize);
-      const costs = permissionsFor(principal.role, principal.accessPreset).readCosts;
+      const permissions = permissionsFor(principal.role, principal.accessPreset);
       return {
-        movements: rows.map(({ movement, productName, sku }) => ({
-          ...movementView(movement, costs),
+        movements: rows.map(({ movement, productName, sku, clientName, staffName }) => ({
+          ...movementView(movement, permissions.readCosts, {
+            clientName,
+            staffName,
+            readClients: permissions.clients,
+          }),
           productName,
           sku,
         })),
@@ -150,6 +158,8 @@ export function exportStockLedger(
     kind: stockMovement.kind,
     quantityDelta: stockMovement.quantityDelta,
     reason: stockMovement.reason,
+    reasonCode: stockMovement.reasonCode,
+    staffName: staffProfile.displayName,
     checkoutLineId: stockMovement.checkoutLineId,
     unitCostCents: stockMovement.unitCostCents,
     sku: retailProduct.sku,
@@ -160,7 +170,7 @@ export function exportStockLedger(
     transferId: stockMovement.transferId,
   };
   return streamCsv(db, {
-    filename: "citame-stock-movements.csv",
+    filename: "nileo-stock-movements.csv",
     headOnly,
     columns: [
       "occurred_at_utc",
@@ -176,12 +186,15 @@ export function exportStockLedger(
       "warehouse_id",
       "warehouse_name",
       "transfer_id",
+      "reason_code",
+      "staff",
     ],
     readBatch: (tx, cursor: { occurredAt: string; id: string } | undefined, limit) =>
       tx
         .select(fields)
         .from(stockMovement)
         .innerJoin(retailProduct, eq(stockMovement.productId, retailProduct.id))
+        .leftJoin(staffProfile, eq(stockMovement.staffId, staffProfile.id))
         .where(
           and(
             where,
@@ -207,6 +220,8 @@ export function exportStockLedger(
       row.warehouseId,
       row.warehouseName,
       row.transferId,
+      row.reasonCode,
+      row.staffName,
     ],
   });
 }

@@ -46,8 +46,23 @@ impl ServiceField {
 pub struct CatalogForm {
     pub fields: [String; ServiceField::COUNT],
     pub price_type: CatalogPrice,
+    /// VAT in basis points; `None` follows the salon default.
+    pub tax: Option<u32>,
+    /// Exemption cause of a 0 % rate (E1–E6).
+    pub exemption: Option<String>,
     pub online_booking: bool,
     pub active: bool,
+}
+
+/// VeriFactu exemption causes of a 0 % line: E1 art. 20 (health, education…), E2 art. 21, E3
+/// art. 22, E4 arts. 23 and 24, E5 art. 25 and E6 other causes.
+pub const TAX_EXEMPTIONS: [&str; 6] = ["E1", "E2", "E3", "E4", "E5", "E6"];
+
+/// The cause kept with a rate: only a 0 % rate carries one, and only a known cause.
+pub fn exemption_for(tax: Option<u32>, exemption: Option<&str>) -> Option<String> {
+    exemption
+        .filter(|cause| tax == Some(0) && TAX_EXEMPTIONS.contains(cause))
+        .map(str::to_owned)
 }
 
 impl From<&ServiceDetails> for CatalogForm {
@@ -82,6 +97,8 @@ impl From<&ServiceDetails> for CatalogForm {
                 service.currency.clone(),
             ],
             price_type: service.price_type,
+            tax: service.tax_basis_points,
+            exemption: service.tax_exemption.clone(),
             online_booking: service.online_booking,
             active: service.active,
         }
@@ -151,6 +168,8 @@ impl CatalogForm {
             } else {
                 parse_catalogue_amount(text(Price))?
             },
+            tax_basis_points: self.tax,
+            tax_exemption: exemption_for(self.tax, self.exemption.as_deref()),
             online_booking: self.online_booking,
             active: self.active,
         })
@@ -179,6 +198,10 @@ impl CatalogForm {
 
     pub fn has_overlapping_edits(&self, before: &Self, latest: &Self) -> bool {
         (self.pricing_edited(before) && latest.pricing_edited(before))
+            || (self.tax != before.tax && latest.tax != before.tax && self.tax != latest.tax)
+            || (self.exemption != before.exemption
+                && latest.exemption != before.exemption
+                && self.exemption != latest.exemption)
             || (self.processing_edited(before) && latest.processing_edited(before))
             || ServiceField::ALL.iter().any(|&field| {
                 self.text(field) != before.text(field)
@@ -210,6 +233,14 @@ impl CatalogForm {
         }
         if !price_edited {
             self.price_type = latest.price_type;
+        }
+        if self.tax == before.tax || (!keep_draft_groups && latest.tax != before.tax) {
+            self.tax = latest.tax;
+        }
+        if self.exemption == before.exemption
+            || (!keep_draft_groups && latest.exemption != before.exemption)
+        {
+            self.exemption = latest.exemption;
         }
         if self.online_booking == before.online_booking {
             self.online_booking = latest.online_booking;
@@ -314,8 +345,70 @@ impl crate::model::ServiceOption {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_catalogue_amount;
-    use crate::model::ServiceOption;
+    use super::{CatalogForm, ServiceDetails, exemption_for, parse_catalogue_amount};
+    use crate::model::{CatalogPrice, ServiceOption};
+
+    fn details(tax: Option<u32>) -> ServiceDetails {
+        ServiceDetails {
+            name: "Corte".into(),
+            description: None,
+            category: None,
+            color: None,
+            sort_order: 0,
+            duration_minutes: 30,
+            buffer_minutes: 0,
+            processing: None,
+            booking_interval_minutes: None,
+            client_instructions: None,
+            price_type: CatalogPrice::Fixed,
+            price_cents: 2000,
+            currency: "EUR".into(),
+            tax_basis_points: tax,
+            tax_exemption: None,
+            online_booking: true,
+            active: true,
+        }
+    }
+
+    #[test]
+    fn only_a_zero_rate_keeps_a_known_exemption_cause() {
+        assert_eq!(exemption_for(Some(0), Some("E1")).as_deref(), Some("E1"));
+        assert_eq!(exemption_for(Some(2100), Some("E1")), None);
+        assert_eq!(exemption_for(None, Some("E1")), None);
+        assert_eq!(exemption_for(Some(0), Some("E9")), None);
+        let before = details(Some(0));
+        let mut form = CatalogForm::from(&before);
+        form.exemption = Some("E2".into());
+        let patch = before.patch(&form.details(&before).unwrap()).unwrap();
+        assert_eq!(patch.get("taxExemption"), Some(&serde_json::json!("E2")));
+        form.tax = Some(1000);
+        let patch = before.patch(&form.details(&before).unwrap()).unwrap();
+        assert!(patch.get("taxExemption").is_none());
+    }
+
+    #[test]
+    fn the_vat_rate_is_sent_only_when_changed_and_reviewed_like_other_fields() {
+        let saved = details(None);
+        let mut form = CatalogForm::from(&saved);
+        assert!(
+            saved
+                .patch(&form.details(&saved).unwrap())
+                .unwrap()
+                .is_empty()
+        );
+        form.tax = Some(1000);
+        let patch = saved.patch(&form.details(&saved).unwrap()).unwrap();
+        assert_eq!(patch.get("taxBasisPoints"), Some(&serde_json::json!(1000)));
+        let before = CatalogForm::from(&saved);
+        // Cloud changed the rate while the draft left it alone: the latest one wins.
+        let untouched = CatalogForm::from(&saved);
+        let latest = CatalogForm::from(&details(Some(400)));
+        assert_eq!(untouched.review(&before, latest, false).tax, Some(400));
+        // Both changed it differently: an overlap the editor must resolve.
+        let latest = CatalogForm::from(&details(Some(400)));
+        assert!(form.has_overlapping_edits(&before, &latest));
+        assert_eq!(form.review(&before, latest, true).tax, Some(1000));
+    }
 
     #[test]
     fn grouped_prices_match_the_web_catalogue() {

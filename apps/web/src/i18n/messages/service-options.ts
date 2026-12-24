@@ -20,7 +20,7 @@ export const serviceOptionsEn = {
     "Choose a parent and variant label, or at least one eligible service for an extra.",
   "services.options.reload": "Reload current service",
 } as const;
-export const serviceOptionsEsAR: Record<keyof typeof serviceOptionsEn, string> = {
+export const serviceOptionsEsES: Record<keyof typeof serviceOptionsEn, string> = {
   "booking.options.standard": "Estándar",
   "booking.options.once": "Puedes añadir cada complemento una vez por visita.",
   "booking.options.remove": "Quitar {name}",

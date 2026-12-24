@@ -1,16 +1,32 @@
 import type { Appointment, CalendarResponse, SyncEntity, SyncLiveView } from "@sob/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { BellIcon, CloseIcon } from "~/components/ui/icons";
 import { useI18n } from "~/i18n/react";
+import { calendarInboxQueryKey } from "~/lib/admin-queries";
 import { api } from "~/lib/api/instance";
 import { formatTime, localDateOf } from "~/lib/format";
+import { waitlistQueryKey } from "~/lib/waitlist-queries";
+import { isLocalCalendarCreation, isLocalCalendarWrite } from "./appointment-writes";
+import { openLiveSource } from "./live-source";
 import { connectCalendarLive } from "./live-connection";
 import { liveQueryKeys } from "./live-queries";
 
 const LiveContext = createContext<boolean | undefined>(undefined);
 const InventoryRevisionContext = createContext(0);
+/** Live toasts close on their own so they never sit on top of a form for long. */
+const NOTICE_TIMEOUT_MS = 7_000;
+/** Older notices stay in the inbox; the toast area only groups the latest few. */
+const MAX_NOTICES = 10;
 export const useCalendarLive = () => useContext(LiveContext);
 export const useInventoryLiveRevision = () => useContext(InventoryRevisionContext);
 interface Notice {
@@ -32,6 +48,7 @@ export function CalendarLiveProvider({
   const [live, setLive] = useState(false);
   const [inventoryRevision, setInventoryRevision] = useState(0);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const dismissAll = useCallback(() => setNotices([]), []);
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
     const known = new Map<string, Appointment>();
@@ -71,6 +88,8 @@ export function CalendarLiveProvider({
             queryKey[0] === "staff" ||
             queryKey[0] === "portfolio" ||
             queryKey[0] === "marketing" ||
+            queryKey[0] === calendarInboxQueryKey[0] ||
+            queryKey[0] === waitlistQueryKey[0] ||
             ((queryKey[0] === "rewards" || queryKey[0] === "creative") &&
               queryKey[1] === "promotions") ||
             (queryKey[0] === "rewards" &&
@@ -84,6 +103,8 @@ export function CalendarLiveProvider({
               (queryKey[1] === "transactions" || queryKey[1] === "unpaid")) ||
             (queryKey[0] === "admin" &&
               (queryKey[1] === "calendar" ||
+                queryKey[1] === "calendar-entry" ||
+                queryKey[1] === "appointment-context" ||
                 queryKey[1] === "report" ||
                 queryKey[1] === "staff" ||
                 queryKey[1] === "staff-access" ||
@@ -115,7 +136,7 @@ export function CalendarLiveProvider({
     }
     let closed = false;
     const close = connectCalendarLive({
-      open: () => new EventSource("/api/sync/stream"),
+      open: openLiveSource,
       networkTarget: window,
       pull: (since, signal) => api().sync.pull(since, signal),
       onConnection: setLive,
@@ -131,7 +152,7 @@ export function CalendarLiveProvider({
         )
           refreshSession();
         if (!changes.some(({ entity }) => entity === "appointment")) return;
-        // Current caches provide the previous state, including optimistic local changes.
+        // The query cache holds confirmed state. Local move acknowledgements are matched separately.
         for (const [, calendar] of queryClient.getQueriesData<CalendarResponse>({
           queryKey: ["admin", "calendar"],
         }))
@@ -158,12 +179,17 @@ export function CalendarLiveProvider({
                   : null;
           versions.set(appointment.id, appointment.version);
           known.set(appointment.id, appointment);
-          if (kind)
+          if (
+            kind &&
+            !(kind === "new"
+              ? isLocalCalendarCreation(queryClient, appointment)
+              : isLocalCalendarWrite(queryClient, appointment, kind))
+          )
             setNotices((current) =>
               [
                 { key: `${appointment.id}:${appointment.version}`, kind, appointment },
                 ...current,
-              ].slice(0, 3),
+              ].slice(0, MAX_NOTICES),
             );
         }
         // Bound memory for long-running reception sessions.
@@ -188,15 +214,15 @@ export function CalendarLiveProvider({
         {children}
       </InventoryRevisionContext.Provider>
       <div className="calendar-live-notices" aria-live="polite" aria-relevant="additions">
-        {notices.map((notice) => (
+        {notices.length > 1 ? (
+          <GroupedNotice notices={notices} onDismiss={dismissAll} />
+        ) : notices[0] ? (
           <AppointmentNotice
-            key={notice.key}
-            notice={notice}
-            onDismiss={() =>
-              setNotices((current) => current.filter((entry) => entry.key !== notice.key))
-            }
+            key={notices[0].key}
+            notice={notices[0]}
+            onDismiss={() => setNotices([])}
           />
-        ))}
+        ) : null}
       </div>
     </LiveContext.Provider>
   );
@@ -205,6 +231,7 @@ export function CalendarLiveProvider({
 function AppointmentNotice({ notice, onDismiss }: { notice: Notice; onDismiss: () => void }) {
   const { t, locale, timeZone } = useI18n();
   const [paused, setPaused] = useState(false);
+  useAutoDismiss(paused, onDismiss, notice.key);
   const { appointment } = notice;
   const dateLabel = new Intl.DateTimeFormat(locale, {
     day: "numeric",
@@ -212,11 +239,6 @@ function AppointmentNotice({ notice, onDismiss }: { notice: Notice; onDismiss: (
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(`${localDateOf(appointment.startsAt, timeZone)}T12:00:00Z`));
-  useEffect(() => {
-    if (paused) return;
-    const timer = setTimeout(onDismiss, 15_000);
-    return () => clearTimeout(timer);
-  }, [paused, onDismiss]);
   return (
     <section
       className="calendar-live-notice"
@@ -252,6 +274,56 @@ function AppointmentNotice({ notice, onDismiss }: { notice: Notice; onDismiss: (
       </Link>
       <span className="calendar-live-avatar" aria-hidden="true">
         {appointment.clientName?.slice(0, 2) ?? "•"}
+      </span>
+      <button type="button" aria-label={t("common.dismiss")} onClick={onDismiss}>
+        <CloseIcon />
+      </button>
+    </section>
+  );
+}
+
+/** Restarts only when the shown notice changes, not on every provider render. */
+function useAutoDismiss(paused: boolean, onDismiss: () => void, key: string) {
+  const dismiss = useRef(onDismiss);
+  dismiss.current = onDismiss;
+  // a new key restarts the timer.
+  useEffect(() => {
+    if (paused) return;
+    const timer = setTimeout(() => dismiss.current(), NOTICE_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [paused, key]);
+}
+
+function GroupedNotice({ notices, onDismiss }: { notices: Notice[]; onDismiss: () => void }) {
+  const { t } = useI18n();
+  const [paused, setPaused] = useState(false);
+  useAutoDismiss(paused, onDismiss, notices[0]?.key ?? "");
+  const count = notices.length;
+  const title = notices.every((notice) => notice.kind === "new")
+    ? t("calendar.live.groupNew", { count })
+    : t("calendar.live.group", { count });
+  const names = [
+    ...new Set(notices.map(({ appointment }) => appointment.clientName).filter(Boolean)),
+  ];
+  return (
+    <section
+      className="calendar-live-notice"
+      aria-label={title}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false);
+      }}
+    >
+      <BellIcon width={24} height={24} />
+      <Link to="/admin/calendar" className="calendar-live-notice-content" onClick={onDismiss}>
+        <span className="calendar-live-notice-title">{title}</span>
+        <strong>{t("calendar.live.openAgenda")}</strong>
+        {names.length > 0 ? <span>{names.slice(0, 3).join(", ")}</span> : null}
+      </Link>
+      <span className="calendar-live-avatar" aria-hidden="true">
+        {count}
       </span>
       <button type="button" aria-label={t("common.dismiss")} onClick={onDismiss}>
         <CloseIcon />

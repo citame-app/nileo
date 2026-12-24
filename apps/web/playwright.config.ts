@@ -51,7 +51,7 @@ export default defineConfig({
   use: {
     baseURL: browserTarget.baseURL,
     locale: "en",
-    timezoneId: "America/Argentina/Buenos_Aires",
+    timezoneId: "Europe/Madrid",
     trace: "retain-on-failure",
     reducedMotion: "reduce",
   },

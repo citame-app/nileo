@@ -14,13 +14,16 @@ beforeEach(() => {
   patches = [];
   fail = false;
   settings = {
-    name: "Sisters of Beauty",
+    name: "Nileo",
     timezone: "America/Argentina/Buenos_Aires",
     slotGranularityMinutes: 15,
     minNoticeMinutes: 60,
     maxDaysAhead: 60,
     reminderFirstLeadMinutes: 1440,
     reminderSecondLeadMinutes: 120,
+    defaultServiceTaxBasisPoints: 2100,
+    defaultProductTaxBasisPoints: 2100,
+    taxRegime: "iva",
   };
   globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
@@ -40,11 +43,12 @@ afterEach(() => {
 describe("SettingsView reminders", () => {
   test("shows the lead times and saves a change; an empty field turns a reminder off", async () => {
     renderApp(<SettingsView />);
-    const first = await screen.findByLabelText("First reminder (minutes before)");
-    expect(first).toHaveValue("1440");
-    expect(screen.getByLabelText("Second reminder (minutes before)")).toHaveValue("120");
-    fireEvent.change(first, { target: { value: "2880" } });
-    fireEvent.change(screen.getByLabelText("Second reminder (minutes before)"), {
+    // Lead times read as "1 day" and "2 hours", not minutes.
+    const first = await screen.findByLabelText("First reminder (before the appointment)");
+    expect(first).toHaveValue("1");
+    expect(screen.getByLabelText("Second reminder (before the appointment)")).toHaveValue("2");
+    fireEvent.change(first, { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Second reminder (before the appointment)"), {
       target: { value: "" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
@@ -57,12 +61,12 @@ describe("SettingsView reminders", () => {
 
   test("rejects lead times outside the allowed range", async () => {
     renderApp(<SettingsView />);
-    fireEvent.change(await screen.findByLabelText("First reminder (minutes before)"), {
-      target: { value: "2" },
+    fireEvent.change(await screen.findByLabelText("First reminder (before the appointment)"), {
+      target: { value: "20" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     expect(
-      await screen.findByText("Enter minutes between 5 and 20160, or leave empty"),
+      await screen.findByText("Enter between 5 minutes and 14 days, or leave it empty"),
     ).toBeInTheDocument();
     expect(patches).toHaveLength(0);
   });
@@ -81,18 +85,18 @@ describe("SettingsView", () => {
 
   test("loads the current values", async () => {
     renderApp(<SettingsView />);
-    expect(await screen.findByLabelText("Salon name")).toHaveValue("Sisters of Beauty");
+    expect(await screen.findByLabelText("Salon name")).toHaveValue("Nileo");
     expect(screen.getByLabelText("Timezone")).toHaveValue("America/Argentina/Buenos_Aires");
     expect(screen.getByLabelText("Time slot interval")).toHaveValue("15");
-    expect(screen.getByLabelText("Minimum notice (minutes)")).toHaveValue("60");
-    expect(screen.getByLabelText("Booking window (days ahead)")).toHaveValue("60");
+    expect(screen.getByLabelText("Minimum notice to book")).toHaveValue("1");
+    expect(screen.getByLabelText("How many days ahead clients can book")).toHaveValue("60");
     expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
   });
 
   test("saves only the changed fields and confirms", async () => {
     renderApp(<SettingsView />);
-    fireEvent.change(await screen.findByLabelText("Minimum notice (minutes)"), {
-      target: { value: "120" },
+    fireEvent.change(await screen.findByLabelText("Minimum notice to book"), {
+      target: { value: "2" },
     });
     fireEvent.change(screen.getByLabelText("Time slot interval"), { target: { value: "30" } });
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
@@ -106,10 +110,20 @@ describe("SettingsView", () => {
     );
   });
 
+  test("sets the default tax rate for services and new products under the salon's regime", async () => {
+    renderApp(<SettingsView />);
+    const services = await screen.findByLabelText("Default tax rate for services");
+    expect(services).toHaveValue("2100");
+    expect(screen.getByLabelText("Default tax rate for new products")).toHaveValue("2100");
+    fireEvent.change(services, { target: { value: "1000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(patches).toEqual([{ defaultServiceTaxBasisPoints: 1000 }]));
+  });
+
   test("invalid values are explained and nothing is sent", async () => {
     renderApp(<SettingsView />);
     fireEvent.change(await screen.findByLabelText("Salon name"), { target: { value: "  " } });
-    fireEvent.change(screen.getByLabelText("Booking window (days ahead)"), {
+    fireEvent.change(screen.getByLabelText("How many days ahead clients can book"), {
       target: { value: "0" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));

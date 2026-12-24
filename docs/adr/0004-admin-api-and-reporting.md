@@ -89,6 +89,35 @@ even if the client has no current group. The Web and native Desktop reports expo
 keys and counts in a separate CSV, including zero counts for an empty period, and use the existing
 financial-report permissions.
 
+**Tax and collections reports** (`reports/finance.ts`, `trend.ts`, `at-risk.ts`, `receivables.ts`).
+All need `financialReports`; each is mirrored by the web "Informes" page, the native Desktop
+"Fiscal y cobros" mode, and exports CSV.
+
+- `GET /admin/reports/fiscal`: base, VAT, total and document count per VAT rate. Issued F1/F2/R1/R5
+  invoices count by issue date from their `breakdown`. F3 replacement invoices are only counted in
+  `replacements` because the F2 they replace is already included. Settled receipts without an F1/F2
+  invoice count by settlement date, grouped by line rate. Their completed refunds subtract from their
+  rates as `receipt_refund`. `source` says whether the figures come from invoices, receipts or both.
+- `GET /admin/reports/tips`: tips on non-void receipts, credited to the receipt's professional.
+  Refunded tips are not subtracted.
+- `GET /admin/reports/discounts`: line discounts split by origin. Lines linked to a membership period
+  are `membership`. A held or applied reward (points, code, promotion) takes its amount first, in
+  proportion to the lines. The rest is `manual`, which includes the client's personal discount.
+  Breakdowns are by promotion or code, professional and item.
+- `GET /admin/reports/receivables` (also needs `clients` and `commerce`): past unpaid appointments
+  (not no-shows, which are covered by fees) and pending cancellation fees. Ageing buckets are 0–30,
+  31–60, 61–90 and over 90 days, counted from the appointment date. Clients read 365 days ending on
+  the chosen date.
+- `GET /admin/reports/clients-at-risk` (also needs `clients`): clients with at least 2 visit days,
+  nothing booked, and more than 1.5× their own average interval since the last visit (at most 500).
+  Also lists waitlist entries with no non-cancelled appointment created after joining.
+- `GET /admin/reports/trend?staffId=`: 12 salon-local months of non-cancelled appointments and net
+  collections. Money is `null` without `financialReports`. For the current month, the forecast is
+  collected-so-far plus the booked value from the revenue forecast, and so-far plus booked
+  appointments.
+- The dashboard's change against the previous period is computed by the clients, which fetch the
+  summary for the equally long range that ends the day before `from`.
+
 ### Calendar read model
 
 `GET /appointments/calendar?from=&to=&staffIds=a,b` (instants, at most 42 days) returns, in one response: the columns (`staff`), appointments with `clientName` and `serviceNames` joined (cancelled included, check `status`), time off, and `workingWindows`, the recurring hours resolved to concrete instants through the timezone database (DST-correct). Without `staffIds` it covers all active staff; naming an inactive one explicitly is allowed. Staff are pinned to their own calendar.

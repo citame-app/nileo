@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import {
   clientEmailChangeSchema,
   LIMITS,
@@ -18,25 +19,39 @@ import { TextAreaField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
+import { FamilyManager } from "~/features/family/family";
 import { IntakeRecord } from "~/features/intake/record";
 import { MarketingConsent } from "~/features/marketing/consent";
 import { useI18n } from "~/i18n/react";
 import { adminStaffQuery, clientDetailQuery } from "~/lib/admin-queries";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
-import { formatDateLong, formatTime, localDateOf } from "~/lib/format";
+import {
+  formatDateLong,
+  formatMoney,
+  formatNumber,
+  formatPhone,
+  formatTime,
+  initials,
+  localDateOf,
+} from "~/lib/format";
+import { cancellationReasonKey } from "../calendar/filters";
 import { StatusBadge } from "../calendar/status-badge";
 import { CheckoutPanel } from "../commerce/checkout-panel";
 import { LoyaltyView } from "../commerce/loyalty-view";
-import { PassesView } from "../commerce/passes-view";
 import { Transactions } from "../commerce/transactions";
 import { describeProblem } from "../problems";
 import { UnsavedGuard } from "../unsaved-guard";
 import { useNow } from "../use-now";
+import { ClientCare } from "./care/client-care";
+import { ChainClientPanel } from "./chain-clients";
 import { ClientControlsEditor } from "./client-controls";
+import { ClientGiftCards, ClientPassesAndProducts } from "./client-holdings";
 import { ClientMerge } from "./client-merge";
 import { ClientPhotos } from "./client-photos";
 import { ContactDetailFields, contactDraft, parseContactDraft } from "./contact-details";
+
+/** Appointments listed before "Show all": years of history stay one screen long. */
+const APPOINTMENTS_SHOWN = 10;
 
 export function ClientDetail({
   clientId,
@@ -57,6 +72,8 @@ export function ClientDetail({
   const toast = useToast();
   const permissions = permissionsFor(role, accessPreset);
   const [tab, setTab] = useState<string>(initialTab);
+  const [allUpcoming, setAllUpcoming] = useState(false);
+  const [allPast, setAllPast] = useState(false);
   const [visited, setVisited] = useState(() => new Set<string>([initialTab]));
   const [receipt, setReceipt] = useState<string | null>(null);
   const selectTab = (value: string) => {
@@ -67,6 +84,10 @@ export function ClientDetail({
   const ticking = useNow(60_000);
   const now = fixedNow ?? ticking;
   const query = useQuery(clientDetailQuery(clientId));
+  const lifetime = useQuery({
+    queryKey: ["admin", "client", clientId, "lifetime"],
+    queryFn: () => api().admin.clients.lifetime(clientId),
+  });
   const staff = useQuery(adminStaffQuery);
   const [form, setForm] = useState({ name: "", phone: "", notes: "" });
   const [emailDraft, setEmailDraft] = useState<{
@@ -80,11 +101,13 @@ export function ClientDetail({
   const [metaBase, setMetaBase] = useState(() => ({ id: "", version: 1, draft: contactDraft() }));
   const detailsDirty = JSON.stringify(metaDraft) !== JSON.stringify(metaBase.draft);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [controlsDirty, setControlsDirty] = useState(false);
   const [photosDirty, setPhotosDirty] = useState(false);
   const [intakeDirty, setIntakeDirty] = useState(false);
   const [privacyDirty, setPrivacyDirty] = useState(false);
+  const [careDirty, setCareDirty] = useState(false);
   const [mergeDirty, setMergeDirty] = useState(false);
 
   const client = query.data?.client;
@@ -238,7 +261,7 @@ export function ClientDetail({
       save.mutate(next);
   }
 
-  const renderAppointments = (list: typeof appointments) => (
+  const renderAppointments = (list: typeof appointments, rebook = false) => (
     <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
       {list.map((a) => (
         <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
@@ -249,8 +272,27 @@ export function ClientDetail({
               {formatTime(a.startsAt, timeZone, locale)} ·{" "}
               {t("clients.detail.with", { staff: staffName(a.staffId) })}
             </p>
+            {a.cancellation?.reason && (
+              <p className="text-sm text-muted">
+                {t("calendar.cancellation.reason", {
+                  reason: t(cancellationReasonKey(a.cancellation.reason)),
+                })}
+              </p>
+            )}
           </div>
           <StatusBadge status={a.status} />
+          {rebook && permissions.editCalendar && (
+            <Link
+              to="/admin/calendar"
+              search={{ rebook: a.id }}
+              aria-label={t("clients.detail.rebookLabel", {
+                services: a.services.map((s) => s.name).join(", "),
+              })}
+              className="inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-accent-text hover:underline"
+            >
+              {t("clients.detail.rebook")}
+            </Link>
+          )}
         </li>
       ))}
     </ul>
@@ -266,6 +308,7 @@ export function ClientDetail({
           photosDirty ||
           intakeDirty ||
           privacyDirty ||
+          careDirty ||
           mergeDirty
         }
       />
@@ -278,12 +321,82 @@ export function ClientDetail({
           <ChevronLeftIcon width={18} height={18} />
           {t("clients.detail.back")}
         </Link>
-        <h2 className="mt-1 break-words font-display text-2xl font-semibold [overflow-wrap:anywhere]">
-          {client.name}
-        </h2>
-        <p className="text-muted">
-          {t("clients.detail.stats", { count: client.appointmentCount })}
-        </p>
+        <div className="client-header mt-2">
+          <span className="client-avatar" aria-hidden="true">
+            {initials(client.name) || "•"}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="break-words font-display text-2xl font-semibold [overflow-wrap:anywhere]">
+              {client.name}
+            </h2>
+            <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted">
+              {client.phone && (
+                <a
+                  className="text-fg hover:underline"
+                  href={`tel:${client.phone.replace(/[^\d+]/g, "")}`}
+                >
+                  {formatPhone(client.phone)}
+                </a>
+              )}
+              {client.email && (
+                <a className="break-all text-fg hover:underline" href={`mailto:${client.email}`}>
+                  {client.email}
+                </a>
+              )}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {(client.tags ?? []).map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium"
+                >
+                  {tag}
+                </span>
+              ))}
+              {permissions.editClients && !isAlias && (
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 items-center rounded-md px-2 text-xs font-medium text-accent-text hover:underline"
+                  onClick={() => selectTab("profile")}
+                >
+                  {t(
+                    (client.tags ?? []).length
+                      ? "clients.detail.editTags"
+                      : "clients.detail.addTags",
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+          {role === "owner" && (
+            <div className="relative">
+              <Button
+                variant="secondary"
+                aria-expanded={moreOpen}
+                aria-haspopup="true"
+                onClick={() => setMoreOpen((open) => !open)}
+              >
+                {t("clients.detail.more")}
+              </Button>
+              {moreOpen && (
+                <div className="absolute right-0 z-20 mt-1 min-w-48 rounded-lg border border-line bg-surface p-1 shadow-lg">
+                  <Button
+                    variant="ghost"
+                    className="w-full justify-start text-danger-fg"
+                    disabled={isAlias || mergeDirty}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setConfirmDelete(true);
+                    }}
+                  >
+                    {t("clients.delete")}
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <ClientQuickActions clientId={client.id} phone={client.phone} />
       </div>
 
       {isAlias && identity && (
@@ -302,17 +415,33 @@ export function ClientDetail({
         </div>
       )}
       <dl className="client-summary">
+        {lifetime.data && (
+          <div>
+            <dt>{t("clientDetail.visits")}</dt>
+            <dd>{formatNumber(lifetime.data.visits, locale)}</dd>
+          </div>
+        )}
+        {lifetime.data && lifetime.data.netCents !== null && (
+          <div title={t("clientDetail.revenueHelp")}>
+            <dt>{t("clients.metric.spent")}</dt>
+            <dd>{formatMoney(lifetime.data.netCents, "EUR", locale)}</dd>
+          </div>
+        )}
         <div>
-          <dt>{t("admin.nav.calendar")}</dt>
-          <dd>{appointments.length}</dd>
+          <dt>{t("clients.metric.appointments")}</dt>
+          <dd>{formatNumber(appointments.length, locale)}</dd>
         </div>
         <div>
-          <dt>{t("calendar.status.no_show")}</dt>
-          <dd>{appointments.filter((row) => row.status === "no_show").length}</dd>
+          <dt>{t("clients.metric.noShows")}</dt>
+          <dd>
+            {formatNumber(appointments.filter((row) => row.status === "no_show").length, locale)}
+          </dd>
         </div>
         <div>
-          <dt>{t("calendar.status.cancelled")}</dt>
-          <dd>{appointments.filter((row) => row.status === "cancelled").length}</dd>
+          <dt>{t("clients.metric.cancellations")}</dt>
+          <dd>
+            {formatNumber(appointments.filter((row) => row.status === "cancelled").length, locale)}
+          </dd>
         </div>
         <div>
           <dt>{t("clients.col.lastVisit")}</dt>
@@ -323,9 +452,10 @@ export function ClientDetail({
           </dd>
         </div>
       </dl>
-      <nav className="commerce-section-nav" aria-label={client.name}>
+      <nav className="commerce-section-nav client-tabs" aria-label={client.name}>
         {[
-          { value: "appointments", label: t("admin.nav.calendar") },
+          { value: "appointments", label: t("clients.metric.appointments") },
+          { value: "care", label: t("care.tab") },
           { value: "profile", label: t("pos.profile") },
           { value: "photos", label: t("clientPhotos.title") },
           { value: "documents", label: t("pos.documents") },
@@ -333,9 +463,9 @@ export function ClientDetail({
           ...(permissions.commerce
             ? [
                 { value: "payments", label: t("pos.payments") },
+                { value: "giftCards", label: t("clientHoldings.giftCards") },
+                { value: "holdings", label: t("clientHoldings.tab") },
                 { value: "loyalty", label: t("loyalty.title") },
-                { value: "packages", label: t("pos.packages") },
-                { value: "memberships", label: t("pos.memberships") },
               ]
             : []),
         ].map((item) => (
@@ -439,6 +569,7 @@ export function ClientDetail({
             >
               <legend className="px-1 text-sm font-semibold">{t("pos.additionalInfo")}</legend>
               <ContactDetailFields
+                includeNames={false}
                 value={metaDraft}
                 errors={errors}
                 onChange={(key, value) => {
@@ -488,6 +619,15 @@ export function ClientDetail({
           <ClientControlsEditor clientId={clientId} onDirtyChange={setControlsDirty} />
         </fieldset>
 
+        {permissions.clients && (
+          <div className="max-w-xl">
+            <FamilyManager scope={{ clientId }} editable={permissions.editClients} />
+          </div>
+        )}
+        {permissions.clients && !isAlias && (
+          <ChainClientPanel phone={client.phone} email={client.email} />
+        )}
+
         {identity && (
           <details className="max-w-xl rounded-xl border border-line bg-surface p-4">
             <summary className="min-h-11 cursor-pointer font-semibold">
@@ -521,12 +661,24 @@ export function ClientDetail({
               controlsDirty ||
               photosDirty ||
               intakeDirty ||
+              careDirty ||
               privacyDirty
             }
             onDirtyChange={setMergeDirty}
           />
         )}
       </div>
+      {visited.has("care") && (
+        <fieldset hidden={tab !== "care"} disabled={isAlias || mergeDirty} className="min-w-0">
+          <ClientCare
+            clientId={clientId}
+            appointments={appointments}
+            timeZone={timeZone}
+            today={localDateOf(now.toISOString(), timeZone)}
+            onDirtyChange={setCareDirty}
+          />
+        </fieldset>
+      )}
       {visited.has("photos") && (
         <fieldset hidden={tab !== "photos"} disabled={isAlias || mergeDirty}>
           <ClientPhotos clientId={clientId} onDirtyChange={setPhotosDirty} />
@@ -565,20 +717,15 @@ export function ClientDetail({
           <LoyaltyView mode="admin" role={role} accessPreset={accessPreset} clientId={clientId} />
         </div>
       )}
-      {(["packages", "memberships"] as const).map(
-        (value) =>
-          visited.has(value) &&
-          permissions.commerce && (
-            <div key={value} hidden={tab !== value}>
-              <PassesView
-                mode="admin"
-                role={role}
-                accessPreset={accessPreset}
-                clientId={clientId}
-                kind={value === "packages" ? "package" : "membership"}
-              />
-            </div>
-          ),
+      {visited.has("giftCards") && permissions.commerce && (
+        <div hidden={tab !== "giftCards"}>
+          <ClientGiftCards clientId={clientId} />
+        </div>
+      )}
+      {visited.has("holdings") && permissions.commerce && (
+        <div hidden={tab !== "holdings"}>
+          <ClientPassesAndProducts clientId={clientId} role={role} accessPreset={accessPreset} />
+        </div>
       )}
       <Sheet
         title={t("commerce.receipt")}
@@ -596,7 +743,14 @@ export function ClientDetail({
             {t("clients.detail.upcoming")}
           </h3>
           {upcoming.length > 0 ? (
-            renderAppointments(upcoming)
+            <>
+              {renderAppointments(allUpcoming ? upcoming : upcoming.slice(0, APPOINTMENTS_SHOWN))}
+              {!allUpcoming && upcoming.length > APPOINTMENTS_SHOWN && (
+                <Button variant="ghost" onClick={() => setAllUpcoming(true)}>
+                  {t("clients.detail.showAll", { count: upcoming.length })}
+                </Button>
+              )}
+            </>
           ) : (
             <p className="text-muted">{t("clients.detail.history.empty")}</p>
           )}
@@ -606,7 +760,14 @@ export function ClientDetail({
             {t("clients.detail.past")}
           </h3>
           {past.length > 0 ? (
-            renderAppointments(past)
+            <>
+              {renderAppointments(allPast ? past : past.slice(0, APPOINTMENTS_SHOWN), true)}
+              {!allPast && past.length > APPOINTMENTS_SHOWN && (
+                <Button variant="ghost" onClick={() => setAllPast(true)}>
+                  {t("clients.detail.showAll", { count: past.length })}
+                </Button>
+              )}
+            </>
           ) : (
             <p className="text-muted">{t("clients.detail.history.empty")}</p>
           )}
@@ -623,7 +784,7 @@ export function ClientDetail({
             {upcoming.map((a) => (
               <li key={a.id}>
                 {formatDateLong(localDateOf(a.startsAt, timeZone), locale)},{" "}
-                {formatTime(a.startsAt, timeZone, locale)} -{" "}
+                {formatTime(a.startsAt, timeZone, locale)} ·{" "}
                 {a.services.map((s) => s.name).join(", ")}
               </li>
             ))}
@@ -631,17 +792,6 @@ export function ClientDetail({
         </div>
       )}
 
-      {role === "owner" && (
-        <div className="border-t border-line pt-6">
-          <Button
-            variant="secondary"
-            disabled={isAlias || mergeDirty}
-            onClick={() => setConfirmDelete(true)}
-          >
-            {t("clients.delete")}
-          </Button>
-        </div>
-      )}
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
@@ -653,6 +803,43 @@ export function ClientDetail({
         cancelLabel={t("admin.cancel")}
         onConfirm={() => remove.mutate()}
       />
+    </div>
+  );
+}
+
+/** Phone digits for tel: and wa.me links, or null when the number is unusable. */
+export function dialable(phone: string | null | undefined) {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 6 ? digits : null;
+}
+
+/** "Nueva cita" (calendar with the client chosen), call and WhatsApp. */
+function ClientQuickActions({ clientId, phone }: { clientId: string; phone: string | null }) {
+  const { t } = useI18n();
+  const digits = dialable(phone);
+  const international = phone?.trim().startsWith("+") ?? false;
+  const link =
+    "inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-4 text-sm font-medium hover:bg-sunken";
+  return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      <Link
+        to="/admin/calendar"
+        search={{ client: clientId }}
+        className="inline-flex min-h-11 items-center rounded-lg bg-accent px-4 text-sm font-semibold text-accent-fg hover:opacity-90"
+      >
+        {t("clientDetail.newAppointment")}
+      </Link>
+      {digits && (
+        <a className={link} href={`tel:${international ? "+" : ""}${digits}`}>
+          {t("clientDetail.call")}
+        </a>
+      )}
+      {digits && (
+        <a className={link} href={`https://wa.me/${digits}`} target="_blank" rel="noreferrer">
+          {t("clientDetail.whatsapp")}
+        </a>
+      )}
     </div>
   );
 }

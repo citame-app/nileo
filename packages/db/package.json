@@ -1,28 +1,33 @@
 {
   "name": "@sob/db",
   "version": "0.1.0",
-  "license": "MIT",
+  "license": "SEE LICENSE IN ../../LICENSE",
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
+    ".": {
+      "workerd": "./src/workerd.ts",
+      "default": "./src/index.ts"
+    },
     "./testing": "./src/testing.ts",
     "./seed": "./src/seed.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "lint": "biome check .",
+    "typecheck": "bun --bun tsc --noEmit",
+    "lint": "bun lint --no-script '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**' && bun fmt --no-script --print-width=100 --check '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**'",
+    "format": "bun fmt --no-script --print-width=100 '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**'",
     "test": "bun test",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "bun --bun drizzle-kit generate",
     "db:migrate": "bun src/scripts/migrate.ts",
     "db:seed": "bun src/scripts/seed.ts"
   },
   "dependencies": {
-    "drizzle-orm": "0.45.4"
+    "drizzle-orm": "0.45.4",
+    "uuid": "14.0.3"
   },
   "devDependencies": {
     "@sob/config": "workspace:*",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "drizzle-kit": "0.31.11"
   }
 }

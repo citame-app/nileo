@@ -1,5 +1,6 @@
 import type { IntakeAnswers, IntakeDefinition, IntakeField } from "@sob/contracts";
 import { useId } from "react";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
 import { useI18n } from "~/i18n/react";
@@ -124,9 +125,8 @@ export function IntakeQuestions({
           return (
             <div key={field.id}>
               <label className="flex min-h-11 items-start gap-3 py-2">
-                <input
+                <Checkbox
                   id={`${prefix}-${field.id}`}
-                  type="checkbox"
                   className="mt-1 size-5 shrink-0 accent-accent"
                   checked={value === true}
                   disabled={disabled}
@@ -145,8 +145,7 @@ export function IntakeQuestions({
               {field.help && <p className="text-sm text-muted">{field.help}</p>}
               {field.options.map((option) => (
                 <label key={option.id} className="flex min-h-11 items-center gap-3">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     className="size-5 shrink-0 accent-accent"
                     checked={Array.isArray(value) && value.includes(option.id)}
                     onChange={(event) =>

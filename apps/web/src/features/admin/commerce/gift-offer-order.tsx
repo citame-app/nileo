@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import { type GiftOfferOrder, giftOfferOrderSchema } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
@@ -5,8 +6,8 @@ import { Button } from "~/components/ui/button";
 import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { GiftOfferCard } from "~/features/booking/gift-storefront";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
+import { emptyDedication, GiftDedicationFields, readDedication } from "./gift-dedication";
 import { invalidateCommerce } from "./invalidate";
 
 export function GiftOfferOrderForm({
@@ -37,6 +38,8 @@ export function GiftOfferOrderForm({
       setRestored(true);
     }
   }, [offerId, storageKey]);
+  const [draft, setDraft] = useState(emptyDedication);
+  const [invalid, setInvalid] = useState(false);
   const catalog = useQuery({
     queryKey: ["gift-cards", "public-offers"],
     queryFn: () => api().giftCards.publicOffers(),
@@ -79,7 +82,11 @@ export function GiftOfferOrderForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!restored || !online || pay.isPending || (!pending && !offer)) return;
+        const dedication = readDedication(draft);
+        setInvalid(!pending && dedication === null);
+        if (!pending && dedication === null) return;
         const request = pending ?? {
+          ...(dedication ? { dedication } : {}),
           offerId,
           version: offer?.version ?? 0,
           idempotencyKey: crypto.randomUUID(),
@@ -103,6 +110,14 @@ export function GiftOfferOrderForm({
       )}
       {!pending && catalog.isSuccess && !offer && (
         <p className="text-muted">{t("gift.storefront.unavailable")}</p>
+      )}
+      {offer && !pending && (
+        <GiftDedicationFields
+          draft={draft}
+          disabled={pay.isPending}
+          invalid={invalid}
+          onChange={setDraft}
+        />
       )}
       {pay.isError && (
         <p role="alert" className="text-danger-fg">

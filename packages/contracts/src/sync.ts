@@ -1,6 +1,18 @@
 import { z } from "zod";
-import { appointmentSchema, createAppointmentBaseSchema } from "./appointments";
-import { calendarAppointmentSchema } from "./calendar";
+import {
+  appointmentSchema,
+  cancellationReasonSchema,
+  clientMessageSchema,
+  createAppointmentBaseSchema,
+} from "./appointments";
+import { appointmentDepositStatusSchema } from "./booking-protection";
+import { booksyBillingCapabilitiesSchema, calendarAppointmentSchema } from "./calendar";
+import {
+  bodyMarkInputSchema,
+  careProfileInputSchema,
+  clientCareSchema,
+  iplSessionInputSchema,
+} from "./care";
 import { clientEmailChangeSchema } from "./clients";
 import { idSchema, instantSchema, LIMITS, localDateSchema, syncGenerationSchema } from "./common";
 import { dateShiftRangesSchema } from "./date-shifts";
@@ -69,6 +81,8 @@ export const syncEntitySchema = z.enum([
   "date_shift",
   "time_off",
   "salon_settings",
+  /** One per client: care profile, body marks and IPL sessions (only with `care=1`). */
+  "client_care",
 ]);
 export type SyncEntity = z.infer<typeof syncEntitySchema>;
 
@@ -84,6 +98,8 @@ const envelope = {
    * forever. Appointments are server-authoritative and ignore it.
    */
   createdAt: instantSchema,
+  /** Front-desk mode: the professional who unlocked the app when the change was made. */
+  operatorStaffId: idSchema.optional(),
 };
 
 const exactlyOneClient = (value: { clientId?: string; client?: unknown }) =>
@@ -124,7 +140,12 @@ const appointmentReschedule = z.object({
 const appointmentCancel = z.object({
   ...envelope,
   kind: z.literal("appointment.cancel"),
-  payload: z.object({ id: idSchema, version: z.number().int().positive() }),
+  payload: z.object({
+    id: idSchema,
+    version: z.number().int().positive(),
+    reason: cancellationReasonSchema.optional(),
+    note: clientMessageSchema.optional(),
+  }),
 });
 
 const appointmentSetStatus = z.object({
@@ -135,6 +156,16 @@ const appointmentSetStatus = z.object({
     version: z.number().int().positive(),
     status: z.enum(["completed", "no_show"]),
     notes: z.string().max(LIMITS.notes).optional(),
+  }),
+});
+
+const appointmentSetNotes = z.object({
+  ...envelope,
+  kind: z.literal("appointment.set_notes"),
+  payload: z.strictObject({
+    id: idSchema,
+    version: z.number().int().positive(),
+    notes: z.string().max(LIMITS.notes),
   }),
 });
 
@@ -167,6 +198,36 @@ const clientUpdate = z.object({
       path: ["name"],
     }),
 });
+
+/** Care record edits: last writer wins per item, an older edit is dropped without a conflict. */
+const careProfileSet = z.object({
+  ...envelope,
+  kind: z.literal("care.profile"),
+  payload: careProfileInputSchema.omit({ expectedUpdatedAt: true }).extend({ clientId: idSchema }),
+});
+
+const careMarkSave = z.object({
+  ...envelope,
+  kind: z.literal("care.mark_save"),
+  payload: bodyMarkInputSchema
+    .omit({ expectedUpdatedAt: true })
+    .extend({ clientId: idSchema, id: idSchema }),
+});
+
+const careIplSave = z.object({
+  ...envelope,
+  kind: z.literal("care.ipl_save"),
+  payload: iplSessionInputSchema
+    .omit({ expectedUpdatedAt: true })
+    .extend({ clientId: idSchema, id: idSchema }),
+});
+
+const careRemove = <K extends string>(kind: K) =>
+  z.object({
+    ...envelope,
+    kind: z.literal(kind),
+    payload: z.object({ clientId: idSchema, id: idSchema }),
+  });
 
 const timeOffCreate = z.object({
   ...envelope,
@@ -241,6 +302,8 @@ const serviceConfigure = z.object({
         .strictObject({
           staffIds: setServiceStaffRequestSchema.shape.staffIds.max(200),
           reviewedStaffIds: setServiceStaffRequestSchema.shape.staffIds,
+          /** Omitted keeps the current prices; a list replaces every own price of the team. */
+          staffPrices: setServiceStaffRequestSchema.shape.staffPrices,
         })
         .optional(),
     })
@@ -405,6 +468,7 @@ export const syncMutationSchema = z.discriminatedUnion("kind", [
   appointmentReschedule,
   appointmentCancel,
   appointmentSetStatus,
+  appointmentSetNotes,
   clientCreate,
   clientUpdate,
   timeOffCreate,
@@ -434,6 +498,11 @@ export const syncMutationSchema = z.discriminatedUnion("kind", [
   brandLogo,
   staffUpdate,
   settingsUpdate,
+  careProfileSet,
+  careMarkSave,
+  careRemove("care.mark_delete"),
+  careIplSave,
+  careRemove("care.ipl_delete"),
 ]);
 export type SyncMutation = z.infer<typeof syncMutationSchema>;
 export type SyncMutationKind = SyncMutation["kind"];
@@ -523,6 +592,7 @@ export type SyncPushResponse = z.infer<typeof syncPushResponseSchema>;
 export const syncPullQuerySchema = z.object({
   since: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(SYNC_PULL_LIMIT_MAX).default(SYNC_PULL_LIMIT_DEFAULT),
+  appearance: z.literal("1").optional(),
   catalogColors: z.literal("1").optional(),
   reviewRequests: z.literal("1").optional(),
   portfolio: z.literal("1").optional(),
@@ -537,14 +607,17 @@ export const syncPullQuerySchema = z.object({
   resourceCatalogue: z.literal("1").optional(),
   resourcePools: z.enum(["full", "delta"]).optional(),
   combinationCatalogue: z.literal("1").optional(),
+  messageViews: z.literal("1").optional(),
   combinations: z.enum(["full", "delta"]).optional(),
   fixedCombinationTerms: z.literal("1").optional(),
   bookingCombinations: z.enum(["full", "delta"]).optional(),
   peakPrices: z.enum(["full", "delta"]).optional(),
   peakPriceViews: z.literal("1").optional(),
   inventoryAccess: z.literal("1").optional(),
-  booksyPaymentReview: z.literal("1").optional(),
+  ...booksyBillingCapabilitiesSchema.shape,
   clientGroups: z.literal("1").optional(),
+  /** Include `client_care` changes (callers with client directory access). */
+  care: z.literal("1").optional(),
 });
 export type SyncPullQuery = z.infer<typeof syncPullQuerySchema>;
 
@@ -575,6 +648,11 @@ export const syncStaffSchema = z.object({
   id: idSchema,
   displayName: z.string(),
   active: z.boolean(),
+  jobTitle: z.string().optional(),
+  /** Absent means shown; hidden professionals start unticked in the calendar filter. */
+  calendarVisible: z.boolean().optional(),
+  /** Absent means bookable online. */
+  onlineBookable: z.boolean().optional(),
   /** Login account; only the owner receives it. */
   userId: z.string().nullable(),
   updatedAt: instantSchema,
@@ -630,6 +708,7 @@ const upsertChangeSchema = z.discriminatedUnion("entity", [
     "appointment",
     appointmentSchema.extend({
       clientName: z.string().optional(),
+      depositStatus: appointmentDepositStatusSchema.nullable().optional(),
       combinationStaffIds: z.array(idSchema).min(1).max(100).optional(),
       ...calendarAppointmentSchema.pick({
         billingReviewReasons: true,
@@ -650,6 +729,7 @@ const upsertChangeSchema = z.discriminatedUnion("entity", [
   upsert("date_shift", syncDateShiftSchema),
   upsert("time_off", syncTimeOffSchema),
   upsert("salon_settings", syncSalonSettingsSchema),
+  upsert("client_care", clientCareSchema),
 ]);
 
 /**
@@ -685,6 +765,7 @@ export const syncLiveViewSchema = z.enum([
   "resource_catalogue",
   "service_combinations",
   "peak_prices",
+  "messages",
 ]);
 export type SyncLiveView = z.infer<typeof syncLiveViewSchema>;
 
@@ -693,6 +774,7 @@ export const syncPullResponseSchema = z.object({
   /** Online views to reload from their permission-scoped endpoints. No row data is included. */
   refresh: z.array(syncLiveViewSchema).optional(),
   /** Configured service colors for upgrading replicas that lacked the color field. */
+  viewerThemeId: z.string().optional(),
   catalogColors: z.record(idSchema, z.string().regex(/^#[0-9a-fA-F]{6}$/)).optional(),
   resourcePools: z.array(resourceSchema).max(50).optional(),
   combinations: z.array(serviceCombinationSchema).max(100).optional(),
@@ -726,10 +808,16 @@ export const syncPullResponseSchema = z.object({
     .optional(),
   /** Confirms the requested client groups projection for callers with directory access. */
   clientGroups: z.literal(true).optional(),
+  /** Confirms the requested care records for callers with client directory access. */
+  care: z.literal(true).optional(),
+  /** Whether the caller may change care records (client editing permission). */
+  careEditable: z.boolean().optional(),
   /** Confirms that the booked-resource projection carries stable resource IDs. */
   bookedResourceIds: z.literal(true).optional(),
+  appointmentDepositStatus: z.literal(true).optional(),
   viewerRole: z.enum(["owner", "staff"]).optional(),
   viewerEditCatalogue: z.boolean().optional(),
+  viewerEditCalendar: z.boolean().optional(),
   portfolioUploads: z.boolean().optional(),
   viewerWriteInventory: z.boolean().optional(),
   viewerReadInventory: z.boolean().optional(),

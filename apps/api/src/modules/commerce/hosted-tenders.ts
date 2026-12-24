@@ -1,19 +1,28 @@
 import type { AppDeps } from "../../app";
-import { RedsysGateway } from "../../payments/redsys";
+import { type PaymentGateways, paymentGateways } from "../../payments/registry";
+import { effectivePaymentProviders } from "../../payments/settings";
 import type { PaymentGateway } from "../../payments/types";
 
-export function gatewayFor(deps: AppDeps) {
-  if (deps.paymentGateway !== undefined) return deps.paymentGateway;
-  return deps.config.payments.redsys ? new RedsysGateway(deps.config.payments.redsys) : null;
+/** Resolve once per request so a dashboard change reaches every running API instance. */
+export async function gatewaysFor(deps: AppDeps): Promise<PaymentGateways> {
+  return paymentGateways(await effectivePaymentProviders(deps), deps.paymentGateway);
 }
 
-export function checkoutBankTenders(deps: AppDeps, gateway: PaymentGateway | null) {
+export async function gatewayFor(deps: AppDeps) {
+  return (await gatewaysFor(deps)).active;
+}
+
+export function bizumAvailable(gateway: PaymentGateway | null) {
+  return Boolean(gateway?.supportsBizum);
+}
+
+export function checkoutBankTenders(_deps: AppDeps, gateway: PaymentGateway | null) {
   return gateway
     ? {
         bankTenders: {
           card: true,
-          bizum: deps.config.payments.bizumEnabled,
-          generation: deps.config.syncReplicaGeneration,
+          bizum: bizumAvailable(gateway),
+          generation: _deps.config.syncReplicaGeneration,
         },
       }
     : {};

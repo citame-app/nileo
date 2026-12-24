@@ -39,17 +39,15 @@ export function parsePrice(input: string): number | null {
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
-export function centsToInput(cents: number): string {
-  return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
+/** Cents as an editable amount in the reader's format: "12,50" in Spanish, "12.50" in English. */
+export function centsToInput(cents: number, locale: string): string {
+  if (cents % 100 === 0) return String(cents / 100);
+  const decimal = locale.startsWith("es") ? "," : ".";
+  return `${Math.trunc(cents / 100)}${decimal}${String(Math.abs(cents % 100)).padStart(2, "0")}`;
 }
 
 export type FieldCode =
-  | "required"
-  | "positive"
-  | "nonNegative"
-  | "tooLong"
-  | "invalid"
-  | "currency";
+  "required" | "positive" | "nonNegative" | "tooLong" | "invalid" | "currency";
 export type ServiceFormErrors = Partial<Record<keyof ServiceFormValues, FieldCode>>;
 
 const MAX_MINUTES = 24 * 60;

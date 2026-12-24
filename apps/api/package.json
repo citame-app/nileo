@@ -1,37 +1,43 @@
 {
   "name": "@sob/api",
   "version": "0.1.0",
-  "license": "MIT",
+  "license": "SEE LICENSE IN ../../LICENSE",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "bun --watch src/index.ts",
     "start": "bun src/index.ts",
     "worker": "bun src/worker.ts",
-    "typecheck": "tsc --noEmit",
-    "lint": "biome check .",
+    "typecheck": "bun --bun tsc --noEmit",
+    "lint": "bun lint --no-script '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**' && bun fmt --no-script --print-width=100 --check '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**'",
+    "format": "bun fmt --no-script --print-width=100 '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**'",
     "test": "bun test --timeout 20000",
     "bootstrap:owner": "bun src/scripts/bootstrap-owner.ts",
     "maintenance": "bun src/scripts/maintenance.ts"
   },
   "dependencies": {
-    "@better-auth/oauth-provider": "1.7.26",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@better-auth/oauth-provider": "1.7.31",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@noble/post-quantum": "0.8.1",
     "@sob/contracts": "workspace:*",
     "@sob/db": "workspace:*",
-    "better-auth": "1.7.26",
+    "@xmldom/xmldom": "0.9.12",
+    "better-auth": "1.7.31",
     "drizzle-orm": "0.45.4",
-    "hono": "4.13.19",
-    "jose": "6.2.18",
-    "nodemailer": "10.6.0",
-    "sharp": "0.35.5",
+    "hono": "5.0.5",
+    "jose": "6.3.1",
+    "nodemailer": "10.6.10",
+    "sharp": "0.35.6",
+    "xadesjs": "3.1.0",
+    "xml-core": "3.1.0",
+    "xpath": "0.1.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@sob/config": "workspace:*",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "@types/nodemailer": "8.0.2",
     "@types/smtp-server": "3.5.13",
-    "smtp-server": "3.21.6"
+    "smtp-server": "3.23.1"
   }
 }

@@ -47,6 +47,8 @@ export const clientMergeEn = {
     "The source was already merged. Open its current surviving profile.",
   "merge.reason.target_merged":
     "The destination was already merged. Open its current surviving profile.",
+  "merge.reason.family_limit":
+    "Archive inactive family members before merging. The combined household can have up to 20 people.",
   "merge.reason.group_limit": "The combined identity would exceed twenty profiles.",
   "merge.reason.photo_limit":
     "The combined identity exceeds twenty private photos. Review the original photos first.",
@@ -57,7 +59,7 @@ export const clientMergeEs: Record<keyof typeof clientMergeEn, string> = {
   "merge.title": "Fichas de clientes duplicadas",
   "merge.open": "Revisar fichas duplicadas",
   "merge.help":
-    "Comprueba la identidad con la clienta. Un teléfono, correo o nombre compartido puede pertenecer a familiares distintos. Las sugerencias nunca unen fichas automáticamente.",
+    "Comprueba la identidad con la persona. Un teléfono, correo o nombre compartido puede pertenecer a familiares distintos. Las sugerencias nunca unen fichas automáticamente.",
   "merge.saveDraft": "Guarda o descarta los demás cambios antes de revisar un duplicado.",
   "merge.search": "Buscar otra ficha",
   "merge.empty":
@@ -86,7 +88,7 @@ export const clientMergeEs: Record<keyof typeof clientMergeEn, string> = {
   "merge.uncertain":
     "El resultado es incierto. Recupera esta misma solicitud antes de iniciar otra unión.",
   "merge.stale": "Las fichas han cambiado. Revísalas de nuevo antes de confirmar.",
-  "merge.error": "No se pudo completar la solicitud. Se conserva tu selección.",
+  "merge.error": "No se ha podido completar la solicitud. Se conserva tu selección.",
   "merge.done": "Fichas unidas. Se conservan el historial y los registros económicos originales.",
   "merge.openSurvivor": "Abrir ficha conservada",
   "merge.leave": "¿Salir de esta revisión?",
@@ -100,6 +102,8 @@ export const clientMergeEs: Record<keyof typeof clientMergeEn, string> = {
     "La ficha con cuenta de acceso debe conservarse. Elige la otra dirección; aquí no se pueden unir dos cuentas de acceso.",
   "merge.reason.source_merged": "El origen ya se ha unido. Abre su ficha conservada actual.",
   "merge.reason.target_merged": "El destino ya se ha unido. Abre su ficha conservada actual.",
+  "merge.reason.family_limit":
+    "Archiva a los familiares inactivos antes de unir las fichas. El límite conjunto es de 20 personas.",
   "merge.reason.group_limit": "La identidad resultante superaría veinte fichas.",
   "merge.reason.photo_limit":
     "La identidad resultante supera veinte fotos privadas. Revisa primero las fotos originales.",

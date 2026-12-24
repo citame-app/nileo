@@ -1,10 +1,7 @@
-import { type SelectHTMLAttributes, type TextareaHTMLAttributes, useId } from "react";
+import { type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes, useId } from "react";
 import { cn } from "~/lib/cn";
 import { ChevronDownIcon } from "./icons";
-
-const controlClasses =
-  "block min-h-11 w-full rounded-md border bg-surface px-3.5 py-2.5 text-base text-fg transition-colors " +
-  "disabled:opacity-60 border-line-strong hover:border-fg/60 focus:border-ring";
+import { inputClasses } from "./input";
 
 function Message({ id, hint, error }: { id: string; hint?: string; error?: string }) {
   return (
@@ -26,8 +23,10 @@ function Message({ id, hint, error }: { id: string; hint?: string; error?: strin
 const describedBy = (id: string, hint?: string, error?: string) =>
   [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
 
-export interface SelectFieldProps
-  extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "id" | "onChange" | "value"> {
+export interface SelectFieldProps extends Omit<
+  SelectHTMLAttributes<HTMLSelectElement>,
+  "id" | "onChange" | "value"
+> {
   label: string;
   value: string;
   options: { value: string; label: string; disabled?: boolean }[];
@@ -54,6 +53,7 @@ export function SelectField({
   return (
     <div className={className}>
       <label
+        data-slot="label"
         htmlFor={id}
         className={cn("mb-1.5 block text-sm font-medium text-fg", hideLabel && "sr-only")}
       >
@@ -61,13 +61,14 @@ export function SelectField({
       </label>
       <div className="relative">
         <select
+          data-slot="select"
           id={id}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy(id, hint, error)}
           {...props}
-          className={cn(controlClasses, "appearance-none pr-10", error && "border-danger-fg")}
+          className={cn(inputClasses, "appearance-none pr-10", error && "border-danger-fg")}
         >
           {options.map((option) => (
             <option key={option.value} value={option.value} disabled={option.disabled}>
@@ -82,8 +83,11 @@ export function SelectField({
   );
 }
 
-export interface TextAreaFieldProps
-  extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id"> {
+export interface TextAreaFieldProps extends Omit<
+  TextareaHTMLAttributes<HTMLTextAreaElement>,
+  "id"
+> {
+  ref?: Ref<HTMLTextAreaElement>;
   label: string;
   hint?: string;
   error?: string;
@@ -93,16 +97,17 @@ export function TextAreaField({ label, hint, error, className, ...props }: TextA
   const id = useId();
   return (
     <div className={className}>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-fg">
+      <label data-slot="label" htmlFor={id} className="mb-1.5 block text-sm font-medium text-fg">
         {label}
       </label>
       <textarea
+        data-slot="textarea"
         id={id}
         rows={3}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy(id, hint, error)}
         {...props}
-        className={cn(controlClasses, "resize-y", error && "border-danger-fg")}
+        className={cn(inputClasses, "resize-y", error && "border-danger-fg")}
       />
       <Message id={id} hint={hint} error={error} />
     </div>

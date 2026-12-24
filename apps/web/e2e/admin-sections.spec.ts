@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import {
   asOwner,
   at,
@@ -21,6 +21,13 @@ import { createClient, PASSWORD, switchLocale } from "./helpers";
 
 const stamp = Date.now().toString(36);
 const STAFF_EMAIL = "e2e-staff@example.com";
+
+/** The figure of a report tile: the first <dd> after its exact <dt> label. */
+const tile = (tiles: Locator, label: string) =>
+  tiles
+    .getByRole("term")
+    .filter({ hasText: new RegExp(`^${label.replace(/[()]/g, "\\$&")}$`) })
+    .locator("xpath=following-sibling::dd[1]");
 
 test.describe("clients", () => {
   test("search, sort and page the directory server-side", async ({ page, request, baseURL }) => {
@@ -60,7 +67,7 @@ test.describe("clients", () => {
     await signInAs(page, OWNER_EMAIL, `/admin/clients?q=${encodeURIComponent(client.name)}`);
     await page.getByRole("button", { name: client.name }).first().click();
     await page.getByRole("button", { name: "Profile", exact: true }).click();
-    await page.getByLabel("Phone").fill("+54 9 11 5555-1234");
+    await page.getByLabel("Phone").fill("+34 600 555 123");
     await page.getByLabel("Private notes").fill("Prefers the window chair");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Client updated")).toBeVisible();
@@ -193,7 +200,9 @@ test.describe("team", () => {
     const scope = (await grid.isVisible())
       ? grid.getByRole("row", { name: new RegExp(name) })
       : list.getByRole("listitem").filter({ hasText: name });
-    await scope.getByRole("button", { name: "Deactivate" }).click();
+    // Row actions live behind the "⋯" menu.
+    await scope.getByRole("button", { name: `More actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Deactivate" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Deactivate" }).click();
     const panel = page.getByRole("dialog", { name: `${name} still has upcoming appointments` });
     await expect(panel).toBeVisible();
@@ -258,31 +267,23 @@ test.describe("reports", () => {
       `/admin/reports?preset=custom&from=${past}&to=${past}&staff=${STYLIST_A}`,
     );
     const tiles = page.getByRole("group", { name: "Summary" });
-    await expect(tiles.getByText("Appointments").locator("xpath=following-sibling::dd")).toHaveText(
-      "3",
-    );
-    await expect(tiles.getByText("Completed").locator("xpath=following-sibling::dd")).toHaveText(
-      "2",
-    );
-    await expect(tiles.getByText("Revenue").locator("xpath=following-sibling::dd")).toHaveText(
-      /40,000/,
-    );
-    await expect(tiles.getByText("No-show rate").locator("xpath=following-sibling::dd")).toHaveText(
-      "33%",
-    );
+    await expect(tile(tiles, "Appointments")).toHaveText("3");
+    await expect(tile(tiles, "Completed")).toHaveText("2");
+    await expect(tile(tiles, "Billed (completed appointments)")).toHaveText(/€68/);
+    await expect(tile(tiles, "No-show rate")).toHaveText("33%");
 
     const top = page.getByRole("table", { name: "Top services" });
     const topScope = (await top.isVisible())
       ? top
       : page.getByRole("list", { name: "Top services" });
-    await expect(topScope).toContainText("Haircut");
-    await expect(topScope).toContainText("30,000");
-    await expect(topScope).toContainText("Blow dry");
-    await expect(topScope).toContainText("10,000");
+    await expect(topScope).toContainText("Corte de pelo");
+    await expect(topScope).toContainText("€50");
+    await expect(topScope).toContainText("Secado");
+    await expect(topScope).toContainText("€18");
 
     const figure = page.getByRole("figure", { name: "Revenue per day" });
     await figure.getByRole("button", { name: "Show data table" }).click();
-    await expect(figure.getByRole("table").getByRole("cell", { name: /40,000/ })).toBeVisible();
+    await expect(figure.getByRole("table").getByRole("cell", { name: /€68/ })).toBeVisible();
 
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Export CSV" }).click();
@@ -292,10 +293,10 @@ test.describe("reports", () => {
     expect(csv.split("\r\n")[0]).toBe(
       "date,appointments,booked,completed,cancelled,no_show,revenue,currency",
     );
-    expect(csv).toContain(`${past},3,0,2,0,1,40000.00,ARS`);
-    expect(csv).toContain("Haircut,2,30000.00,ARS");
-    expect(csv).toContain("Blow dry,1,10000.00,ARS");
-    expect(csv).toContain("Stylist A,3,2,1,0.3333,40000.00,ARS");
+    expect(csv).toContain(`${past},3,0,2,0,1,68.00,EUR`);
+    expect(csv).toContain("Corte de pelo,2,50.00,EUR");
+    expect(csv).toContain("Secado,1,18.00,EUR");
+    expect(csv).toContain("Stylist A,3,2,1,0.3333,68.00,EUR");
   });
 
   test("an empty period shows a clear empty state", async ({ page }) => {
@@ -318,12 +319,9 @@ test.describe("reports", () => {
     await ensureStaff(email, `Report staff ${stamp}`);
     await signInAs(page, email, `/admin/reports?preset=custom&from=${past}&to=${past}`);
     await expect(page.getByLabel("Team member")).toHaveCount(0);
-    await expect(
-      page
-        .getByRole("group", { name: "Summary" })
-        .getByText("Appointments")
-        .locator("xpath=following-sibling::dd"),
-    ).toHaveText("0");
+    await expect(tile(page.getByRole("group", { name: "Summary" }), "Appointments")).toHaveText(
+      "0",
+    );
   });
 });
 
@@ -345,7 +343,11 @@ test.describe("settings", () => {
         page.waitForResponse(
           (res) => res.url().endsWith("/api/admin/settings") && res.request().method() === "PATCH",
         ),
-        page.getByRole("button", { name: "Save settings" }).click(),
+        page
+          .locator("form")
+          .filter({ has: page.getByLabel("Time slot interval") })
+          .getByRole("button", { name: "Save settings" })
+          .click(),
       ]);
       expect(response.status()).toBe(200);
     };
@@ -362,7 +364,7 @@ test.describe("settings", () => {
   });
 
   test("the salon name is editable and an unsaved form asks before leaving", async ({ page }) => {
-    await signInAs(page, OWNER_EMAIL, "/admin/settings");
+    await signInAs(page, OWNER_EMAIL, "/admin/settings?section=business");
     await page.getByLabel("Salon name").fill(`Provisional salon name ${stamp}`);
     await page.getByRole("link", { name: "Clients" }).first().click();
     await expect(page.getByRole("dialog", { name: "Discard your changes?" })).toBeVisible();
@@ -374,6 +376,8 @@ test.describe("settings", () => {
 test.describe("preferences and layout", () => {
   test("the language switch translates the dashboard", async ({ page }) => {
     await signInAs(page, OWNER_EMAIL, "/admin/calendar");
+    // The address changes before the dashboard replaces the previous screen.
+    await expect(page.getByRole("heading", { level: 1, name: "Calendar" })).toBeVisible();
     await switchLocale(page, "Español");
     await expect(page.getByRole("heading", { level: 1, name: "Agenda" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Añadir a la agenda" })).toBeVisible();

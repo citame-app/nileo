@@ -1,0 +1,88 @@
+name: Deploy to Cloudflare Workers
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable Nileo version (e.g. 1.2.3). Leave empty to deploy the selected main commit.
+        type: string
+        default: ""
+      publish:
+        description: Publish to the configured workers.dev address (unchecked runs a dry run)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nileo-cloudflare
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    environment: cloudflare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Resolve the dispatch commit or a published upstream release
+        id: source
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          repository=$GITHUB_REPOSITORY
+          revision=$GITHUB_SHA
+          if [[ -n $VERSION ]]; then
+            [[ $VERSION =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+            repository=citame-app/nileo
+            tag="v$VERSION"
+            curl -fsS "https://api.github.com/repos/$repository/releases/tags/$tag" |
+              jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false and .prerelease == false' >/dev/null
+            ref="refs/tags/$tag"
+            revision=$(git ls-remote --exit-code "https://github.com/$repository.git" "$ref" "$ref^{}" |
+              awk -v ref="$ref" '$2 == ref {tag=$1} $2 == ref "^{}" {commit=$1} END {print commit ? commit : tag}')
+          fi
+          [[ $revision =~ ^[0-9a-f]{40}$ ]]
+          printf 'repository=%s\nrevision=%s\n' "$repository" "$revision" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ steps.source.outputs.repository }}
+          ref: ${{ steps.source.outputs.revision }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: bun install --frozen-lockfile
+      - run: bun run cloudflare:check
+      - name: Validate the salon and deploy the checked bundle
+        working-directory: apps/worker
+        env:
+          NILEO_CONFIG: ${{ secrets.NILEO_CONFIG }}
+          CLOUDFLARE_API_TOKEN: ${{ inputs.publish && secrets.CLOUDFLARE_API_TOKEN || '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+          PUBLISH: ${{ inputs.publish }}
+        shell: bash
+        run: |
+          umask 077
+          dir=$(mktemp -d)
+          config=$(mktemp ./wrangler.XXXXXXXX.jsonc)
+          trap 'rm -rf "$dir"; rm -f "$config"' EXIT
+          printf '%s' "$NILEO_CONFIG" > "$dir/input.json"
+          unset NILEO_CONFIG
+          name=$(jq -er '.NILEO_CENTRES | select(length == 1 and .[0].mode == "active") |
+            .[0].origin | capture("^https://(?<name>[a-z][a-z0-9-]{0,62})[.][a-z0-9-]+[.]workers[.]dev$").name' "$dir/input.json")
+          jq --arg name "$name" '.name=$name | .workers_dev=true' wrangler.jsonc > "$config"
+          bun run config:pack "$dir/input.json" "$dir/secrets.json" "$config"
+          args=(deploy --config "$config" --secrets-file "$dir/secrets.json")
+          if [[ $PUBLISH == true ]]; then
+            : "${CLOUDFLARE_ACCOUNT_ID:?Missing account ID}" "${CLOUDFLARE_API_TOKEN:?Missing token}"
+          else
+            args+=(--dry-run)
+          fi
+          bunx --no-install wrangler "${args[@]}"

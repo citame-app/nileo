@@ -15,7 +15,7 @@
   section section.hero.hero--place section.hero.hero--place "Sisters o y   110  h   659  content 587
   section #services section.salon-offer.editorial-section "Tratamiento y   769  h   859  content 737
   section section.salon-close.editorial-section section.salon-close.ed y  1628  h   768  content 648
-  hero-maxchars    section.hero.hero--place section.hero.hero--place "Sisters of BeautyTu: with a 47-character h1 (heroes.json maxChars): ends at y 787, past the fold (768): 1.03 screens tall
+  hero-maxchars    section.hero.hero--place section.hero.hero--place "CitameTu: with a 47-character h1 (heroes.json maxChars): ends at y 787, past the fold (768): 1.03 screens tall
 
 820x1180  lines x 24 and 796, nav 110px, one screen 1070px
   hero 1071 tall; h1 46.76px/1.1, 2 lines, 374x103 at 24,763; lead -; buttons 1 x 50; visual 772x566 at 24,134
@@ -44,4 +44,4 @@
   section #services section.salon-offer.editorial-section "Tratamiento y   845  h  1227  content 1129
   section section.salon-close.editorial-section section.salon-close.ed y  2072  h   944  content 848
   neighbour        #services section.salon-offer.editorial-section "Tratamientos de belle: framed, 83px of section.salon-close.editorial-section section.salon-close.editorial-section "Tu cita, paso a paso01Elige los " shows
-  hero-maxchars    section.hero.hero--place section.hero.hero--place "Sisters of BeautyTu: with a 47-character h1 (heroes.json maxChars): ends at y 916, past the fold (844): 1.10 screens tall
+  hero-maxchars    section.hero.hero--place section.hero.hero--place "CitameTu: with a 47-character h1 (heroes.json maxChars): ends at y 916, past the fold (844): 1.10 screens tall

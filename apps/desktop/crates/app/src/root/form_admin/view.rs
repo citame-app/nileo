@@ -71,14 +71,14 @@ impl Root {
                         .id(scroll_id)
                         .debug_selector(move || scroll_id.to_owned())
                         .min_h(px(0.))
-                        .flex_shrink()
+                        .flex_shrink_1()
                         .overflow_y_scroll()
                         .child(content),
                 )
             })
             .when(!busy, |body| {
                 body.child(
-                    div().flex_shrink_0().flex().gap_2().child(
+                    div().flex_shrink_0().flex().justify_end().gap_2().child(
                         self.button(
                             "form-back",
                             self.t(if desk.confirm.is_some() {
@@ -130,7 +130,9 @@ impl Root {
             )
             .when(
                 desk.loaded && !desk.denied && desk.forms.is_empty(),
-                |list| list.child(self.t(Key::FormEmpty)),
+                |list| {
+                    list.child(self.empty_state(crate::ui::Icon::Waitlist, self.t(Key::FormEmpty)))
+                },
             )
             .children(desk.forms.iter().enumerate().map(|(index, form)| {
                 let state = match (form.active, form.published_number) {
@@ -148,7 +150,7 @@ impl Root {
                     .justify_between()
                     .gap_2()
                     .border_1()
-                    .rounded_md()
+                    .rounded(crate::theme::radius_md())
                     .border_color(theme::line())
                     .p_2()
                     .child(
@@ -344,10 +346,10 @@ impl Root {
         edit: Edit,
         cx: &mut Context<Self>,
     ) -> Stateful<gpui::Div> {
-        self.button(
+        self.chip(
             id,
             label,
-            if selected { Kind::Primary } else { Kind::Ghost },
+            selected,
             cx.listener(move |root, _, _, cx| root.form_edit(edit.clone(), cx)),
         )
     }
@@ -476,7 +478,7 @@ impl Root {
                                             let label = format!(
                                                 "{} · {} · {}",
                                                 service.name,
-                                                format_args!("{} min", service.duration_minutes),
+                                                i18n::minutes_label(service.duration_minutes),
                                                 service
                                                     .id
                                                     .rsplit('-')
@@ -509,7 +511,7 @@ impl Root {
             .flex_col()
             .gap_2()
             .p_3()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .child(
@@ -753,7 +755,7 @@ impl Root {
             .flex()
             .flex_col()
             .gap_1()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .p_2()

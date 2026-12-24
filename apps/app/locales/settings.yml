@@ -1,0 +1,1226 @@
+_version: 2
+
+settings.section:
+  en: "Salon settings"
+  es: "Ajustes del centro"
+settings.back:
+  en: "Back"
+  es: "Volver"
+settings.save:
+  en: "Save"
+  es: "Guardar"
+settings.saved:
+  en: "Saved."
+  es: "Guardado."
+settings.unsaved:
+  en: "You have unsaved changes."
+  es: "Tienes cambios sin guardar."
+settings.discardChanges:
+  en: "Discard changes"
+  es: "Descartar cambios"
+settings.discardTitle:
+  en: "Discard your changes?"
+  es: "¿Descartar los cambios?"
+settings.discardMessage:
+  en: "What you changed on this page hasn't been saved."
+  es: "Lo que has cambiado en esta página no se ha guardado."
+settings.keepEditing:
+  en: "Keep editing"
+  es: "Seguir editando"
+settings.discard:
+  en: "Discard"
+  es: "Descartar"
+settings.checkFields:
+  en: "Check the highlighted fields."
+  es: "Revisa los campos marcados."
+settings.onWeb:
+  en: "You can change this in Nileo on the web."
+  es: "Esto se cambia en Nileo web."
+settings.yes:
+  en: "Yes"
+  es: "Sí"
+settings.no:
+  en: "No"
+  es: "No"
+settings.minutes:
+  en: "%{count} min"
+  es: "%{count} min"
+settings.hours:
+  en: "%{count} h"
+  es: "%{count} h"
+settings.hoursMinutes:
+  en: "%{hours} h %{minutes} min"
+  es: "%{hours} h %{minutes} min"
+settings.profile.title:
+  en: "Salon profile"
+  es: "Perfil del salón"
+settings.profile.check.title:
+  en: "Profile %{percent}% complete"
+  es: "Perfil completo al %{percent} %"
+settings.profile.check.count:
+  en: "%{count}/%{target}"
+  es: "%{count}/%{target}"
+settings.profile.check.photos:
+  en: "Photos of the salon"
+  es: "Fotos del centro"
+settings.profile.check.description:
+  en: "Description"
+  es: "Descripción"
+settings.profile.check.hours:
+  en: "Opening hours"
+  es: "Horario de apertura"
+settings.profile.check.servicePrices:
+  en: "Prices on every service"
+  es: "Precio en todos los servicios"
+settings.profile.check.staffPhotos:
+  en: "Team photos"
+  es: "Fotos del equipo"
+settings.profile.check.address:
+  en: "Address"
+  es: "Dirección"
+settings.profile.check.socialLinks:
+  en: "Website or social media"
+  es: "Web o redes sociales"
+settings.profile.check.amenities:
+  en: "Amenities"
+  es: "Comodidades"
+settings.profile.row:
+  en: "Name, contact details and opening hours"
+  es: "Nombre, contacto y horario"
+settings.profile.salon:
+  en: "Salon"
+  es: "Salón"
+settings.profile.name:
+  en: "Salon name"
+  es: "Nombre del salón"
+settings.profile.nameInvalid:
+  en: "Enter a name of up to 120 characters."
+  es: "Escribe un nombre de hasta 120 caracteres."
+settings.profile.timezone:
+  en: "Time zone"
+  es: "Zona horaria"
+settings.profile.timezoneHint:
+  en: "Every day and time is shown in this zone. Ask support to change it."
+  es: "Todas las fechas y horas se muestran en esta zona. Para cambiarla, escribe a soporte."
+settings.profile.contact:
+  en: "Contact and public profile"
+  es: "Contacto y perfil público"
+settings.profile.address:
+  en: "Address"
+  es: "Dirección"
+settings.profile.addressInvalid:
+  en: "Use up to 240 characters."
+  es: "Usa como máximo 240 caracteres."
+settings.profile.phone:
+  en: "Phone"
+  es: "Teléfono"
+settings.profile.phoneInvalid:
+  en: "Check the phone number."
+  es: "Revisa el teléfono."
+settings.profile.email:
+  en: "Email"
+  es: "Correo electrónico"
+settings.profile.emailInvalid:
+  en: "Check the email address."
+  es: "Revisa el correo electrónico."
+settings.profile.website:
+  en: "Website"
+  es: "Página web"
+settings.profile.websiteInvalid:
+  en: "Use a full https:// address."
+  es: "Usa una dirección completa con https://."
+settings.profile.instagram:
+  en: "Instagram"
+  es: "Instagram"
+settings.profile.instagramInvalid:
+  en: "Use the full https:// link to the profile."
+  es: "Usa el enlace completo al perfil, con https://."
+settings.profile.description:
+  en: "Description"
+  es: "Descripción"
+settings.profile.descriptionInvalid:
+  en: "The description is too long."
+  es: "La descripción es demasiado larga."
+settings.profile.published:
+  en: "Show the profile on the website"
+  es: "Mostrar el perfil en la web"
+settings.profile.publishedHint:
+  en: "Clients see the description, contact details and opening hours."
+  es: "La clientela ve la descripción, el contacto y el horario."
+settings.profile.hours:
+  en: "Opening hours"
+  es: "Horario de apertura"
+settings.profile.hoursHint:
+  en: "Write the hours of each day, for example 9:30-14, 16-20. Leave it empty when closed."
+  es: "Escribe las horas de cada día, por ejemplo 9:30-14, 16-20. Déjalo vacío si cerráis."
+settings.profile.hoursInvalid:
+  en: "Write it as 9:30-14, 16-20, without overlaps."
+  es: "Escríbelo como 9:30-14, 16-20, sin solaparse."
+settings.profile.closed:
+  en: "Closed"
+  es: "Cerrado"
+settings.profile.exceptions:
+  en: "%{count} special days (holidays, closures) are edited on the web."
+  es: "%{count} días especiales (festivos, cierres) se editan en la web."
+settings.profile.imagesOnWeb:
+  en: "Photos, logo and the rest of the public profile are edited in Nileo on the web."
+  es: "Las fotos, el logo y el resto del perfil público se editan en Nileo web."
+settings.booking.title:
+  en: "Bookings"
+  es: "Reservas"
+settings.booking.row:
+  en: "Online booking, notice and deposits"
+  es: "Reserva online, antelación y señales"
+settings.booking.online:
+  en: "Online booking"
+  es: "Reserva online"
+settings.booking.onlineEnabled:
+  en: "Clients can book online"
+  es: "La clientela puede reservar online"
+settings.booking.onlineHint:
+  en: "When off, only the team can book appointments."
+  es: "Si lo desactivas, solo el equipo puede dar citas."
+settings.booking.granularity:
+  en: "Start times every"
+  es: "Horas de inicio cada"
+settings.booking.granularityHint:
+  en: "How far apart the times offered to clients are."
+  es: "Separación entre las horas que se ofrecen a la clientela."
+settings.booking.notice:
+  en: "Minimum notice (minutes)"
+  es: "Antelación mínima (minutos)"
+settings.booking.noticeHint:
+  en: "How long before the start clients can still book"
+  es: "Hasta cuánto antes del inicio se puede reservar"
+settings.booking.noticeInvalid:
+  en: "Use a whole number of minutes, up to 30 days."
+  es: "Usa un número entero de minutos, hasta 30 días."
+settings.booking.daysAhead:
+  en: "Book up to (days ahead)"
+  es: "Reservar con hasta (días de antelación)"
+settings.booking.daysHint:
+  en: "How far into the future clients can book."
+  es: "Hasta qué fecha futura se puede reservar."
+settings.booking.daysInvalid:
+  en: "Use a number from 1 to 365."
+  es: "Usa un número del 1 al 365."
+settings.booking.approval:
+  en: "Confirm online bookings manually"
+  es: "Confirmar manualmente las reservas online"
+settings.booking.approvalHint:
+  en: "New online bookings wait pending confirmation and hold the time until someone accepts or rejects them."
+  es: "Las nuevas reservas online quedan pendientes de confirmar y guardan la hora hasta que alguien las acepte o las rechace."
+settings.booking.expiry:
+  en: "Reject automatically after (hours)"
+  es: "Rechazar automáticamente tras (horas)"
+settings.booking.expiryHint:
+  en: "Optional, from 1 to 168. Empty: wait until someone decides."
+  es: "Opcional, de 1 a 168. Vacío: espera hasta que alguien decida."
+settings.booking.expiryInvalid:
+  en: "Use a number from 1 to 168, or leave it empty."
+  es: "Usa un número del 1 al 168 o déjalo vacío."
+settings.booking.gaps:
+  en: "Avoid gaps between appointments"
+  es: "Evitar huecos entre citas"
+settings.booking.gapsHint:
+  en: "Online, only times next to other appointments or to the start or end of shifts and breaks."
+  es: "Online solo se ofrecen horas junto a otras citas o al inicio o al final de los turnos y las pausas."
+settings.booking.reschedule:
+  en: "Minimum notice to reschedule online (hours)"
+  es: "Antelación mínima para reprogramar online (horas)"
+settings.booking.rescheduleHint:
+  en: "Optional, from 1 to 720. Empty: until the appointment starts."
+  es: "Opcional, de 1 a 720. Vacío: hasta que empiece la cita."
+settings.booking.rescheduleInvalid:
+  en: "Use a number from 1 to 720, or leave it empty."
+  es: "Usa un número del 1 al 720 o déjalo vacío."
+settings.policy.title:
+  en: "Deposit and cancellation"
+  es: "Señal y cancelación"
+settings.policy.help:
+  en: "A deposit holds online bookings; late cancellations and no-shows keep part of it."
+  es: "La señal asegura las reservas online; las cancelaciones tardías y las ausencias se quedan con una parte."
+settings.policy.enabled:
+  en: "Ask for a deposit"
+  es: "Pedir señal"
+settings.policy.trusted:
+  en: "Trusted clients don't pay it"
+  es: "La clientela de confianza no la paga"
+settings.policy.trustedHint:
+  en: "Clients marked as trusted book without a deposit."
+  es: "Quien esté marcada de confianza reserva sin señal."
+settings.policy.trustedAfter:
+  en: "Trusted automatically after (completed visits)"
+  es: "De confianza automáticamente tras (visitas completadas)"
+settings.policy.trustedAfterHint:
+  en: "Empty: only clients you mark by hand. Blocked clients never become trusted."
+  es: "Vacío: solo quien marques a mano. Las personas bloqueadas nunca pasan a ser de confianza."
+settings.policy.trustedAfterPlaceholder:
+  en: "Manual only"
+  es: "Solo manual"
+settings.policy.trustedAfterInvalid:
+  en: "Enter a whole number from 1 to 1000, or leave it empty."
+  es: "Escribe un número entero de 1 a 1000 o déjalo vacío."
+settings.policy.kind:
+  en: "Deposit"
+  es: "Señal"
+settings.policy.percent:
+  en: "Percentage"
+  es: "Porcentaje"
+settings.policy.fixed:
+  en: "Fixed amount"
+  es: "Importe fijo"
+settings.policy.percentValue:
+  en: "Percentage of the price (%)"
+  es: "Porcentaje del precio (%)"
+settings.policy.amount:
+  en: "Amount (€)"
+  es: "Importe (€)"
+settings.policy.percentInvalid:
+  en: "Use a percentage from 0 to 100, with up to two decimals."
+  es: "Usa un porcentaje de 0 a 100, con hasta dos decimales."
+settings.policy.amountInvalid:
+  en: "Enter an amount greater than zero, like 10 or 12,50."
+  es: "Escribe un importe mayor que cero, como 10 o 12,50."
+settings.policy.hold:
+  en: "Time to pay (minutes)"
+  es: "Tiempo para pagar (minutos)"
+settings.policy.holdHint:
+  en: "The slot is held this long while the client pays (5 to 60)."
+  es: "El hueco se guarda este tiempo mientras se paga (de 5 a 60)."
+settings.policy.holdInvalid:
+  en: "Use a number from 5 to 60."
+  es: "Usa un número del 5 al 60."
+settings.policy.window:
+  en: "Free cancellation until (minutes before)"
+  es: "Cancelación gratis hasta (minutos antes)"
+settings.policy.windowHint:
+  en: "Cancelling later keeps part of the deposit"
+  es: "Si se cancela más tarde, se retiene parte de la señal"
+settings.policy.windowInvalid:
+  en: "Use a whole number of minutes, up to 30 days."
+  es: "Usa un número entero de minutos, hasta 30 días."
+settings.policy.late:
+  en: "Kept on a late cancellation (%)"
+  es: "Se retiene si cancela tarde (%)"
+settings.policy.noShow:
+  en: "Kept on a no-show (%)"
+  es: "Se retiene si no se presenta (%)"
+settings.notifications.title:
+  en: "Client notifications"
+  es: "Avisos a clientes"
+settings.notifications.row:
+  en: "Reminders, email and WhatsApp"
+  es: "Recordatorios, correo y WhatsApp"
+settings.notifications.reminders:
+  en: "Appointment reminders"
+  es: "Recordatorios de cita"
+settings.notifications.first:
+  en: "First reminder"
+  es: "Primer recordatorio"
+settings.notifications.second:
+  en: "Second reminder"
+  es: "Segundo recordatorio"
+settings.notifications.leadMinutes:
+  en: "Minutes before the appointment"
+  es: "Minutos antes de la cita"
+settings.notifications.leadHint:
+  en: "1440 is a day before; 120 is two hours before."
+  es: "1440 es un día antes; 120, dos horas antes."
+settings.notifications.leadInvalid:
+  en: "Use a number from 5 to 20160 (two weeks)."
+  es: "Usa un número del 5 al 20160 (dos semanas)."
+settings.notifications.channels:
+  en: "How messages are sent"
+  es: "Cómo se envían"
+settings.email.title:
+  en: "Email sending"
+  es: "Envío de correos"
+settings.email.row:
+  en: "Who the salon's emails come from"
+  es: "Desde dónde salen los correos del salón"
+settings.email.lead:
+  en: "Confirmations, reminders and receipts go by email. Choose how they leave."
+  es: "Las confirmaciones, recordatorios y recibos salen por correo. Elige cómo se envían."
+settings.email.how:
+  en: "Send with"
+  es: "Enviar con"
+settings.email.provider.inherit:
+  en: "Nileo's server"
+  es: "El servidor de Nileo"
+settings.email.providerHint.inherit:
+  en: "The default: nothing to set up."
+  es: "Lo predeterminado: no hay que configurar nada."
+settings.email.provider.gmail:
+  en: "Gmail"
+  es: "Gmail"
+settings.email.providerHint.gmail:
+  en: "From the salon's Gmail, with an app password."
+  es: "Desde el Gmail del salón, con una contraseña de aplicación."
+settings.email.provider.resend:
+  en: "Resend"
+  es: "Resend"
+settings.email.providerHint.resend:
+  en: "From your own domain, with a Resend API key."
+  es: "Desde tu propio dominio, con una clave de API de Resend."
+settings.email.provider.smtp:
+  en: "SMTP server"
+  es: "Servidor SMTP"
+settings.email.providerHint.smtp:
+  en: "Any email provider that offers SMTP."
+  es: "Cualquier proveedor de correo que ofrezca SMTP."
+settings.email.provider.disabled:
+  en: "Don't send emails"
+  es: "No enviar correos"
+settings.email.providerHint.disabled:
+  en: "Clients receive no emails from the salon."
+  es: "La clientela no recibe correos del salón."
+settings.email.serverOff:
+  en: "The server has no email provider set up, so nothing is sent."
+  es: "El servidor no tiene proveedor de correo configurado, así que no se envía nada."
+settings.email.sender:
+  en: "Sender"
+  es: "Remitente"
+settings.email.fromName:
+  en: "Sender name"
+  es: "Nombre del remitente"
+settings.email.fromEmail:
+  en: "Sender email"
+  es: "Correo del remitente"
+settings.email.host:
+  en: "Server"
+  es: "Servidor"
+settings.email.port:
+  en: "Port"
+  es: "Puerto"
+settings.email.encryption:
+  en: "Encryption"
+  es: "Cifrado"
+settings.email.username:
+  en: "User"
+  es: "Usuario"
+settings.email.secret.inherit:
+  en: "Password"
+  es: "Contraseña"
+settings.email.secret.gmail:
+  en: "App password"
+  es: "Contraseña de aplicación"
+settings.email.secret.resend:
+  en: "Resend API key"
+  es: "Clave de API de Resend"
+settings.email.secret.smtp:
+  en: "Password"
+  es: "Contraseña"
+settings.email.secret.disabled:
+  en: "Password"
+  es: "Contraseña"
+settings.email.secretKept:
+  en: "Leave it empty to keep the saved one."
+  es: "Déjalo vacío para mantener la guardada."
+settings.email.invalid:
+  en: "Check the sender, the server details and the password."
+  es: "Revisa el remitente, los datos del servidor y la contraseña."
+settings.email.test:
+  en: "Send a test email"
+  es: "Enviar un correo de prueba"
+settings.email.testSent:
+  en: "Test email sent to %{email}."
+  es: "Correo de prueba enviado a %{email}."
+settings.email.testFailed:
+  en: "The test email couldn't be sent."
+  es: "No se ha podido enviar el correo de prueba."
+settings.whatsapp.title:
+  en: "WhatsApp Business"
+  es: "WhatsApp Business"
+settings.whatsapp.row:
+  en: "Connection and automatic messages"
+  es: "Conexión y mensajes automáticos"
+settings.whatsapp.notConnected:
+  en: "Not connected"
+  es: "Sin conectar"
+settings.whatsapp.connectOnWeb:
+  en: "Connect the salon's number in Nileo on the web: it goes through Meta's sign-up."
+  es: "Conecta el número del salón en Nileo web: se hace con el registro de Meta."
+settings.whatsapp.notSetUp:
+  en: "WhatsApp isn't set up on this server yet."
+  es: "WhatsApp aún no está configurado en este servidor."
+settings.whatsapp.connected:
+  en: "Connected"
+  es: "Conectado"
+settings.whatsapp.coexistence:
+  en: "Also used in the WhatsApp Business app"
+  es: "También se usa en la app WhatsApp Business"
+settings.whatsapp.expires:
+  en: "Connection expires"
+  es: "La conexión caduca"
+settings.whatsapp.messages:
+  en: "Automatic messages"
+  es: "Mensajes automáticos"
+settings.whatsapp.byWhatsapp:
+  en: "WhatsApp"
+  es: "WhatsApp"
+settings.whatsapp.notByWhatsapp:
+  en: "Email"
+  es: "Correo"
+settings.whatsapp.rulesOnWeb:
+  en: "Which messages go by WhatsApp and their templates are chosen on the web."
+  es: "Qué mensajes van por WhatsApp y sus plantillas se eligen en la web."
+settings.whatsapp.reviewOnWeb:
+  en: "Review the connection on the web before disconnecting it."
+  es: "Revisa la conexión en la web antes de desconectarla."
+settings.whatsapp.disconnect:
+  en: "Disconnect WhatsApp"
+  es: "Desconectar WhatsApp"
+settings.whatsapp.disconnectTitle:
+  en: "Disconnect %{phone}?"
+  es: "¿Desconectar %{phone}?"
+settings.whatsapp.disconnectMessage:
+  en: "Automatic messages will go by email again. Reconnecting is done on the web."
+  es: "Los mensajes automáticos volverán a salir por correo. Para volver a conectar, hazlo en la web."
+settings.whatsapp.disconnected:
+  en: "WhatsApp disconnected."
+  es: "WhatsApp desconectado."
+settings.whatsapp.changed:
+  en: "The connection changed meanwhile. Here it is as it is now."
+  es: "La conexión ha cambiado mientras tanto. Aquí la tienes como está ahora."
+settings.whatsapp.latest:
+  en: "Latest sends"
+  es: "Últimos envíos"
+settings.whatsapp.noDeliveries:
+  en: "Nothing sent by WhatsApp yet."
+  es: "Aún no se ha enviado nada por WhatsApp."
+settings.apiKeys.title:
+  en: "API keys"
+  es: "Claves de API"
+settings.apiKeys.row:
+  en: "Switchboard, website and other centres"
+  es: "Centralita, web y otros centros"
+settings.apiKeys.lead:
+  en: "Secret keys let a switchboard, your website or another system check prices and manage appointments."
+  es: "Las claves secretas permiten que una centralita, tu web u otro sistema consulten precios y gestionen citas."
+settings.apiKeys.new:
+  en: "New key"
+  es: "Nueva clave"
+settings.apiKeys.name:
+  en: "Key name"
+  es: "Nombre de la clave"
+settings.apiKeys.nameHint:
+  en: "Where you'll use it, for example “Switchboard”."
+  es: "Dónde la vas a usar, por ejemplo «Centralita»."
+settings.apiKeys.nameRequired:
+  en: "Give the key a name."
+  es: "Ponle un nombre a la clave."
+settings.apiKeys.scopes:
+  en: "What it can do"
+  es: "Qué puede hacer"
+settings.apiKeys.scopeRequired:
+  en: "Choose at least one thing the key can do."
+  es: "Elige al menos una cosa que pueda hacer la clave."
+settings.apiKeys.scope.catalog:read:
+  en: "See services, prices and free times"
+  es: "Ver servicios, precios y huecos libres"
+settings.apiKeys.scopeShort.catalog:read:
+  en: "Catalogue"
+  es: "Catálogo"
+settings.apiKeys.scope.bookings:read:
+  en: "Look up the caller's appointments"
+  es: "Consultar las citas de quien llama"
+settings.apiKeys.scopeShort.bookings:read:
+  en: "Read bookings"
+  es: "Ver citas"
+settings.apiKeys.scope.bookings:write:
+  en: "Book and cancel appointments"
+  es: "Reservar y cancelar citas"
+settings.apiKeys.scopeShort.bookings:write:
+  en: "Book"
+  es: "Reservar"
+settings.apiKeys.scope.chain:read:
+  en: "Share this centre's figures with another centre of the chain"
+  es: "Compartir las cifras de este centro con otro centro de la cadena"
+settings.apiKeys.scopeShort.chain:read:
+  en: "Figures"
+  es: "Cifras"
+settings.apiKeys.scope.chain:sign-in:
+  en: "Let the other centre's owner sign in here with the same email"
+  es: "Dejar que la propiedad del otro centro entre aquí con el mismo correo"
+settings.apiKeys.scopeShort.chain:sign-in:
+  en: "Sign-in"
+  es: "Acceso"
+settings.apiKeys.scope.chain:staff:
+  en: "Share when professionals who also work in another centre are busy here"
+  es: "Compartir cuándo están ocupadas aquí las profesionales que también trabajan en otro centro"
+settings.apiKeys.scopeShort.chain:staff:
+  en: "Team"
+  es: "Equipo"
+settings.apiKeys.scope.chain:stock:
+  en: "Receive stock sent by another centre of the chain"
+  es: "Recibir stock enviado por otro centro de la cadena"
+settings.apiKeys.scopeShort.chain:stock:
+  en: "Stock"
+  es: "Stock"
+settings.apiKeys.scope.chain:clients:
+  en: "Let another centre find clients by phone or email and copy their contact details"
+  es: "Permitir que otro centro busque clientes por teléfono o correo y copie sus datos de contacto"
+settings.apiKeys.scopeShort.chain:clients:
+  en: "Clients"
+  es: "Clientes"
+settings.apiKeys.scope.chain:redeem:
+  en: "Let another centre redeem this centre's gift cards, passes and points"
+  es: "Permitir que otro centro canjee las tarjetas regalo, los bonos y los puntos de este centro"
+settings.apiKeys.scopeShort.chain:redeem:
+  en: "Redeem"
+  es: "Canjes"
+settings.apiKeys.create:
+  en: "Create key"
+  es: "Crear clave"
+settings.apiKeys.secretTitle:
+  en: "Copy this key now"
+  es: "Copia esta clave ahora"
+settings.apiKeys.secretHelp:
+  en: "It's only shown once. Whoever has it can use these permissions."
+  es: "Solo se muestra una vez. Quien la tenga puede usar estos permisos."
+settings.apiKeys.secret:
+  en: "Secret key"
+  es: "Clave secreta"
+settings.apiKeys.copy:
+  en: "Copy"
+  es: "Copiar"
+settings.apiKeys.copied:
+  en: "Copied"
+  es: "Copiada"
+settings.apiKeys.done:
+  en: "I've saved it"
+  es: "Ya la he guardado"
+settings.apiKeys.keys:
+  en: "Your keys"
+  es: "Tus claves"
+settings.apiKeys.empty:
+  en: "No keys yet."
+  es: "Todavía no hay claves."
+settings.apiKeys.lastUsed:
+  en: "Last used %{date}"
+  es: "Usada por última vez el %{date}"
+settings.apiKeys.neverUsed:
+  en: "Never used"
+  es: "Sin usar"
+settings.apiKeys.revokedPill:
+  en: "Revoked"
+  es: "Revocada"
+settings.apiKeys.revoke:
+  en: "Revoke"
+  es: "Revocar"
+settings.apiKeys.revokeTitle:
+  en: "Revoke “%{name}”?"
+  es: "¿Revocar «%{name}»?"
+settings.apiKeys.revokeMessage:
+  en: "Whatever uses it stops working at once. This can't be undone."
+  es: "Lo que la use dejará de funcionar al momento. No se puede deshacer."
+settings.apiKeys.revoked:
+  en: "“%{name}” revoked."
+  es: "«%{name}» revocada."
+settings.fiscal.title:
+  en: "Invoicing"
+  es: "Facturación"
+settings.fiscal.row:
+  en: "Invoices, tax ID and series"
+  es: "Facturas, NIF y series"
+settings.fiscal.lead:
+  en: "Every settled receipt gets a numbered invoice with the tax agency's verification QR. Refunds issue a corrective invoice."
+  es: "Cada cobro cerrado recibe una factura numerada con el QR de verificación de la AEAT. Las devoluciones emiten una factura rectificativa."
+settings.fiscal.on:
+  en: "Invoicing on"
+  es: "Facturación activa"
+settings.fiscal.off:
+  en: "Invoicing off"
+  es: "Facturación desactivada"
+settings.fiscal.issued:
+  en: "%{count} invoices issued"
+  es: "%{count} facturas emitidas"
+settings.fiscal.readOnly:
+  en: "Only the owner can change this."
+  es: "Solo la propiedad puede cambiar esto."
+settings.fiscal.enabled:
+  en: "Issue an invoice for every sale"
+  es: "Emitir factura en cada venta"
+settings.fiscal.enabledHint:
+  en: "Receipts settled from the moment you switch this on are invoiced."
+  es: "Se facturan los cobros cerrados desde el momento en que lo actives."
+settings.fiscal.enable:
+  en: "Start invoicing"
+  es: "Empezar a facturar"
+settings.fiscal.enableTitle:
+  en: "Start issuing invoices?"
+  es: "¿Empezar a emitir facturas?"
+settings.fiscal.enableMessage:
+  en: "From now on every settled receipt gets a numbered invoice that can't be deleted. Check the tax ID and the address first."
+  es: "Desde ahora cada cobro cerrado tendrá una factura numerada que no se puede borrar. Revisa antes el NIF y el domicilio."
+settings.fiscal.issuer:
+  en: "Issuer"
+  es: "Emisor"
+settings.fiscal.legalName:
+  en: "Legal name"
+  es: "Razón social o nombre"
+settings.fiscal.legalNameRequired:
+  en: "Enter the legal name before invoicing."
+  es: "Escribe la razón social antes de facturar."
+settings.fiscal.taxId:
+  en: "Tax ID (NIF)"
+  es: "NIF"
+settings.fiscal.taxIdInvalid:
+  en: "Check the tax ID: its control letter doesn't match."
+  es: "Revisa el NIF: la letra de control no coincide."
+settings.fiscal.taxIdLocked:
+  en: "Invoices were already issued with this tax ID, so it can't change."
+  es: "Ya se han emitido facturas con este NIF, así que no puede cambiarse."
+settings.fiscal.address:
+  en: "Fiscal address"
+  es: "Domicilio fiscal"
+settings.fiscal.addressRequired:
+  en: "Enter the fiscal address before invoicing."
+  es: "Escribe el domicilio fiscal antes de facturar."
+settings.fiscal.series:
+  en: "Series"
+  es: "Series"
+settings.fiscal.seriesHint:
+  en: "1 to 6 letters or digits. The year and a sequential number are added."
+  es: "De 1 a 6 letras o cifras. Se añaden el año y un número correlativo."
+settings.fiscal.seriesInvalid:
+  en: "Use 1 to 6 letters or digits."
+  es: "Usa de 1 a 6 letras o cifras."
+settings.fiscal.seriesRepeated:
+  en: "Each series needs its own code."
+  es: "Cada serie necesita su propio código."
+settings.fiscal.simplified:
+  en: "Simplified invoices"
+  es: "Facturas simplificadas"
+settings.fiscal.full:
+  en: "Full invoices"
+  es: "Facturas completas"
+settings.fiscal.rectifying:
+  en: "Corrective invoices"
+  es: "Facturas rectificativas"
+settings.fiscal.environment:
+  en: "QR verification"
+  es: "Verificación del QR"
+settings.fiscal.environment.test:
+  en: "Test"
+  es: "Pruebas"
+settings.fiscal.environment.production:
+  en: "Production"
+  es: "Producción"
+settings.fiscal.submission:
+  en: "Nileo keeps chained records. The server controls submission to the AEAT. Choosing a QR environment alone does not enable it."
+  es: "Nileo guarda los registros encadenados. El envío a la AEAT se configura en el servidor. Elegir el entorno del QR no activa el envío."
+settings.homeVisits.title:
+  en: "Home visits"
+  es: "Servicio a domicilio"
+settings.homeVisits.row:
+  en: "Zones, travel fee and time"
+  es: "Zonas, precio y tiempo de trayecto"
+settings.homeVisits.lead:
+  en: "Zones you travel to, by postcode. The travel fee is added to the receipt and the travel time blocks the professional's agenda before and after."
+  es: "Zonas a las que os desplazáis, por código postal. El desplazamiento se suma al cobro y el trayecto bloquea la agenda de la profesional antes y después."
+settings.homeVisits.readOnly:
+  en: "Only the owner can change the zones."
+  es: "Solo la propiedad puede cambiar las zonas."
+settings.homeVisits.empty:
+  en: "No zones yet: clients can only book at the salon."
+  es: "Todavía no hay zonas: la clientela solo puede reservar en el salón."
+settings.homeVisits.summary:
+  en: "%{fee} · %{minutes} min each way · %{codes}"
+  es: "%{fee} · %{minutes} min por trayecto · %{codes}"
+settings.homeVisits.paused:
+  en: "Paused"
+  es: "En pausa"
+settings.homeVisits.add:
+  en: "Add zone"
+  es: "Añadir zona"
+settings.homeVisits.newZone:
+  en: "New zone"
+  es: "Nueva zona"
+settings.homeVisits.editZone:
+  en: "Edit zone"
+  es: "Editar zona"
+settings.homeVisits.gone:
+  en: "This zone no longer exists."
+  es: "Esta zona ya no existe."
+settings.homeVisits.name:
+  en: "Zone name"
+  es: "Nombre de la zona"
+settings.homeVisits.nameRequired:
+  en: "Give the zone a name."
+  es: "Ponle un nombre a la zona."
+settings.homeVisits.postcodes:
+  en: "Postcodes"
+  es: "Códigos postales"
+settings.homeVisits.postcodesHint:
+  en: "Separated by commas. A full code (28013) or its start (28 for the whole province). The most specific wins."
+  es: "Separados por comas. El código completo (28013) o su inicio (28 para toda la provincia). Gana el más concreto."
+settings.homeVisits.postcodesInvalid:
+  en: "Use 2 to 5 digits in each postcode."
+  es: "Usa de 2 a 5 cifras en cada código postal."
+settings.homeVisits.fee:
+  en: "Travel fee (€)"
+  es: "Precio del desplazamiento (€)"
+settings.homeVisits.feeInvalid:
+  en: "Enter an amount up to 1000, like 10 or 12,50."
+  es: "Escribe un importe de hasta 1000, como 10 o 12,50."
+settings.homeVisits.travel:
+  en: "Travel time each way (minutes)"
+  es: "Trayecto en cada sentido (minutos)"
+settings.homeVisits.travelInvalid:
+  en: "Use a number from 0 to %{max}."
+  es: "Usa un número del 0 al %{max}."
+settings.homeVisits.active:
+  en: "Active"
+  es: "Activa"
+settings.homeVisits.activeHint:
+  en: "Paused zones can't be booked."
+  es: "Las zonas en pausa no se pueden reservar."
+settings.homeVisits.saved:
+  en: "Zone saved."
+  es: "Zona guardada."
+settings.homeVisits.danger:
+  en: "Remove"
+  es: "Eliminar"
+settings.homeVisits.remove:
+  en: "Remove zone"
+  es: "Eliminar zona"
+settings.homeVisits.removeTitle:
+  en: "Remove “%{name}”?"
+  es: "¿Eliminar «%{name}»?"
+settings.homeVisits.removeMessage:
+  en: "Appointments already booked keep their terms."
+  es: "Las citas ya reservadas conservan sus condiciones."
+settings.homeVisits.removed:
+  en: "Zone removed."
+  es: "Zona eliminada."
+settings.calendars.title:
+  en: "Imported calendars"
+  es: "Calendarios importados"
+settings.calendars.row:
+  en: "The team's Google or Apple calendars"
+  es: "Calendarios de Google o Apple del equipo"
+settings.calendars.lead:
+  en: "Busy times in a professional's Google or Apple calendar block online booking. Only the times are copied, never titles or places."
+  es: "Las horas ocupadas del calendario de Google o Apple de cada profesional bloquean las reservas online. Solo se copian las horas, nunca títulos ni lugares."
+settings.calendars.noStaff:
+  en: "No active professionals."
+  es: "No hay profesionales activas."
+settings.calendars.staffLead:
+  en: "Their busy times block online booking as time off."
+  es: "Sus horas ocupadas bloquean las reservas online como ausencias."
+settings.calendars.empty:
+  en: "No calendar imported."
+  es: "No hay ningún calendario importado."
+settings.calendars.ok:
+  en: "Up to date"
+  es: "Al día"
+settings.calendars.failing:
+  en: "Failing"
+  es: "Con fallos"
+settings.calendars.chainRow:
+  en: "Appointments in another centre of the chain"
+  es: "Citas en otro centro de la cadena"
+settings.calendars.never:
+  en: "Not read yet"
+  es: "Aún no se ha leído"
+settings.calendars.synced:
+  en: "Updated %{when} · %{count} busy times"
+  es: "Actualizado el %{when} · %{count} horas ocupadas"
+settings.calendars.conflicts:
+  en: "%{count} booked appointments overlap busy times of this calendar."
+  es: "%{count} citas reservadas coinciden con horas ocupadas de este calendario."
+settings.calendars.error.unreachable:
+  en: "The last update failed: the address didn't answer."
+  es: "La última actualización falló: la dirección no respondió."
+settings.calendars.error.not_public:
+  en: "The last update failed: the address isn't public."
+  es: "La última actualización falló: la dirección no es pública."
+settings.calendars.error.not_calendar:
+  en: "The last update failed: the address no longer returns a calendar."
+  es: "La última actualización falló: la dirección ya no devuelve un calendario."
+settings.calendars.error.too_large:
+  en: "The last update failed: the calendar is too large."
+  es: "La última actualización falló: el calendario es demasiado grande."
+settings.calendars.error.rejected:
+  en: "The last update failed: the address was refused. Copy it again from the calendar."
+  es: "La última actualización falló: se rechazó la dirección. Cópiala de nuevo desde el calendario."
+settings.calendars.error.not_found:
+  en: "The last update failed: that centre no longer has a professional with this email."
+  es: "La última actualización falló: ese centro ya no tiene ninguna profesional con este correo."
+settings.calendars.refresh:
+  en: "Update now"
+  es: "Actualizar"
+settings.calendars.remove:
+  en: "Stop importing"
+  es: "Dejar de importar"
+settings.calendars.removeTitle:
+  en: "Stop importing “%{name}”?"
+  es: "¿Dejar de importar «%{name}»?"
+settings.calendars.removeMessage:
+  en: "Its coming busy times will no longer block bookings."
+  es: "Sus próximas horas ocupadas dejarán de bloquear reservas."
+settings.calendars.removed:
+  en: "Calendar removed."
+  es: "Calendario quitado."
+settings.calendars.add:
+  en: "Import a calendar"
+  es: "Importar un calendario"
+settings.calendars.label:
+  en: "Name"
+  es: "Nombre"
+settings.calendars.labelHint:
+  en: "Shown in the agenda instead of the event's title, for example “Personal”."
+  es: "Se muestra en la agenda en lugar del título del evento; por ejemplo, «Personal»."
+settings.calendars.labelRequired:
+  en: "Give the calendar a name."
+  es: "Ponle un nombre al calendario."
+settings.calendars.url:
+  en: "Calendar address (iCal)"
+  es: "Dirección del calendario (iCal)"
+settings.calendars.urlHint:
+  en: "Starts with https:// or webcal://. Treat it like a password."
+  es: "Empieza por https:// o webcal://. Trátala como una contraseña."
+settings.calendars.urlInvalid:
+  en: "Use the calendar's https:// or webcal:// address."
+  es: "Usa la dirección https:// o webcal:// del calendario."
+settings.calendars.howGoogle:
+  en: "Google Calendar: Settings › the calendar › Integrate calendar › Secret address in iCal format."
+  es: "Google Calendar: Configuración › el calendario › Integrar el calendario › Dirección secreta en formato iCal."
+settings.calendars.howApple:
+  en: "Apple Calendar (iCloud): share the calendar as a public calendar and copy its webcal:// link."
+  es: "Calendario de Apple (iCloud): comparte el calendario como calendario público y copia su enlace webcal://."
+settings.calendars.connect:
+  en: "Import"
+  es: "Importar"
+settings.calendars.connected:
+  en: "Calendar imported."
+  es: "Calendario importado."
+settings.calendars.limit:
+  en: "Up to %{count} calendars per person."
+  es: "Hasta %{count} calendarios por persona."
+settings.calendars.chainOnWeb:
+  en: "Linking appointments in another centre of the chain is done on the web."
+  es: "Vincular las citas de otro centro de la cadena se hace en la web."
+settings.chain.title:
+  en: "Chain of centres"
+  es: "Centros de la cadena"
+settings.chain.row:
+  en: "Linked centres and their status"
+  es: "Centros vinculados y su estado"
+settings.chain.lead:
+  en: "Each centre keeps its own sales, services and team. Tap one to open it in the browser; pull down to check them again."
+  es: "Cada centro mantiene su facturación, sus servicios y su equipo. Toca uno para abrirlo en el navegador; desliza hacia abajo para volver a comprobarlos."
+settings.chain.empty:
+  en: "No centres linked to this one."
+  es: "No hay centros vinculados a este."
+settings.chain.ok:
+  en: "Answering"
+  es: "Responde"
+settings.chain.failing:
+  en: "Not answering"
+  es: "No responde"
+settings.chain.seen:
+  en: "Last answered %{when}"
+  es: "Respondió por última vez el %{when}"
+settings.chain.neverSeen:
+  en: "Hasn't answered yet"
+  es: "Aún no ha respondido"
+settings.chain.error.unreachable:
+  en: "Not answering. Check that the centre is online."
+  es: "No responde. Comprueba que el centro esté en línea."
+settings.chain.error.rejected:
+  en: "It refused the key. Create a new one in that centre and link it again."
+  es: "Ha rechazado la clave. Crea una nueva en ese centro y vuelve a vincularlo."
+settings.chain.error.invalid:
+  en: "It answered with data this version can't read. Update both centres."
+  es: "Ha respondido con datos que esta versión no puede leer. Actualiza los dos centros."
+settings.chain.error.not_shared:
+  en: "Its key doesn't include this. Give the key that permission in that centre."
+  es: "Su clave no incluye esto. Dale ese permiso a la clave en ese centro."
+settings.chain.cannotOpen:
+  en: "That centre's address couldn't be opened."
+  es: "No se ha podido abrir la dirección de ese centro."
+settings.chain.onWeb:
+  en: "Linking and unlinking centres, and entering one with your account, is done in Nileo on the web."
+  es: "Vincular y desvincular centros, y entrar en uno con tu cuenta, se hace en Nileo web."
+
+settings.counter.title:
+  en: "Counter and receipts"
+  es: "Mostrador y recibos"
+settings.counter.row:
+  en: "Tips, receipt footer and payment methods"
+  es: "Propinas, pie del recibo y métodos de pago"
+settings.counter.tips:
+  en: "Offer tips at the counter"
+  es: "Ofrecer propina en el mostrador"
+settings.counter.tipsHelp:
+  en: "When off, the tip field is hidden in every app."
+  es: "Si se desactiva, el campo de propina se oculta en todas las aplicaciones."
+settings.counter.footer:
+  en: "Receipt footer"
+  es: "Pie del recibo"
+settings.counter.footerHelp:
+  en: "Printed at the end of receipts, invoices and receipt emails. Up to 500 characters."
+  es: "Se imprime al final de los recibos, las facturas y los correos de recibo. Hasta 500 caracteres."
+settings.counter.methods:
+  en: "Counter payment methods"
+  es: "Métodos de pago en mostrador"
+settings.counter.methodsHelp:
+  en: "Turn methods on or off, rename them or add new ones. The type decides how the cash register and the reports count them."
+  es: "Activa o desactiva métodos, cámbiales el nombre o añade otros. El tipo decide cómo los cuentan la caja y los informes."
+settings.counter.kind:
+  en: "Type"
+  es: "Tipo"
+settings.counter.short.cash:
+  en: "Cash"
+  es: "Efectivo"
+settings.counter.short.card:
+  en: "Card"
+  es: "Tarjeta"
+settings.counter.short.other:
+  en: "Other"
+  es: "Otro"
+settings.counter.kind.cash:
+  en: "Cash (goes into the register)"
+  es: "Efectivo (entra en la caja)"
+settings.counter.kind.card:
+  en: "Card"
+  es: "Tarjeta"
+settings.counter.kind.other:
+  en: "Other (transfer, Bizum, PayPal…)"
+  es: "Otro (transferencia, Bizum, PayPal…)"
+settings.counter.cash:
+  en: "Cash"
+  es: "Efectivo"
+settings.counter.card:
+  en: "Card"
+  es: "Tarjeta"
+settings.counter.name:
+  en: "Name"
+  es: "Nombre"
+settings.counter.add:
+  en: "Add method"
+  es: "Añadir método"
+settings.counter.rename:
+  en: "Save name"
+  es: "Guardar el nombre"
+
+settings.counter.drawers:
+  en: "Cash drawers"
+  es: "Cajones de caja"
+settings.counter.maxDrawers:
+  en: "Drawers open at the same time"
+  es: "Cajones abiertos a la vez"
+settings.counter.maxDrawersHelp:
+  en: "With 1 the salon keeps a single register. With more, each drawer has its name and its own count."
+  es: "Con 1, el centro tiene una sola caja. Con más, cada cajón tiene su nombre y su propio recuento."
+settings.counter.drawerPerStaff:
+  en: "A drawer per professional"
+  es: "Un cajón por profesional"
+settings.counter.drawerPerStaffHelp:
+  en: "Each professional opens, counts and closes their own drawer."
+  es: "Cada profesional abre, cuenta y cierra su propio cajón."
+
+settings.tax.title:
+  en: "Taxes"
+  es: "Impuestos"
+settings.tax.row:
+  en: "IVA, IGIC or IPSI and default rates"
+  es: "IVA, IGIC o IPSI y tipos por defecto"
+settings.tax.ownerOnly:
+  en: "Only the owner changes the salon's taxes."
+  es: "Solo la propiedad cambia los impuestos del centro."
+settings.tax.help:
+  en: "Prices always include the tax. The tax and its rates appear on receipts, invoices and VeriFactu records."
+  es: "Los precios siempre incluyen el impuesto. El impuesto y sus tipos aparecen en los tickets, las facturas y los registros de VeriFactu."
+settings.tax.regime:
+  en: "Tax of the territory"
+  es: "Impuesto del territorio"
+settings.tax.regime.iva:
+  en: "IVA"
+  es: "IVA"
+settings.tax.regime.igic:
+  en: "IGIC"
+  es: "IGIC"
+settings.tax.regime.ipsi:
+  en: "IPSI"
+  es: "IPSI"
+settings.tax.regimeHint.iva:
+  en: "Peninsula and Balearic Islands."
+  es: "Península e Islas Baleares."
+settings.tax.regimeHint.igic:
+  en: "Canary Islands."
+  es: "Canarias."
+settings.tax.regimeHint.ipsi:
+  en: "Ceuta and Melilla."
+  es: "Ceuta y Melilla."
+settings.tax.serviceDefault:
+  en: "Default rate for services"
+  es: "Tipo por defecto de los servicios"
+settings.tax.productDefault:
+  en: "Default rate for products"
+  es: "Tipo por defecto de los productos"
+settings.tax.defaultsHelp:
+  en: "Services and products without their own rate use these. Changing the tax moves them to its general rate."
+  es: "Los servicios y productos sin tipo propio usan estos. Al cambiar el impuesto pasan a su tipo general."
+settings.tax.rate:
+  en: "%{rate} %"
+  es: "%{rate} %"
+settings.fiscal.cert:
+  en: "Digital certificate"
+  es: "Certificado digital"
+settings.fiscal.certHint:
+  en: "Choose a .p12 or .pfx up to 256 KB. This updates all devices."
+  es: "Elige un .p12 o .pfx de hasta 256 KB. Se actualizará en todos los dispositivos del centro."
+settings.fiscal.external:
+  en: "Server credentials take precedence."
+  es: "Los certificados configurados en el servidor tienen prioridad."
+settings.fiscal.expires:
+  en: "Expires"
+  es: "Caduca el"
+settings.fiscal.password:
+  en: "Certificate password"
+  es: "Contraseña del certificado"
+settings.fiscal.replace:
+  en: "Replace certificate"
+  es: "Sustituir certificado"
+settings.fiscal.importCert:
+  en: "Import certificate"
+  es: "Importar certificado"
+settings.fiscal.certSaved:
+  en: "Certificate imported."
+  es: "Certificado importado."
+settings.fiscal.certError:
+  en: "Check the file, password and connection."
+  es: "Comprueba el archivo, la contraseña y la conexión."
+settings.fiscal.transfer:
+  en: "Create a QR in the browser"
+  es: "Crear QR en el navegador"
+settings.fiscal.local:
+  en: "Test a local signature"
+  es: "Probar firma local"
+settings.fiscal.localHint:
+  en: "Sign a random challenge on this device. This neither imports the key nor enables automated invoicing."
+  es: "Se firmará una prueba aleatoria en este dispositivo. La clave seguirá en Android y la facturación automática no se activará."
+settings.terminal.open:
+  en: "Connect a card terminal or cash machine"
+  es: "Conectar un TPV o una caja de cobro"
+settings.terminal.connected:
+  en: "Terminal connected"
+  es: "Terminal conectado"
+settings.terminal.hide:
+  en: "Hide connection"
+  es: "Ocultar conexión"
+settings.terminal.help:
+  en: "When someone picks this method, Nileo sends the amount to this address. The receipt closes by itself when the device confirms the payment."
+  es: "Al elegir este método, Nileo envía el importe a esta dirección. El ticket se cierra solo cuando el dispositivo confirma el pago."
+settings.terminal.save:
+  en: "Connect"
+  es: "Conectar"
+settings.terminal.saveUrl:
+  en: "Save address"
+  es: "Guardar dirección"
+settings.terminal.disconnect:
+  en: "Disconnect"
+  es: "Desconectar"
+settings.terminal.disconnectTitle:
+  en: "Disconnect the terminal?"
+  es: "¿Desconectar el terminal?"
+settings.terminal.disconnectHelp:
+  en: "The amount will have to be typed on the device by hand."
+  es: "Habrá que escribir el importe a mano en el dispositivo."
+settings.hooks.title:
+  en: "Payment notifications"
+  es: "Avisos de cobro"
+settings.hooks.help:
+  en: "Nileo tells these addresses about every confirmed payment or refund, whatever the method. Use them for your accounting, a cash machine or any automation."
+  es: "Nileo avisa a estas direcciones de cada cobro o devolución confirmados, sea cual sea el método. Sirven para tu contabilidad, una caja de cobro o cualquier automatización."
+settings.hooks.url:
+  en: "Endpoint address"
+  es: "Dirección del endpoint"
+settings.hooks.urlHelp:
+  en: "A public https address: your terminal provider’s, a Lambda function or your own server"
+  es: "Una dirección https pública: la del proveedor del TPV, una función Lambda o tu propio servidor"
+settings.hooks.payments:
+  en: "Payments"
+  es: "Cobros"
+settings.hooks.refunds:
+  en: "Refunds"
+  es: "Devoluciones"
+settings.hooks.add:
+  en: "Add address"
+  es: "Añadir dirección"
+settings.hooks.test:
+  en: "Send a test"
+  es: "Enviar una prueba"
+settings.hooks.testOk:
+  en: "It answered correctly (%{status})"
+  es: "Ha respondido bien (%{status})"
+settings.hooks.testHttp:
+  en: "It answered with an error (%{status})"
+  es: "Ha respondido con un error (%{status})"
+settings.hooks.testTimeout:
+  en: "It did not answer in time"
+  es: "No ha respondido a tiempo"
+settings.hooks.testUnreachable:
+  en: "The address could not be reached"
+  es: "No se ha podido contactar con la dirección"
+settings.hooks.testNotPublic:
+  en: "The address is not public"
+  es: "La dirección no es pública"
+settings.hooks.secret:
+  en: "Signing secret"
+  es: "Secreto de firma"
+settings.hooks.secretHelp:
+  en: "Copy it now: it is not shown again. Your endpoint uses it to check that each request comes from Nileo."
+  es: "Cópialo ahora: no se vuelve a mostrar. Tu endpoint lo usa para comprobar que cada petición viene de Nileo."
+settings.hooks.secretSaved:
+  en: "I have saved it"
+  es: "Ya lo he guardado"
+settings.hooks.copy:
+  en: "Copy"
+  es: "Copiar"
+settings.hooks.copied:
+  en: "Copied"
+  es: "Copiado"
+settings.hooks.rotate:
+  en: "New secret"
+  es: "Nuevo secreto"
+settings.hooks.more:
+  en: "Deliveries and options"
+  es: "Envíos y opciones"
+settings.hooks.less:
+  en: "Hide deliveries and options"
+  es: "Ocultar envíos y opciones"
+settings.hooks.deliveries:
+  en: "Latest deliveries"
+  es: "Últimos envíos"
+settings.hooks.noDeliveries:
+  en: "Nothing sent yet"
+  es: "Todavía no se ha enviado nada"
+settings.hooks.delivered:
+  en: "Delivered"
+  es: "Entregado"
+settings.hooks.pending:
+  en: "Pending"
+  es: "Pendiente"
+settings.hooks.retrying:
+  en: "Retrying"
+  es: "Reintentando"
+settings.hooks.failed:
+  en: "Not delivered"
+  es: "No entregado"
+settings.hooks.retry:
+  en: "Retry"
+  es: "Reintentar"
+settings.hooks.delete:
+  en: "Delete"
+  es: "Eliminar"
+settings.hooks.deleteTitle:
+  en: "Delete %{name}?"
+  es: "¿Eliminar %{name}?"
+settings.hooks.deleteHelp:
+  en: "This address stops receiving payments, including pending retries."
+  es: "Esta dirección dejará de recibir cobros, incluidos los reintentos pendientes."

@@ -1,3 +1,35 @@
+export type ResourceHours = { weekday: number; startTime: string; endTime: string }[];
+/**
+ * Whether [start, end) lies inside the resource's own weekly hours on the local day it starts.
+ * Touching ranges (09:00–13:00 and 13:00–17:00) count as one open stretch.
+ */
+export function withinResourceHours(
+  hours: ResourceHours,
+  timeZone: string,
+  start: number,
+  end: number,
+): boolean {
+  const date = Temporal.Instant.fromEpochMilliseconds(start)
+    .toZonedDateTimeISO(timeZone)
+    .toPlainDate();
+  const weekday = date.dayOfWeek % 7;
+  const ranges = hours
+    .filter((h) => h.weekday === weekday)
+    .map((h) => ({
+      from: date.toZonedDateTime({ timeZone, plainTime: Temporal.PlainTime.from(h.startTime) })
+        .epochMilliseconds,
+      to: date.toZonedDateTime({ timeZone, plainTime: Temporal.PlainTime.from(h.endTime) })
+        .epochMilliseconds,
+    }))
+    .sort((a, b) => a.from - b.from);
+  let cursor = start;
+  for (const range of ranges) {
+    if (range.from > cursor) break;
+    if (range.to > cursor) cursor = range.to;
+    if (cursor >= end) return true;
+  }
+  return false;
+}
 export interface ResourceWindow {
   position: number;
   start: number;

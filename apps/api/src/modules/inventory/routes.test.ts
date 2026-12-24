@@ -11,11 +11,13 @@ import {
   stockLedgerSchema,
   stockReceiptInputSchema,
   stockReceiptSchema,
+  stockTakeListSchema,
+  stockTakeSchema,
   stockTransferSchema,
   supplierSchema,
   warehouseStockSchema,
 } from "@sob/contracts";
-import { retailProduct } from "@sob/db";
+import { auditLog, retailProduct, stockMovement } from "@sob/db";
 import { eq, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { type Actor, actor, json, seedFixtures, setupApiTest } from "../../../test/helpers";
@@ -714,6 +716,168 @@ test("product photos are private, normalized and protected against stale writes"
   ).toBeUndefined();
 });
 
+test("a stock count lists each active product with its photo and records the counted units", async () => {
+  const photographed = await product({ name: "Counted serum", sku: "COUNT-SERUM" });
+  const retired = await product({ name: "Retired mask", sku: "COUNT-MASK" });
+  const root = "/admin/inventory";
+  const source = await sharp({
+    create: { width: 16, height: 16, channels: 3, background: "#87556a" },
+  })
+    .png()
+    .toBuffer();
+  const photo = productPhotoVersionSchema.parse(
+    await (
+      await call(owner, `${root}/products/${photographed.id}/photo`, "PUT", {
+        version: null,
+        imageBase64: source.toString("base64"),
+      })
+    ).json(),
+  );
+  expect(
+    (
+      await call(owner, `${root}/products/${retired.id}`, "PATCH", {
+        active: false,
+        version: retired.version,
+      })
+    ).status,
+  ).toBe(200);
+  const list = async (query: string) => {
+    const response = await call(staff, `${root}/warehouse-stock?warehouseId=main&${query}`);
+    expect(response.status, await response.clone().text()).toBe(200);
+    return warehouseStockSchema.parse(await response.json());
+  };
+  const all = await list("search=COUNT-");
+  expect(all.products.map((row) => row.sku).sort()).toEqual(["COUNT-MASK", "COUNT-SERUM"]);
+  expect(all.products.find((row) => row.sku === "COUNT-SERUM")?.photoVersion).toBe(
+    photo.version ?? "",
+  );
+  expect(all.products.find((row) => row.sku === "COUNT-MASK")?.photoVersion).toBeUndefined();
+  const counting = await list("search=COUNT-&activeOnly=1");
+  expect(counting.products.map((row) => row.sku)).toEqual(["COUNT-SERUM"]);
+  const row = counting.products[0];
+  if (!row) throw new Error("The counted product is missing");
+  const counted = await call(owner, `${root}/products/${row.productId}/movements`, "POST", {
+    kind: "count",
+    warehouseId: "main",
+    quantity: 3,
+    reason: "Inventory count",
+    version: row.version,
+    idempotencyKey: crypto.randomUUID(),
+    generation: counting.generation,
+  });
+  expect(counted.status, await counted.clone().text()).toBe(201);
+  expect((await list("search=COUNT-SERUM&activeOnly=1")).products[0]).toMatchObject({
+    onHand: 3,
+    version: row.version + 1,
+  });
+});
+
+test("a stock take is a numbered draft until it is finished, and keeps units used while counting", async () => {
+  const serum = await product({ name: "Take serum", sku: "TAKE-SERUM" });
+  const mask = await product({
+    name: "Take mask",
+    sku: "TAKE-MASK",
+    openingStock: 2,
+    costCents: null,
+  });
+  const root = "/admin/inventory/stock-takes";
+  const id = crypto.randomUUID();
+  const generation = serum.inventoryGeneration;
+  const draft = {
+    warehouseId: "main",
+    countedOn: "2026-12-10",
+    includeEmpty: false,
+    note: "Year-end count",
+    generation,
+    version: 0,
+    lines: [{ productId: serum.id, counted: 3, expected: 5 }],
+  };
+  expect((await call(staff, `${root}/${id}`, "PUT", draft)).status).toBe(403);
+  const created = await call(owner, `${root}/${id}`, "PUT", draft);
+  expect(created.status, await created.clone().text()).toBe(200);
+  const first = stockTakeSchema.parse(await created.json());
+  expect(first).toMatchObject({
+    status: "draft",
+    version: 1,
+    lineCount: 1,
+    note: "Year-end count",
+  });
+  expect((await call(owner, `${root}/${id}`, "PUT", draft)).status).toBe(409);
+
+  const saved = stockTakeSchema.parse(
+    await (
+      await call(owner, `${root}/${id}`, "PUT", {
+        ...draft,
+        version: 1,
+        lines: [...draft.lines, { productId: mask.id, counted: 4, expected: 2 }],
+      })
+    ).json(),
+  );
+  expect(saved).toMatchObject({ version: 2, lineCount: 2 });
+  const listed = stockTakeListSchema.parse(await (await call(staff, root)).json());
+  expect(listed.stockTakes).toMatchObject([{ id, status: "draft", lineCount: 2 }]);
+  expect(listed.stockTakes[0]?.differenceCostCents).toBeUndefined();
+
+  // One serum is used while the shelf is being counted: the count must not bring it back.
+  const used = await call(owner, `/admin/inventory/products/${serum.id}/movements`, "POST", {
+    kind: "consume",
+    quantity: 1,
+    reason: "Used in a treatment",
+    version: serum.version,
+    idempotencyKey: crypto.randomUUID(),
+    generation,
+  });
+  expect(used.status, await used.clone().text()).toBe(201);
+  expect(
+    (await call(owner, `${root}/${id}/finish`, "POST", { version: 1, generation })).status,
+  ).toBe(409);
+  const finished = await call(owner, `${root}/${id}/finish`, "POST", { version: 2, generation });
+  expect(finished.status, await finished.clone().text()).toBe(200);
+  const document = stockTakeSchema.parse(await finished.json());
+  expect(document).toMatchObject({
+    status: "finished",
+    differenceUnits: 0,
+    differenceCostCents: -1400,
+    productsMissingCost: 1,
+  });
+  expect(document.lines.find((line) => line.productId === serum.id)).toMatchObject({
+    recordedQuantity: 2,
+    quantityDelta: -2,
+    unitCostCents: 700,
+  });
+  expect(document.lines.find((line) => line.productId === mask.id)).toMatchObject({
+    recordedQuantity: 4,
+    quantityDelta: 2,
+  });
+  expect(
+    productSchema.parse(await (await call(owner, `/admin/inventory/products/${serum.id}`)).json()),
+  ).toMatchObject({ stockOnHand: 2 });
+  const ledger = stockLedgerSchema.parse(
+    await (await call(owner, "/admin/inventory/movements?kind=count")).json(),
+  );
+  expect(ledger.movements.map((row) => row.reason)).toEqual([
+    `#${document.number} · 2026-12-10`,
+    `#${document.number} · 2026-12-10`,
+  ]);
+  expect(
+    (await call(owner, `${root}/${id}/delete`, "POST", { version: document.version, generation }))
+      .status,
+  ).toBe(409);
+  const staffView = stockTakeSchema.parse(await (await call(staff, `${root}/${id}`)).json());
+  expect(staffView.differenceCostCents).toBeUndefined();
+  expect(staffView.lines[0]?.unitCostCents).toBeUndefined();
+
+  const other = crypto.randomUUID();
+  expect((await call(owner, `${root}/${other}`, "PUT", { ...draft, lines: [] })).status).toBe(200);
+  expect(
+    (await call(owner, `${root}/${other}/finish`, "POST", { version: 1, generation })).status,
+  ).toBe(409);
+  expect(
+    (await call(owner, `${root}/${other}/delete`, "POST", { version: 1, generation })).status,
+  ).toBe(204);
+  expect((await call(owner, `${root}/${other}`)).status).toBe(404);
+});
+
 test("brand logos are private, survive sync replay and reject revisions from before removal", async () => {
   const cataloguePath = "/admin/inventory/classifications";
   const catalogue = async () =>
@@ -1012,6 +1176,7 @@ test("inventory reports and downloads use all filtered rows with exact values an
     Array.from({ length: 500 }, (_, index) => ({
       name: "Shared name across export batches",
       sku: `BATCH-${index}`,
+      updatedAt: sql`${"2026-07-03T12:00:00." + (123001 + index) + "Z"}::timestamptz`,
       category: "Hair",
       priceCents: 0,
       idempotencyKey: crypto.randomUUID(),
@@ -1057,11 +1222,8 @@ test("inventory reports and downloads use all filtered rows with exact values an
   expect((await call(client, `${productsPath}/export${filters}`)).status).toBe(403);
 
   await t.db.execute(sql`
-    update retail_product
-    set updated_at = '2026-07-03T12:00:00.123001Z'::timestamptz
-      + (case when sku like 'BATCH-%' then substring(sku from 7)::int else 500 end)
-        * interval '1 microsecond'
-    where category = 'Hair'
+    update retail_product set updated_at = '2026-07-03T12:00:00.123501Z'
+    where category = 'Hair' and sku not like 'BATCH-%'
   `);
   const sorted = "?category=Hair&sort=updated_desc&pageSize=2";
   const first = productListSchema.parse(await (await call(owner, productsPath + sorted)).json());
@@ -1095,16 +1257,18 @@ test("inventory reports and downloads use all filtered rows with exact values an
 
 test("movement CSV keeps microsecond cursors, matches both filters and hides restricted costs", async () => {
   const item = await product();
-  await t.db.execute(sql`
-    insert into stock_movement (
-      id, product_id, quantity_delta, kind, reason, unit_cost_cents,
-      idempotency_key, request_hash, created_at
-    )
-    select gen_random_uuid(), ${item.id}::uuid, -1, 'consume', '=2+2 inventory test', 321,
-      'export-test-' || seq, 'synthetic-export-test',
-      '2026-03-09T12:00:00Z'::timestamptz + seq * interval '1 microsecond'
-    from generate_series(1, 501) as batch(seq)
-  `);
+  await t.db.insert(stockMovement).values(
+    Array.from({ length: 501 }, (_, index) => ({
+      productId: item.id,
+      quantityDelta: -1,
+      kind: "consume",
+      reason: "=2+2 inventory test",
+      unitCostCents: 321,
+      idempotencyKey: `export-test-${index + 1}`,
+      requestHash: "synthetic-export-test",
+      createdAt: sql`${"2026-03-09T12:00:00." + String(index + 1).padStart(6, "0") + "Z"}::timestamptz`,
+    })),
+  );
   const common = "/admin/inventory/movements";
   const filters = "?kind=consume&search=inventory%20test&pageSize=1&page=2";
   const list = await call(owner, common + filters);
@@ -1115,7 +1279,7 @@ test("movement CSV keeps microsecond cursors, matches both filters and hides res
   });
   const response = await call(owner, `${common}/export${filters}`);
   expect(response.status).toBe(200);
-  expect(response.headers.get("content-disposition")).toContain("citame-stock-movements.csv");
+  expect(response.headers.get("content-disposition")).toContain("nileo-stock-movements.csv");
   const [heading, ...rows] = (await response.text()).trimEnd().split("\r\n");
   expect(heading).toContain("unit_cost_cents");
   expect(rows).toHaveLength(501);
@@ -1451,6 +1615,20 @@ test("sync replays only the exact reviewed stock count and preserves its physica
   expect(productSchema.parse(await current.json()).stockOnHand).toBe(3);
 });
 
+test("legacy product labels reuse the first Unicode spelling of the category and brand", async () => {
+  const first = await product({ category: "КРЕМ", brand: "TŌNICO" });
+  const second = await product({ sku: "TONIC", category: "крем", brand: "tōnico" });
+  const root = "/admin/inventory/classifications";
+  const list = inventoryClassificationListSchema.parse(await (await call(owner, root)).json());
+  expect(list.entries.map((entry) => entry.name).sort()).toEqual(["TŌNICO", "КРЕМ"]);
+  for (const entry of list.entries) {
+    const filter = entry.kind === "category" ? "categoryId" : "brandId";
+    const result = await call(owner, `/admin/inventory/products?${filter}=${entry.id}`);
+    const { products } = productListSchema.parse(await result.json());
+    expect(products.map((row) => row.id).sort()).toEqual([first.id, second.id].sort());
+  }
+});
+
 test("reviewed classifications preserve existing labels, product stock and historical assignments", async () => {
   const legacy = await product({ category: "Imported Hair", brand: "Imported Brand" });
   const root = "/admin/inventory/classifications";
@@ -1660,4 +1838,43 @@ test("a reviewed classification reorder persists atomically and fences concurren
     replayed: true,
   });
   expect(await catalogue()).toEqual(after);
+});
+
+test("bulk product actions change every selected product, are audited and need inventory access", async () => {
+  const first = await product();
+  const second = await product({ name: "Mask", sku: "MASK-200" });
+  const bulk = (who: Actor, change: unknown, ids = [first.id, second.id]) =>
+    call(who, "/admin/inventory/products/bulk", "POST", { productIds: ids, change });
+  expect((await bulk(client, { kind: "active", active: false })).status).toBe(403);
+  expect((await bulk(owner, { kind: "tax", taxBasisPoints: 10001 })).status).toBe(400);
+  expect((await bulk(owner, { kind: "active", active: false }, [first.id, first.id])).status).toBe(
+    400,
+  );
+  const taxed = await bulk(owner, { kind: "tax", taxBasisPoints: 1000 });
+  expect(taxed.status, await taxed.clone().text()).toBe(200);
+  const result = (await taxed.json()) as {
+    updated: number;
+    products: { taxBasisPoints: number }[];
+  };
+  expect(result.updated).toBe(2);
+  expect(result.products.every((item) => item.taxBasisPoints === 1000)).toBe(true);
+  expect((await bulk(owner, { kind: "resellable", resellable: false })).status).toBe(200);
+  expect((await bulk(owner, { kind: "location", storageLocation: " Almacén B " })).status).toBe(
+    200,
+  );
+  const rows = await t.db.select().from(retailProduct);
+  expect(rows.every((row) => !row.resellable && row.storageLocation === "Almacén B")).toBe(true);
+  expect(rows.every((row) => row.version === 4)).toBe(true);
+  const audits = await t.db
+    .select()
+    .from(auditLog)
+    .where(eq(auditLog.action, "inventory.product_updated"));
+  expect(audits.filter((row) => (row.metadata as { bulk?: string }).bulk)).toHaveLength(6);
+  const missing = await bulk(owner, { kind: "active", active: false }, [
+    first.id,
+    crypto.randomUUID(),
+  ]);
+  expect(missing.status).toBe(404);
+  const [unchanged] = await t.db.select().from(retailProduct).where(eq(retailProduct.id, first.id));
+  expect(unchanged?.active).toBe(true);
 });

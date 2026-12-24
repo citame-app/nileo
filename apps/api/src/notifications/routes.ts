@@ -1,8 +1,10 @@
 import {
+  CALENDAR_INBOX_SCOPE_HEADER,
   calendarArchiveInputSchema,
   calendarInboxQuerySchema,
   notificationStatsSchema,
   optOutRequestSchema,
+  scheduleAccessScope,
   updateNotificationPreferencesRequestSchema,
 } from "@sob/contracts";
 import { Hono } from "hono";
@@ -12,9 +14,11 @@ import { requireRole } from "../auth/policy";
 import type { AppEnv } from "../auth/principal";
 import { DomainError } from "../errors";
 import { parseOrThrow, readJson } from "../http";
+import { pushStatus } from "../modules/push/service";
+import { pushQueueStats } from "../modules/push/worker";
 import { archiveCalendarNotices, calendarInbox } from "./calendar-inbox";
 import { getEmailDelivery } from "./email-delivery";
-import { processMetrics } from "./metrics";
+import { processDeliveryMetrics } from "./metrics";
 import {
   applyOptOut,
   getPreferences,
@@ -62,10 +66,18 @@ export function optOutRoutes({ db, config }: Pick<AppDeps, "db" | "config">) {
 }
 
 /** Scoped appointment inbox plus owner-only worker statistics. */
-export function notificationAdminRoutes({ db, config }: Pick<AppDeps, "db" | "config">) {
+export function notificationAdminRoutes({
+  db,
+  config,
+  metrics,
+}: Pick<AppDeps, "db" | "config" | "metrics">) {
+  const delivery = metrics?.delivery ?? processDeliveryMetrics;
   return new Hono<AppEnv>()
-    .use("/inbox", async (c, next) => {
+    .use("/inbox/*", async (c, next) => {
       c.header("Cache-Control", "private, no-store");
+      const expectedScope = c.req.header(CALENDAR_INBOX_SCOPE_HEADER);
+      if (expectedScope !== undefined && expectedScope !== scheduleAccessScope(c.get("principal")))
+        throw new DomainError("forbidden", "Calendar inbox access scope changed");
       await next();
     })
     .get("/inbox", async (c) =>
@@ -93,13 +105,18 @@ export function notificationAdminRoutes({ db, config }: Pick<AppDeps, "db" | "co
         notificationStatsSchema.parse({
           queue: await queueStats(db),
           accountEmails: await accountEmailQueueStats(db),
-          worker: processMetrics.snapshot(),
+          worker: delivery.reminders.snapshot(),
           channels: {
             email:
               email.settings.provider === "inherit"
                 ? email.serverEmailEnabled
                 : email.settings.provider !== "disabled",
             sms: config.notifications.sms.provider !== "none",
+          },
+          push: {
+            providers: pushStatus(config.notifications.push),
+            queue: await pushQueueStats(db),
+            worker: { ...delivery.push },
           },
         }),
       );

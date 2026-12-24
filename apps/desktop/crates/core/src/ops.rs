@@ -12,8 +12,8 @@ use crate::calendar::{
 use crate::combinations::{FixedCombinationReview, booking_calendar_allows};
 use crate::error::{CoreError, Result};
 use crate::model::{
-    Appointment, AppointmentService, AppointmentStatus, Client, Service, ServiceOption, TimeOff,
-    WorkWindow,
+    Appointment, AppointmentCancellation, AppointmentService, AppointmentStatus,
+    CancellationReason, Client, Service, ServiceOption, TimeOff, WorkWindow,
 };
 use crate::store::Store;
 
@@ -23,6 +23,60 @@ const MAX_NAME: usize = 200;
 const MAX_PHONE: usize = 32;
 const MAX_NOTES: usize = 2000;
 const MAX_REASON: usize = 500;
+/// A message to the client in a confirmation or cancellation notice.
+pub const CLIENT_MESSAGE_LIMIT: usize = 500;
+
+/// Trims a message to the client; a blank one is not sent. Rejects one the API would refuse.
+pub fn client_message(text: &str) -> Result<Option<String>> {
+    let text = crate::trim_like_javascript(text);
+    if text.is_empty() {
+        return Ok(None);
+    }
+    check_len("Message to the client", text, CLIENT_MESSAGE_LIMIT)?;
+    Ok(Some(text.to_owned()))
+}
+
+/// Why staff cancelled and what the client is told, both optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CancelDetails {
+    pub reason: Option<CancellationReason>,
+    pub note: Option<String>,
+}
+
+impl CancelDetails {
+    pub fn new(reason: Option<CancellationReason>, note: &str) -> Result<Self> {
+        Ok(Self {
+            reason,
+            note: client_message(note)?,
+        })
+    }
+
+    /// Reads the details back from a queued or rejected cancel.
+    pub fn from_payload(payload: &Value) -> Self {
+        Self {
+            reason: payload
+                .get("reason")
+                .and_then(Value::as_str)
+                .and_then(CancellationReason::parse),
+            note: payload
+                .get("note")
+                .and_then(Value::as_str)
+                .filter(|note| !note.trim().is_empty())
+                .map(str::to_owned),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.reason.is_none() && self.note.is_none()
+    }
+
+    pub fn into_cancellation(self) -> AppointmentCancellation {
+        AppointmentCancellation {
+            reason: self.reason,
+            note: self.note,
+        }
+    }
+}
 
 fn check_len(what: &str, value: &str, max: usize) -> Result<()> {
     if value.encode_utf16().count() > max {
@@ -44,6 +98,7 @@ fn validate_block(
     end: DateTime<Utc>,
     reason: &str,
 ) -> Result<()> {
+    verify_time_off_scope(store, staff_id)?;
     if start >= end {
         return Err(CoreError::Invalid("The end must be after the start".into()));
     }
@@ -57,6 +112,18 @@ fn validate_block(
         ));
     }
     check_len("reason", reason.trim(), MAX_REASON)
+}
+
+fn verify_time_off_scope(store: &Store, staff_id: &str) -> Result<()> {
+    if store
+        .get_meta("time_off_scope")?
+        .is_some_and(|scope| scope != "all" && scope != staff_id)
+    {
+        return Err(CoreError::Invalid(
+            "This calendar cannot be changed from this account".into(),
+        ));
+    }
+    Ok(())
 }
 
 pub fn create_time_off(
@@ -78,6 +145,12 @@ pub fn create_time_off(
 }
 
 fn verify_block(store: &Store, expected: &TimeOff) -> Result<()> {
+    if expected.external {
+        return Err(CoreError::Invalid(
+            "This busy time comes from an imported calendar; change it in that calendar.".into(),
+        ));
+    }
+    verify_time_off_scope(store, &expected.staff_id)?;
     let Some(block) = effective_time_off(store, expected.starts_at, expected.ends_at)?
         .into_iter()
         .find(|block| &block.time_off == expected)
@@ -101,6 +174,18 @@ pub fn update_time_off(
     end: DateTime<Utc>,
     reason: &str,
 ) -> Result<()> {
+    store.write_transaction(|store| {
+        queue_time_off_update(store, expected, start, end, reason).map(|_| ())
+    })
+}
+
+fn queue_time_off_update(
+    store: &mut Store,
+    expected: &TimeOff,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    reason: &str,
+) -> Result<bool> {
     verify_block(store, expected)?;
     validate_block(store, &expected.staff_id, start, end, reason)?;
     let reason = (!reason.trim().is_empty()).then_some(reason.trim());
@@ -108,16 +193,34 @@ pub fn update_time_off(
         && expected.ends_at == end
         && expected.reason.as_deref() == reason
     {
-        return Ok(());
+        return Ok(false);
     }
-    store.enqueue_after("time_off.update", &expected.id, json!({
-        "id": expected.id, "staffId": expected.staff_id, "startsAt": iso(start), "endsAt": iso(end),
-        "reason": reason, "expectedUpdatedAt": iso(expected.updated_at)
-    }), expected.updated_at)?;
-    Ok(())
+    let mut changes = json!({
+        "id": expected.id, "staffId": expected.staff_id, "expectedUpdatedAt": iso(expected.updated_at)
+    });
+    if start != expected.starts_at {
+        changes["startsAt"] = json!(iso(start));
+    }
+    if end != expected.ends_at {
+        changes["endsAt"] = json!(iso(end));
+    }
+    if reason != expected.reason.as_deref() {
+        changes["reason"] = json!(reason);
+    }
+    store.enqueue_after(
+        "time_off.update",
+        &expected.id,
+        changes,
+        expected.updated_at,
+    )?;
+    Ok(true)
 }
 
 pub fn delete_time_off(store: &mut Store, expected: &TimeOff) -> Result<()> {
+    store.write_transaction(|store| queue_time_off_removal(store, expected))
+}
+
+fn queue_time_off_removal(store: &mut Store, expected: &TimeOff) -> Result<()> {
     verify_block(store, expected)?;
     store.enqueue_after(
         "time_off.delete",
@@ -129,6 +232,94 @@ pub fn delete_time_off(store: &mut Store, expected: &TimeOff) -> Result<()> {
         expected.updated_at,
     )?;
     Ok(())
+}
+
+pub struct TimeOffReview {
+    pub saved: TimeOff,
+    pub proposal: Option<TimeOff>,
+    /// Older clients sent all fields even if only one was changed.
+    pub requires_field_selection: bool,
+}
+
+pub fn review_time_off_conflict(store: &Store, mutation_id: &str) -> Result<TimeOffReview> {
+    store.read_snapshot(|store| current_time_off_review(store, mutation_id))
+}
+
+fn current_time_off_review(store: &Store, mutation_id: &str) -> Result<TimeOffReview> {
+    let conflict = store
+        .conflict(mutation_id)?
+        .filter(crate::model::Conflict::is_time_off_revision_conflict)
+        .ok_or_else(|| CoreError::NotFound(format!("open time off conflict {mutation_id}")))?;
+    let saved = store
+        .time_off(&conflict.entity_id)?
+        .ok_or_else(|| CoreError::NotFound("This time block is no longer available".into()))?;
+    verify_time_off_scope(store, &saved.staff_id)?;
+    let payload = &conflict.payload;
+    let rejected_version: DateTime<Utc> =
+        serde_json::from_value(payload["expectedUpdatedAt"].clone())?;
+    let fresh = store
+        .time_off_review_ready(mutation_id)?
+        .unwrap_or(saved.updated_at > rejected_version);
+    if payload["staffId"].as_str() != Some(saved.staff_id.as_str())
+        || !fresh
+        || store
+            .calendar_outbox()?
+            .iter()
+            .any(|entry| entry.entity_id == saved.id && entry.kind.starts_with("time_off."))
+    {
+        return Err(CoreError::Invalid(
+            "Synchronize the current time block before review".into(),
+        ));
+    }
+    let proposal = if conflict.kind == "time_off.update" {
+        let mut proposed = saved.clone();
+        if let Some(start) = payload.get("startsAt") {
+            proposed.starts_at = serde_json::from_value(start.clone())?;
+        }
+        if let Some(end) = payload.get("endsAt") {
+            proposed.ends_at = serde_json::from_value(end.clone())?;
+        }
+        if let Some(reason) = payload.get("reason") {
+            proposed.reason = serde_json::from_value(reason.clone())?;
+        }
+        Some(proposed)
+    } else {
+        None
+    };
+    let requires_field_selection = proposal.is_some()
+        && ["startsAt", "endsAt", "reason"]
+            .into_iter()
+            .all(|field| payload.get(field).is_some());
+    Ok(TimeOffReview {
+        saved,
+        proposal,
+        requires_field_selection,
+    })
+}
+
+pub fn retry_reviewed_time_off(
+    store: &mut Store,
+    mutation_id: &str,
+    expected: &TimeOff,
+    changes: Option<(DateTime<Utc>, DateTime<Utc>, &str)>,
+) -> Result<()> {
+    store.write_transaction(|store| {
+        let reviewed = current_time_off_review(store, mutation_id)?;
+        if &reviewed.saved != expected || reviewed.proposal.is_some() != changes.is_some() {
+            return Err(CoreError::Invalid(
+                "The time block changed during review".into(),
+            ));
+        }
+        if let Some((start, end, reason)) = changes {
+            let queued = queue_time_off_update(store, expected, start, end, reason)?;
+            if !queued && reviewed.requires_field_selection {
+                return Err(CoreError::TimeOffReviewNeedsChanges);
+            }
+        } else {
+            queue_time_off_removal(store, expected)?;
+        }
+        store.resolve_conflict(mutation_id, "reviewed")
+    })
 }
 
 type Slot = (DateTime<Utc>, DateTime<Utc>);
@@ -147,15 +338,54 @@ fn working_intervals((start, end): Slot, schedule: &[WorkWindow]) -> Vec<Slot> {
         .unwrap_or_else(|| vec![(start, end)])
 }
 
+/// Longest trip to a home visit; neighbours this far away can still reach into a slot.
+const MAX_TRAVEL_MINUTES: i64 = 180;
+
+fn travel_of(appointment: &crate::model::Appointment) -> Duration {
+    Duration::minutes(
+        appointment
+            .home_visit
+            .as_ref()
+            .map_or(0, |visit| visit.travel_minutes.clamp(0, MAX_TRAVEL_MINUTES)),
+    )
+}
+
+/// The trip out joins the first work interval and the trip back the last one.
+fn with_travel(mut intervals: Vec<Slot>, travel: Duration) -> Vec<Slot> {
+    if let Some(first) = intervals.first_mut() {
+        first.0 -= travel;
+    }
+    if let Some(last) = intervals.last_mut() {
+        last.1 += travel;
+    }
+    intervals
+}
+
 fn ensure_local_slot(
     store: &Store,
     staff_id: &str,
     slot: Slot,
     windows: &[WorkWindow],
+    travel: Duration,
     exclude: Option<&str>,
 ) -> Result<()> {
+    ensure_local_slot_with(store, staff_id, slot, windows, travel, exclude, true)
+}
+
+/// `ensure_local_slot`, but an overbooking (`capacity` false) only checks time off: staff with
+/// the overbook permission may stack an appointment on a professional who is already busy.
+fn ensure_local_slot_with(
+    store: &Store,
+    staff_id: &str,
+    slot: Slot,
+    windows: &[WorkWindow],
+    travel: Duration,
+    exclude: Option<&str>,
+    capacity: bool,
+) -> Result<()> {
     let (start, end) = slot;
-    if effective_time_off(store, start, end)?
+    let reach = Duration::minutes(MAX_TRAVEL_MINUTES);
+    if effective_time_off(store, start - travel, end + travel)?
         .iter()
         .any(|block| block.time_off.staff_id == staff_id)
     {
@@ -166,19 +396,26 @@ fn ensure_local_slot(
         .into_iter()
         .find(|staff| staff.id == staff_id)
         .ok_or_else(|| CoreError::NotFound(format!("staff member {staff_id}")))?;
-    let existing: Vec<_> = effective_appointments_between(store, start, end)?
-        .into_iter()
-        .filter(|appointment| {
-            appointment.staff_id == staff_id && Some(appointment.id.as_str()) != exclude
-        })
-        .flat_map(|appointment| {
-            working_intervals(
-                (appointment.starts_at, appointment.ends_at),
-                appointment.work_windows.as_deref().unwrap_or_default(),
-            )
-        })
-        .collect();
-    for (work_start, work_end) in working_intervals(slot, windows) {
+    if !capacity {
+        return Ok(());
+    }
+    let existing: Vec<_> =
+        effective_appointments_between(store, start - travel - reach, end + travel + reach)?
+            .into_iter()
+            .filter(|appointment| {
+                appointment.staff_id == staff_id && Some(appointment.id.as_str()) != exclude
+            })
+            .flat_map(|appointment| {
+                with_travel(
+                    working_intervals(
+                        (appointment.starts_at, appointment.ends_at),
+                        appointment.work_windows.as_deref().unwrap_or_default(),
+                    ),
+                    travel_of(&appointment),
+                )
+            })
+            .collect();
+    for (work_start, work_end) in with_travel(working_intervals(slot, windows), travel) {
         let mut changes = BTreeMap::new();
         for &(occupied_start, occupied_end) in &existing {
             let overlaps_from = occupied_start.max(work_start);
@@ -208,6 +445,11 @@ pub struct NewAppointment {
     pub notes: Option<String>,
     /// Staff and owners may book inside the minimum-notice window.
     pub override_notice: bool,
+    /// Sent to the client with the confirmation. Blank is not sent.
+    pub client_message: Option<String>,
+    /// Book even though the professional is busy then ("Reservar igualmente"). The API
+    /// checks the `overbook` permission and records it in the audit log.
+    pub overbook: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -221,6 +463,9 @@ pub enum Resolution {
     Cancel,
     /// Acknowledge a rejection that needs no action (non-appointment edits).
     Dismiss,
+    /// Send a booking whose time was taken again at the same time, over the occupied slot
+    /// ("Reservar igualmente"). The server checks the `overbook` permission and audits it.
+    BookAnyway,
 }
 
 /// Apply queued assignments before a later booking enters the same ordered outbox.
@@ -280,10 +525,12 @@ pub fn create_combination_appointment(
     })
 }
 
+/// Peak prices start from what that professional charges, as the API quotes them.
 pub fn offline_peak_quote(
     store: &Store,
     starts_at: DateTime<Utc>,
     service_ids: &[String],
+    staff_id: Option<&str>,
 ) -> Result<Option<crate::booking::PeakPriceQuote>> {
     let Some(snapshot) = store.peak_price_snapshot()? else {
         return Ok(None);
@@ -295,10 +542,14 @@ pub fn offline_peak_quote(
             services
                 .iter()
                 .find(|service| &service.id == id && service.active)
+                .map(|service| crate::model::Service {
+                    price_cents: service.price_with(staff_id),
+                    ..service.clone()
+                })
                 .ok_or(CoreError::IncompatibleServices)
         })
         .collect::<Result<Vec<_>>>()?;
-    snapshot.quote(starts_at, selected).map(Some)
+    snapshot.quote(starts_at, &selected).map(Some)
 }
 
 fn queue_appointment(
@@ -322,7 +573,7 @@ fn queue_appointment(
         fixed_staff,
     } = reviewed_service_terms(store, &new, combination)?;
     let prices = if combination.is_none() {
-        offline_peak_quote(store, new.starts_at, &new.service_ids)?
+        offline_peak_quote(store, new.starts_at, &new.service_ids, Some(&new.staff_id))?
     } else {
         None
     };
@@ -358,6 +609,12 @@ fn queue_appointment(
     }
     if new.override_notice {
         p.insert("override".into(), json!(true));
+    }
+    if new.overbook {
+        p.insert("overbook".into(), json!(true));
+    }
+    if let Some(message) = client_message(new.client_message.as_deref().unwrap_or_default())? {
+        p.insert("clientMessage".into(), json!(message));
     }
     store.enqueue("appointment.create", &id, Value::Object(p))?;
     Ok(id)
@@ -419,11 +676,25 @@ pub(crate) struct ReviewedBookingServices {
     fixed_staff: Option<Vec<String>>,
 }
 
+pub fn calendar_scope_permits_edit(scope: Option<&str>, staff_id: Option<&str>) -> bool {
+    scope != Some("none")
+        && staff_id.is_none_or(|id| scope.is_none() || booking_calendar_allows(scope, id))
+}
+
+pub(crate) fn require_calendar_write(store: &Store, staff_id: &str) -> Result<()> {
+    let access = store.calendar_access_snapshot()?;
+    if !access.may_edit || !calendar_scope_permits_edit(access.scope.as_deref(), Some(staff_id)) {
+        return Err(CoreError::AppointmentScopeDenied);
+    }
+    Ok(())
+}
+
 pub(crate) fn reviewed_service_terms(
     store: &Store,
     new: &NewAppointment,
     combination: Option<&FixedCombinationReview>,
 ) -> Result<ReviewedBookingServices> {
+    require_calendar_write(store, &new.staff_id)?;
     if new.service_ids.is_empty() {
         return Err(CoreError::Invalid("pick at least one service".into()));
     }
@@ -456,7 +727,8 @@ pub(crate) fn reviewed_service_terms(
         {
             return Err(CoreError::CatalogueEditPending);
         }
-        if !booking_calendar_allows(store.get_meta("calendar_scope")?.as_deref(), &new.staff_id) {
+        // The cached combination also requires a confirmed replica scope.
+        if store.get_meta("calendar_scope")?.is_none() {
             return Err(CoreError::IncompatibleServices);
         }
         let row = store
@@ -517,9 +789,11 @@ pub(crate) fn reviewed_service_terms(
             name: source.name.clone(),
             duration_minutes: source.duration_minutes,
             buffer_minutes: source.buffer_minutes,
-            price_cents: fixed.as_ref().map_or(source.price_cents, |terms| {
-                i64::from(terms.prices_cents[position])
-            }),
+            price_cents: fixed
+                .as_ref()
+                .map_or(source.price_with(Some(&new.staff_id)), |terms| {
+                    i64::from(terms.prices_cents[position])
+                }),
             source_unpriced: false,
             currency: source.currency.clone(),
             processing: source.processing.clone(),
@@ -529,12 +803,14 @@ pub(crate) fn reviewed_service_terms(
         .iter()
         .map(|s| s.duration_minutes + s.buffer_minutes)
         .sum();
-    ensure_local_slot(
+    ensure_local_slot_with(
         store,
         &new.staff_id,
         (new.starts_at, new.starts_at + Duration::minutes(duration)),
         &service_work_windows(&reviewed),
+        Duration::zero(),
         None,
+        !new.overbook,
     )?;
     Ok(ReviewedBookingServices {
         quotes,
@@ -565,9 +841,20 @@ pub fn create_appointment_for_new_client_reviewed(
     })
 }
 
-fn editable(store: &Store, id: &str) -> Result<crate::model::Appointment> {
-    let a = effective_appointment(store, id)?
+fn writable_appointment(store: &Store, id: &str) -> Result<crate::model::Appointment> {
+    let view = crate::calendar::appointment_view(store, id)?;
+    if view.stale_edits {
+        return Err(CoreError::AppointmentEditsAwaitingSync);
+    }
+    let a = view
+        .appointment
         .ok_or_else(|| CoreError::NotFound(format!("appointment {id}")))?;
+    require_calendar_write(store, &a.staff_id)?;
+    Ok(a)
+}
+
+fn editable(store: &Store, id: &str) -> Result<crate::model::Appointment> {
+    let a = writable_appointment(store, id)?;
     if a.status != AppointmentStatus::Booked {
         return Err(CoreError::Invalid(format!(
             "appointment is {}",
@@ -582,11 +869,95 @@ pub enum AppointmentEdit<'a> {
         starts_at: Option<DateTime<Utc>>,
         staff_id: Option<&'a str>,
     },
-    Cancel,
+    Cancel(CancelDetails),
     Outcome {
         status: AppointmentStatus,
         now: DateTime<Utc>,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppointmentConflictAction {
+    Move,
+    Cancel,
+    Outcome(AppointmentStatus),
+}
+
+impl AppointmentConflictAction {
+    pub fn requested(conflict: &crate::model::Conflict) -> Option<Self> {
+        match conflict.kind.as_str() {
+            "appointment.reschedule" => Some(Self::Move),
+            "appointment.cancel" => Some(Self::Cancel),
+            "appointment.set_status" => match conflict.payload["status"].as_str() {
+                Some("completed") => Some(Self::Outcome(AppointmentStatus::Completed)),
+                Some("no_show") => Some(Self::Outcome(AppointmentStatus::NoShow)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn of_edit(edit: &AppointmentEdit<'_>) -> Self {
+        match edit {
+            AppointmentEdit::Move { .. } => Self::Move,
+            AppointmentEdit::Cancel(_) => Self::Cancel,
+            AppointmentEdit::Outcome { status, .. } => Self::Outcome(*status),
+        }
+    }
+}
+
+pub struct AppointmentConflictReview {
+    pub appointment: Appointment,
+    pub action: AppointmentConflictAction,
+    pub starts_at: Option<DateTime<Utc>>,
+    pub staff_id: Option<String>,
+    pub note: Option<String>,
+    /// The reason and client message of a rejected cancel, to offer them again.
+    pub cancellation: CancelDetails,
+}
+
+pub fn review_appointment_conflict(
+    store: &Store,
+    mutation_id: &str,
+) -> Result<AppointmentConflictReview> {
+    store.read_snapshot(|store| {
+        let conflict = store
+            .conflict(mutation_id)?
+            .filter(|conflict| !conflict.requires_restored_review())
+            .ok_or_else(|| CoreError::NotFound(format!("open conflict {mutation_id}")))?;
+        let action = AppointmentConflictAction::requested(&conflict)
+            .ok_or(CoreError::AppointmentConflictActionMismatch)?;
+        require_appointment_review_checkpoint(store, &conflict)?;
+        let appointment = writable_appointment(store, &conflict.entity_id)?;
+        let starts_at = conflict.payload["startsAt"]
+            .as_str()
+            .and_then(|value| value.parse().ok());
+        let staff_id = conflict.payload["staffId"].as_str().map(str::to_owned);
+        let note = conflict.payload["notes"].as_str().map(str::to_owned);
+        let cancellation = if action == AppointmentConflictAction::Cancel {
+            CancelDetails::from_payload(&conflict.payload)
+        } else {
+            CancelDetails::default()
+        };
+        Ok(AppointmentConflictReview {
+            appointment,
+            action,
+            starts_at,
+            staff_id,
+            note,
+            cancellation,
+        })
+    })
+}
+
+fn require_appointment_review_checkpoint(
+    store: &Store,
+    conflict: &crate::model::Conflict,
+) -> Result<()> {
+    if !store.appointment_conflict_review_ready(&conflict.mutation_id, &conflict.entity_id)? {
+        return Err(CoreError::AppointmentConflictRefreshRequired);
+    }
+    Ok(())
 }
 
 pub struct ReviewedAppointment {
@@ -628,24 +999,35 @@ pub fn queue_reviewed_appointment_edit(
     conflict_to_resolve: Option<&str>,
 ) -> Result<()> {
     store.write_transaction(|store| {
+        let conflict = conflict_to_resolve
+            .map(|mutation_id| {
+                store
+                    .conflict(mutation_id)?
+                    .filter(|conflict| conflict.entity_id == id)
+                    .ok_or_else(|| CoreError::NotFound(format!("open conflict {mutation_id}")))
+            })
+            .transpose()?;
+        if let Some(conflict) = &conflict {
+            if conflict.requires_restored_review()
+                || AppointmentConflictAction::requested(conflict)
+                    != Some(AppointmentConflictAction::of_edit(&edit))
+            {
+                return Err(CoreError::AppointmentConflictActionMismatch);
+            }
+            require_appointment_review_checkpoint(store, conflict)?;
+        }
         if effective_appointment(store, id)?.is_none_or(|a| !reviewed.matches(&a)) {
             return Err(CoreError::AppointmentChanged);
         }
-        if let Some(mutation_id) = conflict_to_resolve
-            && store
-                .conflict(mutation_id)?
-                .is_none_or(|conflict| conflict.entity_id != id)
-        {
-            return Err(CoreError::NotFound(format!("open conflict {mutation_id}")));
-        }
+        let notes = conflict.as_ref().and_then(|c| c.payload["notes"].as_str());
         match edit {
             AppointmentEdit::Move {
                 starts_at,
                 staff_id,
-            } => queue_reschedule(store, id, starts_at, staff_id),
-            AppointmentEdit::Cancel => cancel_appointment(store, id),
+            } => queue_reschedule(store, id, starts_at, staff_id, notes),
+            AppointmentEdit::Cancel(details) => cancel_appointment_with(store, id, &details),
             AppointmentEdit::Outcome { status, now } => {
-                set_appointment_status(store, id, status, now)
+                queue_appointment_status(store, id, status, now, notes)
             }
         }?;
         if let Some(mutation_id) = conflict_to_resolve {
@@ -661,7 +1043,7 @@ pub fn reschedule_appointment(
     starts_at: Option<DateTime<Utc>>,
     staff_id: Option<&str>,
 ) -> Result<()> {
-    store.write_transaction(|store| queue_reschedule(store, id, starts_at, staff_id))
+    store.write_transaction(|store| queue_reschedule(store, id, starts_at, staff_id, None))
 }
 
 fn queue_reschedule(
@@ -669,6 +1051,7 @@ fn queue_reschedule(
     id: &str,
     starts_at: Option<DateTime<Utc>>,
     staff_id: Option<&str>,
+    notes: Option<&str>,
 ) -> Result<()> {
     if starts_at.is_none() && staff_id.is_none() {
         return Err(CoreError::Invalid(
@@ -678,6 +1061,9 @@ fn queue_reschedule(
     let current = editable(store, id)?;
     let start = starts_at.unwrap_or(current.starts_at);
     let target = staff_id.unwrap_or(&current.staff_id);
+    if target != current.staff_id {
+        require_calendar_write(store, target)?;
+    }
     if target != current.staff_id || start != current.starts_at {
         if current.combination_id.is_some() {
             let permitted = current
@@ -687,7 +1073,7 @@ fn queue_reschedule(
                     ids.iter().any(|id| id == target)
                 });
             if !permitted
-                || !booking_calendar_allows(store.get_meta("calendar_scope")?.as_deref(), target)
+                || store.get_meta("calendar_scope")?.is_none()
                 || !store
                     .staff()?
                     .iter()
@@ -703,9 +1089,7 @@ fn queue_reschedule(
                 .filter_map(|service| service.service_id.as_ref())
                 .any(|id| !assigned.contains(id))
             {
-                return Err(CoreError::Invalid(
-                    "This staff member does not perform every service in the appointment".into(),
-                ));
+                return Err(CoreError::IncompatibleServices);
             }
         }
     }
@@ -714,6 +1098,7 @@ fn queue_reschedule(
         target,
         (start, start + (current.ends_at - current.starts_at)),
         current.work_windows.as_deref().unwrap_or_default(),
+        travel_of(&current),
         Some(id),
     )?;
     let mut p = Map::new();
@@ -725,18 +1110,105 @@ fn queue_reschedule(
     if let Some(s) = staff_id {
         p.insert("staffId".into(), json!(s));
     }
+    if let Some(notes) = notes {
+        p.insert("notes".into(), json!(notes));
+    }
     store.enqueue("appointment.reschedule", id, Value::Object(p))?;
     Ok(())
 }
 
+pub const APPOINTMENT_NOTES_KIND: &str = "appointment.set_notes";
+pub const APPOINTMENT_NOTES_LIMIT: usize = 2000;
+
+/// Saves the reviewed note without changing the appointment's slot or status.
+pub fn queue_appointment_notes(
+    store: &mut Store,
+    id: &str,
+    reviewed_notes: &str,
+    notes: &str,
+    conflict_to_resolve: Option<&str>,
+) -> Result<()> {
+    if notes.encode_utf16().count() > APPOINTMENT_NOTES_LIMIT {
+        return Err(CoreError::Invalid(
+            "Appointment notes must fit in 2000 characters".into(),
+        ));
+    }
+    store.write_transaction(|store| {
+        let current = writable_appointment(store, id)?;
+        if current.notes.as_deref().unwrap_or_default() != reviewed_notes {
+            return Err(CoreError::AppointmentChanged);
+        }
+        if let Some(mutation_id) = conflict_to_resolve
+            && store.conflict(mutation_id)?.is_none_or(|conflict| {
+                conflict.entity_id != id
+                    || conflict.kind != APPOINTMENT_NOTES_KIND
+                    || conflict.requires_restored_review()
+            })
+        {
+            return Err(CoreError::NotFound(format!(
+                "open appointment note conflict {mutation_id}"
+            )));
+        }
+        if let Some(mutation_id) = conflict_to_resolve
+            && !store.appointment_note_review_ready(mutation_id, id)?
+        {
+            return Err(CoreError::AppointmentNoteRefreshRequired);
+        }
+        if notes != reviewed_notes {
+            store.enqueue(
+                APPOINTMENT_NOTES_KIND,
+                id,
+                json!({"id": id, "version": current.version, "notes": notes}),
+            )?;
+        }
+        if let Some(mutation_id) = conflict_to_resolve {
+            store.resolve_conflict(mutation_id, "reviewed")?;
+        }
+        Ok(())
+    })
+}
+
 pub fn cancel_appointment(store: &mut Store, id: &str) -> Result<()> {
+    cancel_appointment_with(store, id, &CancelDetails::default())
+}
+
+/// Queues a cancel with the reason and the message for the client, leaving out what is not given.
+pub fn cancel_appointment_with(store: &mut Store, id: &str, details: &CancelDetails) -> Result<()> {
+    let note = client_message(details.note.as_deref().unwrap_or_default())?;
     let current = editable(store, id)?;
-    store.enqueue(
-        "appointment.cancel",
-        id,
-        json!({"id": id, "version": current.version}),
-    )?;
+    let mut p = Map::new();
+    p.insert("id".into(), json!(id));
+    p.insert("version".into(), json!(current.version));
+    if let Some(reason) = details.reason {
+        p.insert("reason".into(), json!(reason.as_str()));
+    }
+    if let Some(note) = note {
+        p.insert("note".into(), json!(note));
+    }
+    store.enqueue("appointment.cancel", id, Value::Object(p))?;
     Ok(())
+}
+
+/// Attendance transitions available after the appointment's calendar has been authorized.
+pub fn appointment_outcome_options(
+    appointment: &crate::model::Appointment,
+    now: DateTime<Utc>,
+    can_correct: bool,
+) -> &'static [AppointmentStatus] {
+    if appointment
+        .deposit_status
+        .is_some_and(|deposit| deposit.attendance_block.is_some())
+    {
+        return &[];
+    }
+    match appointment.status {
+        AppointmentStatus::Booked if appointment.starts_at <= now => {
+            &[AppointmentStatus::Completed, AppointmentStatus::NoShow]
+        }
+        AppointmentStatus::Completed if can_correct => &[AppointmentStatus::NoShow],
+        AppointmentStatus::NoShow if can_correct => &[AppointmentStatus::Completed],
+        _ => &[],
+    }
 }
 
 /// Records an outcome offline; the API rechecks the time, role and version at synchronization.
@@ -746,23 +1218,50 @@ pub fn set_appointment_status(
     status: AppointmentStatus,
     now: DateTime<Utc>,
 ) -> Result<()> {
+    queue_appointment_status(store, id, status, now, None)
+}
+
+fn queue_appointment_status(
+    store: &mut Store,
+    id: &str,
+    status: AppointmentStatus,
+    now: DateTime<Utc>,
+    notes: Option<&str>,
+) -> Result<()> {
     if !matches!(
         status,
         AppointmentStatus::Completed | AppointmentStatus::NoShow
     ) {
         return Err(CoreError::Invalid("choose completed or no_show".into()));
     }
-    let current = editable(store, id)?;
-    if current.starts_at > now {
-        return Err(CoreError::Invalid(
-            "an outcome can only be recorded once the appointment starts".into(),
-        ));
+    let current = writable_appointment(store, id)?;
+    if let Some(block) = current
+        .deposit_status
+        .and_then(|deposit| deposit.attendance_block)
+    {
+        return Err(CoreError::AttendanceProtected(block));
     }
-    store.enqueue(
-        "appointment.set_status",
-        id,
-        json!({ "id": id, "version": current.version, "status": status.as_str() }),
-    )?;
+    let scope = store.get_meta("calendar_scope")?;
+    if !appointment_outcome_options(&current, now, scope.as_deref() == Some("all"))
+        .contains(&status)
+    {
+        return Err(match current.status {
+            AppointmentStatus::Booked => CoreError::Invalid(
+                "an outcome can only be recorded once the appointment starts".into(),
+            ),
+            AppointmentStatus::Completed | AppointmentStatus::NoShow
+                if current.status != status =>
+            {
+                CoreError::AppointmentScopeDenied
+            }
+            _ => CoreError::Invalid(format!("appointment is {}", current.status.as_str())),
+        });
+    }
+    let mut payload = json!({ "id": id, "version": current.version, "status": status.as_str() });
+    if let Some(notes) = notes {
+        payload["notes"] = json!(notes);
+    }
+    store.enqueue("appointment.set_status", id, payload)?;
     Ok(())
 }
 
@@ -981,16 +1480,49 @@ fn resolve_conflict_in_transaction(
         Resolution::Dismiss => store.resolve_conflict(mutation_id, "dismissed"),
         Resolution::Cancel => {
             if c.kind != "appointment.create" {
-                // The appointment exists on the server (or did): cancel it if it is still live.
-                if let Ok(a) = editable(store, &c.entity_id) {
-                    store.enqueue(
-                        "appointment.cancel",
-                        &c.entity_id,
-                        json!({"id": c.entity_id, "version": a.version}),
-                    )?;
-                }
+                return Err(CoreError::AppointmentConflictActionMismatch);
             }
             store.resolve_conflict(mutation_id, "cancelled")
+        }
+        Resolution::BookAnyway => {
+            if c.kind != "appointment.create"
+                || c.reason != "slot_taken"
+                || c.payload.get("peakPriceReview").is_some()
+                || c.payload.get("combination").is_some()
+            {
+                return Err(CoreError::AppointmentConflictActionMismatch);
+            }
+            let mut p = c.payload.clone();
+            p["overbook"] = json!(true);
+            let staff_id = p["staffId"]
+                .as_str()
+                .ok_or_else(|| CoreError::Protocol("Missing appointment calendar".into()))?
+                .to_owned();
+            require_calendar_write(store, &staff_id)?;
+            let starts_at = p["startsAt"]
+                .as_str()
+                .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+                .map(|value| value.with_timezone(&Utc))
+                .ok_or_else(|| CoreError::Protocol("Missing appointment start".into()))?;
+            if let Some(services) = p.get("_reviewedServices") {
+                let reviewed: Vec<AppointmentService> = serde_json::from_value(services.clone())?;
+                let duration: i64 = reviewed
+                    .iter()
+                    .map(|s| s.duration_minutes + s.buffer_minutes)
+                    .sum();
+                // Time off still applies; only the professional's capacity is waived.
+                ensure_local_slot_with(
+                    store,
+                    &staff_id,
+                    (starts_at, starts_at + Duration::minutes(duration)),
+                    &service_work_windows(&reviewed),
+                    Duration::zero(),
+                    Some(&c.entity_id),
+                    false,
+                )?;
+            }
+            store.enqueue("appointment.create", &c.entity_id, p)?;
+            store.resolve_conflict(mutation_id, "overbooked")
         }
         Resolution::Reschedule {
             starts_at,
@@ -1007,6 +1539,10 @@ fn resolve_conflict_in_transaction(
                     if let Some(s) = staff_id {
                         p["staffId"] = json!(s);
                     }
+                    let target = p["staffId"].as_str().ok_or_else(|| {
+                        CoreError::Protocol("Missing appointment calendar".into())
+                    })?;
+                    require_calendar_write(store, target)?;
                     if let Some(review) = p.get("combination") {
                         let review =
                             serde_json::from_value::<FixedCombinationReview>(review.clone())?;
@@ -1019,6 +1555,7 @@ fn resolve_conflict_in_transaction(
                                 })
                         };
                         let new = NewAppointment {
+                            overbook: p.get("overbook").and_then(Value::as_bool).unwrap_or(false),
                             staff_id: fields("staffId")?,
                             service_ids: serde_json::from_value(p["serviceIds"].clone())?,
                             starts_at,
@@ -1028,6 +1565,10 @@ fn resolve_conflict_in_transaction(
                                 .get("override")
                                 .and_then(Value::as_bool)
                                 .unwrap_or(false),
+                            client_message: p
+                                .get("clientMessage")
+                                .and_then(Value::as_str)
+                                .map(str::to_owned),
                         };
                         reviewed_service_terms(store, &new, Some(&review))?;
                     } else if let Some((staff_id, services)) = p
@@ -1041,18 +1582,20 @@ fn resolve_conflict_in_transaction(
                             .iter()
                             .map(|s| s.duration_minutes + s.buffer_minutes)
                             .sum();
-                        ensure_local_slot(
+                        ensure_local_slot_with(
                             store,
                             staff_id,
                             (starts_at, starts_at + Duration::minutes(duration)),
                             &service_work_windows(&reviewed),
+                            Duration::zero(),
                             Some(&c.entity_id),
+                            !p.get("overbook").and_then(Value::as_bool).unwrap_or(false),
                         )?;
                     }
                     store.enqueue("appointment.create", &c.entity_id, p)?;
                 }
                 "appointment.reschedule" => {
-                    queue_reschedule(store, &c.entity_id, Some(starts_at), staff_id.as_deref())?;
+                    return Err(CoreError::AppointmentConflictActionMismatch);
                 }
                 other => {
                     return Err(CoreError::Invalid(format!("{other} cannot be rescheduled")));
@@ -1061,4 +1604,189 @@ fn resolve_conflict_in_transaction(
             store.resolve_conflict(mutation_id, "rescheduled")
         }
     }
+}
+
+/// Appointment edits that keep the server copy they were made against, for automatic merging.
+pub const MERGEABLE_APPOINTMENT_KINDS: [&str; 4] = [
+    "appointment.reschedule",
+    "appointment.cancel",
+    "appointment.set_status",
+    APPOINTMENT_NOTES_KIND,
+];
+
+/// What automatic merging decided for one rejected edit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Merge {
+    /// The server already has the result the edit asked for.
+    AlreadyApplied,
+    /// The other change touched different fields: send the edit again on the current version.
+    Resend,
+    /// Both changes touched the same thing: the front desk decides.
+    Ask,
+}
+
+fn merge_decision(kind: &str, payload: &Value, base: &Appointment, current: &Appointment) -> Merge {
+    let notes = payload.get("notes").and_then(Value::as_str);
+    // A note in the edit can only be resent if nobody else changed the note meanwhile.
+    let notes_free = notes.is_none_or(|notes| {
+        current.notes.as_deref().unwrap_or_default() == notes || current.notes == base.notes
+    });
+    let slot_untouched = current.starts_at == base.starts_at
+        && current.staff_id == base.staff_id
+        && current.status == base.status;
+    match kind {
+        APPOINTMENT_NOTES_KIND => {
+            let notes = notes.unwrap_or_default();
+            if current.notes.as_deref().unwrap_or_default() == notes {
+                Merge::AlreadyApplied
+            } else if current.notes == base.notes {
+                Merge::Resend
+            } else {
+                Merge::Ask
+            }
+        }
+        "appointment.cancel" => {
+            if current.status == AppointmentStatus::Cancelled {
+                Merge::AlreadyApplied
+            } else if slot_untouched {
+                Merge::Resend
+            } else {
+                Merge::Ask
+            }
+        }
+        "appointment.set_status" => {
+            let wanted = payload.get("status").and_then(Value::as_str);
+            if wanted == Some(current.status.as_str())
+                && notes.is_none_or(|n| current.notes.as_deref() == Some(n))
+            {
+                Merge::AlreadyApplied
+            } else if slot_untouched && notes_free {
+                Merge::Resend
+            } else {
+                Merge::Ask
+            }
+        }
+        "appointment.reschedule" => {
+            let starts_at = payload
+                .get("startsAt")
+                .and_then(Value::as_str)
+                .and_then(|value| value.parse::<DateTime<Utc>>().ok());
+            let staff_id = payload.get("staffId").and_then(Value::as_str);
+            let arrived = starts_at.is_none_or(|t| t == current.starts_at)
+                && staff_id.is_none_or(|s| s == current.staff_id)
+                && notes.is_none_or(|n| current.notes.as_deref() == Some(n));
+            if arrived && current.status == AppointmentStatus::Booked {
+                Merge::AlreadyApplied
+            } else if slot_untouched && notes_free {
+                Merge::Resend
+            } else {
+                Merge::Ask
+            }
+        }
+        _ => Merge::Ask,
+    }
+}
+
+fn resend(
+    store: &mut Store,
+    kind: &str,
+    id: &str,
+    payload: &Value,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let notes = payload.get("notes").and_then(Value::as_str);
+    match kind {
+        APPOINTMENT_NOTES_KIND => {
+            let current = writable_appointment(store, id)?;
+            store.enqueue(
+                APPOINTMENT_NOTES_KIND,
+                id,
+                json!({"id": id, "version": current.version, "notes": notes.unwrap_or_default()}),
+            )?;
+            Ok(())
+        }
+        "appointment.cancel" => {
+            cancel_appointment_with(store, id, &CancelDetails::from_payload(payload))
+        }
+        "appointment.set_status" => {
+            let status = match payload.get("status").and_then(Value::as_str) {
+                Some("completed") => AppointmentStatus::Completed,
+                Some("no_show") => AppointmentStatus::NoShow,
+                _ => return Err(CoreError::Invalid("unknown appointment outcome".into())),
+            };
+            queue_appointment_status(store, id, status, now, notes)
+        }
+        "appointment.reschedule" => {
+            let starts_at = payload
+                .get("startsAt")
+                .and_then(Value::as_str)
+                .and_then(|value| value.parse::<DateTime<Utc>>().ok());
+            let staff_id = payload.get("staffId").and_then(Value::as_str);
+            queue_reschedule(store, id, starts_at, staff_id, notes)
+        }
+        other => Err(CoreError::Invalid(format!(
+            "{other} is not merged automatically"
+        ))),
+    }
+}
+
+/// Settles appointment edits that the server rejected only because the appointment had changed
+/// elsewhere, when the two changes do not overlap. An edit whose result the server already has is
+/// closed; one that touched different fields is sent again on the current version. Edits that
+/// overlap (the same note, a moved or cancelled appointment, a slot taken) stay for the front desk.
+/// Edits to one appointment are settled in order; the first that needs review stops the rest.
+///
+/// Returns how many conflicts were settled.
+pub fn auto_merge_appointment_conflicts(store: &mut Store, now: DateTime<Utc>) -> Result<usize> {
+    let mut settled = 0;
+    let mut blocked = BTreeSet::new();
+    for conflict in store.conflicts()? {
+        let mergeable = conflict.reason == "conflict"
+            && MERGEABLE_APPOINTMENT_KINDS.contains(&conflict.kind.as_str());
+        if blocked.contains(&conflict.entity_id) {
+            continue;
+        }
+        if !mergeable || conflict.requires_restored_review() {
+            if conflict.kind.starts_with("appointment.") {
+                blocked.insert(conflict.entity_id.clone());
+            }
+            continue;
+        }
+        let id = conflict.entity_id.clone();
+        // Wait until the pull has brought the server copy that rejected the edit.
+        let ready = if conflict.kind == APPOINTMENT_NOTES_KIND {
+            store.appointment_note_review_ready(&conflict.mutation_id, &id)?
+        } else {
+            store.appointment_conflict_review_ready(&conflict.mutation_id, &id)?
+        };
+        let (Some(base), true) = (store.conflict_base(&conflict.mutation_id)?, ready) else {
+            blocked.insert(id);
+            continue;
+        };
+        let outcome = store.write_transaction(|store| {
+            let Some(current) = effective_appointment(store, &id)? else {
+                return Ok(false);
+            };
+            match merge_decision(&conflict.kind, &conflict.payload, &base, &current) {
+                Merge::AlreadyApplied => {
+                    store.resolve_conflict(&conflict.mutation_id, "auto_already_applied")?;
+                    Ok(true)
+                }
+                Merge::Resend => {
+                    resend(store, &conflict.kind, &id, &conflict.payload, now)?;
+                    store.resolve_conflict(&conflict.mutation_id, "auto_merged")?;
+                    Ok(true)
+                }
+                Merge::Ask => Ok(false),
+            }
+        });
+        match outcome {
+            Ok(true) => settled += 1,
+            // A local check failed (for example the slot is now taken): keep it for review.
+            Ok(false) | Err(_) => {
+                blocked.insert(id);
+            }
+        }
+    }
+    Ok(settled)
 }

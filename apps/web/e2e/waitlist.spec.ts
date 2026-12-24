@@ -3,7 +3,7 @@ import { RECURRING_FIXTURE as fixture } from "../../api/test/recurring-values";
 import { expectNoHorizontalScroll, STYLIST_A } from "./admin-helpers";
 import { expectNoSeriousA11yViolations, signInThroughUi, switchLocale } from "./helpers";
 
-const timezone = "America/Argentina/Buenos_Aires";
+const timezone = "Europe/Madrid";
 const nextMonday = () => {
   let date = Temporal.Now.plainDateISO(timezone).add({ days: 7 });
   while (date.dayOfWeek !== 1) date = date.add({ days: 1 });
@@ -12,7 +12,7 @@ const nextMonday = () => {
 async function join(page: Page, date: string) {
   await page.getByRole("button", { name: "Join the waitlist", exact: true }).click();
   const form = page.getByRole("form", { name: "New waitlist request", exact: true });
-  await form.getByRole("checkbox", { name: /Haircut/ }).check();
+  await form.getByRole("checkbox", { name: /Corte de pelo/ }).check();
   await form.getByLabel("Preferred team member", { exact: true }).selectOption(STYLIST_A);
   await form.getByLabel("From date", { exact: true }).fill(date);
   await form.getByLabel("Until date", { exact: true }).fill(date);

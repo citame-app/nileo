@@ -16,6 +16,7 @@ pub enum FieldEvent {
     Changed,
     PasteLines(Vec<String>),
     PasteTooLong,
+    InvalidPaste,
 }
 pub struct TextField {
     text: String,
@@ -31,6 +32,7 @@ pub struct TextField {
     selecting: bool,
     line_paste_limit: Option<usize>,
     paste_newlines_remaining: Option<Rc<Cell<usize>>>,
+    paste_validation: Option<fn(&str) -> bool>,
 }
 impl EventEmitter<FieldEvent> for TextField {}
 impl Focusable for TextField {
@@ -54,6 +56,7 @@ impl TextField {
             selecting: false,
             line_paste_limit: None,
             paste_newlines_remaining: None,
+            paste_validation: None,
         }
     }
     pub fn text(&self) -> &str {
@@ -67,6 +70,16 @@ impl TextField {
         self.line_paste_limit = Some(limit);
         self.paste_newlines_remaining = Some(remaining);
         self
+    }
+    pub fn with_validated_bounded_line_paste(
+        self,
+        limit: usize,
+        remaining: Rc<Cell<usize>>,
+        validate: fn(&str) -> bool,
+    ) -> Self {
+        let mut field = self.with_bounded_line_paste(limit, remaining);
+        field.paste_validation = Some(validate);
+        field
     }
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
         self.text = text.to_owned();
@@ -86,8 +99,12 @@ impl TextField {
         self.scroll = px(0.);
         cx.notify();
     }
-    pub fn focus(&self, window: &mut Window) {
-        window.focus(&self.focus);
+    /// An owned handle, so callers can focus the field while it is borrowed from the app.
+    pub fn handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+    pub fn focus(&self, window: &mut Window, cx: &mut gpui::App) {
+        window.focus(&self.focus, cx);
     }
     fn selection(&self) -> Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
@@ -175,6 +192,13 @@ impl TextField {
             return;
         };
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        if self
+            .paste_validation
+            .is_some_and(|validate| !validate(&text))
+        {
+            cx.emit(FieldEvent::InvalidPaste);
+            return;
+        }
         if text.encode_utf16().count() > limit {
             cx.emit(FieldEvent::PasteTooLong);
             return;
@@ -260,9 +284,9 @@ impl TextField {
             "enter" if self.marked.is_none() => cx.emit(FieldEvent::Submit),
             "tab" => {
                 if extend {
-                    window.focus_prev();
+                    window.focus_prev(cx);
                 } else {
-                    window.focus_next();
+                    window.focus_next(cx);
                 }
             }
             _ => return, // Printable input is delivered exactly once by the platform input handler.
@@ -386,7 +410,7 @@ impl Render for TextField {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                    this.focus(window);
+                    this.focus(window, cx);
                     this.selecting = true;
                     let index = this.index_at(event.position);
                     this.move_cursor(index, event.modifiers.shift, cx);
@@ -411,12 +435,22 @@ impl Render for TextField {
             .h(px(36.))
             .w_full()
             .px_3()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(if focused {
                 theme::accent()
             } else {
                 theme::line()
+            })
+            .when(focused, |field| {
+                // A soft focus ring around the accent border.
+                field.shadow(vec![gpui::BoxShadow {
+                    color: theme::alpha(theme::accent(), 0.18).into(),
+                    offset: gpui::point(px(0.), px(0.)),
+                    blur_radius: px(0.),
+                    spread_radius: px(3.),
+                    inset: false,
+                }])
             })
             .bg(theme::panel())
             .text_color(theme::text())
@@ -494,6 +528,8 @@ impl Render for TextField {
                         let _ = line.paint(
                             point(bounds.left() - scroll, bounds.top()),
                             window.line_height(),
+                            gpui::TextAlign::Left,
+                            None,
                             window,
                             cx,
                         );
@@ -571,11 +607,17 @@ mod tests {
             })
             .unwrap();
     }
-    fn key(field: &mut TextField, key: &str, window: &mut Window, cx: &mut Context<TextField>) {
+    fn key(
+        field: &mut TextField,
+        key: &'static str,
+        window: &mut Window,
+        cx: &mut Context<TextField>,
+    ) {
         field.key_down(
             &KeyDownEvent {
                 keystroke: Keystroke::parse(key).unwrap(),
                 is_held: false,
+                prefer_character_input: false,
             },
             window,
             cx,
@@ -649,7 +691,7 @@ mod tests {
     ) {
         let window = cx.add_window(|window, cx| {
             let field = TextField::new("Name", false, cx);
-            field.focus(window);
+            field.focus(window, cx);
             field
         });
         cx.run_until_parked();

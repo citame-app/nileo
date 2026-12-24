@@ -1,0 +1,1034 @@
+_version: 2
+
+sales.section:
+  en: "Gift cards, passes and rewards"
+  es: "Tarjetas, bonos y fidelización"
+sales.charge:
+  en: "Charge now"
+  es: "Cobrar ahora"
+sales.keep:
+  en: "Keep it"
+  es: "Mantener"
+sales.loadMore:
+  en: "Show more"
+  es: "Ver más"
+sales.noAccess:
+  en: "Not available to you"
+  es: "No tienes acceso"
+sales.noAccessMessage:
+  en: "Ask the owner for access to sales."
+  es: "Pide a la dirección acceso a ventas."
+sales.optional:
+  en: "Optional"
+  es: "Opcional"
+sales.reason:
+  en: "Reason"
+  es: "Motivo"
+sales.reasonPlaceholder:
+  en: "Why are you making this change?"
+  es: "¿Por qué haces este cambio?"
+sales.reasonShort:
+  en: "Write a reason of at least %{count} characters."
+  es: "Escribe un motivo de al menos %{count} caracteres."
+sales.save:
+  en: "Save"
+  es: "Guardar"
+sales.uncertain:
+  en: "We couldn't confirm it went through. Try again: it won't be done twice."
+  es: "No hemos podido confirmar si se ha hecho. Vuelve a intentarlo: no se hará dos veces."
+sales.client.search:
+  en: "Search by name, phone or email"
+  es: "Busca por nombre, teléfono o email"
+sales.client.none:
+  en: "No client matches “%{query}”."
+  es: "No hay clientes que coincidan con «%{query}»."
+sales.client.optional:
+  en: "Leave it empty for a buyer who isn't a client."
+  es: "Déjalo vacío si quien compra no tiene ficha."
+sales.client.change:
+  en: "Change"
+  es: "Cambiar"
+sales.expiry.none:
+  en: "No expiry"
+  es: "Sin caducidad"
+sales.expiry.sixMonths:
+  en: "6 months"
+  es: "6 meses"
+sales.expiry.oneYear:
+  en: "1 year"
+  es: "1 año"
+sales.expiry.twoYears:
+  en: "2 years"
+  es: "2 años"
+sales.expiry.date:
+  en: "Pick a date"
+  es: "Elegir fecha"
+sales.expiry.until:
+  en: "Valid until"
+  es: "Válida hasta"
+sales.expiry.placeholder:
+  en: "dd/mm/yyyy"
+  es: "dd/mm/aaaa"
+sales.expiry.invalid:
+  en: "Type a future date as dd/mm/yyyy."
+  es: "Escribe una fecha futura como dd/mm/aaaa."
+sales.gift.title:
+  en: "Gift cards"
+  es: "Tarjetas regalo"
+sales.gift.new:
+  en: "Sell a gift card"
+  es: "Vender tarjeta regalo"
+sales.gift.search:
+  en: "Search by name or code"
+  es: "Busca por nombre o código"
+sales.gift.all:
+  en: "All"
+  es: "Todas"
+sales.gift.status.pending:
+  en: "To charge"
+  es: "Por cobrar"
+sales.gift.status.active:
+  en: "Active"
+  es: "Activa"
+sales.gift.status.void:
+  en: "Voided"
+  es: "Anulada"
+sales.gift.status.expired:
+  en: "Expired"
+  es: "Caducada"
+sales.gift.codeUnknown:
+  en: "No gift card has that code."
+  es: "Ninguna tarjeta tiene ese código."
+sales.gift.codeBalance:
+  en: "Balance of the card ending in %{last4}"
+  es: "Saldo de la tarjeta acabada en %{last4}"
+sales.gift.validUntil:
+  en: "Valid until %{date}"
+  es: "Válida hasta el %{date}"
+sales.gift.validDays:
+  en: "Valid for %{days} days once charged"
+  es: "Válida %{days} días desde el cobro"
+sales.gift.noExpiry:
+  en: "No expiry"
+  es: "Sin caducidad"
+sales.gift.emptyTitle:
+  en: "No gift cards yet"
+  es: "Aún no hay tarjetas regalo"
+sales.gift.emptyMessage:
+  en: "Sell one with the + button."
+  es: "Vende una con el botón +."
+sales.gift.noResults:
+  en: "No gift card matches"
+  es: "Ninguna tarjeta coincide"
+sales.gift.untitled:
+  en: "Gift card"
+  es: "Tarjeta regalo"
+sales.gift.ofValue:
+  en: "worth %{amount}"
+  es: "de %{amount}"
+sales.gift.amount:
+  en: "Card value (€)"
+  es: "Valor de la tarjeta (€)"
+sales.gift.amountInvalid:
+  en: "Type the card's value, e.g. 50,00."
+  es: "Escribe el valor de la tarjeta, p. ej. 50,00."
+sales.gift.price:
+  en: "Price charged (€)"
+  es: "Precio de venta (€)"
+sales.gift.priceHint:
+  en: "Only if it's sold for less than its value."
+  es: "Solo si se vende por menos de su valor."
+sales.gift.priceInvalid:
+  en: "Type a valid price or leave it empty."
+  es: "Escribe un precio válido o déjalo vacío."
+sales.gift.label:
+  en: "Name"
+  es: "Nombre"
+sales.gift.labelPlaceholder:
+  en: "E.g. Birthday for Ana"
+  es: "P. ej. Cumpleaños de Ana"
+sales.gift.buyer:
+  en: "Buyer"
+  es: "Quién la compra"
+sales.gift.validity:
+  en: "Validity"
+  es: "Validez"
+sales.gift.dedication:
+  en: "Dedication"
+  es: "Dedicatoria"
+sales.gift.recipient:
+  en: "For"
+  es: "Para"
+sales.gift.recipientRequired:
+  en: "Add who it's for to send a message or email."
+  es: "Indica para quién es para añadir mensaje o email."
+sales.gift.message:
+  en: "Message"
+  es: "Mensaje"
+sales.gift.email:
+  en: "Recipient's email"
+  es: "Email de quien la recibe"
+sales.gift.emailHint:
+  en: "We'll email the card once it's charged."
+  es: "Le enviaremos la tarjeta cuando se cobre."
+sales.gift.emailInvalid:
+  en: "That email doesn't look right."
+  es: "Ese email no parece correcto."
+sales.gift.chargeAfter:
+  en: "After selling it, the receipt opens to charge it. The card works once it's paid."
+  es: "Al venderla se abre el ticket para cobrarla. La tarjeta funciona cuando está pagada."
+sales.gift.sell:
+  en: "Sell and charge"
+  es: "Vender y cobrar"
+sales.gift.pendingHelp:
+  en: "Waiting for payment of %{amount}. It works once charged."
+  es: "Pendiente de cobrar %{amount}. Funcionará cuando se cobre."
+sales.gift.available:
+  en: "Available"
+  es: "Disponible"
+sales.gift.value:
+  en: "Value"
+  es: "Valor"
+sales.gift.details:
+  en: "Details"
+  es: "Detalles"
+sales.gift.reserved:
+  en: "Reserved on an open receipt"
+  es: "Reservado en un ticket abierto"
+sales.gift.paid:
+  en: "Paid"
+  es: "Pagado"
+sales.gift.onlyFor:
+  en: "Only for"
+  es: "Solo para"
+sales.gift.sold:
+  en: "Sold"
+  es: "Vendida"
+sales.gift.for:
+  en: "For %{name}"
+  es: "Para %{name}"
+sales.gift.emailSent:
+  en: "Sent to %{email}"
+  es: "Enviada a %{email}"
+sales.gift.emailWillSend:
+  en: "Will be sent to %{email} once charged"
+  es: "Se enviará a %{email} al cobrarla"
+sales.gift.code:
+  en: "Code"
+  es: "Código"
+sales.gift.codeHelp:
+  en: "Read it out or copy it. Don't share it in public."
+  es: "Díctalo o cópialo. No lo compartas en público."
+sales.gift.copy:
+  en: "Copy code"
+  es: "Copiar código"
+sales.gift.copied:
+  en: "Copied"
+  es: "Copiado"
+sales.gift.reveal:
+  en: "Show code"
+  es: "Ver código"
+sales.gift.hide:
+  en: "Hide code"
+  es: "Ocultar código"
+sales.gift.manage:
+  en: "Manage"
+  es: "Gestionar"
+sales.gift.changeExpiry:
+  en: "Change expiry"
+  es: "Cambiar caducidad"
+sales.gift.saveExpiry:
+  en: "Save expiry"
+  es: "Guardar caducidad"
+sales.gift.expiryChanged:
+  en: "Expiry changed."
+  es: "Caducidad cambiada."
+sales.gift.reissue:
+  en: "New code"
+  es: "Nuevo código"
+sales.gift.reissueHint:
+  en: "If the code was lost or seen by someone else. The old one stops working."
+  es: "Si el código se perdió o lo vio otra persona. El anterior deja de funcionar."
+sales.gift.reissueTitle:
+  en: "Give it a new code?"
+  es: "¿Darle un código nuevo?"
+sales.gift.reissueMessage:
+  en: "The current code will stop working straight away."
+  es: "El código actual dejará de funcionar al momento."
+sales.gift.reissued:
+  en: "New code ready. Show it to hand it over."
+  es: "Código nuevo listo. Muéstralo para entregarlo."
+sales.gift.history:
+  en: "Movements"
+  es: "Movimientos"
+sales.gift.noMovements:
+  en: "No movements yet"
+  es: "Aún sin movimientos"
+sales.gift.movement.activation:
+  en: "Charged and activated"
+  es: "Cobrada y activada"
+sales.gift.movement.redemption:
+  en: "Used"
+  es: "Usada"
+sales.gift.movement.redemptionRefund:
+  en: "Use refunded"
+  es: "Uso devuelto"
+sales.gift.movement.purchaseRefund:
+  en: "Purchase refunded"
+  es: "Compra devuelta"
+sales.gift.movement.purchaseRefundReversal:
+  en: "Refund reversed"
+  es: "Devolución anulada"
+sales.passes.title:
+  en: "Passes and memberships"
+  es: "Bonos y cuotas"
+sales.passes.sold:
+  en: "Sold"
+  es: "Vendidos"
+sales.passes.catalogue:
+  en: "Catalogue"
+  es: "Catálogo"
+sales.passes.search:
+  en: "Search by client or pass"
+  es: "Busca por cliente o bono"
+sales.passes.all:
+  en: "All"
+  es: "Todos"
+sales.passes.packages:
+  en: "Passes"
+  es: "Bonos"
+sales.passes.memberships:
+  en: "Memberships"
+  es: "Cuotas"
+sales.passes.package:
+  en: "Pass"
+  es: "Bono"
+sales.passes.membership:
+  en: "Membership"
+  es: "Cuota"
+sales.passes.status.pending:
+  en: "To charge"
+  es: "Por cobrar"
+sales.passes.status.active:
+  en: "Active"
+  es: "Activo"
+sales.passes.status.cancelled:
+  en: "Cancelled"
+  es: "Cancelado"
+sales.passes.status.void:
+  en: "Voided"
+  es: "Anulado"
+sales.passes.period.pending:
+  en: "To charge"
+  es: "Por cobrar"
+sales.passes.period.active:
+  en: "Current"
+  es: "En curso"
+sales.passes.period.upcoming:
+  en: "Next"
+  es: "Próximo"
+sales.passes.period.expired:
+  en: "Ended"
+  es: "Terminado"
+sales.passes.period.void:
+  en: "Voided"
+  es: "Anulado"
+sales.passes.usesLeft:
+  en: "%{left} of %{total} sessions left"
+  es: "Quedan %{left} de %{total} sesiones"
+sales.passes.discountOnly:
+  en: "%{percent} % off"
+  es: "%{percent} % de descuento"
+sales.passes.until:
+  en: "Until %{date}"
+  es: "Hasta el %{date}"
+sales.passes.emptyTitle:
+  en: "No passes sold yet"
+  es: "Aún no hay bonos vendidos"
+sales.passes.emptyMessage:
+  en: "Sell one with the + button."
+  es: "Vende uno con el botón +."
+sales.passes.noResults:
+  en: "Nothing matches"
+  es: "Nada coincide"
+sales.passes.sell:
+  en: "Sell a pass"
+  es: "Vender bono"
+sales.passes.sellFor:
+  en: "Sell for %{amount}"
+  es: "Vender por %{amount}"
+sales.passes.client:
+  en: "Client"
+  es: "Cliente"
+sales.passes.plan:
+  en: "Pass or membership"
+  es: "Bono o cuota"
+sales.passes.clientRequired:
+  en: "Choose the client."
+  es: "Elige a quién."
+sales.passes.planRequired:
+  en: "Choose what to sell."
+  es: "Elige qué vender."
+sales.passes.chargeAfter:
+  en: "After selling it, the receipt opens to charge it. Sessions count once it's paid."
+  es: "Al venderlo se abre el ticket para cobrarlo. Las sesiones cuentan cuando está pagado."
+sales.passes.pendingHelp:
+  en: "Waiting for payment of %{amount}."
+  es: "Pendiente de cobrar %{amount}."
+sales.passes.left:
+  en: "Sessions left"
+  es: "Sesiones restantes"
+sales.passes.used:
+  en: "Used"
+  es: "Usadas"
+sales.passes.held:
+  en: "Held for upcoming appointments"
+  es: "Reservadas para citas próximas"
+sales.passes.discountLabel:
+  en: "Discount"
+  es: "Descuento"
+sales.passes.details:
+  en: "Details"
+  es: "Detalles"
+sales.passes.price:
+  en: "Price"
+  es: "Precio"
+sales.passes.renewsOn:
+  en: "Current period ends"
+  es: "Fin del periodo actual"
+sales.passes.validUntil:
+  en: "Valid until"
+  es: "Válido hasta"
+sales.passes.renewal:
+  en: "Renewal"
+  es: "Renovación"
+sales.passes.endsAtPeriodEnd:
+  en: "Ends at the end of this period"
+  es: "Termina al acabar este periodo"
+sales.passes.autoRenew:
+  en: "Automatic, charged to the saved card"
+  es: "Automática, con la tarjeta guardada"
+sales.passes.manualRenew:
+  en: "Charged at the salon"
+  es: "Se cobra en el salón"
+sales.passes.soldOn:
+  en: "Sold"
+  es: "Vendido"
+sales.passes.manage:
+  en: "Manage"
+  es: "Gestionar"
+sales.passes.renew:
+  en: "Renew"
+  es: "Renovar"
+sales.passes.renewHint:
+  en: "Adds the next period and opens its receipt."
+  es: "Añade el siguiente periodo y abre su ticket."
+sales.passes.renewTitle:
+  en: "Renew this membership?"
+  es: "¿Renovar esta cuota?"
+sales.passes.renewMessage:
+  en: "A new period of %{amount} will be created to charge."
+  es: "Se creará un nuevo periodo de %{amount} para cobrar."
+sales.passes.cancel:
+  en: "Cancel membership"
+  es: "Cancelar cuota"
+sales.passes.cancelHint:
+  en: "It stays valid until the end of the current period."
+  es: "Sigue vigente hasta el final del periodo actual."
+sales.passes.cancelTitle:
+  en: "Cancel this membership?"
+  es: "¿Cancelar esta cuota?"
+sales.passes.cancelMessage:
+  en: "It won't renew again. Sessions already paid can still be used."
+  es: "No se volverá a renovar. Las sesiones ya pagadas se pueden usar."
+sales.passes.cancelled:
+  en: "Membership cancelled."
+  es: "Cuota cancelada."
+sales.passes.periods:
+  en: "Periods"
+  es: "Periodos"
+sales.passes.noPeriods:
+  en: "No periods yet"
+  es: "Aún sin periodos"
+sales.passes.periodN:
+  en: "Period %{n}"
+  es: "Periodo %{n}"
+sales.passes.usesSummary:
+  en: "%{used} used · %{left} left"
+  es: "%{used} usadas · quedan %{left}"
+sales.plan.new:
+  en: "New plan"
+  es: "Nuevo bono o cuota"
+sales.plan.edit:
+  en: "Edit plan"
+  es: "Editar bono o cuota"
+sales.plan.help:
+  en: "What you can sell. Tap one to edit it."
+  es: "Lo que puedes vender. Toca uno para editarlo."
+sales.plan.readOnly:
+  en: "What you can sell right now."
+  es: "Lo que puedes vender ahora."
+sales.plan.emptyTitle:
+  en: "Nothing in the catalogue"
+  es: "El catálogo está vacío"
+sales.plan.emptyMessage:
+  en: "Create a pass or membership with the + button."
+  es: "Crea un bono o una cuota con el botón +."
+sales.plan.inactive:
+  en: "Not on sale"
+  es: "No a la venta"
+sales.plan.sessions:
+  en: "%{count} sessions"
+  es: "%{count} sesiones"
+sales.plan.unlimited:
+  en: "Unlimited"
+  es: "Ilimitado"
+sales.plan.discount:
+  en: "%{percent} % off"
+  es: "%{percent} % dto."
+sales.plan.every:
+  en: "every %{months} months"
+  es: "cada %{months} meses"
+sales.plan.days:
+  en: "%{days} days"
+  es: "%{days} días"
+sales.plan.noExpiry:
+  en: "No expiry"
+  es: "Sin caducidad"
+sales.plan.noneOnSale:
+  en: "There's nothing on sale. Add plans to the catalogue first."
+  es: "No hay nada a la venta. Añade bonos al catálogo primero."
+sales.plan.noAccess:
+  en: "Only who edits the catalogue can change plans."
+  es: "Solo quien edita el catálogo puede cambiar bonos."
+sales.plan.notFound:
+  en: "This plan no longer exists"
+  es: "Este bono ya no existe"
+sales.plan.soldKeepTerms:
+  en: "Passes already sold keep the terms they were sold with."
+  es: "Los bonos ya vendidos mantienen sus condiciones."
+sales.plan.kind:
+  en: "Type"
+  es: "Tipo"
+sales.plan.name:
+  en: "Name"
+  es: "Nombre"
+sales.plan.namePlaceholder:
+  en: "E.g. 5 manicures"
+  es: "P. ej. Bono 5 manicuras"
+sales.plan.description:
+  en: "Description"
+  es: "Descripción"
+sales.plan.price:
+  en: "Price (€)"
+  es: "Precio (€)"
+sales.plan.pricePerPeriod:
+  en: "Price per period (€)"
+  es: "Precio por periodo (€)"
+sales.plan.uses:
+  en: "Sessions"
+  es: "Sesiones"
+sales.plan.usesPerPeriod:
+  en: "Sessions per period"
+  es: "Sesiones por periodo"
+sales.plan.usesMembershipHint:
+  en: "0 if it only gives a discount."
+  es: "0 si solo da descuento."
+sales.plan.validityDays:
+  en: "Valid for (days)"
+  es: "Validez (días)"
+sales.plan.validityHint:
+  en: "Empty: no expiry."
+  es: "Vacío: sin caducidad."
+sales.plan.months:
+  en: "Charged every (months)"
+  es: "Se cobra cada (meses)"
+sales.plan.unlimitedHint:
+  en: "The chosen services are free while it's active."
+  es: "Los servicios elegidos son gratis mientras esté activa."
+sales.plan.discountLabel:
+  en: "Discount (%)"
+  es: "Descuento (%)"
+sales.plan.discountHint:
+  en: "On the chosen services, once sessions run out."
+  es: "En los servicios elegidos, al acabar las sesiones."
+sales.plan.tax:
+  en: "VAT (%)"
+  es: "IVA (%)"
+sales.plan.active:
+  en: "On sale"
+  es: "A la venta"
+sales.plan.activeHint:
+  en: "Off: it can't be sold, but sold ones keep working."
+  es: "Desactivado: no se vende, pero los vendidos siguen valiendo."
+sales.plan.perService:
+  en: "Visits per service"
+  es: "Visitas por servicio"
+sales.plan.perServiceHint:
+  en: "Each service has its own visits, for example 5 cuts and 5 colours. Off: one shared pool."
+  es: "Cada servicio tiene sus propias visitas, por ejemplo 5 de corte y 5 de color. Desactivado: una bolsa común."
+sales.plan.serviceUses:
+  en: "Visits of %{service}"
+  es: "Visitas de %{service}"
+sales.plan.internalNote:
+  en: "Internal note"
+  es: "Nota interna"
+sales.plan.internalNoteHint:
+  en: "Only the team sees it. Clients never do."
+  es: "Solo la ve el equipo; no aparece a la clientela."
+sales.passes.byService:
+  en: "By service"
+  es: "Por servicio"
+sales.passes.lineServices:
+  en: "Included services"
+  es: "Servicios incluidos"
+sales.plan.services:
+  en: "Services it covers"
+  es: "Servicios que incluye"
+sales.plan.noServices:
+  en: "There are no services to choose"
+  es: "No hay servicios para elegir"
+sales.plan.create:
+  en: "Create"
+  es: "Crear"
+sales.plan.nameRequired:
+  en: "Give it a name."
+  es: "Ponle un nombre."
+sales.plan.priceInvalid:
+  en: "Type a price, e.g. 120,00."
+  es: "Escribe un precio, p. ej. 120,00."
+sales.plan.usesInvalid:
+  en: "Type how many sessions (a pass needs at least 1)."
+  es: "Escribe cuántas sesiones (un bono necesita al menos 1)."
+sales.plan.taxInvalid:
+  en: "Type the VAT between 0 and 100."
+  es: "Escribe el IVA entre 0 y 100."
+sales.plan.servicesRequired:
+  en: "Choose at least one service."
+  es: "Elige al menos un servicio."
+sales.plan.daysInvalid:
+  en: "Type days between 1 and 3650, or leave it empty."
+  es: "Escribe días entre 1 y 3650, o déjalo vacío."
+sales.plan.monthsInvalid:
+  en: "Type months between 1 and 12."
+  es: "Escribe meses entre 1 y 12."
+sales.plan.discountInvalid:
+  en: "Type a discount between 0 and 100."
+  es: "Escribe un descuento entre 0 y 100."
+sales.plan.membershipEmpty:
+  en: "A membership needs sessions or a discount."
+  es: "Una cuota necesita sesiones o descuento."
+sales.plan.termsInvalid:
+  en: "Check the terms: each session must be worth at least one cent."
+  es: "Revisa las condiciones: cada sesión debe valer al menos un céntimo."
+sales.rewards.title:
+  en: "Rewards"
+  es: "Fidelización"
+sales.rewards.clientTitle:
+  en: "A client's points and stamps"
+  es: "Puntos y sellos por cliente"
+sales.rewards.clientLabel:
+  en: "Client"
+  es: "Cliente"
+sales.rewards.ownerOnly:
+  en: "Only the owner can change the rewards programme."
+  es: "Solo la dirección puede cambiar el programa de fidelización."
+sales.rewards.points:
+  en: "Points"
+  es: "Puntos"
+sales.rewards.pointsProgramme:
+  en: "Points programme"
+  es: "Programa de puntos"
+sales.rewards.on:
+  en: "On"
+  es: "Activado"
+sales.rewards.off:
+  en: "Off"
+  es: "Desactivado"
+sales.rewards.active:
+  en: "Active"
+  es: "Activo"
+sales.rewards.paused:
+  en: "Paused"
+  es: "Pausado"
+sales.rewards.earnRule:
+  en: "Points for every %{amount}: %{points}"
+  es: "Puntos por cada %{amount}: %{points}"
+sales.rewards.earning:
+  en: "Earning"
+  es: "Cómo se ganan"
+sales.rewards.pointWorth:
+  en: "Each point is worth %{amount}"
+  es: "Cada punto vale %{amount}"
+sales.rewards.spending:
+  en: "Spending"
+  es: "Cómo se canjean"
+sales.rewards.maximum:
+  en: "Maximum discount with points"
+  es: "Descuento máximo con puntos"
+sales.rewards.expiryDays:
+  en: "%{days} days"
+  es: "%{days} días"
+sales.rewards.noExpiry:
+  en: "No expiry"
+  es: "Sin caducidad"
+sales.rewards.expiry:
+  en: "Points expire after"
+  es: "Los puntos caducan a los"
+sales.rewards.editPolicy:
+  en: "Edit points programme"
+  es: "Editar programa de puntos"
+sales.rewards.policySaved:
+  en: "Points programme saved."
+  es: "Programa de puntos guardado."
+sales.rewards.enabledHint:
+  en: "Off: no new points are earned or spent."
+  es: "Desactivado: no se ganan ni se canjean puntos."
+sales.rewards.earnEvery:
+  en: "Amount per step (€)"
+  es: "Importe por tramo (€)"
+sales.rewards.pointsPerStep:
+  en: "Points per step"
+  es: "Puntos por tramo"
+sales.rewards.worth:
+  en: "Value of one point (€)"
+  es: "Valor de un punto (€)"
+sales.rewards.maximumLabel:
+  en: "Maximum discount (%)"
+  es: "Descuento máximo (%)"
+sales.rewards.expiryLabel:
+  en: "Expiry (days)"
+  es: "Caducidad (días)"
+sales.rewards.expiryHint:
+  en: "Between 30 and 3650. Empty: no expiry."
+  es: "Entre 30 y 3650. Vacío: sin caducidad."
+sales.rewards.earnInvalid:
+  en: "Type an amount of at least 1,00 €."
+  es: "Escribe un importe de al menos 1,00 €."
+sales.rewards.pointsInvalid:
+  en: "Type between 1 and 100 points."
+  es: "Escribe entre 1 y 100 puntos."
+sales.rewards.worthInvalid:
+  en: "Type a value between 0,01 and 100,00 €."
+  es: "Escribe un valor entre 0,01 y 100,00 €."
+sales.rewards.maximumInvalid:
+  en: "Type a percentage between 0,01 and 100."
+  es: "Escribe un porcentaje entre 0,01 y 100."
+sales.rewards.expiryInvalid:
+  en: "Type between 30 and 3650 days, or leave it empty."
+  es: "Escribe entre 30 y 3650 días, o déjalo vacío."
+sales.rewards.programmeOff:
+  en: "The points programme is paused."
+  es: "El programa de puntos está pausado."
+sales.rewards.available:
+  en: "Available"
+  es: "Disponibles"
+sales.rewards.reserved:
+  en: "Reserved"
+  es: "Reservados"
+sales.rewards.expiring:
+  en: "Expiring soon"
+  es: "Caducan pronto"
+sales.rewards.debt:
+  en: "Owed"
+  es: "Debe"
+sales.rewards.adjust:
+  en: "Adjust points"
+  es: "Ajustar puntos"
+sales.rewards.adjustTitle:
+  en: "Adjust points?"
+  es: "¿Ajustar puntos?"
+sales.rewards.adjustAdd:
+  en: "%{points} points will be added."
+  es: "Se sumarán %{points} puntos."
+sales.rewards.adjustRemove:
+  en: "%{points} points will be removed."
+  es: "Se restarán %{points} puntos."
+sales.rewards.adjustInvalid:
+  en: "Type how many points (a whole number)."
+  es: "Escribe cuántos puntos (un número entero)."
+sales.rewards.add:
+  en: "Add"
+  es: "Sumar"
+sales.rewards.remove:
+  en: "Remove"
+  es: "Restar"
+sales.rewards.pointsLabel:
+  en: "Points"
+  es: "Puntos"
+sales.rewards.availableHint:
+  en: "Has %{points} available now."
+  es: "Tiene %{points} disponibles ahora."
+sales.rewards.added:
+  en: "%{points} points added."
+  es: "%{points} puntos sumados."
+sales.rewards.removed:
+  en: "%{points} points removed."
+  es: "%{points} puntos restados."
+sales.rewards.noMovements:
+  en: "No movements yet"
+  es: "Aún sin movimientos"
+sales.rewards.movement.earn:
+  en: "Points earned"
+  es: "Puntos obtenidos"
+sales.rewards.movement.adjustment:
+  en: "Salon adjustment"
+  es: "Ajuste del salón"
+sales.rewards.movement.redemption:
+  en: "Points reserved or used"
+  es: "Puntos reservados o usados"
+sales.rewards.movement.redemptionReturn:
+  en: "Points returned"
+  es: "Puntos devueltos"
+sales.rewards.movement.refundAdjustment:
+  en: "Refund adjustment"
+  es: "Ajuste por devolución"
+sales.rewards.movement.expiry:
+  en: "Points expired"
+  es: "Puntos caducados"
+sales.rewards.movement.chainRedemption:
+  en: "Used at another centre"
+  es: "Usados en otro centro"
+sales.rewards.movement.chainReversal:
+  en: "Returned by another centre"
+  es: "Devueltos por otro centro"
+sales.rewards.movement.other:
+  en: "Movement"
+  es: "Movimiento"
+sales.stamps.title:
+  en: "Stamp card"
+  es: "Tarjeta de sellos"
+sales.stamps.card:
+  en: "Stamp card"
+  es: "Tarjeta de sellos"
+sales.stamps.goalRule:
+  en: "%{goal} stamps: %{reward}"
+  es: "%{goal} sellos: %{reward}"
+sales.stamps.reward:
+  en: "Reward"
+  es: "Premio"
+sales.stamps.welcome:
+  en: "Welcome stamps"
+  es: "Sellos de bienvenida"
+sales.stamps.minimumSpend:
+  en: "Minimum spend per stamp (€)"
+  es: "Gasto mínimo por sello (€)"
+sales.stamps.stampExpiry:
+  en: "Stamps expire after"
+  es: "Los sellos caducan a los"
+sales.stamps.editProgram:
+  en: "Edit stamp card"
+  es: "Editar tarjeta de sellos"
+sales.stamps.programSaved:
+  en: "Stamp card saved."
+  es: "Tarjeta de sellos guardada."
+sales.stamps.enabled:
+  en: "Stamp card"
+  es: "Tarjeta de sellos"
+sales.stamps.enabledHint:
+  en: "Off: no new stamps are given."
+  es: "Desactivada: no se dan sellos nuevos."
+sales.stamps.name:
+  en: "Card name"
+  es: "Nombre de la tarjeta"
+sales.stamps.goal:
+  en: "Stamps for the reward"
+  es: "Sellos para el premio"
+sales.stamps.goalHint:
+  en: "Between 1 and 15."
+  es: "Entre 1 y 15."
+sales.stamps.rewardName:
+  en: "Reward"
+  es: "Premio"
+sales.stamps.stampExpiryLabel:
+  en: "Stamps expire after (days)"
+  es: "Caducidad de los sellos (días)"
+sales.stamps.rewardExpiryLabel:
+  en: "Reward expires after (days)"
+  es: "Caducidad del premio (días)"
+sales.stamps.automatic:
+  en: "Give cards automatically"
+  es: "Dar tarjetas automáticamente"
+sales.stamps.automaticHint:
+  en: "Clients get a card on their first qualifying visit."
+  es: "Cada cliente recibe su tarjeta en su primera visita válida."
+sales.stamps.keepCards:
+  en: "Cards already given keep their terms. The services, the look and the reward's link are edited on the web."
+  es: "Las tarjetas ya entregadas mantienen sus condiciones. Los servicios, el diseño y el premio del catálogo se editan en la web."
+sales.stamps.nameRequired:
+  en: "Give the card a name."
+  es: "Ponle nombre a la tarjeta."
+sales.stamps.rewardRequired:
+  en: "Say what the reward is."
+  es: "Indica cuál es el premio."
+sales.stamps.goalInvalid:
+  en: "Type between 1 and 15 stamps."
+  es: "Escribe entre 1 y 15 sellos."
+sales.stamps.welcomeInvalid:
+  en: "Welcome stamps must be fewer than the goal."
+  es: "Los sellos de bienvenida deben ser menos que el objetivo."
+sales.stamps.minimumInvalid:
+  en: "Type a valid amount or leave it empty."
+  es: "Escribe un importe válido o déjalo vacío."
+sales.stamps.daysInvalid:
+  en: "Type days between 1 and 3650, or leave them empty."
+  es: "Escribe días entre 1 y 3650, o déjalos vacíos."
+sales.stamps.state.active:
+  en: "In progress"
+  es: "En curso"
+sales.stamps.state.queued:
+  en: "Next card"
+  es: "Siguiente tarjeta"
+sales.stamps.state.completed:
+  en: "Complete"
+  es: "Completa"
+sales.stamps.state.issued:
+  en: "Reward ready"
+  es: "Premio listo"
+sales.stamps.state.redeemed:
+  en: "Redeemed"
+  es: "Canjeada"
+sales.stamps.state.expired:
+  en: "Expired"
+  es: "Caducada"
+sales.stamps.state.void:
+  en: "Voided"
+  es: "Anulada"
+sales.stamps.none:
+  en: "No stamp card yet."
+  es: "Aún no tiene tarjeta de sellos."
+sales.stamps.programOff:
+  en: "The stamp card is paused."
+  es: "La tarjeta de sellos está pausada."
+sales.stamps.progress:
+  en: "%{stamps} of %{goal} stamps"
+  es: "%{stamps} de %{goal} sellos"
+sales.stamps.rewardIs:
+  en: "Reward: %{reward}"
+  es: "Premio: %{reward}"
+sales.stamps.expires:
+  en: "Expires on %{date}"
+  es: "Caduca el %{date}"
+sales.stamps.needsReview:
+  en: "Needs review: a related sale was refunded."
+  es: "Hay que revisarla: se devolvió una venta relacionada."
+sales.stamps.issue:
+  en: "Give a stamp card"
+  es: "Dar tarjeta de sellos"
+sales.stamps.issued:
+  en: "Stamp card given."
+  es: "Tarjeta entregada."
+sales.stamps.edit:
+  en: "Correct stamps"
+  es: "Corregir sellos"
+sales.stamps.edited:
+  en: "Stamps corrected."
+  es: "Sellos corregidos."
+sales.stamps.void:
+  en: "Void card"
+  es: "Anular tarjeta"
+sales.stamps.voided:
+  en: "Card voided."
+  es: "Tarjeta anulada."
+sales.stamps.voidTitle:
+  en: "Void this card?"
+  es: "¿Anular esta tarjeta?"
+sales.stamps.voidMessage:
+  en: "Its stamps and reward will be lost. This can't be undone."
+  es: "Se perderán sus sellos y su premio. No se puede deshacer."
+sales.stamps.issueReward:
+  en: "Give reward"
+  es: "Entregar premio"
+sales.stamps.issueRewardTitle:
+  en: "Give the reward?"
+  es: "¿Entregar el premio?"
+sales.stamps.issueRewardMessage:
+  en: "“%{reward}” will be ready to redeem."
+  es: "«%{reward}» quedará listo para canjear."
+sales.stamps.rewardIssued:
+  en: "Reward ready to redeem."
+  es: "Premio listo para canjear."
+sales.stamps.redeem:
+  en: "Redeem reward"
+  es: "Canjear premio"
+sales.stamps.redeemTitle:
+  en: "Redeem the reward?"
+  es: "¿Canjear el premio?"
+sales.stamps.redeemMessage:
+  en: "Mark “%{reward}” as enjoyed today."
+  es: "Marca «%{reward}» como disfrutado hoy."
+sales.stamps.redeemed:
+  en: "Reward redeemed."
+  es: "Premio canjeado."
+sales.stamps.initial:
+  en: "Starting stamps"
+  es: "Sellos iniciales"
+sales.stamps.count:
+  en: "Stamps"
+  es: "Sellos"
+sales.stamps.ofGoal:
+  en: "Out of %{goal}."
+  es: "De %{goal}."
+sales.stamps.countInvalid:
+  en: "Type between 0 and %{goal} stamps."
+  es: "Escribe entre 0 y %{goal} sellos."
+sales.stamps.expiryDay:
+  en: "Stamps valid until"
+  es: "Sellos válidos hasta"
+sales.stamps.defaultExpiry:
+  en: "Empty: the card's usual expiry."
+  es: "Vacío: la caducidad habitual de la tarjeta."
+sales.summary.passes:
+  en: "Passes and products"
+  es: "Bonos y productos"
+sales.summary.giftCards:
+  en: "Gift cards"
+  es: "Tarjetas regalo"
+sales.summary.noGiftCards:
+  en: "No gift cards bought or received."
+  es: "Sin tarjetas regalo compradas ni recibidas."
+sales.summary.giftCard:
+  en: "Gift card"
+  es: "Tarjeta regalo"
+sales.summary.giftBought:
+  en: "Bought"
+  es: "Comprada"
+sales.summary.giftReceived:
+  en: "Received"
+  es: "Recibida"
+sales.summary.giftOf:
+  en: "of %{amount}"
+  es: "de %{amount}"
+sales.summary.giftUntil:
+  en: "until %{date}"
+  es: "hasta el %{date}"
+sales.summary.noProducts:
+  en: "No products bought."
+  es: "Sin productos comprados."
+sales.summary.productLine:
+  en: "%{count} units · last on %{date}"
+  es: "%{count} uds. · la última, el %{date}"
+sales.summary.noPasses:
+  en: "No passes or memberships."
+  es: "Sin bonos ni cuotas."
+sales.summary.points:
+  en: "%{points} points"
+  es: "%{points} puntos"
+sales.summary.rewardReady:
+  en: "Reward ready: %{reward}"
+  es: "Premio listo: %{reward}"
+sales.summary.noRewards:
+  en: "No points or stamps yet"
+  es: "Aún sin puntos ni sellos"
+sales.summary.rewardsHint:
+  en: "Points and stamp card"
+  es: "Puntos y tarjeta de sellos"
+sales.summary.rewardsUnavailable:
+  en: "Couldn't load rewards"
+  es: "No se pudo cargar la fidelización"
+sales.summary.loading:
+  en: "Loading…"
+  es: "Cargando…"
+sales.summary.giftHint:
+  en: "Find a card by its code"
+  es: "Busca una tarjeta por su código"

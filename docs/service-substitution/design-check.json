@@ -555,7 +555,7 @@
     },
     {
       "check": "section-height",
-      "where": "footer.closing.site-footer \"Sisters of BeautyPeluquería, uñas y ceja\"",
+      "where": "footer.closing.site-footer \"CitamePeluquería, uñas y ceja\"",
       "msg": "the section is 314px tall (0.3 screens), 586px short of one screen (900px): every section after the hero is one screen or two, 2px either way (SR-2)",
       "fix": "set the section to one screen or two (height: calc(var(--h,1) * 100vh), --h 1 or 2) and cut or split its content to fit",
       "widths": [
@@ -566,13 +566,13 @@
         "section-height"
       ],
       "wheres": [
-        "footer.closing.site-footer \"Sisters of BeautyPeluquería, uñas y ceja\""
+        "footer.closing.site-footer \"CitamePeluquería, uñas y ceja\""
       ],
       "reason": "This existing booking application shares a compact navigation and illustration-credit footer across public, booking and account routes. Stretching it to a full viewport adds empty space without helping salon customers."
     },
     {
       "check": "one-section",
-      "where": "footer.closing.site-footer \"Sisters of BeautyPeluquería, uñas y ceja\"",
+      "where": "footer.closing.site-footer \"CitamePeluquería, uñas y ceja\"",
       "msg": "the screen at scroll 531px (the top of section 2) shows 314px of section 2 and the content of 2 sections, over 24px each beside section 1: a screen shows one section (another may peek 8px, 24px WARN) (SR-4)",
       "fix": "make each section exactly one screen or two, so a screen shows one section and no neighbour peeks",
       "widths": [
@@ -583,7 +583,7 @@
         "one-section"
       ],
       "wheres": [
-        "footer.closing.site-footer \"Sisters of BeautyPeluquería, uñas y ceja\""
+        "footer.closing.site-footer \"CitamePeluquería, uñas y ceja\""
       ],
       "reason": "The shared application footer intentionally follows the closing brand section as a compact footer, rather than consuming another full marketing screen. Its links and provenance remain visible and accessible."
     }

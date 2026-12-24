@@ -73,8 +73,8 @@ describe("OptOutView", () => {
     );
   });
 
-  test("renders Argentine Spanish", async () => {
-    renderApp(<OptOutView token="tok-123456789" />, { locale: "es-AR" });
+  test("renders Spain Spanish", async () => {
+    renderApp(<OptOutView token="tok-123456789" />, { locale: "es-ES" });
     expect(
       await screen.findByRole("heading", { name: "Dejar de recibir recordatorios" }),
     ).toBeInTheDocument();

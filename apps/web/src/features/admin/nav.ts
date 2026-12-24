@@ -5,6 +5,7 @@ export type AdminSection =
   | "waitlist"
   | "commerce"
   | "clients"
+  | "messages"
   | "services"
   | "staff"
   | "reports"
@@ -26,6 +27,7 @@ const SECTIONS: readonly SectionConfig[] = [
   { section: "waitlist", to: "/admin/waitlist", roles: BOTH },
   { section: "commerce", to: "/admin/commerce", roles: BOTH },
   { section: "clients", to: "/admin/clients", roles: BOTH },
+  { section: "messages", to: "/admin/messages", roles: BOTH },
   { section: "services", to: "/admin/services", roles: ["owner"] },
   { section: "staff", to: "/admin/staff", roles: BOTH },
   { section: "reports", to: "/admin/reports", roles: BOTH },
@@ -59,6 +61,7 @@ export function adminNavFor(
       case "commerce":
         return permissions.commerce;
       case "clients":
+      case "messages":
         return permissions.clients;
       case "reports":
         return permissions.operationalReports;
@@ -73,8 +76,7 @@ export function adminNavFor(
 }
 
 export type AdminGuardDecision =
-  | { type: "allow" }
-  | { type: "redirect"; to: "/admin/calendar" | "/account"; notice: "forbidden" };
+  { type: "allow" } | { type: "redirect"; to: "/admin/calendar" | "/account"; notice: "forbidden" };
 
 export function adminGuard(
   pathname: string,

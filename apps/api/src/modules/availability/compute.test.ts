@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AvailabilityInput,
   computeAvailability,
+  gapEdges,
   type StaffAvailabilityInput,
   totalBlockMinutes,
 } from "./compute";
@@ -223,5 +224,55 @@ describe("computeAvailability", () => {
       expect(starts(before)).toEqual(["2026-03-01T14:00:00.000Z"]); // EST, UTC-5
       expect(starts(after)).toEqual(["2026-03-08T13:00:00.000Z"]); // EDT, UTC-4
     });
+  });
+});
+
+describe("avoid gaps between appointments", () => {
+  // Working 09:00–12:00 local (12:00Z–15:00Z), one-hour blocks.
+  test("with an empty day only the opening and closing edges are offered", () => {
+    expect(starts(computeAvailability(input({ avoidGaps: true })))).toEqual([
+      "2026-03-09T12:00:00.000Z",
+      "2026-03-09T14:00:00.000Z",
+    ]);
+  });
+
+  test("slots stick to existing appointments", () => {
+    const busy = staff({
+      appointments: [range("2026-03-09T13:00:00Z", "2026-03-09T14:00:00Z")],
+    });
+    expect(starts(computeAvailability(input({ staff: [busy], avoidGaps: true })))).toEqual([
+      "2026-03-09T12:00:00.000Z",
+      "2026-03-09T14:00:00.000Z",
+    ]);
+  });
+
+  test("an appointment ending off the grid still gets the slot right after it", () => {
+    const busy = staff({
+      appointments: [range("2026-03-09T12:00:00Z", "2026-03-09T12:25:00Z")],
+    });
+    expect(starts(computeAvailability(input({ staff: [busy], avoidGaps: true })))).toContain(
+      "2026-03-09T12:25:00.000Z",
+    );
+  });
+
+  test("without the setting the whole grid stays available", () => {
+    expect(computeAvailability(input({ avoidGaps: false }))).toHaveLength(5);
+  });
+});
+
+describe("gapEdges", () => {
+  test("keeps the range bounds and the busy edges inside the range", () => {
+    const start = Date.parse("2026-03-09T12:00:00Z");
+    const end = Date.parse("2026-03-09T15:00:00Z");
+    const edges = gapEdges(start, end, [
+      range("2026-03-09T13:00:00Z", "2026-03-09T13:30:00Z"),
+      range("2026-03-09T16:00:00Z", "2026-03-09T17:00:00Z"),
+    ]);
+    expect([...edges].sort((a, b) => a - b)).toEqual([
+      start,
+      Date.parse("2026-03-09T13:00:00Z"),
+      Date.parse("2026-03-09T13:30:00Z"),
+      end,
+    ]);
   });
 });

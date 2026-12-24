@@ -177,6 +177,10 @@ impl Root {
                 if !Arc::ptr_eq(&root.svc.session, &session) {
                     return;
                 }
+                if written {
+                    // A new or removed logo shows in the rail on the next tick.
+                    root.recheck_app_logo();
+                }
                 let Overlay::SalonConfiguration(desk) = &mut root.overlay else {
                     return;
                 };
@@ -367,7 +371,7 @@ impl Root {
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .rounded_md()
+                        .rounded(crate::theme::radius_md())
                         .border_1()
                         .border_color(theme::line())
                         .p_3()
@@ -686,7 +690,7 @@ mod tests {
         let scroll = cx.debug_bounds("profile-image-scroll").unwrap();
         let before = cx.debug_bounds("profile-image-back").unwrap();
         assert!(before.bottom() > scroll.bottom());
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: scroll.center(),
             delta: gpui::ScrollDelta::Lines(gpui::point(0., -100.)),
             ..Default::default()

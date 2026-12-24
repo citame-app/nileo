@@ -35,12 +35,14 @@ for (const scheme of ["light", "dark"] as const) {
       await page.getByLabel("Tip (EUR)", { exact: true }).fill("1.50");
       await reviewReceipt(page);
       const receipt = page.getByRole("region", { name: "Receipt", exact: true });
-      await expect(receipt.getByText(label)).toBeVisible();
+      await expect(receipt.getByText(label).first()).toBeVisible();
       await receipt.getByLabel("Amount", { exact: true }).fill("12.50");
-      await receipt.getByRole("button", { name: "Record payment", exact: true }).click();
+      await receipt.getByRole("button", { name: /^Charge / }).click();
       await expect(receipt.getByLabel("Amount", { exact: true })).toHaveValue("14.00");
-      await receipt.getByLabel("Payment method", { exact: true }).selectOption("external_card");
-      await receipt.getByRole("button", { name: "Record payment", exact: true }).click();
+      await receipt
+        .getByRole("radio", { name: "Card (terminal)", exact: true })
+        .check({ force: true });
+      await receipt.getByRole("button", { name: /^Charge / }).click();
       await expect(receipt.getByRole("status").filter({ hasText: /^Paid$/ })).toBeVisible();
       const cashPayment = receipt.getByText("Cash · €12.50", { exact: true }).locator("..");
       await cashPayment.getByRole("button", { name: "Refund payment", exact: true }).click();
@@ -63,10 +65,15 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(register.getByText("€57.50", { exact: true })).toBeVisible();
       await register.getByLabel("Counted cash", { exact: true }).fill("57.00");
       await register.getByRole("button", { name: "Close and reconcile", exact: true }).click();
+      // Once closed, the drawer moves to "Closed drawers" (newest first) with its difference.
+      await expect(page.getByText("The cash register is closed", { exact: true })).toBeVisible();
       await expect(
-        register.getByText("The cash register is closed", { exact: true }),
+        page
+          .getByRole("region", { name: "Closed drawers", exact: true })
+          .getByRole("listitem")
+          .first()
+          .getByText("-€0.50", { exact: true }),
       ).toBeVisible();
-      await expect(register.getByText("-€0.50", { exact: true })).toBeVisible();
     });
   });
 }

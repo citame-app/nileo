@@ -1,0 +1,93 @@
+export const homeVisitsEn = {
+  "homeVisit.place": "Where",
+  "homeVisit.salon": "At the salon",
+  "homeVisit.home": "At my home",
+  "homeVisit.postcode": "Postcode",
+  "homeVisit.postcodeHint":
+    "We check whether we travel there and show the times that fit the trip.",
+  "homeVisit.checking": "Checking…",
+  "homeVisit.notCovered":
+    "We do not travel to this postcode. Choose the salon or try another postcode.",
+  "homeVisit.quote":
+    "{zone}: travel fee {fee}. The times shown already leave room for the trip; your appointment starts when the professional arrives.",
+  "homeVisit.salonOnly": "Some of these services are only done at the salon.",
+  "homeVisit.address": "Full address",
+  "homeVisit.addressHint": "Street, number, floor and door, so the professional finds you.",
+  "homeVisit.fee": "Travel fee",
+  "homeVisit.feeHint": "Paid together with the services.",
+  "homeVisit.badge": "Home visit",
+  "homeVisit.at": "At {address}",
+  "homeVisit.travel": "{minutes} min of travel each way",
+  "homeVisit.service": "Can be done at the client's home",
+  "homeVisit.serviceHint":
+    "Clients can book it at home when they live in a travel zone (Settings › Home visits).",
+  "homeVisit.zones.title": "Home visits",
+  "homeVisit.zones.lead":
+    "Zones you travel to, by postcode. The fee is added to the receipt and the travel time blocks the professional's agenda before and after the visit.",
+  "homeVisit.zones.empty": "No zones yet: clients can only book at the salon.",
+  "homeVisit.zones.add": "Add zone",
+  "homeVisit.zones.name": "Zone name",
+  "homeVisit.zones.postcodes": "Postcodes",
+  "homeVisit.zones.postcodesHint":
+    "Separated by commas. Use the full postcode (28013) or its start (28 for the whole province). The most specific one wins.",
+  "homeVisit.zones.fee": "Travel fee (€)",
+  "homeVisit.zones.travel": "Travel time each way (minutes)",
+  "homeVisit.zones.active": "Active",
+  "homeVisit.zones.inactive": "Paused",
+  "homeVisit.zones.save": "Save zone",
+  "homeVisit.zones.cancel": "Cancel",
+  "homeVisit.zones.edit": "Edit",
+  "homeVisit.zones.remove": "Remove",
+  "homeVisit.zones.saved": "Zone saved.",
+  "homeVisit.zones.removed": "Zone removed. Visits already booked keep their terms.",
+  "homeVisit.zones.summary": "{fee} · {minutes} min each way · {codes}",
+  "homeVisit.zones.invalidCodes": "Use 2 to 5 digits per postcode.",
+  "homeVisit.zones.readOnly": "Only someone who manages settings can change zones.",
+} as const;
+
+export const homeVisitsEsES: Record<keyof typeof homeVisitsEn, string> = {
+  "homeVisit.place": "Dónde",
+  "homeVisit.salon": "En el salón",
+  "homeVisit.home": "A domicilio",
+  "homeVisit.postcode": "Código postal",
+  "homeVisit.postcodeHint":
+    "Comprobamos si nos desplazamos hasta allí y te mostramos las horas que encajan con el trayecto.",
+  "homeVisit.checking": "Comprobando…",
+  "homeVisit.notCovered":
+    "No nos desplazamos a este código postal. Elige el salón o prueba con otro código.",
+  "homeVisit.quote":
+    "{zone}: desplazamiento {fee}. Las horas que ves ya tienen en cuenta el trayecto; la cita empieza cuando llega la profesional.",
+  "homeVisit.salonOnly": "Alguno de estos servicios solo se hace en el salón.",
+  "homeVisit.address": "Dirección completa",
+  "homeVisit.addressHint": "Calle, número, piso y puerta, para que la profesional te encuentre.",
+  "homeVisit.fee": "Desplazamiento",
+  "homeVisit.feeHint": "Se paga junto con los servicios.",
+  "homeVisit.badge": "A domicilio",
+  "homeVisit.at": "En {address}",
+  "homeVisit.travel": "{minutes} min de trayecto en cada sentido",
+  "homeVisit.service": "Se puede hacer a domicilio",
+  "homeVisit.serviceHint":
+    "La clientela puede reservarlo en casa si vive en una zona de desplazamiento (Ajustes › Servicio a domicilio).",
+  "homeVisit.zones.title": "Servicio a domicilio",
+  "homeVisit.zones.lead":
+    "Zonas a las que os desplazáis, por código postal. El precio del desplazamiento se añade al cobro y el tiempo de trayecto bloquea la agenda de la profesional antes y después de la cita.",
+  "homeVisit.zones.empty": "Todavía no hay zonas: la clientela solo puede reservar en el salón.",
+  "homeVisit.zones.add": "Añadir zona",
+  "homeVisit.zones.name": "Nombre de la zona",
+  "homeVisit.zones.postcodes": "Códigos postales",
+  "homeVisit.zones.postcodesHint":
+    "Separados por comas. Usa el código completo (28013) o su inicio (28 para toda la provincia). Gana el más concreto.",
+  "homeVisit.zones.fee": "Precio del desplazamiento (€)",
+  "homeVisit.zones.travel": "Tiempo de trayecto en cada sentido (minutos)",
+  "homeVisit.zones.active": "Activa",
+  "homeVisit.zones.inactive": "En pausa",
+  "homeVisit.zones.save": "Guardar zona",
+  "homeVisit.zones.cancel": "Cancelar",
+  "homeVisit.zones.edit": "Editar",
+  "homeVisit.zones.remove": "Eliminar",
+  "homeVisit.zones.saved": "Zona guardada.",
+  "homeVisit.zones.removed": "Zona eliminada. Las citas ya reservadas conservan sus condiciones.",
+  "homeVisit.zones.summary": "{fee} · {minutes} min por trayecto · {codes}",
+  "homeVisit.zones.invalidCodes": "Usa de 2 a 5 cifras en cada código postal.",
+  "homeVisit.zones.readOnly": "Solo quien gestiona los ajustes puede cambiar las zonas.",
+};

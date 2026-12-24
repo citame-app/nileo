@@ -592,7 +592,7 @@ impl Root {
         let body = div()
             .id("record-keyboard")
             .tab_group()
-            .flex().flex_col().min_h_0().flex_shrink().gap_3()
+            .flex().flex_col().min_h_0().flex_shrink_1().gap_3()
             .when(desk.subject_missing, |body| body.child(self.t(Key::RecordSubjectUnavailable)))
             .child(div().text_lg().font_weight(FontWeight::BOLD).child(self.t(Key::RecordHistory)))
             .child(div().text_sm().text_color(theme::muted()).child(desk.client_name.clone()))
@@ -603,7 +603,7 @@ impl Root {
             .when_some(desk.notice, |body, key| body.child(div().text_sm().child(self.t(key))))
             .child(
                 div().id(scroll_id).debug_selector(move || scroll_id.to_owned())
-                    .min_h_0().flex_shrink().overflow_y_scroll().child(content),
+                    .min_h_0().flex_shrink_1().overflow_y_scroll().child(content),
             )
             .when(!busy, |body| body.child(
                 div().id("record-footer").debug_selector(|| "record-footer".to_owned())
@@ -697,7 +697,7 @@ impl Root {
                                 .gap_2()
                                 .border_1()
                                 .border_color(theme::line())
-                                .rounded_md()
+                                .rounded(crate::theme::radius_md())
                                 .p_2()
                                 .child(
                                     div()
@@ -825,7 +825,7 @@ impl Root {
                     (Some(Answer::Text(text)), _) => Some(text.clone()),
                     (Some(Answer::Number(number)), _) => {
                         let text = number.to_string();
-                        Some(if self.locale == Locale::EsAr {
+                        Some(if self.locale == Locale::Es {
                             text.replace('.', ",")
                         } else {
                             text
@@ -842,7 +842,7 @@ impl Root {
                     .p_2()
                     .border_1()
                     .border_color(theme::line())
-                    .rounded_md()
+                    .rounded(crate::theme::radius_md())
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -964,7 +964,7 @@ impl Root {
                         .p_2()
                         .border_1()
                         .border_color(theme::line())
-                        .rounded_md()
+                        .rounded(crate::theme::radius_md())
                         .child(form.definition.title.clone())
                         .when(form.definition.allow_team_responses && online, |row| {
                             row.child(
@@ -999,14 +999,14 @@ impl Root {
             self.t(Key::RecordServiceOption),
             &[
                 ("name", &service.name),
-                ("minutes", &service.duration_minutes.to_string()),
+                ("duration", &i18n::minutes_label(service.duration_minutes)),
                 ("id", id.rsplit('-').next().unwrap_or(&id)),
             ],
         );
-        self.button(
+        self.chip(
             element,
             label,
-            if selected { Kind::Primary } else { Kind::Ghost },
+            selected,
             cx.listener(move |root, _, _, cx| root.change_record_services(&id, cx)),
         )
         .tab_index(0)
@@ -1120,6 +1120,11 @@ mod tests {
         });
         cx.run_until_parked();
         cx.simulate_keystrokes("tab");
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
         cx.simulate_event(gpui::KeyUpEvent {
             keystroke: gpui::Keystroke::parse("enter").unwrap(),
         });

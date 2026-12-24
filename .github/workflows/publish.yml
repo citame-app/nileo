@@ -1,0 +1,65 @@
+name: CI and Docker publication
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  publish-images:
+    needs: checks
+    concurrency:
+      group: ghcr-main
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: docker-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the tested images and multi-platform indexes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for service in api web; do
+            repo="$prefix-$service"
+            refs=()
+            for arch in amd64 arm64; do
+              file="nileo-$service-linux-$arch.tar.zst"
+              sha256sum -c "$file.sha256"
+              zstd -dc "$file" | docker load
+              local_image="nileo-$service:$GITHUB_SHA"
+              test "$(docker image inspect -f '{{.Architecture}}' "$local_image")" = "$arch"
+              remote="$repo:sha-$GITHUB_SHA-$arch"
+              docker tag "$local_image" "$remote"
+              docker push "$remote"
+              refs+=("$remote")
+              docker image rm "$local_image"
+            done
+            docker buildx imagetools create -t "$repo:sha-$GITHUB_SHA" "${refs[@]}"
+            docker buildx imagetools inspect --raw "$repo:sha-$GITHUB_SHA" |
+              jq -e '[.manifests[].platform.architecture] | sort == ["amd64","arm64"]'
+            echo "$repo:sha-$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          done
+          # Never move main backwards when an older run is retried.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [[ $current == "$GITHUB_SHA" ]] || exit 0
+          for service in api web; do
+            docker buildx imagetools create -t "$prefix-$service:main" "$prefix-$service:sha-$GITHUB_SHA"
+          done

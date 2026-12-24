@@ -96,6 +96,43 @@ test("variants can be added from their parent with inherited currency and perfor
   expect(within(dialog).getByRole("checkbox", { name: "Ana" })).toBeChecked();
 });
 
+test("a service takes a VAT rate of its own or follows the salon default", async () => {
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "New service" }));
+  const dialog = await screen.findByRole("dialog");
+  const vat = within(dialog).getByLabelText("VAT");
+  expect(vat).toHaveValue("");
+  await waitFor(() =>
+    expect(within(dialog).getByRole("option", { name: "Default (21%)" })).toBeInTheDocument(),
+  );
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Facial" } });
+  fireEvent.change(within(dialog).getByLabelText("Duration (minutes)"), {
+    target: { value: "60" },
+  });
+  fireEvent.change(within(dialog).getByLabelText("Price"), { target: { value: "30" } });
+  fireEvent.change(vat, { target: { value: "1000" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]?.body).toMatchObject({ taxBasisPoints: 1000 });
+});
+
+test("a service's own VAT rate can be cleared back to the salon default", async () => {
+  services = services.map((s) => (s.id === CUT ? { ...s, taxBasisPoints: 400, version: 1 } : s));
+  open();
+  fireEvent.click(
+    within(await screen.findByRole("table", { name: "Services" })).getByRole("button", {
+      name: "Haircut",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  const vat = within(dialog).getByLabelText("VAT");
+  expect(vat).toHaveValue("400");
+  fireEvent.change(vat, { target: { value: "" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+  await waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]?.body).toMatchObject({ service: { taxBasisPoints: null } });
+});
+
 test("variable prices can be created without entering a fixed amount", async () => {
   open();
   fireEvent.click(await screen.findByRole("button", { name: "New service" }));
@@ -151,6 +188,18 @@ beforeEach(() => {
         ],
       });
     }
+    if (url.pathname === "/api/admin/settings")
+      return json({
+        name: "Salon",
+        timezone: "Europe/Madrid",
+        slotGranularityMinutes: 15,
+        minNoticeMinutes: 60,
+        maxDaysAhead: 60,
+        reminderFirstLeadMinutes: 1440,
+        reminderSecondLeadMinutes: 120,
+        defaultServiceTaxBasisPoints: 2100,
+        defaultProductTaxBasisPoints: 2100,
+      });
     if (url.pathname.startsWith("/api/admin/services")) {
       calls.push({ method, path: url.pathname, body });
       if (method !== "GET" && fail) return json(fail.body, fail.status);
@@ -268,7 +317,7 @@ describe("ServicesView", () => {
     });
     fireEvent.change(within(dialog).getByLabelText("Price"), { target: { value: "12000" } });
     expect(within(preview).getByText("Gel manicure")).toBeInTheDocument();
-    expect(within(preview).getByText(/1h 15m/)).toBeInTheDocument();
+    expect(within(preview).getByText(/1 hr 15 min/)).toBeInTheDocument();
     expect(within(preview).getByText(/12,000|12\.000/)).toBeInTheDocument();
   });
 

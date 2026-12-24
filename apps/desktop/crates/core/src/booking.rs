@@ -9,7 +9,9 @@ use crate::error::{CoreError, Result};
 use crate::intake::IntakeResponse;
 use crate::intake::IntakeSelection;
 use crate::model::AppointmentService;
-use crate::ops::{NewAppointment, reviewed_service_terms, validate_contact};
+use crate::ops::{
+    NewAppointment, require_calendar_write, reviewed_service_terms, validate_contact,
+};
 use crate::store::Store;
 use crate::sync::TransportError;
 pub mod visit;
@@ -41,6 +43,10 @@ struct BookingFields {
     notes: Option<String>,
     #[serde(rename = "override", skip_serializing_if = "Option::is_none")]
     override_notice: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    client_message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    overbook: Option<bool>,
 }
 
 #[derive(Clone, Serialize)]
@@ -404,6 +410,8 @@ impl BookingTerms {
                 }
             }
         };
+        let client_message =
+            crate::ops::client_message(new.client_message.as_deref().unwrap_or_default())?;
         let reviewed = reviewed_service_terms(store, &new, combination)?;
         if store.verified_reviewed_generation()? != generation {
             return Err(CoreError::CalendarGenerationChanged);
@@ -421,6 +429,8 @@ impl BookingTerms {
                 client,
                 notes: new.notes,
                 override_notice: new.override_notice.then_some(true),
+                client_message,
+                overbook: new.overbook.then_some(true),
             },
         })
     }
@@ -497,6 +507,7 @@ impl ReviewedBooking {
 
     /// Keep an opaque origin marker only. The booking and its responses stay in memory.
     pub fn mark_local_dispatch(&self, store: &mut Store) -> Result<()> {
+        require_calendar_write(store, self.terms.staff_id())?;
         store.mark_local_booking_dispatch(&self.terms.id, &self.terms.generation)
     }
 
@@ -507,7 +518,11 @@ impl ReviewedBooking {
     pub fn series(&self, recurrence: Recurrence) -> SeriesPacket {
         SeriesPacket {
             desktop_generation: self.terms.generation.clone(),
-            fields: self.terms.fields.clone(),
+            // The series endpoint takes no message for the client.
+            fields: BookingFields {
+                client_message: None,
+                ..self.terms.fields.clone()
+            },
             forms: self.forms.clone(),
             recurrence,
             protection_waiver_reason: None,
@@ -581,10 +596,13 @@ impl BookingAttempt {
     pub fn check_before_dispatch(&self, store: &mut Store) -> Result<()> {
         match self {
             Self::Single(booking) => booking.mark_local_dispatch(store),
-            Self::Series(series) => store.mark_local_bookings_dispatch(
-                series.appointment_ids.iter().map(String::as_str),
-                &series.packet.desktop_generation,
-            ),
+            Self::Series(series) => {
+                require_calendar_write(store, &series.packet.fields.staff_id)?;
+                store.mark_local_bookings_dispatch(
+                    series.appointment_ids.iter().map(String::as_str),
+                    &series.packet.desktop_generation,
+                )
+            }
         }
     }
 }

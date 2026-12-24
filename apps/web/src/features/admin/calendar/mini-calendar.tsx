@@ -26,10 +26,12 @@ export function MiniCalendar({
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(`${month}-01T12:00:00Z`));
+  // Capitalize the sentence, not every word: "Diciembre de 2026", never "Diciembre De 2026".
+  const heading = title.charAt(0).toLocaleUpperCase(locale) + title.slice(1);
   return (
     <section className="calendar-mini" aria-label={t("calendar.datePicker")}>
       <div className="flex items-center justify-between gap-1 pb-2">
-        <Heading className="text-sm capitalize">{title}</Heading>
+        <Heading className="text-sm">{heading}</Heading>
         <div className="flex">
           <button
             type="button"

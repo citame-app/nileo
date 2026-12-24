@@ -1,10 +1,19 @@
 import { type AvailabilityQuery, permissionsFor } from "@sob/contracts";
-import type { Database } from "@sob/db";
+import { appointment, type Database } from "@sob/db";
+import { eq } from "drizzle-orm";
 import { authorizeAppointmentChange } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
 import { findAvailability } from "../availability/service";
 import { getAppointmentOwnership, loadSnapshots } from "./service";
+
+async function appointmentTravel(db: Database, id: string) {
+  const [row] = await db
+    .select({ travelMinutes: appointment.travelMinutes })
+    .from(appointment)
+    .where(eq(appointment.id, id));
+  return row?.travelMinutes ?? 0;
+}
 
 export async function getRescheduleAvailability(
   db: Database,
@@ -29,21 +38,28 @@ export async function getRescheduleAvailability(
   )
     throw new DomainError("validation_error", "Rescheduling must retain the booked services");
 
-  return findAvailability(db, { ...query, staffId, combinationId: undefined }, now, {
-    staffIds: ownership.combinationStaffIds ?? undefined,
-    excludeAppointmentId: id,
-    services: snapshots.map((line) => ({
-      id: line.serviceId ?? line.id,
-      durationMinutes: line.durationMinutes,
-      bufferMinutes: line.bufferMinutes,
-      ...(line.processingStartMinutes !== null && line.processingMinutes !== null
-        ? {
-            processing: {
-              startsAfterMinutes: line.processingStartMinutes,
-              minutes: line.processingMinutes,
-            },
-          }
-        : {}),
-    })),
-  });
+  return findAvailability(
+    db,
+    { ...query, staffId, combinationId: undefined, postcode: undefined },
+    now,
+    {
+      staffIds: ownership.combinationStaffIds ?? undefined,
+      excludeAppointmentId: id,
+      travelMinutes: await appointmentTravel(db, id),
+      online: principal.role === "client",
+      services: snapshots.map((line) => ({
+        id: line.serviceId ?? line.id,
+        durationMinutes: line.durationMinutes,
+        bufferMinutes: line.bufferMinutes,
+        ...(line.processingStartMinutes !== null && line.processingMinutes !== null
+          ? {
+              processing: {
+                startsAfterMinutes: line.processingStartMinutes,
+                minutes: line.processingMinutes,
+              },
+            }
+          : {}),
+      })),
+    },
+  );
 }

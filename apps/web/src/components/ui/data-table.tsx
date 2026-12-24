@@ -2,7 +2,6 @@ import { Popover } from "@base-ui/react/popover";
 import {
   type ColumnDef,
   columnVisibilityFeature,
-  flexRender,
   type RowData,
   rowSortingFeature,
   type SortingState,
@@ -35,6 +34,10 @@ export interface DataTableColumnMeta {
   cardTitle?: boolean;
   /** Keep the column off the phone card layout. */
   hideOnCard?: boolean;
+  /** Render the cell before the title on the phone card layout (a selection checkbox). */
+  cardLead?: boolean;
+  /** Leave the cell off the phone card when the row has no value for it. */
+  cardSkipEmpty?: boolean;
   /** Right-align numbers. */
   numeric?: boolean;
 }
@@ -61,7 +64,17 @@ export interface DataTableProps<T extends RowData> {
   paginate?: boolean;
   /** Primary actions shown beside the column menu (for example "New"). */
   actions?: ReactNode;
+  /** Phone rows of one line: the title and the other card cells joined, without labels. */
+  compactCards?: boolean;
 }
+
+/**
+ * Column templates are called as plain functions, not mounted as components (`flexRender`): screens
+ * rebuild their columns when data refreshes, and a new function would remount every cell, closing an
+ * open row menu and dropping keyboard focus. Templates therefore cannot use hooks themselves.
+ */
+const renderTemplate = <C,>(template: ReactNode | ((context: C) => unknown), context: C) =>
+  (typeof template === "function" ? template(context) : template) as ReactNode;
 
 const metaOf = (meta: unknown): DataTableColumnMeta => (meta ?? {}) as DataTableColumnMeta;
 
@@ -82,6 +95,7 @@ export function DataTable<T extends RowData>({
   toolbar,
   paginate = true,
   actions,
+  compactCards = false,
 }: DataTableProps<T>) {
   const { t } = useI18n();
   const table = useTable({
@@ -112,7 +126,10 @@ export function DataTable<T extends RowData>({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">{toolbar}</div>
         <div className="flex flex-wrap items-center gap-2">
-          <ColumnMenu table={table} />
+          {/* Columns only shape the desktop table; phones show cards. */}
+          <div className="max-md:hidden">
+            <ColumnMenu table={table} />
+          </div>
           {actions}
         </div>
       </div>
@@ -120,7 +137,7 @@ export function DataTable<T extends RowData>({
       {loading ? (
         <div role="status" aria-label={t("table.loadingRows")} className="space-y-2">
           {Array.from({ length: 6 }, (_, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+            // static placeholders
             <Skeleton key={i} className="h-14 w-full" />
           ))}
         </div>
@@ -157,7 +174,7 @@ export function DataTable<T extends RowData>({
                             aria-label={t("table.sortBy", { column: text })}
                             className="-mx-2 inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 hover:bg-line/50 hover:text-fg"
                           >
-                            {flexRender(column.columnDef.header, header.getContext())}
+                            {renderTemplate(column.columnDef.header, header.getContext())}
                             {sorted ? (
                               sorted.desc ? (
                                 <ChevronDownIcon width={16} height={16} />
@@ -169,7 +186,7 @@ export function DataTable<T extends RowData>({
                             )}
                           </button>
                         ) : (
-                          flexRender(column.columnDef.header, header.getContext())
+                          renderTemplate(column.columnDef.header, header.getContext())
                         )}
                       </th>
                     );
@@ -183,7 +200,10 @@ export function DataTable<T extends RowData>({
                       .getAllCells()
                       .filter((cell) => cell.column.getIsVisible())
                       .map((cell) => {
-                        const content = flexRender(cell.column.columnDef.cell, cell.getContext());
+                        const content = renderTemplate(
+                          cell.column.columnDef.cell,
+                          cell.getContext(),
+                        );
                         const isTitle = cell.column.id === titleColumn?.id;
                         return (
                           <td
@@ -218,40 +238,91 @@ export function DataTable<T extends RowData>({
             {table.getRowModel().rows.map((row) => {
               const cells = row.getAllCells().filter((cell) => cell.column.getIsVisible());
               const title = cells.find((cell) => cell.column.id === titleColumn?.id);
+              const lead = cells.filter((cell) => metaOf(cell.column.columnDef.meta).cardLead);
+              const details = cells.filter(
+                (cell) =>
+                  cell.column.id !== titleColumn?.id &&
+                  !metaOf(cell.column.columnDef.meta).hideOnCard &&
+                  !metaOf(cell.column.columnDef.meta).cardLead &&
+                  !(
+                    metaOf(cell.column.columnDef.meta).cardSkipEmpty &&
+                    (cell.getValue() == null || cell.getValue() === "")
+                  ),
+              );
+              // A column without a header is the row's menu or button: it goes beside the title.
+              const action = details.filter((cell) => cell.column.columnDef.header === "");
+              const facts = details.filter((cell) => cell.column.columnDef.header !== "");
+              const heading = (
+                <div className="min-w-0 flex-1 font-medium">
+                  {title && onRowOpen ? (
+                    <button
+                      type="button"
+                      onClick={() => onRowOpen(row.original)}
+                      className="-mx-2 inline-flex min-h-11 max-w-full items-center rounded-md px-2 text-left hover:text-accent-text"
+                    >
+                      {renderTemplate(title.column.columnDef.cell, title.getContext())}
+                    </button>
+                  ) : (
+                    title && renderTemplate(title.column.columnDef.cell, title.getContext())
+                  )}
+                </div>
+              );
+              if (compactCards)
+                return (
+                  <li
+                    key={row.id}
+                    className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-1"
+                  >
+                    {lead.map((cell) => (
+                      <div key={cell.id} className="shrink-0">
+                        {renderTemplate(cell.column.columnDef.cell, cell.getContext())}
+                      </div>
+                    ))}
+                    <div className="min-w-0 flex-1 pb-1">
+                      {heading}
+                      <p className="-mt-2 flex min-w-0 flex-wrap gap-x-2 text-sm text-muted">
+                        {details.map((cell, index) => (
+                          <span key={cell.id} className="min-w-0 truncate">
+                            {index > 0 && <span aria-hidden="true">· </span>}
+                            {renderTemplate(cell.column.columnDef.cell, cell.getContext())}
+                          </span>
+                        ))}
+                      </p>
+                    </div>
+                  </li>
+                );
               return (
                 <li key={row.id} className="rounded-xl border border-line bg-surface p-4">
-                  <div className="font-medium">
-                    {title && onRowOpen ? (
-                      <button
-                        type="button"
-                        onClick={() => onRowOpen(row.original)}
-                        className="-mx-2 inline-flex min-h-11 items-center rounded-md px-2 text-left hover:text-accent-text"
-                      >
-                        {flexRender(title.column.columnDef.cell, title.getContext())}
-                      </button>
-                    ) : (
-                      title && flexRender(title.column.columnDef.cell, title.getContext())
-                    )}
-                  </div>
-                  <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                    {cells
-                      .filter(
-                        (cell) =>
-                          cell.column.id !== titleColumn?.id &&
-                          !metaOf(cell.column.columnDef.meta).hideOnCard,
-                      )
-                      .map((cell) => (
-                        <div key={cell.id} className="contents">
-                          <dt className="text-muted">
-                            {typeof cell.column.columnDef.header === "string"
-                              ? cell.column.columnDef.header
-                              : cell.column.id}
-                          </dt>
-                          <dd className="min-w-0 break-words">
-                            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                          </dd>
+                  {lead.length || action.length ? (
+                    <div className="flex items-center gap-2">
+                      {lead.map((cell) => (
+                        <div key={cell.id} className="shrink-0">
+                          {renderTemplate(cell.column.columnDef.cell, cell.getContext())}
                         </div>
                       ))}
+                      {heading}
+                      {action.map((cell) => (
+                        <div key={cell.id} className="-mr-2 shrink-0">
+                          {renderTemplate(cell.column.columnDef.cell, cell.getContext())}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    heading
+                  )}
+                  <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                    {facts.map((cell) => (
+                      <div key={cell.id} className="contents">
+                        <dt className="text-muted">
+                          {typeof cell.column.columnDef.header === "string"
+                            ? cell.column.columnDef.header
+                            : cell.column.id}
+                        </dt>
+                        <dd className="min-w-0 break-words">
+                          {renderTemplate(cell.column.columnDef.cell, cell.getContext())}
+                        </dd>
+                      </div>
+                    ))}
                   </dl>
                 </li>
               );
@@ -312,10 +383,7 @@ function ColumnMenu<T extends RowData>({
         <Popover.Positioner sideOffset={8} align="end" className="z-50">
           <Popover.Popup className="min-w-52 rounded-lg border border-line bg-surface p-2 shadow-lg">
             <fieldset aria-labelledby={groupId} className="m-0 border-0 p-0">
-              <legend
-                id={groupId}
-                className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-muted"
-              >
+              <legend id={groupId} className="px-2 py-1 text-xs font-semibold text-muted">
                 {t("table.columnsLabel")}
               </legend>
               {hideable.map((column) => (

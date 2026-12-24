@@ -1,5 +1,18 @@
-import type { UpdateProfileRequest } from "@sob/contracts";
-import { clientProfile, type Database, user } from "@sob/db";
+import {
+  type Appearance,
+  type CalendarPreferences,
+  DEFAULT_CALENDAR_PREFERENCES,
+  DEFAULT_THEME_ID,
+  findTheme,
+  type UpdateProfileRequest,
+} from "@sob/contracts";
+import {
+  clientProfile,
+  type Database,
+  user,
+  userAppearance,
+  userCalendarPreference,
+} from "@sob/db";
 import { eq } from "drizzle-orm";
 import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
@@ -42,4 +55,56 @@ export async function updateProfile(
       }
     }
   });
+}
+
+/** A theme that no longer ships falls back to the default instead of breaking the page. */
+export async function getAppearance(db: Database, principal: Principal): Promise<Appearance> {
+  const [row] = await db
+    .select({ themeId: userAppearance.themeId })
+    .from(userAppearance)
+    .where(eq(userAppearance.userId, principal.userId));
+  return { themeId: findTheme(row?.themeId)?.id ?? DEFAULT_THEME_ID };
+}
+
+export async function saveAppearance(
+  db: Database,
+  principal: Principal,
+  { themeId }: Appearance,
+): Promise<void> {
+  await db
+    .insert(userAppearance)
+    .values({ userId: principal.userId, themeId })
+    .onConflictDoUpdate({
+      target: userAppearance.userId,
+      set: { themeId, updatedAt: new Date() },
+    });
+}
+
+/** How the person likes to open the calendar; the defaults until they choose. */
+export async function getCalendarPreferences(
+  db: Database,
+  principal: Principal,
+): Promise<CalendarPreferences> {
+  const [row] = await db
+    .select({
+      defaultView: userCalendarPreference.defaultView,
+      density: userCalendarPreference.density,
+    })
+    .from(userCalendarPreference)
+    .where(eq(userCalendarPreference.userId, principal.userId));
+  return row ?? DEFAULT_CALENDAR_PREFERENCES;
+}
+
+export async function saveCalendarPreferences(
+  db: Database,
+  principal: Principal,
+  preferences: CalendarPreferences,
+): Promise<void> {
+  await db
+    .insert(userCalendarPreference)
+    .values({ userId: principal.userId, ...preferences })
+    .onConflictDoUpdate({
+      target: userCalendarPreference.userId,
+      set: { ...preferences, updatedAt: new Date() },
+    });
 }

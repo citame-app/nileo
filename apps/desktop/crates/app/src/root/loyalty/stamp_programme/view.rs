@@ -104,7 +104,7 @@ impl Root {
             .gap_3()
             .border_1()
             .border_color(theme::line())
-            .rounded_lg()
+            .rounded(crate::theme::radius_lg())
             .p_3()
             .child(self.label(title))
     }

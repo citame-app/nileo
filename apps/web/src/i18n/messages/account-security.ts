@@ -47,16 +47,17 @@ export const accountSecurityEn = {
   "staff.create.invited": "Invitation queued. They will set their own password.",
 } as const;
 
-export const accountSecurityEsAR: Record<keyof typeof accountSecurityEn, string> = {
+export const accountSecurityEsES: Record<keyof typeof accountSecurityEn, string> = {
   "auth.field.passwordNew": "Contraseña nueva",
   "auth.field.passwordConfirm": "Repite la contraseña nueva",
-  "auth.forgot.link": "¿Olvidaste tu contraseña?",
+  "auth.forgot.link": "¿Has olvidado tu contraseña?",
   "auth.forgot.title": "Restablece tu contraseña",
-  "auth.forgot.lead": "Ingresa tu email y te enviamos un enlace para elegir una contraseña nueva.",
+  "auth.forgot.lead":
+    "Escribe tu correo y te enviaremos un enlace para elegir una contraseña nueva.",
   "auth.forgot.submit": "Enviar enlace",
   "auth.forgot.sentTitle": "Revisa tu bandeja de entrada",
   "auth.forgot.sentBody":
-    "Si existe una cuenta para {email}, te llega un enlace para restablecer la contraseña. Funciona durante una hora.",
+    "Si existe una cuenta para {email}, recibirás un enlace para restablecer la contraseña. Es válido durante una hora.",
   "auth.forgot.back": "Volver a iniciar sesión",
   "auth.reset.title": "Elige una contraseña nueva",
   "auth.reset.lead": "Elige una contraseña que no uses en ningún otro lado.",
@@ -68,11 +69,11 @@ export const accountSecurityEsAR: Record<keyof typeof accountSecurityEn, string>
   "auth.reset.doneBody": "Ya puedes iniciar sesión con tu contraseña nueva.",
   "auth.reset.doneAction": "Ir a iniciar sesión",
   "auth.reset.invalidTitle": "Este enlace ya no es válido",
-  "auth.reset.invalidBody": "Puede haber vencido o haberse usado. Pide uno nuevo.",
+  "auth.reset.invalidBody": "Puede que haya caducado o que ya se haya usado. Pide uno nuevo.",
   "auth.reset.invalidAction": "Pedir un enlace nuevo",
   "auth.verify.title": "Revisa tu bandeja de entrada",
   "auth.verify.body":
-    "Enviamos un enlace de confirmación a {email}. Abrilo para terminar de crear tu cuenta. Funciona durante una hora.",
+    "Enviamos un enlace de confirmación a {email}. Ábrelo para terminar de crear tu cuenta. El enlace caduca en una hora.",
   "auth.verify.resend": "Enviar el email de nuevo",
   "auth.verify.resent": "Lo enviamos otra vez. Puede tardar un minuto en llegar.",
   "auth.verify.wait": "Puedes pedir otro en {count} segundos.",
@@ -82,10 +83,10 @@ export const accountSecurityEsAR: Record<keyof typeof accountSecurityEn, string>
   "auth.verify.doneAction": "Iniciar sesión",
   "auth.verify.invalidTitle": "Este enlace de confirmación ya no es válido",
   "auth.verify.invalidBody":
-    "Puede haber vencido o haberse usado. Ingresa tu email y te enviamos uno nuevo.",
+    "Puede que haya caducado o que ya se haya usado. Escribe tu correo y te enviaremos uno nuevo.",
   "auth.verify.invalidSubmit": "Enviar un enlace nuevo",
   "auth.error.unverified":
-    "Todavía no confirmaste tu email. Te enviamos un enlace nuevo: ábrelo y después inicia sesión.",
+    "Todavía no has confirmado tu correo. Te hemos enviado un enlace nuevo: ábrelo y después inicia sesión.",
   "auth.verify.meta.title": "Confirma tu email",
   "auth.forgot.meta.description": "Pide un enlace para elegir una contraseña nueva.",
   "auth.reset.meta.description": "Elige una contraseña nueva para tu cuenta.",

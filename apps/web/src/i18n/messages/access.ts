@@ -44,6 +44,11 @@ export const accessEn = {
   "access.roleFailed":
     "Could not confirm the role change. Review the current account before trying again.",
   "access.roleSaved": "Account role changed",
+  "access.myCalendar": "Create my calendar",
+  "access.myCalendarName": "My calendar name",
+  "access.myCalendarHelp":
+    "Keep your owner access and current login. Online booking for this calendar starts disabled.",
+  "access.join": "Join the team",
   "access.accounts.title": "Find an account without a calendar",
   "access.accounts.email": "Exact account email",
   "access.accounts.search": "Find account",
@@ -57,23 +62,23 @@ export const accessEn = {
   "access.accounts.saveFailed":
     "Could not confirm the change. Look up the account again before retrying.",
   "access.accounts.impact.staff":
-    "Citame will create a calendar for this existing account. Review its working hours and services in Staff access.",
+    "Nileo will create a calendar for this existing account. Review its working hours and services in Staff access.",
   "access.accounts.impact.client":
     "This account will have client access. Its previous appointments will be kept.",
   "access.accounts.openCalendar": "Open staff calendar settings",
   "access.noAccount":
     "No login is linked to this calendar. The preset is ready for a linked staff account.",
 } as const;
-export const accessEsAR: Record<keyof typeof accessEn, string> = {
+export const accessEsES: Record<keyof typeof accessEn, string> = {
   "access.title": "Acceso del equipo",
   "access.profile": "Perfil de acceso",
-  "access.owner": "Propietaria — acceso completo y control de cuentas",
+  "access.owner": "Titular — acceso completo y control de cuentas",
   "access.manager": "Gerencia — operaciones e informes económicos",
   "access.receptionist": "Recepción — agendas, ventas y caja",
   "access.professional": "Profesional — agenda y ventas propias",
   "access.restricted": "Restringido — agenda propia, solo lectura",
   "access.help":
-    "Los cambios se aplican a las sesiones existentes en su siguiente petición. Solo la propietaria puede cambiar los perfiles de acceso o los roles de las cuentas.",
+    "Los cambios se aplican a las sesiones existentes en su siguiente petición. Solo la persona titular puede cambiar los perfiles de acceso o los roles de las cuentas.",
   "access.save": "Guardar perfil de acceso",
   "access.saved": "Perfil de acceso guardado",
   "access.current": "Perfil actual: {profile}",
@@ -84,15 +89,15 @@ export const accessEsAR: Record<keyof typeof accessEn, string> = {
   "access.emailUnavailable":
     "Pide a quien administra la instalación que configure el correo o establece una contraseña inicial.",
   "access.changed":
-    "Cambió el acceso o la cuenta vinculada. Revisa el perfil actual antes de guardar tu borrador.",
+    "Ha cambiado el acceso o la cuenta vinculada. Revisa el perfil actual antes de guardar tu borrador.",
   "access.review": "Revisar acceso actual",
   "access.reload": "Recargar acceso",
-  "access.error": "No se pudo guardar. Recarga el perfil actual antes de intentarlo de nuevo.",
+  "access.error": "No se ha podido guardar. Recarga el perfil actual antes de intentarlo de nuevo.",
   "access.accountRole": "Los perfiles de acceso se aplican a las cuentas del equipo.",
   "access.currentRole": "Rol de la cuenta: {role}",
   "access.newRole": "Nuevo rol de la cuenta",
   "access.chooseRole": "Elige un rol",
-  "access.role.owner": "Propietaria",
+  "access.role.owner": "Titular",
   "access.role.staff": "Profesional",
   "access.role.client": "Cliente",
   "access.reviewRole": "Revisar cambio de rol",
@@ -107,8 +112,13 @@ export const accessEsAR: Record<keyof typeof accessEn, string> = {
   "access.roleUpcoming":
     "Esta agenda tiene citas próximas. Reasígnalas antes de cambiar el rol a cliente.",
   "access.roleFailed":
-    "No se pudo confirmar el cambio de rol. Revisa la cuenta antes de volver a intentarlo.",
+    "No se ha podido confirmar el cambio de rol. Revisa la cuenta antes de volver a intentarlo.",
   "access.roleSaved": "Rol de la cuenta actualizado",
+  "access.myCalendar": "Crear mi agenda",
+  "access.myCalendarName": "Nombre de mi agenda",
+  "access.myCalendarHelp":
+    "Conservarás tu cuenta y los permisos de propietaria. Las reservas online de esta agenda quedarán desactivadas.",
+  "access.join": "Añadirme al equipo",
   "access.accounts.title": "Buscar cuenta sin agenda",
   "access.accounts.email": "Correo exacto de la cuenta",
   "access.accounts.search": "Buscar cuenta",
@@ -116,13 +126,13 @@ export const accessEsAR: Record<keyof typeof accessEn, string> = {
   "access.accounts.notFound":
     "No hay una cuenta sin agenda con ese correo. Usa Acceso del equipo para las cuentas con agenda.",
   "access.accounts.verifyEmail":
-    "La cuenta debe verificar su correo para recibir acceso de profesional o propietaria.",
+    "La cuenta debe verificar su correo para recibir acceso de profesional o titular.",
   "access.accounts.lookupFailed":
-    "No se pudo consultar la cuenta. Comprueba la conexión y vuelve a intentarlo.",
+    "No se ha podido consultar la cuenta. Comprueba la conexión y vuelve a intentarlo.",
   "access.accounts.saveFailed":
-    "No se pudo confirmar el cambio. Vuelve a buscar la cuenta antes de reintentar.",
+    "No se ha podido confirmar el cambio. Vuelve a buscar la cuenta antes de reintentar.",
   "access.accounts.impact.staff":
-    "Citame creará una agenda para esta cuenta. Revisa sus horarios y servicios en Acceso del equipo.",
+    "Nileo creará una agenda para esta cuenta. Revisa sus horarios y servicios en Acceso del equipo.",
   "access.accounts.impact.client":
     "Esta cuenta tendrá acceso de cliente. Se conservarán sus citas anteriores.",
   "access.accounts.openCalendar": "Abrir configuración de la agenda",

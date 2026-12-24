@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   errorResponseSchema,
+  reportClientRankingSchema,
   reportClientsSchema,
   reportOutcomesPageSchema,
   reportStaffWorkSchema,
@@ -277,6 +278,33 @@ test("ranks clients by net recorded collections in the salon period and staff sc
   ]);
   expect((await call(ana, path)).status).toBe(403);
 
+  // The full ranking uses the same collections, pages them and exports them.
+  const ranking = reportClientRankingSchema.parse(
+    await (await call(owner, `/admin/reports/client-ranking?${RANGE}`)).json(),
+  );
+  expect(ranking.rows.slice(0, 2)).toEqual([
+    expect.objectContaining({ rank: 1, clientId: f.clientId, netCents: 11000 }),
+    expect.objectContaining({ rank: 2, clientId: other.id, netCents: 9000 }),
+  ]);
+  expect(ranking.total).toBe(ranking.rows.length);
+  expect(ranking.rows.every((row) => row.netCents !== 19000)).toBe(true);
+  const byVisits = reportClientRankingSchema.parse(
+    await (await call(owner, `/admin/reports/client-ranking?${RANGE}&sort=visits`)).json(),
+  );
+  expect(byVisits.sort).toBe("visits");
+  expect(byVisits.rows.map(({ visits }) => visits)).toEqual(
+    [...byVisits.rows.map(({ visits }) => visits)].sort((a, b) => b - a),
+  );
+  const csv = await call(owner, `/admin/reports/client-ranking/export?${RANGE}`);
+  expect(csv.status).toBe(200);
+  const lines = (await csv.text()).trim().split("\n");
+  expect(lines[0]).toContain(
+    '"rank","client_id","client","completed_visits","net_collections_eur"',
+  );
+  expect(lines[1]).toContain(`${f.clientId}`);
+  expect(lines[1]).toContain("110.00");
+  expect((await call(ana, `/admin/reports/client-ranking?${RANGE}`)).status).toBe(403);
+
   for (const [sku, openingStock] of [
     ["SUMMARY-LOW", 2],
     ["SUMMARY-WELL-STOCKED", 7],
@@ -305,6 +333,12 @@ test("ranks clients by net recorded collections in the salon period and staff sc
     lowStockProducts: 1,
   });
   const filtered = await summary(owner, `${RANGE}&staffId=${f.anaId}&businessOverview=1`);
+  const upper = await summary(
+    owner,
+    `${RANGE}&staffId=${f.anaId.toUpperCase()}&businessOverview=1`,
+  );
+  expect(upper.businessOverview).toEqual(filtered.businessOverview);
+  expect(upper.totals).toEqual(filtered.totals);
   expect(filtered.businessOverview).toMatchObject({
     netCollectedCents: 36000,
     lowStockProducts: 1,
@@ -544,6 +578,7 @@ describe("GET /admin/reports/summary as the owner", () => {
         category: "Extras",
         durationMinutes: 0,
         priceCents: 500,
+        currency: "ARS",
       })
       .returning({ id: service.id });
     if (!extra) throw Error("Missing add-on");

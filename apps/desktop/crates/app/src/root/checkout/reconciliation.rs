@@ -479,7 +479,7 @@ mod tests {
             let receipt = serde_json::from_value(json!({
                 "id": Uuid::now_v7(), "currency": "EUR", "status": "paid", "canRefund": true,
                 "totalCents": 2000, "discountCents": 0, "paidCents": 2000, "balanceCents": 0,
-                "payments": [{"id": payment, "method": "redsys_bizum", "status": "succeeded", "amountCents": 2000}],
+                "payments": [{"id": payment, "method": "online_bizum", "status": "succeeded", "amountCents": 2000}],
                 "refunds": [{"id": refund, "paymentId": payment, "amountCents": 500,
                     "reason": "Incorrect amount", "status":"requested"}]
             })).unwrap();
@@ -488,6 +488,11 @@ mod tests {
         });
         cx.run_until_parked();
         cx.simulate_keystrokes("tab");
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
         cx.simulate_event(gpui::KeyUpEvent {
             keystroke: gpui::Keystroke::parse("enter").unwrap(),
         });
@@ -517,7 +522,7 @@ mod tests {
             "id": Uuid::now_v7(), "currency": "EUR", "status": "paid",
             "canRefund": true, "canDispatchBankRefunds": true,
             "totalCents": 1800, "discountCents": 0, "paidCents": 1800, "balanceCents": 0,
-            "payments": [{"id": payment_id, "method": "redsys_card", "status": "succeeded",
+            "payments": [{"id": payment_id, "method": "online_card", "status": "succeeded",
                 "amountCents": 1800, "order": "123412345678"}],
             "refunds": [{"id": refund_id, "paymentId": payment_id, "amountCents": 900,
                 "reason": "Treatment adjustment", "status": "requested"}]
@@ -533,6 +538,11 @@ mod tests {
         });
         cx.run_until_parked();
         cx.simulate_keystrokes("tab");
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
         cx.simulate_event(gpui::KeyUpEvent {
             keystroke: gpui::Keystroke::parse("enter").unwrap(),
         });
@@ -563,7 +573,7 @@ mod tests {
         let mut data = json!({
             "id": Uuid::now_v7(), "currency": "EUR", "status": "open", "canRefund": true,
             "totalCents": 1800, "discountCents": 0, "paidCents": 0, "balanceCents": 1800,
-            "payments": [{"id": payment_id, "method": "redsys_bizum", "status": "pending",
+            "payments": [{"id": payment_id, "method": "online_bizum", "status": "pending",
                 "amountCents": 1800, "order": "123412345678",
                 "reconcileAfter": (Utc::now() - Span::minutes(2)).to_rfc3339()}]
         });
@@ -588,6 +598,11 @@ mod tests {
         });
         cx.run_until_parked();
         cx.simulate_keystrokes("tab");
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
         cx.simulate_event(gpui::KeyUpEvent {
             keystroke: gpui::Keystroke::parse("enter").unwrap(),
         });

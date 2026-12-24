@@ -1,0 +1,73 @@
+export const clientExtrasEn = {
+  "care.alert.title": "Allergies and warnings",
+  "clientHoldings.tab": "Packages and products",
+  "clientHoldings.giftCards": "Gift cards",
+  "clientHoldings.noGiftCards": "This client has not bought or received any gift cards.",
+  "clientHoldings.giftCard": "Gift card",
+  "clientHoldings.bought": "Bought",
+  "clientHoldings.received": "Received",
+  "clientHoldings.of": "Value {amount}",
+  "clientHoldings.until": "Valid until {date}",
+  "clientHoldings.available": "Balance",
+  "clientHoldings.products": "Products bought",
+  "clientHoldings.noProducts": "No products bought yet.",
+  "clientHoldings.productLine_one": "{count} unit · last bought {date}",
+  "clientHoldings.productLine_other": "{count} units · last bought {date}",
+  "clientInvite.title": "Add and invite",
+  "clientInvite.toggle": "Send the booking link after adding this client",
+  "clientInvite.channel": "Send by",
+  "clientInvite.channel.optimized": "Email and SMS",
+  "clientInvite.channel.email": "Email",
+  "clientInvite.channel.sms": "SMS",
+  "clientInvite.consent":
+    "The client agreed to receive commercial messages from the salon through this channel.",
+  "clientInvite.help":
+    "The link is only sent to clients who have agreed to receive commercial messages.",
+  "clientInvite.needsContact": "Add an email or phone for the chosen channel.",
+  "clientInvite.submit": "Add and invite",
+  "clientInvite.campaignName": "Booking invitation · {name}",
+  "clientInvite.queued": "Client added. The booking invitation is on its way.",
+  "clientInvite.noConsent":
+    "Client added. The invitation was not sent because there is no commercial consent.",
+  "clientInvite.noContact": "Client added. There is no contact for the chosen channel.",
+  "clientInvite.notConfigured":
+    "Client added. Sending is not set up for this channel yet, so no invitation was sent.",
+  "clientInvite.failed": "Client added, but the invitation could not be sent.",
+};
+
+export const clientExtrasEsES: Record<keyof typeof clientExtrasEn, string> = {
+  "care.alert.title": "Alergias y avisos",
+  "clientHoldings.tab": "Bonos y productos",
+  "clientHoldings.giftCards": "Tarjetas regalo",
+  "clientHoldings.noGiftCards": "Esta ficha no tiene tarjetas regalo compradas ni recibidas.",
+  "clientHoldings.giftCard": "Tarjeta regalo",
+  "clientHoldings.bought": "Comprada",
+  "clientHoldings.received": "Recibida",
+  "clientHoldings.of": "Valor {amount}",
+  "clientHoldings.until": "Válida hasta el {date}",
+  "clientHoldings.available": "Saldo",
+  "clientHoldings.products": "Productos comprados",
+  "clientHoldings.noProducts": "Todavía no hay productos comprados.",
+  "clientHoldings.productLine_one": "{count} unidad · última compra el {date}",
+  "clientHoldings.productLine_other": "{count} unidades · última compra el {date}",
+  "clientInvite.title": "Añadir e invitar",
+  "clientInvite.toggle": "Enviar el enlace de reserva al añadir la ficha",
+  "clientInvite.channel": "Enviar por",
+  "clientInvite.channel.optimized": "Email y SMS",
+  "clientInvite.channel.email": "Email",
+  "clientInvite.channel.sms": "SMS",
+  "clientInvite.consent":
+    "Ha dado su consentimiento para recibir comunicaciones comerciales del salón por este canal.",
+  "clientInvite.help":
+    "El enlace solo se envía si consta el consentimiento para comunicaciones comerciales.",
+  "clientInvite.needsContact": "Añade un email o un teléfono para el canal elegido.",
+  "clientInvite.submit": "Añadir e invitar",
+  "clientInvite.campaignName": "Invitación a reservar · {name}",
+  "clientInvite.queued": "Ficha creada. La invitación para reservar está en camino.",
+  "clientInvite.noConsent":
+    "Ficha creada. No se ha enviado la invitación porque no consta consentimiento comercial.",
+  "clientInvite.noContact": "Ficha creada. No hay contacto para el canal elegido.",
+  "clientInvite.notConfigured":
+    "Ficha creada. El envío por este canal aún no está configurado, así que no se ha enviado la invitación.",
+  "clientInvite.failed": "Ficha creada, pero no se ha podido enviar la invitación.",
+};

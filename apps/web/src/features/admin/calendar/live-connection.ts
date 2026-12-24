@@ -1,10 +1,10 @@
+import { ApiError } from "@sob/api-client";
 import {
   type SyncChange,
   type SyncLiveView,
   type SyncPullResponse,
   syncNudgeSchema,
 } from "@sob/contracts";
-import { ApiError } from "~/lib/api/client";
 
 const EVENT_SOURCE_CLOSED = 2;
 const DEFAULT_FALLBACK_MS = 30_000;

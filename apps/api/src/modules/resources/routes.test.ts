@@ -520,3 +520,50 @@ test("waitlist offers hold shared capacity and expired offers release it before 
   const [unchanged] = await t.db.select().from(waitlistOffer).where(eq(waitlistOffer.id, offer.id));
   expect(unchanged?.state).toBe("offered");
 });
+test("a resource with its own hours is only offered inside them; null follows the professionals", async () => {
+  const resource = await pool();
+  await requirements(resource.id);
+  const slots = async () =>
+    (
+      (await (
+        await call(
+          null,
+          `/availability?date=2026-03-09&staffId=${f.anaId}&serviceIds=${f.haircutId}`,
+        )
+      ).json()) as { slots: { startsAt: string }[] }
+    ).slots.map((s) => s.startsAt);
+  // Professionals work 09:00–18:00 local (UTC-3): 17 starts on a 30-minute grid.
+  expect(await slots()).toHaveLength(17);
+  const updated = await call(owner, `/admin/resources/${resource.id}`, "PUT", {
+    name: "Treatment rooms",
+    kind: "room",
+    capacity: 1,
+    active: true,
+    version: resource.version,
+    // Monday mornings only, split in two touching ranges.
+    weeklyHours: [
+      { weekday: 1, startTime: "09:00", endTime: "10:30" },
+      { weekday: 1, startTime: "10:30", endTime: "12:00" },
+    ],
+  });
+  expect(updated.status, await updated.clone().text()).toBe(200);
+  expect(((await updated.json()) as { weeklyHours: unknown[] }).weeklyHours).toHaveLength(2);
+  // The 60-minute block (service plus cleanup) must end by 12:00 local.
+  expect(await slots()).toEqual([
+    "2026-03-09T12:00:00.000Z",
+    "2026-03-09T12:30:00.000Z",
+    "2026-03-09T13:00:00.000Z",
+    "2026-03-09T13:30:00.000Z",
+    "2026-03-09T14:00:00.000Z",
+  ]);
+  const cleared = await call(owner, `/admin/resources/${resource.id}`, "PUT", {
+    name: "Treatment rooms",
+    kind: "room",
+    capacity: 1,
+    active: true,
+    version: resource.version + 1,
+    weeklyHours: null,
+  });
+  expect(cleared.status).toBe(200);
+  expect(await slots()).toHaveLength(17);
+});

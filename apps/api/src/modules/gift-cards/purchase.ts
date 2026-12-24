@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { GiftCardPurchaseInput, GiftOfferOrder } from "@sob/contracts";
+import type { GiftCardPurchaseInput, GiftDedication, GiftOfferOrder } from "@sob/contracts";
 import { clientProfile, type Database, giftCard, giftOffer } from "@sob/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
@@ -21,6 +21,7 @@ type GiftTerms = {
   label: string;
   expiresAt: string | null;
   eligibleServiceIds: string[];
+  dedication?: GiftDedication;
 };
 type GiftRequest =
   | ({ kind: "direct"; buyerClientId: string | null; idempotencyKey: string } & GiftTerms)
@@ -53,6 +54,7 @@ export function purchaseGift(
       expiresAt: input.expiresAt ?? null,
       eligibleServiceIds: normalizedGiftServices(input.eligibleServiceIds),
       idempotencyKey: input.idempotencyKey,
+      dedication: input.dedication,
     },
     principal,
     secret,
@@ -97,7 +99,9 @@ function purchaseHash(request: GiftRequest) {
             ? { eligibleServiceIds: request.eligibleServiceIds }
             : {}),
         };
-  return createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  return createHash("sha256")
+    .update(JSON.stringify(request.dedication ? { ...data, dedication: request.dedication } : data))
+    .digest("hex");
 }
 
 function createGift(db: Database, request: GiftRequest, principal: Principal, secret: string) {
@@ -139,6 +143,7 @@ function createGift(db: Database, request: GiftRequest, principal: Principal, se
         purchasePriceCents: offer.priceCents,
         eligibleServiceIds: offer.eligibleServiceIds,
         expiresAt: null,
+        dedication: request.dedication,
       };
     } else {
       terms = request;
@@ -164,6 +169,11 @@ function createGift(db: Database, request: GiftRequest, principal: Principal, se
         id,
         label: terms.label,
         buyerClientId,
+        recipientName: terms.dedication?.recipientName,
+        senderName: terms.dedication?.senderName || null,
+        giftMessage: terms.dedication?.message || null,
+        recipientEmail: terms.dedication?.recipientEmail,
+        sendOn: terms.dedication?.sendOn,
         offerId: offer?.id,
         offerValidityDays: offer?.validityDays,
         offerTheme: offer?.theme,

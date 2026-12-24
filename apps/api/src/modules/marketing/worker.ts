@@ -1,5 +1,5 @@
 import { appointment, type Database, marketingCampaign, marketingDelivery } from "@sob/db";
-import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { clientRoot } from "../../client-identity";
 import type { NotificationConfig } from "../../config";
 import { DomainError } from "../../errors";
@@ -8,7 +8,7 @@ import { PermanentProviderError } from "../../notifications/providers/types";
 import type { NotificationWorker } from "../../notifications/worker";
 import { reviewEmailTarget, reviewRequestLink } from "../reputation/reviews";
 import { getSalonSettings } from "../settings/service";
-import { campaignAudience, marketingCapabilities } from "./audience";
+import { alignToSendWindow, campaignAudience, marketingCapabilities } from "./audience";
 import { consentFor } from "./consent";
 import { renderCampaignMessage } from "./message";
 import { signMarketingOptOut } from "./tokens";
@@ -21,6 +21,7 @@ export function createMarketingWorker(options: {
   providers: Providers;
   now?: () => Date;
   workerId?: string;
+  priorityCampaignId?: string;
   log?: (entry: Record<string, unknown>) => void;
 }): NotificationWorker {
   const { db, config, providers } = options;
@@ -56,11 +57,21 @@ export function createMarketingWorker(options: {
             ),
           ),
         )
-        .orderBy(asc(marketingCampaign.evaluatedAt), asc(marketingCampaign.id))
+        .orderBy(
+          ...(options.priorityCampaignId
+            ? [desc(eq(marketingCampaign.id, options.priorityCampaignId))]
+            : []),
+          asc(marketingCampaign.evaluatedAt),
+          asc(marketingCampaign.id),
+        )
         .limit(5)
         .for("update", { skipLocked: true });
+      const timeZone = campaigns.some((campaign) => campaign.sendWindow)
+        ? (await getSalonSettings(tx)).timezone
+        : "UTC";
       for (const campaign of campaigns) {
         const audience = await campaignAudience(tx, campaign, capabilities, now);
+        const scheduledFor = alignToSendWindow(now, campaign.sendWindow, timeZone);
         const occurrences = [...new Set(audience.recipients.map((row) => row.occurrence))];
         const known = occurrences.length
           ? await tx
@@ -89,7 +100,7 @@ export function createMarketingWorker(options: {
                 clientId: recipient.clientId,
                 channel: recipient.channel,
                 occurrence: recipient.occurrence,
-                scheduledFor: now,
+                scheduledFor,
               })),
             )
             .onConflictDoNothing();
@@ -246,6 +257,7 @@ export function createMarketingWorker(options: {
       const unsubscribeUrl = `${config.publicUrl}/marketing/opt-out?token=${token}`;
       const rendered = renderCampaignMessage({
         ...campaign,
+        messageId: row.id,
         name: client.name,
         firstName: client.contactDetails.firstName,
         salonName: salon.name,
@@ -291,16 +303,16 @@ export function createMarketingWorker(options: {
         }
         raw = target.email.trim();
       }
-      if (row.channel === "email") {
-        const fresh = await currentRecipient(row.clientId);
-        if (
-          fresh.client.email !== client.email ||
-          !fresh.permission?.email.enabled ||
-          fresh.permission.email.version !== permission.email.version
-        ) {
-          await finish(row, { status: "skipped", reason: "marketing_permission_withdrawn" });
-          return;
-        }
+      const fresh = await currentRecipient(row.clientId);
+      const contact = row.channel === "email" ? "email" : "phone";
+      const consent = fresh.permission?.[row.channel];
+      if (
+        fresh.client[contact] !== client[contact] ||
+        !consent?.enabled ||
+        consent.version !== permission[row.channel].version
+      ) {
+        await finish(row, { status: "skipped", reason: "marketing_permission_withdrawn" });
+        return;
       }
       const result =
         row.channel === "email"
@@ -309,6 +321,7 @@ export function createMarketingWorker(options: {
               subject: rendered.subject,
               text: rendered.text,
               html: rendered.html,
+              inlineJpeg: rendered.inlineJpeg,
               headers: {
                 "List-Unsubscribe": `<${config.publicUrl}/api/marketing/opt-out?token=${token}>`,
                 "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",

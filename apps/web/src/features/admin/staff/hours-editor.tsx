@@ -1,13 +1,15 @@
 import { Popover } from "@base-ui/react/popover";
+import { ApiError } from "@sob/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { PlusIcon, TrashIcon } from "~/components/ui/icons";
+import { Input } from "~/components/ui/input";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
 import { teamShiftWeekKey, workingHoursQuery } from "~/lib/admin-queries";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { cn } from "~/lib/cn";
 import { describeProblem } from "../problems";
@@ -31,9 +33,6 @@ interface HoursDraft {
   baseline: WeekHours;
   revision?: string;
 }
-
-const timeInput =
-  "min-h-11 rounded-md border border-line-strong bg-surface px-3 text-base tabular-nums hover:border-fg/60 focus:border-ring disabled:opacity-60";
 
 export function HoursEditor({ staffId, editable }: { staffId: string; editable: boolean }) {
   const { t } = useI18n();
@@ -133,31 +132,32 @@ export function HoursEditor({ staffId, editable }: { staffId: string; editable: 
                         day.map((r, i) => (i === index ? { ...r, ...patch } : r)),
                       );
                     return (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: ranges have no identity of their own
+                      // ranges have no identity of their own
                       <div key={index}>
                         <div className="flex flex-wrap items-center gap-2">
-                          <input
+                          <Input
                             type="time"
                             step={300}
                             aria-label={t("hours.start", { day: name, n })}
                             value={range.start}
                             disabled={!editable || locked}
                             onChange={(e) => update({ start: e.target.value })}
-                            className={cn(timeInput, issue && "border-danger-fg")}
+                            className={cn("w-auto px-3 tabular-nums", issue && "border-danger-fg")}
                           />
                           <span aria-hidden="true">-</span>
-                          <input
+                          <Input
                             type="time"
                             step={300}
                             aria-label={t("hours.end", { day: name, n })}
                             value={range.end}
                             disabled={!editable || locked}
                             onChange={(e) => update({ end: e.target.value })}
-                            className={cn(timeInput, issue && "border-danger-fg")}
+                            className={cn("w-auto px-3 tabular-nums", issue && "border-danger-fg")}
                           />
                           {editable && (
-                            <button
-                              type="button"
+                            <Button
+                              variant="ghost"
+                              size="icon"
                               disabled={locked}
                               aria-label={t("hours.removeRange", { day: name, n })}
                               onClick={() =>
@@ -166,10 +166,10 @@ export function HoursEditor({ staffId, editable }: { staffId: string; editable: 
                                   day.filter((_, i) => i !== index),
                                 )
                               }
-                              className="inline-flex size-11 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-danger-fg"
+                              className="text-muted hover:bg-sunken hover:text-danger-fg"
                             >
                               <TrashIcon />
-                            </button>
+                            </Button>
                           )}
                         </div>
                         {issue && (
@@ -282,8 +282,7 @@ function CopyMenu({
                   key={d}
                   className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-sunken"
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     className="size-5 accent-[var(--accent)]"
                     checked={targets.includes(d)}
                     onChange={(e) =>

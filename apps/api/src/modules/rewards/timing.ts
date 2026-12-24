@@ -1,4 +1,4 @@
-import type { PromotionTiming } from "@sob/contracts";
+import type { PromotionTiming, PromotionWindow } from "@sob/contracts";
 import { checkout, checkoutReward } from "@sob/db";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { DomainError } from "../../errors";
@@ -10,12 +10,25 @@ export function appointmentMatchesPromotionTiming(
   visit: { startsAt: Date; createdAt: Date } | null,
   timeZone: string,
 ): boolean {
+  return matchingPromotionWindow(timing, visit, timeZone) !== null;
+}
+
+/**
+ * The window an appointment start falls in, or null. Legacy single-window timing yields a window
+ * without its own value (the promotion's value applies). When several windows overlap, the one
+ * with the highest discount wins.
+ */
+export function matchingPromotionWindow(
+  timing: PromotionTiming,
+  visit: { startsAt: Date; createdAt: Date } | null,
+  timeZone: string,
+): (Omit<PromotionWindow, "value"> & { value?: number }) | null {
   if (
     !visit ||
     !Number.isFinite(visit.startsAt.getTime()) ||
     !Number.isFinite(visit.createdAt.getTime())
   )
-    return false;
+    return null;
   try {
     const parts = new Intl.DateTimeFormat("en-GB", {
       timeZone,
@@ -29,14 +42,20 @@ export function appointmentMatchesPromotionTiming(
       ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(part("weekday") ?? "") + 1;
     const minute = Number(part("hour")) * 60 + Number(part("minute"));
     const lead = visit.startsAt.getTime() - visit.createdAt.getTime();
-    return (
-      timing.weekdays.includes(weekday) &&
-      minute >= timing.startMinute &&
-      minute < timing.endMinute &&
-      (timing.lastMinuteHours === null || (lead >= 0 && lead <= timing.lastMinuteHours * 3600000))
+    if (timing.lastMinuteHours !== null && !(lead >= 0 && lead <= timing.lastMinuteHours * 3600000))
+      return null;
+    const windows: (Omit<PromotionWindow, "value"> & { value?: number })[] = timing.windows ?? [
+      { weekdays: timing.weekdays, startMinute: timing.startMinute, endMinute: timing.endMinute },
+    ];
+    const matches = windows.filter(
+      (window) =>
+        window.weekdays.includes(weekday) &&
+        minute >= window.startMinute &&
+        minute < window.endMinute,
     );
+    return matches.sort((a, b) => (b.value ?? 0) - (a.value ?? 0))[0] ?? null;
   } catch {
-    return false;
+    return null;
   }
 }
 

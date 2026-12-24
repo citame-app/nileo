@@ -2,6 +2,7 @@ import type { Slot } from "@sob/contracts";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { Button } from "~/components/ui/button";
+import { CalendarIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { formatDateLong } from "~/lib/format";
@@ -13,6 +14,8 @@ export interface SlotPickerProps {
   appointmentId?: string;
   combinationId?: string;
   serviceIds: string[];
+  /** Home visits: slots leave room for the trip to this postcode. */
+  postcode?: string;
   /** A specific professional, or undefined for "any available". */
   staffId: string | undefined;
   dates: string[];
@@ -30,6 +33,7 @@ export function SlotPicker({
   appointmentId,
   combinationId,
   serviceIds,
+  postcode,
   staffId,
   dates,
   timeZone,
@@ -43,7 +47,7 @@ export function SlotPicker({
   const queryClient = useQueryClient();
   const results = useQueries({
     queries: dates.map((date) =>
-      availabilityQuery({ serviceIds, staffId, date, appointmentId, combinationId }),
+      availabilityQuery({ serviceIds, staffId, date, appointmentId, combinationId, postcode }),
     ),
   });
 
@@ -108,7 +112,7 @@ export function SlotPicker({
             className="grid grid-cols-3 gap-2 sm:grid-cols-4"
           >
             {Array.from({ length: 8 }, (_, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+              // static placeholders
               <Skeleton key={i} className="h-11" />
             ))}
           </div>
@@ -127,7 +131,11 @@ export function SlotPicker({
             }}
           />
         ) : !activeDate || groups.length === 0 ? (
-          <EmptyState title={t("slots.none.title")} description={t("slots.none.body")}>
+          <EmptyState
+            icon={<CalendarIcon width={24} height={24} />}
+            title={t("slots.none.title")}
+            description={t("slots.none.body")}
+          >
             {nextAvailable && nextAvailable !== activeDate && (
               <Button
                 variant="secondary"

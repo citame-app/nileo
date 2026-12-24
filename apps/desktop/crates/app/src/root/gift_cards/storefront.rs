@@ -36,11 +36,11 @@ impl Editor {
         offer: Option<&GiftOffer>,
         generation: String,
         catalogue_revision: String,
+        locale: i18n::Locale,
         cx: &mut Context<Root>,
     ) -> Self {
-        fn amount(cents: u32) -> String {
-            format!("{}.{:02}", cents / 100, cents % 100)
-        }
+        let amount =
+            |cents: u32| i18n::amount_field(locale, &format!("{}.{:02}", cents / 100, cents % 100));
         let terms = offer.map(|offer| &offer.terms);
         let field = |text: &str, cx: &mut Context<Root>| {
             cx.new(|cx| {
@@ -167,6 +167,7 @@ impl Root {
             .current_session()
             .map(|session| self.svc.store.pending_gift_offer(&session.user_id))
             .transpose();
+        let locale = self.locale;
         if let Some(desk) = self.gift_cards_desk() {
             desk.view = View::Offers;
             desk.offers = Offers::default();
@@ -176,6 +177,7 @@ impl Root {
                         Some(&review.proposal),
                         review.generation.clone(),
                         review.catalogue_revision.clone(),
+                        locale,
                         cx,
                     );
                     editor.retry = Some(review);
@@ -196,6 +198,7 @@ impl Root {
         if !self.can_edit_gift_offers() {
             return;
         }
+        let locale = self.locale;
         let Some(desk) = self
             .gift_cards_desk()
             .filter(|desk| desk.view == View::Offers && desk.request.is_none())
@@ -213,6 +216,7 @@ impl Root {
             current,
             desk.offers.generation.clone(),
             desk.offers.catalogue_revision.clone(),
+            locale,
             cx,
         ));
         desk.error = None;
@@ -576,10 +580,10 @@ impl Root {
             .take(10)
             .map(|service| (service.id, service.name.clone(), false));
         body.children(chosen.chain(choices).map(|(id, name, selected)| {
-            self.button(
+            self.chip(
                 SharedString::from(format!("offer-service-{id}")),
-                format!("{} {name}", if selected { "☑" } else { "☐" }),
-                if selected { Kind::Primary } else { Kind::Ghost },
+                name.clone(),
+                selected,
                 cx.listener(move |root, _, _, cx| {
                     if let Some(editor) = root
                         .gift_cards_desk()
@@ -619,7 +623,13 @@ mod tests {
         let (_directory, window) = crate::root::tests::open(cx);
         window
             .update(cx, |_, _, cx| {
-                let mut editor = Editor::new(None, "verified".into(), "a".repeat(64), cx);
+                let mut editor = Editor::new(
+                    None,
+                    "verified".into(),
+                    "a".repeat(64),
+                    i18n::Locale::En,
+                    cx,
+                );
                 editor
                     .name
                     .update(cx, |field, cx| field.set_text("  Facial  ", cx));

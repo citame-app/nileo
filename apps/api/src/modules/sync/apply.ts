@@ -29,7 +29,15 @@ import {
   updateAppointment,
 } from "../appointments/service";
 import { updateClient } from "../clients/admin";
+import {
+  removeBodyMark,
+  removeIplSession,
+  saveBodyMark,
+  saveCareProfile,
+  saveIplSession,
+} from "../clients/care";
 import { saveInventoryBrandLogo } from "../inventory/brand-logo";
+import type { normalizeClientPhoto } from "../clients/photo-image";
 import {
   reorderInventoryClassifications,
   saveInventoryClassification,
@@ -53,6 +61,7 @@ import { requireStaff, updateStaff } from "../staff/admin";
 import { createTimeOff, deleteTimeOff, updateTimeOff } from "../staff/schedule";
 
 export interface ApplyContext {
+  normalizePhoto?: typeof normalizeClientPhoto;
   /** Clock for booking rules (injectable in tests). */
   now: () => Date;
   generation: string;
@@ -89,6 +98,12 @@ export function rejectionReason(
     return reason ? { reason, message: error.message } : null;
   }
   switch (pgErrorCode(error)) {
+    case "22003":
+    case "22008":
+      return { reason: "invalid", message: "Date or number outside the supported range" };
+    case "22021":
+    case "22P05":
+      return { reason: "invalid", message: "Mutation contains unsupported text" };
     case EXCLUSION_VIOLATION:
       return { reason: "slot_taken", message: "The selected time slot is no longer available" };
     case UNIQUE_VIOLATION:
@@ -149,11 +164,17 @@ export async function applyMutation(
     }
     case "appointment.reschedule":
     case "appointment.cancel":
+    case "appointment.set_notes":
     case "appointment.set_status": {
       const { id, ...rest } = mutation.payload;
       const body: UpdateAppointmentRequest =
         mutation.kind === "appointment.cancel"
-          ? { version: mutation.payload.version, status: "cancelled" }
+          ? {
+              version: mutation.payload.version,
+              status: "cancelled",
+              ...(mutation.payload.reason ? { cancellationReason: mutation.payload.reason } : {}),
+              ...(mutation.payload.note ? { cancellationNote: mutation.payload.note } : {}),
+            }
           : { ...rest };
       authorizeAppointmentChange(principal, await getAppointmentOwnership(db, id), body, now);
       await updateAppointment(db, id, body, actor, { now });
@@ -307,11 +328,13 @@ export async function applyMutation(
     }
     case "product.photo": {
       const { id, ...photo } = mutation.payload;
-      await saveProductPhoto(db, id, photo, principal);
+      await saveProductPhoto(db, id, photo, principal, ctx.normalizePhoto);
       return;
     }
     case "portfolio.upload":
-      await uploadPortfolio(db, mutation.payload, principal, now);
+      await uploadPortfolio(db, mutation.payload, principal, now, {
+        normalize: ctx.normalizePhoto,
+      });
       return;
     case "supplier.save": {
       const { id, ...input } = mutation.payload;
@@ -400,6 +423,7 @@ export async function applyMutation(
         { ...input, generation: ctx.generation },
         principal,
         ctx.generation,
+        ctx.normalizePhoto,
       );
       return;
     }
@@ -433,6 +457,31 @@ export async function applyMutation(
       assertNewer(current.updatedAt, at);
       await updateSalonSettings(db, mutation.payload, actor);
       await db.update(salonSettings).set({ updatedAt: at }).where(eq(salonSettings.id, 1));
+      return;
+    }
+    case "care.profile": {
+      const { clientId, ...input } = mutation.payload;
+      await saveCareProfile(db, clientId, input, principal, { mode: "latest", at });
+      return;
+    }
+    case "care.mark_save": {
+      const { clientId, id, ...input } = mutation.payload;
+      await saveBodyMark(db, clientId, id, input, principal, { mode: "latest", at });
+      return;
+    }
+    case "care.mark_delete": {
+      const { clientId, id } = mutation.payload;
+      await removeBodyMark(db, clientId, id, principal, { mode: "latest", at });
+      return;
+    }
+    case "care.ipl_save": {
+      const { clientId, id, ...input } = mutation.payload;
+      await saveIplSession(db, clientId, id, input, principal, { mode: "latest", at });
+      return;
+    }
+    case "care.ipl_delete": {
+      const { clientId, id } = mutation.payload;
+      await removeIplSession(db, clientId, id, principal, { mode: "latest", at });
       return;
     }
   }

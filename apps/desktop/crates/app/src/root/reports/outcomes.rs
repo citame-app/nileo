@@ -60,6 +60,7 @@ impl Root {
         desk.mode = mode;
         desk.client_report = None;
         desk.financial_report = None;
+        desk.finance = None;
         desk.profitability_report = None;
         desk.profitability_draft = None;
         desk.outcomes.reset_page();
@@ -221,6 +222,19 @@ impl Root {
                     ))
                 },
             )
+            .when(
+                desk.can_view_financial_reports || desk.mode == ReportMode::Finance,
+                |view| {
+                    view.child(self.chip(
+                        "report-mode-finance",
+                        self.t(Key::FinanceReports),
+                        desk.mode == ReportMode::Finance,
+                        cx.listener(|root, _, _, cx| {
+                            root.select_report_mode(ReportMode::Finance, cx)
+                        }),
+                    ))
+                },
+            )
     }
 
     pub(super) fn render_outcomes(
@@ -318,7 +332,7 @@ impl Root {
                 .id("outcomes-table")
                 .debug_selector(|| "outcomes-table".to_string())
                 .overflow_x_scroll()
-                .rounded_md()
+                .rounded(crate::theme::radius_md())
                 .border_1()
                 .border_color(theme::line())
                 .child(

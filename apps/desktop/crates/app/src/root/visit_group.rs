@@ -1,9 +1,9 @@
 use super::*;
 
-fn can_switch(details: &Details) -> bool {
+pub(super) fn can_switch(details: &Details) -> bool {
     details.start == details.reviewed.starts_at
         && details.staff_id == details.reviewed.staff_id
-        && !matches!(details.return_to, Some(AppointmentReturn::Conflict(_)))
+        && !matches!(details.return_to, Some(AppointmentReturn::Conflict { .. }))
         && !details.confirm_cancel
         && details.price_review.is_none()
         && details.settlement_review.is_none()
@@ -33,7 +33,7 @@ impl Root {
                 .flex_col()
                 .gap_2()
                 .p_3()
-                .rounded_lg()
+                .rounded(crate::theme::radius_lg())
                 .border_1()
                 .border_color(theme::line())
                 .child(self.label(Key::CalendarRelatedVisit))
@@ -67,7 +67,7 @@ impl Root {
                         .flex_col()
                         .gap_1()
                         .p_2()
-                        .rounded_md()
+                        .rounded(crate::theme::radius_md())
                         .bg(theme::bg())
                         .child(
                             div()
@@ -174,7 +174,10 @@ mod tests {
             };
             assert_eq!(details.id, current.id);
             details.start = details.reviewed.starts_at;
-            details.return_to = Some(AppointmentReturn::Conflict("conflict".into()));
+            details.return_to = Some(AppointmentReturn::Conflict {
+                mutation_id: "conflict".into(),
+                schedule: None,
+            });
             root.open_related_visit(&other.id, cx);
             let Overlay::Details(details) = &mut root.overlay else {
                 panic!("details");
@@ -186,6 +189,11 @@ mod tests {
         });
         cx.run_until_parked();
         cx.simulate_keystrokes("tab");
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
         cx.simulate_event(gpui::KeyUpEvent {
             keystroke: gpui::Keystroke::parse("enter").unwrap(),
         });

@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import {
   MAX_STOCK_RECEIPT_LINES,
   type PageInfo,
@@ -15,15 +16,15 @@ import { DataTable } from "~/components/ui/data-table";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
-import { ErrorState, useOnline } from "~/components/ui/states";
+import { EmptyState, ErrorState, useOnline } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { formatDateWithYear, formatMoney, localDateOf } from "~/lib/format";
 import { UnsavedGuard } from "../unsaved-guard";
 import { useDebounced } from "../use-debounced";
 import { receiptRequests } from "./inventory-requests";
+import { centsInput, inputCents, prefillUnitCost } from "./money";
 
 export function InventoryReceipts({
   canWrite,
@@ -131,6 +132,17 @@ export function InventoryReceipts({
                   <span className="tabular-nums">
                     {t("inventory.receipts.units", { count: line.quantity })}
                   </span>
+                  {line.lot && (
+                    <span className="text-sm text-muted">
+                      {[
+                        line.lot.code && t("inventory.expiry.lot", { code: line.lot.code }),
+                        line.lot.expiresOn &&
+                          `${t("inventory.lot.expires")} ${line.lot.expiresOn.split("-").reverse().join("/")}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )}
                   {readCosts && line.unitCostCents != null && (
                     <span>{formatMoney(line.unitCostCents, "EUR", locale)}</span>
                   )}
@@ -204,7 +216,24 @@ export function InventoryReceipts({
           sorting={[]}
           onSortingChange={() => {}}
           loading={list.isPending}
-          empty={<p className="text-muted">{t("inventory.receipts.empty")}</p>}
+          empty={
+            <EmptyState
+              title={t("inventory.receipts.empty")}
+              description={t("inventory.receipts.emptyHelp")}
+            >
+              {canWrite && userId && (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setCreating(true);
+                    onEditingChange(true);
+                  }}
+                >
+                  {t("inventory.receipts.emptyAction")}
+                </Button>
+              )}
+            </EmptyState>
+          }
         />
       )}
     </section>
@@ -235,7 +264,18 @@ export function InventoryPickerPager({
   );
 }
 
-type ReceiptLine = { product: Product; quantity: string };
+type ReceiptLine = {
+  product: Product;
+  quantity: string;
+  lotCode?: string;
+  expiresOn?: string;
+  /** Net purchase price as typed; empty keeps the product's reference cost. */
+  unitCost?: string;
+};
+const savedCost = (cents: number | null | undefined, locale: string) =>
+  cents === undefined ? undefined : cents === null ? "" : centsInput(cents, locale);
+const lotFields = (lot?: { code: string | null; expiresOn: string | null }) =>
+  lot ? { lotCode: lot.code ?? "", expiresOn: lot.expiresOn ?? "" } : {};
 export function orderReceiptKey(userId: string, orderId: string) {
   return `citame:stock-receipt:${encodeURIComponent(userId)}:order:${orderId}`;
 }
@@ -251,11 +291,18 @@ export function OrderReceiptEditor({
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const online = useOnline();
   const review = useQuery({
-    queryKey: ["inventory", "order-receipt-products", order.id, order.generation, order.version],
-    queryFn: () => loadOrderProducts(order),
+    queryKey: [
+      "inventory",
+      "order-receipt-products",
+      order.id,
+      order.generation,
+      order.version,
+      locale,
+    ],
+    queryFn: () => loadOrderProducts(order, locale),
     enabled: online,
   });
   if (review.isError && !review.data)
@@ -285,6 +332,7 @@ export function OrderReceiptEditor({
 
 async function loadOrderProducts(
   order: PurchaseOrder,
+  locale: string,
   input?: StockReceiptInput,
 ): Promise<ReceiptLine[]> {
   return Promise.all(
@@ -294,12 +342,18 @@ async function loadOrderProducts(
           line.receivedQuantity < line.quantity ||
           input?.lines.some((row) => row.productId === line.productId),
       )
-      .map(async (line) => ({
-        product: await api().inventory.get(line.productId),
-        quantity: String(
-          input?.lines.find((row) => row.productId === line.productId)?.quantity ?? 0,
-        ),
-      })),
+      .map(async (line) => {
+        const product = await api().inventory.get(line.productId);
+        const reviewed = input?.lines.find((row) => row.productId === line.productId);
+        return {
+          product,
+          quantity: String(reviewed?.quantity ?? 0),
+          ...lotFields(reviewed?.lot),
+          unitCost: input
+            ? (savedCost(reviewed?.unitCostCents, locale) ?? "")
+            : prefillUnitCost(line.unitCostCents, product, locale),
+        };
+      }),
   );
 }
 
@@ -377,7 +431,10 @@ function ReceiptEditor({
         current.length >= MAX_STOCK_RECEIPT_LINES ||
         current.some((line) => line.product.id === product.id)
           ? current
-          : [...current, { product, quantity: "1" }],
+          : [
+              ...current,
+              { product, quantity: "1", unitCost: prefillUnitCost(null, product, locale) },
+            ],
       );
       setSearch("");
     },
@@ -401,7 +458,7 @@ function ReceiptEditor({
         const latest = await api().inventory.order(input.purchaseOrder.id);
         if (latest.status !== "ordered" && latest.status !== "partially_received")
           throw new ApiError("version_conflict", 409, "This purchase order is closed");
-        const products = await loadOrderProducts(latest, input);
+        const products = await loadOrderProducts(latest, locale, input);
         if (products.some(({ product }) => product.inventoryGeneration !== latest.generation))
           throw new ApiError("sync_generation_changed", 409, "The inventory generation changed");
         return { products, supplier: null, input, latest };
@@ -411,6 +468,8 @@ function ReceiptEditor({
           input.lines.map(async (line) => ({
             product: await api().inventory.get(line.productId),
             quantity: String(line.quantity),
+            ...lotFields(line.lot),
+            unitCost: savedCost(line.unitCostCents, locale) ?? "",
           })),
         ),
         input.supplierId ? api().inventory.supplier(input.supplierId) : null,
@@ -478,10 +537,14 @@ function ReceiptEditor({
             actorUserId: userId,
             generation,
             idempotencyKey: crypto.randomUUID(),
-            lines: included.map(({ product, quantity }) => ({
+            lines: included.map(({ product, quantity, lotCode, expiresOn, unitCost }) => ({
               productId: product.id,
               version: product.version,
               quantity: Number(quantity),
+              ...(unitCost?.trim() ? { unitCostCents: inputCents(unitCost) } : {}),
+              ...(lotCode?.trim() || expiresOn
+                ? { lot: { code: lotCode?.trim() || null, expiresOn: expiresOn || null } }
+                : {}),
             })),
           });
           if (
@@ -490,7 +553,8 @@ function ReceiptEditor({
             (warehouseId &&
               !warehouses.data?.warehouses.some((row) => row.id === warehouseId && row.active)) ||
             included.some(
-              ({ product, quantity }) =>
+              ({ product, quantity, unitCost }) =>
+                (unitCost?.trim() && inputCents(unitCost) === null) ||
                 (!order && !product.active) ||
                 (order && Number(quantity) > (remaining.get(product.id) ?? 0)) ||
                 product.inventoryGeneration !== generation ||
@@ -687,6 +751,57 @@ function ReceiptEditor({
                         current.map((row) =>
                           row.product.id === line.product.id
                             ? { ...row, quantity: event.target.value }
+                            : row,
+                        ),
+                      )
+                    }
+                  />
+                  <TextField
+                    name={`cost-${line.product.id}`}
+                    label={t("inventory.unitCost")}
+                    hint={t("inventory.unitCostHint")}
+                    inputMode="decimal"
+                    value={line.unitCost ?? ""}
+                    error={
+                      line.unitCost?.trim() && inputCents(line.unitCost) === null
+                        ? t("inventory.unitCostError")
+                        : undefined
+                    }
+                    onChange={(event) =>
+                      setLines((current) =>
+                        current.map((row) =>
+                          row.product.id === line.product.id
+                            ? { ...row, unitCost: event.target.value }
+                            : row,
+                        ),
+                      )
+                    }
+                  />
+                  <TextField
+                    name={`lot-${line.product.id}`}
+                    label={t("inventory.lot.code")}
+                    maxLength={40}
+                    value={line.lotCode ?? ""}
+                    onChange={(event) =>
+                      setLines((current) =>
+                        current.map((row) =>
+                          row.product.id === line.product.id
+                            ? { ...row, lotCode: event.target.value }
+                            : row,
+                        ),
+                      )
+                    }
+                  />
+                  <TextField
+                    name={`expires-${line.product.id}`}
+                    type="date"
+                    label={t("inventory.lot.expiresOn")}
+                    value={line.expiresOn ?? ""}
+                    onChange={(event) =>
+                      setLines((current) =>
+                        current.map((row) =>
+                          row.product.id === line.product.id
+                            ? { ...row, expiresOn: event.target.value }
                             : row,
                         ),
                       )

@@ -71,20 +71,20 @@ describe("GET/PATCH /me/notification-preferences", () => {
 
   test("stores per-channel choices and the locale, and audits the change", async () => {
     const res = await prefs(client, "PATCH", {
-      locale: "es-AR",
+      locale: "es-ES",
       email: { reminder: false },
       sms: { transactional: true, reminder: true },
     });
     expect(res.status).toBe(200);
     const body = notificationPreferencesSchema.parse(await res.json());
-    expect(body.locale).toBe("es-AR");
+    expect(body.locale).toBe("es-ES");
     expect(body.email).toEqual({ transactional: true, reminder: false });
     expect(body.sms).toEqual({ transactional: true, reminder: true });
     const [row] = await t.db
       .select()
       .from(clientProfile)
       .where(eq(clientProfile.id, client.clientId ?? ""));
-    expect(row?.locale).toBe("es-AR");
+    expect(row?.locale).toBe("es-ES");
     const audits = await t.db
       .select()
       .from(auditLog)

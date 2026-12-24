@@ -1,4 +1,5 @@
 import type { BookingPolicy, PeakPriceQuote } from "@sob/contracts";
+import { withStaffPrices } from "@sob/contracts";
 import {
   clientProfile,
   type Database,
@@ -9,7 +10,7 @@ import {
   waitlistOffer,
   waitlistSourceEntry,
 } from "@sob/db";
-import { and, asc, count, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { DomainError } from "../../errors";
 import { lockCalendars, lockScheduling, type Tx } from "../../tx";
@@ -350,7 +351,10 @@ async function matchEntry(db: Connection, id: string, now: Date): Promise<boolea
             and(eq(waitlistEntry.clientId, entry.clientId), gte(waitlistOffer.createdAt, dayStart)),
           );
         if ((latestDaily?.n ?? 0) >= 3) return false;
-        const services = await getBookableServices(tx, entry.serviceIds);
+        const services = withStaffPrices(
+          await getBookableServices(tx, entry.serviceIds),
+          entry.staffId,
+        );
         const price = await quotePeakSlot(tx, services, new Date(slot.startsAt), settings.timezone);
         const snapshots = offerServices(services, price.services);
         const bookingPolicy = await getBookingPolicy(tx);
@@ -421,11 +425,20 @@ export async function runWaitlist(db: Connection, options: { now?: Date; limit?:
       entriesScanned: 0,
     };
   }
+  const settings = await getSalonSettings(db);
   const rows = await db
     .select({ id: waitlistEntry.id })
     .from(waitlistEntry)
     .leftJoin(waitlistSourceEntry, eq(waitlistSourceEntry.linkedEntryId, waitlistEntry.id))
-    .where(and(eq(waitlistEntry.state, "waiting"), lte(waitlistEntry.notBefore, now)))
+    .where(
+      and(
+        eq(waitlistEntry.state, "waiting"),
+        lte(waitlistEntry.notBefore, now),
+        settings.onlineBookingEnabled
+          ? undefined
+          : lt(waitlistEntry.toDate, localToday(now, settings.timezone)),
+      ),
+    )
     .orderBy(
       sql`${waitlistEntry.lastScannedAt} asc nulls first`,
       sql`coalesce(${waitlistSourceEntry.capturedAt}, ${waitlistEntry.createdAt}) asc`,

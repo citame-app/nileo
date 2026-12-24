@@ -52,6 +52,32 @@ export const reportClientsSchema = z.object({
     .optional(),
 });
 export type ReportClients = z.infer<typeof reportClientsSchema>;
+export const reportClientRankingQuerySchema = reportQuerySchema.safeExtend({
+  sort: z.enum(["spend", "visits"]).default("spend"),
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+});
+export type ReportClientRankingQuery = z.infer<typeof reportClientRankingQuerySchema>;
+export const reportClientRankingRowSchema = z.object({
+  rank: z.number().int().positive(),
+  clientId: idSchema,
+  name: z.string(),
+  /** Completed visits in the period, counting a multi-service visit once. */
+  visits: count,
+  /** External collections net of refunds (EUR); stored value redemptions are excluded. */
+  netCents: z.number().int(),
+  /** Net collections per completed visit; null without visits. */
+  averageCents: z.number().int().nullable(),
+  lastVisit: localDateSchema.nullable(),
+});
+export type ReportClientRankingRow = z.infer<typeof reportClientRankingRowSchema>;
+export const reportClientRankingSchema = z.object({
+  rows: z.array(reportClientRankingRowSchema),
+  total: count,
+  page: count,
+  pageSize: count,
+  sort: z.enum(["spend", "visits"]),
+});
+export type ReportClientRanking = z.infer<typeof reportClientRankingSchema>;
 export const reportOutcomeSchema = z.enum(["cancelled", "no_show"]);
 export type ReportOutcome = z.infer<typeof reportOutcomeSchema>;
 export const reportOutcomesQuerySchema = reportQuerySchema.safeExtend({

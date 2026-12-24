@@ -33,10 +33,11 @@ export async function saveProductPhoto(
   productId: string,
   input: ProductPhotoInput,
   principal: Principal,
+  normalize = normalizeClientPhoto,
 ) {
   requirePermission(principal, "writeInventory");
   await productRow(db, productId);
-  const photo = input.imageBase64 ? await normalizeClientPhoto(input.imageBase64) : null;
+  const photo = input.imageBase64 ? await normalize(input.imageBase64) : null;
   return db.transaction(async (tx) => {
     await requireCurrentInventoryWriter(tx, principal.userId);
     await productRow(tx, productId, true);

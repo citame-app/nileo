@@ -1,3 +1,4 @@
+import { withStaffPrices } from "@sob/contracts";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { buttonClasses } from "~/components/ui/button";
 import { SelectField } from "~/components/ui/select-field";
@@ -10,6 +11,7 @@ import {
   parseBookingSearch,
   serializeBookingSearch,
 } from "~/features/booking/search";
+import { totalPriceLabel } from "~/features/booking/service-price";
 import { BookingSummary } from "~/features/booking/summary";
 import { useBooking } from "~/features/booking/use-booking";
 import { canPlanVisit, visitSegments } from "~/features/booking/visit-selection";
@@ -26,7 +28,7 @@ export const Route = createFileRoute("/book/professional")({
 });
 
 function ProfessionalStep() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const booking = useBooking();
   const { search, selectedServices, totals, salon, eligible } = booking;
 
@@ -35,6 +37,28 @@ function ProfessionalStep() {
     !search.combinationId &&
     parts.length > 1 &&
     canPlanVisit(search.services, booking.catalog, booking.staff);
+
+  // Only worth showing when somebody on the list charges differently.
+  const pricesDiffer =
+    !search.combinationId &&
+    selectedServices.some((s) =>
+      s.staffPrices?.some((price) => eligible.some((member) => member.id === price.staffId)),
+    );
+  const priceWith = (staffId: string | null) => {
+    if (!pricesDiffer) return undefined;
+    // From the catalogue: the selection already carries the chosen professional's price.
+    const priced = withStaffPrices(
+      search.services.flatMap((id) => booking.catalog.find((s) => s.id === id) ?? []),
+      staffId,
+    );
+    return totalPriceLabel(
+      t,
+      locale,
+      priced,
+      priced.reduce((sum, s) => sum + s.priceCents, 0),
+      priced[0]?.currency ?? "EUR",
+    );
+  };
 
   function choose(staff: string) {
     // A different professional means different availability: forget date and slot.
@@ -98,7 +122,9 @@ function ProfessionalStep() {
               <ProfessionalChoice
                 value="any"
                 name={t("booking.professional.any")}
-                description={t("booking.professional.anyDesc")}
+                description={[t("booking.professional.anyDesc"), priceWith(null)]
+                  .filter(Boolean)
+                  .join(" · ")}
                 selected={search.staff === "any"}
                 onSelect={choose}
               />
@@ -108,6 +134,9 @@ function ProfessionalStep() {
                 <ProfessionalChoice
                   value={member.id}
                   name={member.displayName}
+                  description={[member.jobTitle, member.bio, priceWith(member.id)]
+                    .filter(Boolean)
+                    .join(" · ")}
                   portraitUrl={
                     member.portraitVersion
                       ? `/api/staff/${member.id}/portrait/${member.portraitVersion}`

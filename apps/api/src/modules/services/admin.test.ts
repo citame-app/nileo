@@ -222,6 +222,29 @@ describe("catalog organisation and online visibility", () => {
     });
   });
 
+  test("a service keeps its own VAT rate, or none to follow the salon default", async () => {
+    const res = await call(owner, "POST", "/admin/services", {
+      ...newService,
+      taxBasisPoints: 1000,
+    });
+    expect(res.status).toBe(201);
+    const created = adminServiceSchema.parse(await res.json());
+    expect(created.taxBasisPoints).toBe(1000);
+    const cleared = await call(owner, "PATCH", `/admin/services/${created.id}`, {
+      taxBasisPoints: null,
+    });
+    expect(cleared.status).toBe(200);
+    expect(adminServiceSchema.parse(await cleared.json()).taxBasisPoints).toBeNull();
+    const plain = adminServiceSchema.parse(
+      await (await call(owner, "POST", "/admin/services", newService)).json(),
+    );
+    expect(plain.taxBasisPoints).toBeNull();
+    for (const taxBasisPoints of [-1, 10001, 21.5])
+      expect(
+        (await call(owner, "POST", "/admin/services", { ...newService, taxBasisPoints })).status,
+      ).toBe(400);
+  });
+
   test("rejects empty categories and negative display order", async () => {
     for (const fields of [{ category: "   " }, { category: "x".repeat(101) }, { sortOrder: -1 }]) {
       expect(
@@ -287,7 +310,8 @@ describe("POST /admin/services", () => {
     expect(created).toMatchObject({
       name: "Blow dry",
       description: "Wash and dry",
-      currency: "ARS",
+      // Without an explicit currency a new service is priced in euros, like the till.
+      currency: "EUR",
       active: true,
       staffIds: [],
     });

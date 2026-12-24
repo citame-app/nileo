@@ -19,7 +19,9 @@ test.describe("notification preferences and opt-out", () => {
         const client = await createClient(request, baseURL as string);
         await signedInContext(page, client.email);
         await page.goto("/account/notifications");
-        await expect(page.getByRole("heading", { name: "Notifications", level: 2 })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Notifications", level: 1, exact: true }),
+        ).toBeVisible();
         const email = page.getByRole("group", { name: "Email" });
         const reminders = email.getByLabel("Reminders before your appointment");
         await expect(reminders).toBeChecked();

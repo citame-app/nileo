@@ -13,7 +13,9 @@ import {
 } from "./search";
 import { STEP_PATH } from "./use-booking";
 
-const ORDER: BookingStep[] = ["services", "professional", "time", "review"];
+// The professional is chosen inside the time step ("Cualquiera · Cambiar"), so the progress shows
+// three steps; the optional professional page counts as part of "Fecha y hora".
+const ORDER: BookingStep[] = ["services", "time", "review"];
 
 /** Shared page frame of every booking step: progress, content column and the summary panel. */
 export function BookingFrame({
@@ -38,7 +40,7 @@ export function BookingFrame({
   combinationLoad?: { error: unknown; retry: () => void };
 }) {
   const { t } = useI18n();
-  const current = ORDER.indexOf(step);
+  const current = ORDER.indexOf(step === "professional" ? "time" : step);
   const steps: StepperStep[] = ORDER.map((id, index) => ({
     id,
     label: t(`booking.step.${id}`),

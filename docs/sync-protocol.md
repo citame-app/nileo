@@ -2,7 +2,7 @@
 
 Audience: implementers of the desktop client (Phase 5). Rationale and trade-offs: [ADR 0007](adr/0007-sync-protocol.md). The machine-readable definition is `packages/contracts/src/sync.ts` (zod); this document is the contract in prose plus examples.
 
-All endpoints live on the API origin and require either a Better Auth session cookie or a first-party desktop OAuth bearer token for the Citame desktop audience and are available to roles `owner` and `staff`. Anonymous calls get `401`, the `client` role gets `403`. All bodies are JSON (UTF-8), all timestamps ISO 8601 with offset, all ids UUIDs. Errors use the usual envelope `{ "error": { "code", "message" } }`.
+All endpoints live on the API origin and require either a Better Auth session cookie or a first-party desktop OAuth bearer token for the Nileo desktop audience and are available to roles `owner` and `staff`. Nileo app tokens (`ca1.`) are refused with `403`: the app works online. Anonymous calls get `401`, the `client` role gets `403`. All bodies are JSON (UTF-8), all timestamps ISO 8601 with offset, all ids UUIDs. Errors use the usual envelope `{ "error": { "code", "message" } }`.
 
 ## Concepts
 
@@ -20,18 +20,22 @@ Guarantee: if you have seen `seq = n`, you have seen every change that will ever
 1. **Write locally first.** Apply the user's action to local SQLite, append a mutation to the outbox, show the row as "pending sync".
 2. **Push** the outbox head (up to 100 mutations, in creation order) with `POST /sync/push`. Keep one request in flight. Wait for an applied receipt before sending another edit that depends on it for the same appointment.
 3. On `applied`, remove the mutation from the send queue. Desktop persists the receipt cursor and keeps the calendar projection for an accepted appointment, its new client or a time block until the ordered pull reaches that cursor. On `rejected`, move the mutation and any dependent appointment edits to the conflict inbox for review. On `retry`, keep the mutation and its dependents in the send queue for backoff.
-4. **Pull** with `GET /sync/pull?since=<cursor>`; apply the changes and store `nextCursor` in the same local transaction; repeat immediately while `hasMore` is true.
-5. Keep `GET /sync/stream` open; on every `change` event, pull. Also pull on startup, on reconnect, and every 60 s as a safety net.
+4. **Pull** with `GET /sync/pull?since=<cursor>`; apply the changes and store `nextCursor` in the same local transaction; repeat immediately while `hasMore` is true. If the pulled revision already differs from a pending block update or removal, Desktop shows the saved block while the outbox retains the edit for reconciliation.
+5. Keep `GET /sync/stream` open; on every `change` event, pull. Pull on startup and reconnect. Desktop also pulls after 15 minutes of inactivity with a live stream, or every 60 seconds when disconnected or retrying pending work. Local edits wake the runner immediately. Server rate limits take precedence.
 
 Order of work when coming online: push first, then pull (pull then shows the effect of your own mutations and of everyone else's).
+
+After the push, an explicit calendar repair may read older change pages to retrieve the current Cloud projection for unreadable local appointment details. The repair only replaces malformed JSON when the saved version, scheduling fields, replica generation and visibility still match. It keeps its own page cursor across transient errors and leaves the normal pull cursor, local edits, conflicts and notices to the regular sync algorithm.
 
 Every pull page returns `generation`. Send the generation of the local mirror with every push. Normal upgrades keep the generation stable. Activating a restored database changes the generation across all API replicas. The server rejects a mismatched push with `409 sync_generation_changed` before executing any member of the batch. A missing generation identifies the original `initial` history for older clients.
 
 When a pull reports a different generation, the desktop atomically moves queued mutations to local Conflicts, resets the mirror and cursor, and stores the new generation. It rebuilds from zero even if the old cursor is still below the new head. The rebuild state survives restart and the client waits for the final page before accepting edits. Previously open conflicts also require manual review. Upgrade older desktops before reconnecting them. The pull endpoint stays available, but older apps with pending changes may stop before reaching it when their push is rejected.
 
-Show the local version while a calendar edit waits for its receipt. After acknowledgement, prefer the canonical row as soon as its version includes or supersedes the edit. Retire the confirmed projection and its receipt together when the pull cursor catches up or when the pull returns a tombstone for that entity. Use the current calendar scope to decide which effective appointments and time blocks to display. This preserves the calendar across a restart or network failure between push and pull.
+Show the local version while a calendar edit waits for its receipt and the displayed revision still supports that edit. A newer Cloud appointment stops projection of a stale edit and every dependent edit in its chain while the queue keeps the original commands. An acknowledged edit can be superseded as soon as a pull returns its resulting revision or a newer one. Retire the confirmed projection and its receipt together when the pull cursor catches up or when the pull returns a tombstone for that entity. Use the current calendar scope to decide which effective appointments and time blocks to display. This preserves the calendar across a restart or network failure between push and pull.
 
 An acknowledged time block remains visible and blocks booking. Editing it again requires the authoritative block revision, because the server can adjust the device's edit timestamp. The display name of a newly booked client stays on the local appointment even if the client directory is no longer available to that account.
+
+Desktop records the rejection head for existing appointment conflicts, including dependent edits, and waits for that cursor before opening review. A scheduling conflict saved by an older build needs a completed pull before review. Explicit retry uses the saved appointment revision shown during review and the original action. A move can choose a new slot or professional. An attendance retry must use the requested outcome. The saved appointment can also be kept by dismissing the local proposal.
 
 Clients that understand the `unknown_booksy_payment` appointment billing hold request
 `booksyPaymentReview=1` on pull. Clients using the original reason set receive an
@@ -39,11 +43,19 @@ Clients that understand the `unknown_booksy_payment` appointment billing hold re
 changes the appointment version and republishes the row. Evidence references stay in the
 server audit trail.
 
+Clients that understand `booksy_balance_changed` also request `booksyBalanceReview=1`.
+Older clients receive `unknown_amount` for this hold. Desktop replays affected appointment
+projections after upgrading and preserves its queued edits.
+
 The response includes the current `clientDirectory` permission and `calendarScope` even when the cursor is already at the log head. `calendarScope` is `all`, `none`, or a staff ID. When either scope changes, the native client clears its previous mirror and cached views before pulling a new snapshot from zero. It keeps its outbox and conflict records. Older servers can omit these fields.
+
+`viewerEditCalendar` carries the current calendar edit permission, including on empty pulls. Desktop saves this decision and uses it separately from `calendarScope`, which controls visible appointments. Desktop checks permission and calendar scope when preparing or confirming an online booking and when queuing creation, rescheduling, cancellation, or an attendance outcome. Older servers can omit the permission. Desktop keeps the last explicit value when available and otherwise recognizes restricted personal calendars through `timeOffScope: "none"`. Cloud rechecks authorization during replay.
 
 `viewerRole` carries the current staff or owner role. A desktop profile with a different saved role returns to sign-in so it can open the replica for the new role. It keeps the previous profile’s pending edits. A server response denying sync also returns the app to sign-in. A network outage keeps the offline profile open.
 
 Linked Desktop devices load team photo metadata at `GET /admin/staff/portrait-directory`. Reads and uploads use `/admin/staff/:id/portrait`, and publication uses `/admin/staff/:id/portrait/publication`. The same-origin gateway forwards those paths to the authenticated API. The directory uses the staff permissions of the browser API, and `/admin/staff` remains the browser page on Cloud.
+
+Desktop reads the booking protection status and applicable deadlines from the private appointment context at `GET /appointments/:id/context`. The context includes deposit, fee and refund amounts only for callers with commerce access. The existing checkout ID also requires access to that specific sale. Desktop opens that receipt with a read request and verifies that it belongs to the selected appointment. Amounts and checkout links are displayed only while connected and stay outside the replica. The sync response advertises `appointmentDepositStatus` and includes `depositStatus` with the state, deadlines and attendance restriction. A null status indicates an unprotected appointment. Desktop stores the operational status in the calendar replica and enriches existing rows at the same appointment version with a separate backfill cursor. That pass leaves the main cursor, notices and outbox intact. Desktop hides attendance actions when a loaded deposit state requires payment or prohibits a change. The API enforces booking protection on every submitted status transition.
 
 ## Reviewed recurring bookings
 
@@ -85,10 +97,10 @@ Request:
 
 - `deviceId`: stable per installation, 1 to 100 chars (diagnostics only).
 - `mutations`: 1 to 100 items, applied strictly in array order.
-- `mutationId`: UUIDv7, generated once per mutation and reused on every resend.
+- `mutationId`: UUIDv7, generated once per mutation and reused on every resend. Keep the validated request unchanged. Migration 0168 stores its fingerprint for newly applied mutations. If the payload differs or an older applied receipt lacks a fingerprint, pull the current state and review the edit before issuing a new mutation.
 - `createdAt`: when the user made the edit (device clock). Used by last-writer-wins kinds; ignored by appointment kinds.
 - `client.update` can carry `payload.expectedUpdatedAt`, the revision the operator reviewed. The API compares it under the contact row lock. A stale edit becomes a sync conflict even if it was submitted with a later device clock.
-- `time_off.update` and `time_off.delete` can carry `payload.expectedUpdatedAt`, the block revision the device displayed. The API checks it under the same calendar lock as web schedule edits and returns `version_conflict` for a stale revision. The field is optional for existing API clients.
+- `time_off.update` and `time_off.delete` can carry `payload.expectedUpdatedAt`, the block revision the device displayed. The API checks it under the same calendar lock as web schedule edits and returns `version_conflict` for a stale revision. The field is optional for existing API clients. Desktop sends the fields edited by the operator and waits to pull through the rejection's sync head before offering review against the saved block. A retry uses the revision displayed during that review.
 
 Response `200`:
 
@@ -120,7 +132,7 @@ Response `200`:
 
 One result per mutation, in request order. `appliedSeq` is the last log seq the mutation wrote (null if it changed nothing); once your cursor reaches it, your pull has seen the mutation's effect. `replayed: true` means the server already had a result for this `mutationId` and returned it unchanged.
 
-For clients that send several edits to the same appointment in one batch, the server responds with `conflict` for later edits based on a higher version than a rejected edit in that batch. Upgrade Desktop clients before moving live appointment editing to Citame so their local outboxes also protect edits across requests.
+For clients that send several edits to the same appointment in one batch, the server responds with `conflict` for later edits based on a higher version than a rejected edit in that batch. Upgrade Desktop clients before moving live appointment editing to Nileo so their local outboxes also protect edits across requests.
 
 Free text is capped (the same limits as the REST API, counted in UTF-16 code units, so an emoji counts as two): names (client `name`, inline client `name`, staff `displayName`) 200, `phone` 32, `email` 254, `notes` 2000, time-off `reason` 500. A longer value makes the mutation `invalid`. The whole request body is capped at 1 MiB (`HTTP_MAX_BODY_BYTES`): bigger bodies are answered `413`.
 
@@ -133,12 +145,18 @@ A malformed envelope (no `deviceId`, empty or more than 100 mutations, an elemen
 | `appointment.create`     | `id` (required, client-assigned), `staffId`, `serviceIds[]`, `startsAt`, exactly one of `clientId` / `client {name, phone?, email?}`, `notes?`, `override?` | owner; staff on own calendar | server-authoritative |
 | `appointment.reschedule` | `id`, `version`, `startsAt?`, `staffId?` (at least one), `notes?`, `override?`                                                                              | same                         | server-authoritative |
 | `appointment.cancel`     | `id`, `version`                                                                                                                                             | same                         | server-authoritative |
-| `appointment.set_status` | `id`, `version`, `status` (`completed` or `no_show`), `notes?`                                                                                              | same                         | server-authoritative |
+| `appointment.set_status` | `id`, `version`, `status` (`completed` or `no_show`), `notes?`                                                                                              | owner or writable calendar staff for initial outcomes, all-calendar editors for corrections | server-authoritative |
+| `appointment.set_notes` | `id`, `version`, `notes` (empty string clears the note) | owner or staff with write access to the calendar | server-authoritative |
 | `client.create`          | `id`, `name`, `phone?`, `email?`, `notes?`                                                                                                                  | owner, staff                 | LWW                  |
 | `client.update`          | `id`, any of `name`, `phone` (nullable), `notes` (nullable), or `emailChange: { email, expectedUpdatedAt }`, optional top-level `expectedUpdatedAt`                                                                      | users with client access     | revision or LWW                  |
 | `time_off.create`        | `id`, `staffId`, `startsAt`, `endsAt`, `reason?`                                                                                                            | owner; staff for self        | LWW                  |
-| `time_off.update`        | `id`, `staffId`, any of `startsAt`, `endsAt`, `reason`                                                                                                      | same                         | LWW                  |
-| `time_off.delete`        | `id`, `staffId`                                                                                                                                             | same                         | LWW                  |
+| `time_off.update`        | `id`, `staffId`, any of `startsAt`, `endsAt`, `reason`, and optional `expectedUpdatedAt` | same                         | revision or LWW      |
+| `time_off.delete`        | `id`, `staffId`, optional `expectedUpdatedAt` | same                         | revision or LWW      |
+| `care.profile`           | `clientId`, `bodyType`, `fitzpatrick` (nullable), `hairColor` (nullable), `alerts` | users with `editClients` | LWW per item; an older write is dropped |
+| `care.mark_save`         | `clientId`, client-assigned `id`, `region`, `x`, `y`, `z`, `kind`, `label`, `note`, `avoidIpl` | same | same |
+| `care.mark_delete`       | `clientId`, `id` | same | same |
+| `care.ipl_save`          | `clientId`, client-assigned `id`, `appointmentId` (nullable), `performedOn`, `region`, `fitzpatrick`, `hairColor`, `filterNm`, `fluence`, `pulseMs`, `shots`, `reaction`, `nextWeeks`, `notes` | same | same |
+| `care.ipl_delete`        | `clientId`, `id` | same | same |
 | `service.update`         | `id`, any catalog field or `active`                                                                                                                         | owner                        | LWW                  |
 | `service.configure`      | `id`, exact reviewed `version`, and at least one of a partial `service` update, an `assignment` with reviewed and proposed staff IDs, or a reviewed `catalog` update. The parts commit together. The device keeps the original values for conflict review. | owner or catalog manager | exact revision and reviewed team, idempotent |
 | `service.resources`      | `id`, exact resource `version`, `selectionMode` and the complete set of resource requirements and quantities. A reviewed snapshot is available from `GET /admin/services/:id/resources/reviewed`. | owner or catalog manager | exact revision, validates affected future allocations, idempotent |
@@ -223,6 +241,7 @@ A peak-time appointment includes the optional `appointment.create.payload.peakPr
 - `bookingCombinations=full` or `bookingCombinations=delta` (optional, requires `editCalendar` and a visible calendar): return a separate, scoped selection of bookable fixed-price combinations, including staff-only offers. Omit the snapshot in delta mode when the page has no related changes. The permission flag `bookingCombinationAccess` controls local retention. Scoped appointment changes also carry the eligible staff captured at booking, limited to the current staff member for own-calendar accounts. A fixed-price booking sends its reviewed combination along with the ordered treatment IDs. The server rechecks eligibility and current terms before accepting an offline booking.
 
 A full booking combination snapshot includes `bookedCombinationTerms` for existing editable appointments in the operator's scope. Desktop fills missing data only on the matching local appointment version. The enrichment leaves the booking prices and calendar notices intact and never rewinds the replica cursor.
+- `care=1` (optional): include `client_care` changes for callers with client-directory access, and return `care: true` and `careEditable` (the `editClients` permission). Without the flag or the permission the rows are skipped. See [client care record](client-care.md).
 - `inventoryAccess=1` (optional): returns `viewerReadInventory` and `viewerWriteInventory` for the current account. The device stores the grants with the reviewed replica generation and cursor and removes cached orders and warehouse balances when read access is lost. The server rechecks authorization before writing.
 
 Warehouse clients use the commerce marker for acknowledgments and invalidate idle warehouse views when it advances. The document ID for a transfer or adjustment survives retries and conflict review. The adjustment lookup returns the exact reviewed balance, product version and requested quantity so a difference with the same delta cannot pass as the reviewed count. When reviewing a transfer after a restore, Desktop checks whether that document already exists before making the proposal editable.
@@ -286,14 +305,17 @@ Desktop combination proposals can be amended before their first submission. SQLi
 Rules:
 
 - `timeOffScope` is the caller's current permission for blocking calendar time. It is returned even on an empty page and can be cached for offline controls. The values are `all`, `none`, or the caller's own staff ID.
-- Entities: `appointment`, `client`, `service`, `staff`, `service_staff`, `working_hours`, `time_off`, `salon_settings` (its `id` is `"1"`). The `data` shapes are `syncXxxSchema` in `packages/contracts/src/sync.ts`. Appointment upserts can include `serviceBadges` for visible appointments. Each badge identifies its line by `servicePosition` and records the professional request and whether an internal note or customer comment exists. Commerce access adds billing flags, billing source and any `billingReviewReasons` or external settlement details. The indicators contain no note text.
+- Entities: `appointment`, `client`, `service`, `staff`, `service_staff`, `working_hours`, `time_off`, `salon_settings` (its `id` is `"1"`), and with `care=1` `client_care`. The `data` shapes are `syncXxxSchema` in `packages/contracts/src/sync.ts`. Appointment upserts can include `serviceBadges` for visible appointments. Each badge identifies its line by `servicePosition` and records the professional request and whether an internal note or customer comment exists. Commerce access adds billing flags, billing source and any `billingReviewReasons` or external settlement details. The indicators contain no note text.
 - A visible client upsert may include `emailEditable`. Only active standalone profiles can edit contact email. An `emailChange` requires its own reviewed contact timestamp, including when `email` is null to clear it. The server invalidates prior email marketing consent when the address changes.
 - A visible client upsert may include `controlsVersion` and, when requested with `clientGroups=1`, `groupNames`. The groups are distinct, nonempty normalized names matching the Cloud directory filter. A visible contact with no groups carries an empty list. A server that provides this projection for the caller returns `clientGroups: true`, including on empty pages. Desktop waits for that confirmation before filling in groups on older local contact rows. That backfill uses its own cursor, leaves the main cursor and queued edits intact, and updates only the missing group names. Clients with directory access use the revision to refresh an open controls panel or pause a draft for review. Original tag spelling, booking access and its private reason are fetched on demand through the authorized, uncached controls endpoint.
+- A `client_care` upsert is the care record stored on one client id: `{ clientId, profile, marks, sessions }`, with removed items left out. Its `id` is the client id. A change to the profile, a note or a session re-announces the whole document; it is never sent as a delete while the client exists. Desktop applies queued `care.*` edits on top with the server's last-writer-wins rule and reads merged profiles together. When a pull reports access for the first time on a replica that is already synced, the desktop replays the log from 0 for `client_care` only, with its own cursor. A pull without `care: true` deletes the local copy.
 - A salon settings upsert includes `ownerConfiguration` for the owner. It contains the editable owner settings and their revision. The desktop replica stores that snapshot with the current sync generation so it can open and queue edits offline.
 - The preference indicator survives a staff reassignment. Checkout status changes can re-announce an appointment with the same version so the replica receives the current billing indicator.
 - A visible appointment upsert can include `resources` with the confirmed allocation names, optional stable `resourceId` identifiers, and the largest quantity reserved for each resource across its sequential services. An omitted field represents an empty allocation in that snapshot. Resource edits re-announce the appointment without changing its version. On upgrade, Desktop fills missing allocations and stable IDs on existing appointments with a separate replay cursor once the server advertises `bookedResourceIds`. The main cursor, notices and queued changes are retained.
-- When an operator verifies a partial Booksy payment, both calendar feeds show the reconciled split and clear the historical Booksy payment and invoice review reasons. An invoiced service can still show its invoice indicator while the remaining amount is due. The paid indicator returns when a Citame receipt settles the balance.
-- Desktop opens the text of appointment notes on demand over `GET /appointments/:id/context`. The ordinary calendar access rules apply, the response disables HTTP caching and the text stays out of the SQLite replica.
+- When an operator verifies a partial Booksy payment, both calendar feeds show the reconciled split and clear the historical Booksy payment and invoice review reasons. An invoiced service can still show its invoice indicator while the remaining amount is due. The paid indicator returns when a Nileo receipt settles the balance.
+- If the imported payment evidence changes, the appointment projection removes `externalBalance` and returns the balance review hold. Existing receipts retain the original contribution and balance that they were issued with.
+- The general appointment note is part of the authenticated appointment replica and can be edited offline. Rejected drafts stay available for review after the mirror reaches the server head recorded on rejection.
+- Desktop opens per-service annotations and source comments on demand over `GET /appointments/:id/context`. The ordinary calendar access rules apply, the response disables HTTP caching and this annotation text stays out of the SQLite replica.
 - Internal notes and the service's professional preference save online through `PATCH /appointments/:id/context`. The editor submits the appointment version and the service annotation version from the same read. It sends a preference update only for an explicit change, so other edits preserve an originally requested professional after reassignment. The server rejects stale versions, and desktop keeps the rejected draft in memory for manual review.
 - Keep `sourceUnpriced` on unresolved imported service snapshots. The price becomes usable after the reviewed amount arrives in an appointment upsert. Evidence references and private source annotations stay on the server.
 - `data` is the row's CURRENT state, which may be newer than `seq`. Upserts are idempotent: apply by primary key. A later entry for the same row will carry the same or newer state.
@@ -307,6 +329,10 @@ Rules:
 - Staff only receive their own calendar's appointments, working hours and time off (everything else arrives as tombstones). The `userId` of `staff` rows is `null` for staff callers.
 - Apply a page in one local transaction together with the cursor update; apply `service_staff` and other references without assuming parents arrived first (insert order inside a page is by `seq`, not by dependency).
 
+### Desktop appearance
+
+Desktop sends `appearance=1` on catalogue pulls. The optional `viewerThemeId` belongs to the authenticated user. Older servers omit it, so Desktop falls back to `GET /me/appearance` at most once every 15 minutes. A theme change on another device becomes visible on the next pull.
+
 ## GET /sync/stream (SSE)
 
 `Content-Type: text/event-stream`. Events:
@@ -314,17 +340,25 @@ Rules:
 ```
 event: change
 id: 415
-data: {"seq":415}
+data: {"seq":415,"generation":"initial"}
 
 : ping
 ```
 
-- A `change` event is sent on connection and when the committed head advances. API writes publish through Valkey. Each API process with active streams also checks the database head once a second to detect background commits and recover missed notifications. A `change` event only signals that clients should pull.
+- A `change` event is sent on connection and when the committed head advances. On Docker, API writes publish through Valkey. Each API process with active streams also checks the database head once a second. On Workers, the salon object publishes after writes and alarms. Direct SSE connections check the head again on their heartbeat. Linked desktop connections use the bridge below. A `change` event only signals that clients should pull.
 - `: ping` comment lines arrive every 15 s; if nothing arrives for 45 s, reconnect.
 - Reconnect with the same backoff as above, then pull. `Last-Event-ID` is not needed: the cursor is the source of truth.
 - The web client lets the browser retry transient EventSource errors. If the browser closes the source after a terminal HTTP error, the web client checks every 30 seconds and opens a new source once online. A rate-limited web pull keeps its cursor and pauses recovery requests until `Retry-After` expires.
 - Authentication accepts a web session cookie or a first-party desktop OAuth bearer token. Rate limited per caller: `429` with `Retry-After` (default 30 new connections per minute). `401`/`403` as for the other endpoints.
 - The server closes streams when it shuts down; treat a closed stream like any disconnect.
+
+### WebSockets on Workers
+
+The Workers build sets `VITE_NILEO_SYNC=websocket`. The calendar opens `/api/sync/stream` with a same-origin WebSocket upgrade and an authenticated staff or owner session cookie. The [salon object](../apps/worker/src/hub.ts) can hibernate between messages. Each text frame contains the current head and generation, for example `{"seq":415,"generation":"initial"}`. Pull on connection and on each change. Keep the durable cursor from a completed pull. A notification alone never advances it.
+
+This channel is read-only. Client messages close it with code `1008`. The object checks the session and generation before subsequent notifications. The [web client](../apps/web/src/features/admin/calendar/live-source.ts) falls back to SSE when a socket cannot open or closes unexpectedly. Desktop clients continue to use SSE with a bearer token. Both transports use the same push, pull and recovery rules.
+
+For a linked desktop that sends a device token without an `Origin` header, the [edge Worker](../apps/worker/src/desktop-stream.ts) keeps the external SSE protocol and uses a hibernatable WebSocket to the salon object. The edge sends the 15-second comments, independent of the object. The socket attachment contains identifiers, expiry, generation and sequence. The bearer token stays out of storage. The object checks the grant, device and account at publication. Revocation or expiry ends the stream. Browser SSE fallback and older OAuth clients still use direct SSE.
 
 ## Error summary
 

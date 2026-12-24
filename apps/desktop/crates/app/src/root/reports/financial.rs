@@ -77,7 +77,7 @@ impl Root {
                         div()
                             .flex_1()
                             .min_w(px(180.))
-                            .rounded_md()
+                            .rounded(crate::theme::radius_md())
                             .border_1()
                             .border_color(theme::line())
                             .p_3()
@@ -189,10 +189,12 @@ impl Root {
                         .child(self.t(Key::FinancialMethods)),
                 )
                 .children(report.methods.iter().map(|method| {
-                    let label = super::super::transactions::METHODS
-                        .iter()
-                        .find(|(name, _)| *name == Some(method.method.as_str()))
-                        .map_or(method.method.as_str(), |(_, key)| self.t(*key));
+                    let label = method.label.as_deref().unwrap_or_else(|| {
+                        super::super::transactions::METHODS
+                            .iter()
+                            .find(|(name, _)| *name == Some(method.method.as_str()))
+                            .map_or(method.method.as_str(), |(_, key)| self.t(*key))
+                    });
                     self.financial_row(
                         label,
                         [
@@ -306,7 +308,7 @@ impl Root {
                         .gap_2()
                         .children(forecast.totals.iter().map(|total| {
                             div()
-                                .rounded_md()
+                                .rounded(crate::theme::radius_md())
                                 .border_1()
                                 .border_color(theme::line())
                                 .p_2()
@@ -322,7 +324,7 @@ impl Root {
                         }))
                         .child(
                             div()
-                                .rounded_md()
+                                .rounded(crate::theme::radius_md())
                                 .border_1()
                                 .border_color(theme::line())
                                 .p_2()
@@ -440,7 +442,7 @@ impl Root {
         values: [(Key, String); N],
     ) -> gpui::Div {
         div()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .p_3()

@@ -15,9 +15,12 @@ const calendar = z.object({
       id: z.number().int(),
       booked_from: z.string().optional(),
       booked_till: z.string().optional(),
+      resources: z.unknown().optional(),
     }),
   ),
 });
+export type BooksyCalendarBookings = z.infer<typeof calendar>["bookings"];
+
 const detail = z.object({
   appointment: z.object({ appointment_uid: z.number().int(), status: z.string().optional() }),
 });

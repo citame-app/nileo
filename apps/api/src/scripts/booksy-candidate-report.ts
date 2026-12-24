@@ -1,6 +1,13 @@
 import { realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { booksyDesktopTestDatabase, connectToNamedDatabase, NO_DB_TIMEOUTS } from "@sob/db";
+import {
+  booksyDesktopTestDatabase,
+  connectToNamedDatabase,
+  MigrationLedgerError,
+  NO_DB_TIMEOUTS,
+  ReadOnlyConnectionError,
+  verifyMigrationLedger,
+} from "@sob/db";
 import { inspectNativeBooksy } from "../modules/booksy-transfer/operational-rehearsal";
 import { fingerprint } from "../modules/booksy-transfer/plan";
 import {
@@ -16,8 +23,10 @@ import { checkContainer } from "./booksy-backup";
 
 if (import.meta.main) {
   try {
-    const [hash, date, option, path, ...extra] = process.argv.slice(2);
-    const preparedCopy = option === "--prepared-copy";
+    const [hash, date, option, optionValue, billingContainer, ...extra] = process.argv.slice(2);
+    const reviewBilling = option === "--billing-review";
+    const preparedContainer = option === "--prepared-copy" ? optionValue : billingContainer;
+    const preparedCopy = preparedContainer !== undefined;
     const connection = process.env.BOOKSY_REHEARSAL_DATABASE_URL;
     if (
       !hash ||
@@ -25,15 +34,23 @@ if (import.meta.main) {
       !date ||
       !connection ||
       extra.length ||
+      (billingContainer !== undefined && !reviewBilling) ||
       (option !== undefined &&
-        (!path ||
-          !["--booking-links", "--price-review", "--price-review-all", "--prepared-copy"].includes(
-            option,
-          )))
+        (!optionValue ||
+          ![
+            "--booking-links",
+            "--price-review",
+            "--price-review-all",
+            "--prepared-copy",
+            "--billing-review",
+          ].includes(option)))
     ) {
       throw new Error("Expected the private connection file, snapshot hash and a calendar date");
     }
-    const directory = option === "--booking-links" ? await realpath(path!) : undefined;
+    const directory =
+      optionValue && (option === "--booking-links" || reviewBilling)
+        ? await realpath(optionValue)
+        : undefined;
     if (directory) {
       const info = await stat(directory);
       if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0)
@@ -51,20 +68,34 @@ if (import.meta.main) {
     ) {
       throw new Error("Expected an isolated local Booksy copy");
     }
-    const container = preparedCopy ? path : candidate && `citame-booksy-rehearsal-${candidate[1]}`;
+    const container = preparedContainer ?? (candidate && `citame-booksy-rehearsal-${candidate[1]}`);
     if (!container || !/^citame-booksy-rehearsal-\d{8}$/.test(container))
       throw new Error("Expected the private rehearsal container");
     await checkContainer(url, container);
     const priceScope =
       option === "--price-review-all" ? "all" : option === "--price-review" ? "day" : undefined;
-    const snapshot = priceScope ? await readPrivateBooksySnapshot(path!) : null;
+    const snapshot =
+      priceScope && optionValue ? await readPrivateBooksySnapshot(optionValue) : null;
     if (snapshot && snapshot.hash !== hash) throw new Error("Price review snapshot differs");
-    const { db, close } = await connectToNamedDatabase(url.toString(), NO_DB_TIMEOUTS);
+    const { db, close } = await connectToNamedDatabase(url.toString(), {
+      ...NO_DB_TIMEOUTS,
+      readOnly: true,
+    });
     try {
-      const { bookingLinks, priceHolds, ...report } = await inspectNativeBooksy(db, hash, date, {
-        bookingLinks: !!directory,
-        priceHolds: priceScope,
-        preparedCopy,
+      const { bookingLinks, priceHolds, billingReview, ...report } = await inspectNativeBooksy(
+        db,
+        hash,
+        date,
+        {
+          bookingLinks: option === "--booking-links",
+          priceHolds: priceScope,
+          preparedCopy,
+          billingReview: reviewBilling,
+        },
+      ).catch(async (error: unknown) => {
+        // An older schema can fail before the business data can be compared.
+        await verifyMigrationLedger(db, { allowNewer: true });
+        throw error;
       });
       if (directory && bookingLinks) {
         await privateWriteVerified(
@@ -79,6 +110,20 @@ if (import.meta.main) {
             null,
             2,
           ),
+        );
+      }
+      let billingReviewReceipt: string | undefined;
+      if (directory && billingReview) {
+        const receipt = {
+          snapshotHash: hash,
+          database,
+          ...billingReview,
+          canCutOver: false,
+        };
+        billingReviewReceipt = `native-billing-review-${fingerprint(receipt)}.json`;
+        await privateWriteVerified(
+          join(directory, billingReviewReceipt),
+          JSON.stringify(receipt, null, 2),
         );
       }
       let priceReviewReceipt: string | undefined;
@@ -105,15 +150,31 @@ if (import.meta.main) {
           JSON.stringify(receipt, null, 2),
         );
       }
-      console.log(JSON.stringify({ ...report, priceReviewReceipt, priceReviewServices }, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            ...report,
+            priceReviewReceipt,
+            priceReviewServices,
+            billingReviewReceipt,
+            billingReviewPending: billingReview?.pendingAppointments,
+          },
+          null,
+          2,
+        ),
+      );
     } finally {
       await close();
     }
-  } catch {
+  } catch (error) {
     // Database and parser errors can include original notes, references or connection information.
-    console.error(
-      "Booksy reconciliation failed. Check the isolated copy, snapshot, date and any private option argument.",
-    );
+    const message =
+      error instanceof MigrationLedgerError
+        ? "The isolated copy has a different migration ledger. Check its history against the candidate release before restoring or upgrading a separate copy."
+        : error instanceof ReadOnlyConnectionError
+          ? "Consultation requires a PostgreSQL connection in read-only mode. Check the isolated copy's connection settings."
+          : "Booksy reconciliation failed. Check the isolated copy, snapshot, date and any private option argument.";
+    console.error(message);
     process.exitCode = 1;
   }
 }

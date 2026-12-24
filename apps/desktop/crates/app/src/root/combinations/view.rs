@@ -96,12 +96,15 @@ impl Root {
                         .child(self.render_combination_list(desk, cx));
                 }
                 view.when(!desk.at_limit(), |view| {
-                    view.child(self.button(
-                        "combination-new",
-                        self.t(Key::CombinationNew),
-                        Kind::Primary,
-                        cx.listener(|root, _, _, cx| root.choose_combination(None, cx)),
-                    ))
+                    view.child(
+                        self.button(
+                            "combination-new",
+                            self.t(Key::CombinationNew),
+                            Kind::Primary,
+                            cx.listener(|root, _, _, cx| root.choose_combination(None, cx)),
+                        )
+                        .self_start(),
+                    )
                 })
                 .when(desk.at_limit(), |view| {
                     view.child(self.t(Key::CombinationLimit))
@@ -188,7 +191,7 @@ impl Root {
             .collect::<Vec<_>>()
             .join(" → ");
         div()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .p_2()
@@ -296,33 +299,32 @@ impl Root {
                     })
             }))
             .when(editor.description.len() < 1001, |view| {
-                view.child(self.button(
-                    "combination-add-line",
-                    self.t(Key::AddNoteLine),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| {
-                        root.edit_combination(cx, |desk, cx| {
-                            if let Some(editor) = &mut desk.editor
-                                && editor.description.len() < 1001
-                            {
-                                editor.description.push(description_line("", cx));
-                            }
-                        })
-                    }),
-                ))
+                view.child(
+                    self.button(
+                        "combination-add-line",
+                        self.t(Key::AddNoteLine),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| {
+                            root.edit_combination(cx, |desk, cx| {
+                                if let Some(editor) = &mut desk.editor
+                                    && editor.description.len() < 1001
+                                {
+                                    editor.description.push(description_line("", cx));
+                                }
+                            })
+                        }),
+                    )
+                    .self_start(),
+                )
             })
-            .child(self.button(
+            .child(self.chip(
                 "combination-active",
                 self.t(if editor.active {
                     Key::CombinationActive
                 } else {
                     Key::CombinationArchived
                 }),
-                if editor.active {
-                    Kind::Primary
-                } else {
-                    Kind::Ghost
-                },
+                editor.active,
                 cx.listener(|root, _, _, cx| {
                     root.edit_combination(cx, |desk, _| {
                         if let Some(editor) = &mut desk.editor {
@@ -394,14 +396,10 @@ impl Root {
                     .flex_wrap()
                     .gap_1()
                     .children([false, true].into_iter().map(|online| {
-                        self.button(
+                        self.chip(
                             ("combination-visibility", usize::from(online)),
                             self.t(combination_visibility(Some(online))),
-                            if fixed.online_booking == Some(online) {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                            fixed.online_booking == Some(online),
                             cx.listener(move |root, _, _, cx| {
                                 root.edit_combination(cx, |desk, _| {
                                     if let Some(fixed) = desk
@@ -424,10 +422,10 @@ impl Root {
                     .gap_1()
                     .children(professionals.into_iter().map(|(id, name)| {
                         let selected = fixed.staff_ids.contains(&id);
-                        self.button(
+                        self.chip(
                             SharedString::from(format!("combination-staff-{id}")),
                             name,
-                            if selected { Kind::Primary } else { Kind::Ghost },
+                            selected,
                             cx.listener(move |root, _, _, cx| {
                                 let active = root
                                     .staff

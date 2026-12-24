@@ -64,16 +64,26 @@ impl Root {
                     let choice = choice.clone();
                     self.button(
                         ("checkout-pass-use", index),
-                        format!(
-                            "{} · {} · {} · {}",
-                            self.t(Key::CheckoutRedeemPass),
-                            choice.name,
-                            choice.description,
-                            self.amount_label(
-                                i64::from(choice.amount_cents),
-                                &form.receipt.currency
-                            ),
-                        ),
+                        {
+                            let mut label = format!(
+                                "{} · {} · {} · {}",
+                                self.t(Key::CheckoutRedeemPass),
+                                choice.name,
+                                choice.description,
+                                self.amount_label(
+                                    i64::from(choice.amount_cents),
+                                    &form.receipt.currency
+                                ),
+                            );
+                            if let Some(left) = choice.remaining_uses {
+                                label.push_str(" · ");
+                                label.push_str(&i18n::fill(
+                                    self.t(Key::CheckoutPassUsesLeft),
+                                    &[("left", &left.to_string())],
+                                ));
+                            }
+                            label
+                        },
                         Kind::Ghost,
                         cx.listener(move |root, _, _, cx| {
                             root.record_checkout_payment(
@@ -91,12 +101,15 @@ impl Root {
                         Key::CheckoutNoPasses
                     }))
                 })
-                .child(self.button(
-                    "checkout-find-pass",
-                    self.t(Key::CheckoutFindPass),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| root.load_receipt_passes(cx)),
-                )),
+                .child(
+                    self.button(
+                        "checkout-find-pass",
+                        self.t(Key::CheckoutFindPass),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| root.load_receipt_passes(cx)),
+                    )
+                    .self_start(),
+                ),
         }
     }
 }

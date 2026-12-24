@@ -30,6 +30,29 @@ describe("syncMutationSchema", () => {
     expect(parsed.success).toBe(true);
   });
 
+  test("a service edit from the desktop can set what each professional charges", () => {
+    const staffId = id();
+    const mutation = (staffPrices: unknown) =>
+      syncMutationSchema.safeParse({
+        ...base(),
+        kind: "service.configure",
+        payload: {
+          id: id(),
+          version: 2,
+          assignment: { reviewedStaffIds: [staffId], staffIds: [staffId], staffPrices },
+        },
+      });
+    expect(mutation([{ staffId, priceCents: 4500 }]).success).toBe(true);
+    expect(mutation([]).success).toBe(true);
+    expect(mutation([{ staffId, priceCents: -1 }]).success).toBe(false);
+    expect(
+      mutation([
+        { staffId, priceCents: 1 },
+        { staffId, priceCents: 2 },
+      ]).success,
+    ).toBe(false);
+  });
+
   test("accepts an appointment create with a client-assigned id", () => {
     const parsed = syncMutationSchema.safeParse({
       ...base(),

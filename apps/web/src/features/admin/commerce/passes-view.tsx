@@ -1,3 +1,4 @@
+import type { CommerceMode } from "@sob/api-client";
 import {
   type BenefitPlan,
   createBenefitPlanSchema,
@@ -10,13 +11,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import type { CommerceMode } from "~/lib/api/commerce-endpoints";
 import { api } from "~/lib/api/instance";
-import { formatMoney } from "~/lib/format";
+import { formatMoney, formatNumber } from "~/lib/format";
 import { BenefitPlanPurchase } from "./benefit-plan-purchase";
 import { CheckoutPanel } from "./checkout-panel";
 import { invalidateCommerce } from "./invalidate";
@@ -28,9 +29,12 @@ type Props = {
   accessPreset?: StaffAccessPreset | null;
   kind?: "package" | "membership";
   clientId?: string;
+  /** Inside a client profile: the profile shows its own heading, so skip the title. */
+  embedded?: boolean;
 };
-export function PassesView({ mode, role, accessPreset, kind, clientId }: Props) {
+export function PassesView({ mode, role, accessPreset, kind, clientId, embedded }: Props) {
   const { t, locale } = useI18n();
+  const [planSaved, setPlanSaved] = useState(false);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -66,22 +70,38 @@ export function PassesView({ mode, role, accessPreset, kind, clientId }: Props) 
     );
   return (
     <section aria-label={title} className="space-y-5">
-      <div className="flex flex-wrap justify-between gap-3">
-        <div>
-          <h2 className="text-heading">{title}</h2>
-          <p className="text-muted">{t("passes.lead")}</p>
+      {(!embedded || canManage) && (
+        <div className="flex flex-wrap justify-between gap-3">
+          <div>
+            {!embedded && <h2 className="text-heading">{title}</h2>}
+            <p className="text-muted">{t(kind ? `passes.lead.${kind}` : "passes.lead")}</p>
+          </div>
+          {canManage && (
+            <Button
+              variant="secondary"
+              aria-expanded={managing}
+              onClick={() => {
+                setManaging(!managing);
+                setPlanSaved(false);
+              }}
+            >
+              {t(managing ? "passes.manageDone" : "passes.manage")}
+            </Button>
+          )}
         </div>
-        {canManage && (
-          <Button variant="secondary" onClick={() => setManaging(!managing)}>
-            {t("passes.manage")}
-          </Button>
-        )}
-      </div>
-      {managing && canManage && <PlanManager plans={visiblePlans} kind={kind} />}
+      )}
+      {planSaved && (
+        <p role="status" className="text-sm text-success-fg">
+          {t("passes.planSaved")}
+        </p>
+      )}
+      {managing && canManage && (
+        <PlanManager plans={visiblePlans} kind={kind} onSaved={() => setPlanSaved(true)} />
+      )}
       {unavailable && capabilities.isSuccess && (
         <p className="text-sm text-muted">{t("passes.unavailable")}</p>
       )}
-      {(mode === "client" || !clientId) && (
+      {(mode === "client" || !clientId) && !(managing && canManage) && (
         <>
           <h3 className="font-semibold">{t("passes.catalog")}</h3>
           {plans.isPending ? (
@@ -109,7 +129,8 @@ export function PassesView({ mode, role, accessPreset, kind, clientId }: Props) 
         </>
       )}
       <TextField
-        label={t("passes.search")}
+        label={t(kind ? `passes.search.${kind}` : "passes.search")}
+        type="search"
         value={search}
         onChange={(e) => {
           setSearch(e.target.value);
@@ -121,7 +142,22 @@ export function PassesView({ mode, role, accessPreset, kind, clientId }: Props) 
       ) : passes.isError ? (
         <ErrorState error={passes.error} onRetry={() => void passes.refetch()} />
       ) : !passes.data.passes.length ? (
-        <EmptyState title={t("passes.empty")} description={t("passes.emptyHelp")} />
+        <EmptyState
+          title={t(search ? "passes.noMatch" : kind ? `passes.empty.${kind}` : "passes.empty")}
+          description={
+            search ? undefined : t(mode === "admin" ? "passes.emptyHelp.admin" : "passes.emptyHelp")
+          }
+        >
+          {mode === "admin" && !search && (
+            <Link
+              to="/admin/commerce"
+              search={{ view: "rewards" }}
+              className="inline-flex min-h-11 items-center rounded-lg border border-line bg-surface px-4 text-sm font-medium hover:bg-sunken"
+            >
+              {t(kind === "membership" ? "passes.sellMembership" : "passes.sellPackage")}
+            </Link>
+          )}
+        </EmptyState>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2">
           {passes.data.passes.map((pass) => (
@@ -139,7 +175,7 @@ export function PassesView({ mode, role, accessPreset, kind, clientId }: Props) 
               <p className="text-sm text-muted">
                 {t(`passes.status.${pass.status}`)} · {formatMoney(pass.priceCents, "EUR", locale)}
               </p>
-              {pass.periods[0] && <VisitCounts period={pass.periods[0]} />}
+              {pass.periods[0] && <VisitCounts period={pass.periods[0]} mode={mode} />}
               <Button variant="secondary" onClick={() => setSelected(pass.id)}>
                 {t("passes.view")}
               </Button>
@@ -161,6 +197,7 @@ function Pages({
   onChange: (n: number) => void;
 }) {
   const { t } = useI18n();
+  if (page === 1 && total <= 20) return null;
   return (
     <div className="flex gap-3">
       <Button variant="secondary" disabled={page === 1} onClick={() => onChange(page - 1)}>
@@ -173,16 +210,41 @@ function Pages({
     </div>
   );
 }
-function VisitCounts({ period }: { period: PassPeriod }) {
+function VisitCounts({ period, mode }: { period: PassPeriod; mode: CommerceMode }) {
   const { t } = useI18n();
+  const perLine = period.lines.length > 1;
+  const names = useQuery({
+    queryKey: ["passes", "service-names", mode],
+    queryFn: async () =>
+      (mode === "admin" ? await api().admin.services.list() : await api().services()).services,
+    enabled: perLine,
+    staleTime: 300000,
+  });
+  const label = (ids: string[]) =>
+    ids.map((id) => names.data?.find((s) => s.id === id)?.name ?? "…").join(", ");
   return (
-    <p className="text-sm">
-      {t("passes.visits", {
-        available: period.availableUses,
-        used: period.usedUses,
-        held: period.heldUses,
-      })}
-    </p>
+    <>
+      <p className="text-sm">
+        {t("passes.visits", {
+          available: period.availableUses,
+          used: period.usedUses,
+          held: period.heldUses,
+        })}
+      </p>
+      {perLine && (
+        <ul className="space-y-1 text-sm">
+          {period.lines.map((line) => (
+            <li key={line.serviceIds.join(",")}>
+              {t("passes.lineVisits", {
+                services: label(line.serviceIds),
+                available: line.availableUses,
+                uses: line.uses,
+              })}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
@@ -243,8 +305,16 @@ function PassDetail({ id, mode, role }: { id: string; mode: CommerceMode; role: 
           {row.clientName}
         </Link>
       )}
-      {row.discountBasisPoints > 0 && (
-        <p>{t("passes.discounts", { discount: row.discountBasisPoints / 100 })}</p>
+      {row.discountBasisPoints >= 10000 ? (
+        <p>{t("passes.unlimitedSummary")}</p>
+      ) : (
+        row.discountBasisPoints > 0 && (
+          <p>
+            {t("passes.discounts", {
+              discount: formatNumber(row.discountBasisPoints / 100, locale),
+            })}
+          </p>
+        )
       )}
       {row.kind === "membership" && (
         <div className="space-y-3 rounded-xl border border-line p-4">
@@ -323,7 +393,7 @@ function PassDetail({ id, mode, role }: { id: string; mode: CommerceMode; role: 
               >
                 <h4 className="font-semibold">{t("passes.period", { index: period.index + 1 })}</h4>
                 <p>{t(`passes.status.${period.status}`)}</p>
-                <VisitCounts period={period} />
+                <VisitCounts period={period} mode={mode} />
                 <p className="text-sm">{t("passes.returned", { count: period.returnedUses })}</p>
                 <p>
                   {t("passes.remaining", {
@@ -355,8 +425,16 @@ function PassDetail({ id, mode, role }: { id: string; mode: CommerceMode; role: 
     </section>
   );
 }
-function PlanManager({ plans, kind }: { plans: BenefitPlan[]; kind?: "package" | "membership" }) {
-  const { t } = useI18n();
+function PlanManager({
+  plans,
+  kind,
+  onSaved,
+}: {
+  plans: BenefitPlan[];
+  kind?: "package" | "membership";
+  onSaved: () => void;
+}) {
+  const { t, locale } = useI18n();
   const [editing, setEditing] = useState<BenefitPlan | null | undefined>(undefined);
   return (
     <div className="space-y-3 rounded-xl border border-line bg-surface p-4">
@@ -366,8 +444,16 @@ function PlanManager({ plans, kind }: { plans: BenefitPlan[]; kind?: "package" |
         {plans.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-2">
             <span>
-              {p.name}
-              {!p.active ? ` · ${t("inventory.inactive")}` : ""}
+              <span className="font-medium">{p.name}</span>
+              <span className="block text-sm text-muted">
+                {[
+                  formatMoney(p.priceCents, "EUR", locale),
+                  planValidity(t, p),
+                  !p.active ? t("inventory.inactive") : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
             </span>
             <Button
               variant="ghost"
@@ -384,7 +470,10 @@ function PlanManager({ plans, kind }: { plans: BenefitPlan[]; kind?: "package" |
           key={editing?.id ?? "new"}
           plan={editing}
           initialKind={kind}
-          onSaved={() => setEditing(undefined)}
+          onSaved={() => {
+            setEditing(undefined);
+            onSaved();
+          }}
         />
       )}
     </div>
@@ -399,7 +488,7 @@ function PlanEditor({
   onSaved: () => void;
   initialKind?: "package" | "membership";
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const queries = useQueryClient();
   const online = useOnline();
   const [name, setName] = useState(plan?.name ?? "");
@@ -407,13 +496,23 @@ function PlanEditor({
   const [kind, setKind] = useState<"package" | "membership">(
     plan?.kind ?? initialKind ?? "package",
   );
-  const [price, setPrice] = useState(plan ? centsInput(plan.priceCents) : "");
+  const [price, setPrice] = useState(plan ? centsInput(plan.priceCents, locale) : "");
   const [uses, setUses] = useState(String(plan?.includedUses ?? 1));
   const [discount, setDiscount] = useState(String((plan?.discountBasisPoints ?? 0) / 100));
-  const [tax, setTax] = useState(String((plan?.taxBasisPoints ?? 0) / 100));
+  const [unlimited, setUnlimited] = useState((plan?.discountBasisPoints ?? 0) >= 10000);
+  const [tax, setTax] = useState(String((plan?.taxBasisPoints ?? 2100) / 100));
   const [days, setDays] = useState(plan?.validityDays ? String(plan.validityDays) : "");
   const [months, setMonths] = useState(String(plan?.periodMonths ?? 1));
   const [services, setServices] = useState<string[]>(plan?.serviceIds ?? []);
+  const [perService, setPerService] = useState((plan?.lines.length ?? 0) > 1);
+  const [lineUses, setLineUses] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      (plan?.lines ?? []).flatMap((line) =>
+        line.serviceIds.length === 1 ? [[line.serviceIds[0], String(line.uses)]] : [],
+      ),
+    ),
+  );
+  const [note, setNote] = useState(plan?.internalNote ?? "");
   const [active, setActive] = useState(plan?.active ?? true);
   const [key, setKey] = useState(() => crypto.randomUUID());
   const catalog = useQuery({
@@ -422,13 +521,20 @@ function PlanEditor({
   });
   const save = useMutation({
     mutationFn: () => {
+      // One line per service, or a single shared pool (no lines) for every selected service.
+      const lines =
+        kind === "package" && perService
+          ? services.map((id) => ({ serviceIds: [id], uses: Number(lineUses[id] ?? 1) }))
+          : [];
       const data = createBenefitPlanSchema.parse({
         name,
         description: description.trim() || null,
+        internalNote: note.trim() || null,
         kind,
         priceCents: inputCents(price),
-        includedUses: Number(uses),
-        discountBasisPoints: kind === "package" ? 0 : inputCents(discount),
+        includedUses: lines.length ? lines.reduce((n, l) => n + l.uses, 0) : Number(uses),
+        lines,
+        discountBasisPoints: kind === "package" ? 0 : unlimited ? 10000 : inputCents(discount),
         taxBasisPoints: inputCents(tax),
         serviceIds: services,
         validityDays: kind === "package" && days ? Number(days) : null,
@@ -502,23 +608,30 @@ function PlanEditor({
           change();
         }}
       />
-      <TextField
-        label={t("passes.uses")}
-        type="number"
-        min={kind === "package" ? 1 : 0}
-        max={1000}
-        value={uses}
-        onChange={(e) => {
-          setUses(e.target.value);
-          change();
-        }}
-      />
-      <TextField
+      {!(kind === "package" && perService) && (
+        <TextField
+          label={t("passes.uses")}
+          type="number"
+          min={kind === "package" ? 1 : 0}
+          max={1000}
+          value={uses}
+          onChange={(e) => {
+            setUses(e.target.value);
+            change();
+          }}
+        />
+      )}
+      <SelectField
         label={t("passes.tax")}
-        inputMode="decimal"
         value={tax}
-        onChange={(e) => {
-          setTax(e.target.value);
+        options={[...new Set(["21", "10", "4", "0", tax])].map((value) => ({
+          value,
+          label: t("passes.taxRate", {
+            rate: formatNumber(Number(value.replace(",", ".")), locale),
+          }),
+        }))}
+        onChange={(value) => {
+          setTax(value);
           change();
         }}
       />
@@ -547,18 +660,34 @@ function PlanEditor({
               change();
             }}
           />
-          <TextField
-            label={t("passes.discount")}
-            inputMode="decimal"
-            value={discount}
-            onChange={(e) => {
-              setDiscount(e.target.value);
-              change();
-            }}
-          />
+          {!unlimited && (
+            <TextField
+              label={t("passes.discount")}
+              inputMode="decimal"
+              value={discount}
+              onChange={(e) => {
+                setDiscount(e.target.value);
+                change();
+              }}
+            />
+          )}
+          <label className="flex min-h-11 items-start gap-3 sm:col-span-2">
+            <Checkbox
+              className="mt-1"
+              checked={unlimited}
+              onChange={(e) => {
+                setUnlimited(e.target.checked);
+                change();
+              }}
+            />
+            <span>
+              <span className="block font-medium">{t("passes.unlimited")}</span>
+              <span className="block text-sm text-muted">{t("passes.unlimitedHint")}</span>
+            </span>
+          </label>
         </>
       )}
-      <fieldset className="space-y-2 sm:col-span-2">
+      <fieldset className="grid gap-2 sm:col-span-2 sm:grid-cols-2">
         <legend className="mb-2 font-medium">{t("passes.services")}</legend>
         {catalog.isPending ? (
           <Skeleton className="h-16" />
@@ -568,9 +697,12 @@ function PlanEditor({
           catalog.data.services
             .filter((s) => s.currency === "EUR" && s.active)
             .map((s) => (
-              <label key={s.id} className="flex min-h-11 items-center gap-3">
-                <input
-                  type="checkbox"
+              <label
+                key={s.id}
+                className="flex min-h-11 items-center gap-3 rounded-lg border border-line px-3 has-[:checked]:border-accent"
+              >
+                <Checkbox
+                  className="size-5"
                   checked={services.includes(s.id)}
                   onChange={(e) => {
                     setServices(
@@ -584,9 +716,54 @@ function PlanEditor({
             ))
         )}
       </fieldset>
+      {kind === "package" && (
+        <fieldset className="space-y-2 sm:col-span-2">
+          <label className="flex min-h-11 items-start gap-3">
+            <Checkbox
+              className="mt-1"
+              checked={perService}
+              onChange={(e) => {
+                setPerService(e.target.checked);
+                change();
+              }}
+            />
+            <span>
+              <span className="block font-medium">{t("passes.perService")}</span>
+              <span className="block text-sm text-muted">{t("passes.perServiceHelp")}</span>
+            </span>
+          </label>
+          {perService &&
+            services.map((id) => (
+              <TextField
+                key={id}
+                label={t("passes.serviceUses", {
+                  service: catalog.data?.services.find((s) => s.id === id)?.name ?? "",
+                })}
+                type="number"
+                min={1}
+                max={1000}
+                value={lineUses[id] ?? "1"}
+                onChange={(e) => {
+                  setLineUses({ ...lineUses, [id]: e.target.value });
+                  change();
+                }}
+              />
+            ))}
+        </fieldset>
+      )}
+      <TextField
+        className="sm:col-span-2"
+        label={t("passes.internalNote")}
+        hint={t("passes.internalNoteHelp")}
+        value={note}
+        maxLength={1000}
+        onChange={(e) => {
+          setNote(e.target.value);
+          change();
+        }}
+      />
       <label className="flex min-h-11 items-center gap-3">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={active}
           onChange={(e) => {
             setActive(e.target.checked);
@@ -605,4 +782,15 @@ function PlanEditor({
       </Button>
     </form>
   );
+}
+
+/** "Valid 180 days", "No expiry" or "Every 3 months", instead of the form's field labels. */
+export function planValidity(
+  t: ReturnType<typeof useI18n>["t"],
+  plan: Pick<BenefitPlan, "kind" | "validityDays" | "periodMonths">,
+) {
+  if (plan.kind === "membership") return t("passes.everyMonths", { count: plan.periodMonths ?? 1 });
+  return plan.validityDays
+    ? t("passes.validDays", { count: plan.validityDays })
+    : t("passes.noExpiryShort");
 }

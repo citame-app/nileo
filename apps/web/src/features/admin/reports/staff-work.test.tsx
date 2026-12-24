@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { setTimeout as nextTask } from "node:timers/promises";
+import { ApiError } from "@sob/api-client";
 import { act, fireEvent, screen } from "@testing-library/react";
-import { ApiError } from "~/lib/api/client";
 import { renderApp } from "../../../../test/render";
 import { StaffWorkReport } from "./staff-work";
 
@@ -54,7 +54,7 @@ test("a staff work report switches periods and exports the visible days", async 
   const { queryClient } = renderApp(
     <StaffWorkReport staffId={staffId} range={report.selected} onDownload={download} />,
     {
-      locale: "es-AR",
+      locale: "es-ES",
     },
   );
   expect(await screen.findByRole("table", { name: "Fechas seleccionadas" })).toBeInTheDocument();

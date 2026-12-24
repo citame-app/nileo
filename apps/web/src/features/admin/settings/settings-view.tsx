@@ -1,12 +1,17 @@
 import {
+  generalTaxRate,
   type OwnerSalonSettings,
   SLOT_GRANULARITIES,
+  TAX_REGIMES,
+  type TaxRegime,
+  taxRatesFor,
   updateSalonSettingsRequestSchema,
 } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton } from "~/components/ui/states";
@@ -14,8 +19,10 @@ import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
 import { adminSettingsQuery } from "~/lib/admin-queries";
 import { api } from "~/lib/api/instance";
+import { formatTaxRate, friendlyTimeZone } from "~/lib/format";
 import { describeProblem } from "../problems";
 import { UnsavedGuard } from "../unsaved-guard";
+import { DurationField } from "./duration-field";
 
 interface Form {
   name: string;
@@ -27,6 +34,10 @@ interface Form {
   /** Empty means the reminder is off. */
   reminderFirstLeadMinutes: string;
   reminderSecondLeadMinutes: string;
+  /** VAT rates in basis points. */
+  defaultServiceTaxBasisPoints: string;
+  defaultProductTaxBasisPoints: string;
+  taxRegime: TaxRegime;
 }
 
 const toForm = (s: OwnerSalonSettings): Form => ({
@@ -38,17 +49,34 @@ const toForm = (s: OwnerSalonSettings): Form => ({
   onlineBookingEnabled: s.onlineBookingEnabled ?? true,
   reminderFirstLeadMinutes: s.reminderFirstLeadMinutes?.toString() ?? "",
   reminderSecondLeadMinutes: s.reminderSecondLeadMinutes?.toString() ?? "",
+  defaultServiceTaxBasisPoints: String(s.defaultServiceTaxBasisPoints),
+  defaultProductTaxBasisPoints: String(s.defaultProductTaxBasisPoints),
+  taxRegime: s.taxRegime,
 });
 
+/** The rates of the chosen regime, plus the saved one when it is not among them. */
+const taxRates = (regime: TaxRegime, saved: string) =>
+  taxRatesFor(regime, Number(saved)).map(String);
+
 const leadValue = (value: string) => (value.trim() === "" ? null : Number(value));
+
+/** Zones a Spanish salon is most likely to use, listed first. */
+const COMMON_ZONES = ["Europe/Madrid", "Atlantic/Canary", "Africa/Ceuta", "Europe/Lisbon"];
 
 function timezones(current: string): string[] {
   const list =
     (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.(
       "timeZone",
     ) ?? [];
-  return list.includes(current) ? list : [current, ...list];
+  const all = list.includes(current) ? list : [current, ...list];
+  return [
+    ...COMMON_ZONES.filter((zone) => all.includes(zone) || zone === current),
+    ...all.filter((zone) => !COMMON_ZONES.includes(zone)),
+  ];
 }
+
+const zoneSearch = (value: string) =>
+  value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("_", " ");
 
 export function SettingsView({
   section = "all",
@@ -57,13 +85,14 @@ export function SettingsView({
   section?: "all" | "business" | "booking" | "reminders";
   onInvalidSection?: (section: "business" | "booking" | "reminders") => void;
 } = {}) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const toast = useToast();
   const router = useRouter();
   const queryClient = useQueryClient();
   const query = useQuery(adminSettingsQuery);
   const [edits, setEdits] = useState<Partial<Form>>({});
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
+  const [zoneFilter, setZoneFilter] = useState("");
   const saved = query.data;
 
   const save = useMutation({
@@ -110,6 +139,9 @@ export function SettingsView({
       changes.reminderFirstLeadMinutes = leadValue(form.reminderFirstLeadMinutes);
     if (form.reminderSecondLeadMinutes !== initial.reminderSecondLeadMinutes)
       changes.reminderSecondLeadMinutes = leadValue(form.reminderSecondLeadMinutes);
+    for (const key of ["defaultServiceTaxBasisPoints", "defaultProductTaxBasisPoints"] as const)
+      if (form[key] !== initial[key]) changes[key] = Number(form[key]);
+    if (form.taxRegime !== initial.taxRegime) changes.taxRegime = form.taxRegime;
     const parsed = updateSalonSettingsRequestSchema.safeParse(changes);
     const found: typeof errors = {};
     if (!parsed.success) {
@@ -166,13 +198,31 @@ export function SettingsView({
           error={errors.name}
           autoComplete="off"
         />
+        <TextField
+          type="search"
+          label={t("settingsUx.zoneSearch")}
+          value={zoneFilter}
+          onChange={(e) => setZoneFilter(e.target.value)}
+          autoComplete="off"
+        />
         <SelectField
           label={t("settings.timezone")}
           value={form.timezone}
-          options={timezones(initial.timezone).map((zone) => ({
-            value: zone,
-            label: zone.replaceAll("_", " "),
-          }))}
+          options={timezones(initial.timezone)
+            .filter(
+              (zone) =>
+                zone === form.timezone ||
+                !zoneFilter.trim() ||
+                zoneSearch(`${zone} ${friendlyTimeZone(zone, locale)}`).includes(
+                  zoneSearch(zoneFilter.trim()),
+                ),
+            )
+            .map((zone) => ({
+              value: zone,
+              label: COMMON_ZONES.includes(zone)
+                ? `${zone.split("/").at(-1)?.replaceAll("_", " ")} (${friendlyTimeZone(zone, locale)})`
+                : zone.replaceAll("_", " "),
+            }))}
           onChange={(value) => set("timezone", value)}
           hint={t("settings.timezone.hint")}
           error={errors.timezone}
@@ -187,8 +237,7 @@ export function SettingsView({
           {t("settings.section.booking")}
         </h2>
         <label className="flex min-h-11 items-start gap-3">
-          <input
-            type="checkbox"
+          <Checkbox
             role="switch"
             {...{ switch: "" }}
             checked={form.onlineBookingEnabled}
@@ -212,11 +261,10 @@ export function SettingsView({
           onChange={(value) => set("slotGranularityMinutes", value)}
           hint={t("settings.granularity.hint")}
         />
-        <TextField
+        <DurationField
           label={t("settings.minNotice")}
-          inputMode="numeric"
-          value={form.minNoticeMinutes}
-          onChange={(e) => set("minNoticeMinutes", e.target.value)}
+          minutes={form.minNoticeMinutes}
+          onChange={(value) => set("minNoticeMinutes", value)}
           hint={t("settings.minNotice.hint")}
           error={errors.minNoticeMinutes}
         />
@@ -238,22 +286,68 @@ export function SettingsView({
           {t("settings.section.reminders")}
         </h2>
         <p className="text-sm text-muted">{t("settings.reminders.lead")}</p>
-        <TextField
+        <DurationField
           label={t("settings.reminderFirst")}
-          inputMode="numeric"
-          value={form.reminderFirstLeadMinutes}
-          onChange={(e) => set("reminderFirstLeadMinutes", e.target.value)}
+          minutes={form.reminderFirstLeadMinutes}
+          onChange={(value) => set("reminderFirstLeadMinutes", value)}
           hint={t("settings.reminderFirst.hint")}
           error={errors.reminderFirstLeadMinutes}
         />
-        <TextField
+        <DurationField
           label={t("settings.reminderSecond")}
-          inputMode="numeric"
-          value={form.reminderSecondLeadMinutes}
-          onChange={(e) => set("reminderSecondLeadMinutes", e.target.value)}
+          minutes={form.reminderSecondLeadMinutes}
+          onChange={(value) => set("reminderSecondLeadMinutes", value)}
           hint={t("settings.reminderSecond.hint")}
           error={errors.reminderSecondLeadMinutes}
         />
+      </section>
+      <section
+        hidden={section !== "all" && section !== "business"}
+        className="space-y-4"
+        aria-labelledby="settings-tax"
+      >
+        <h2 id="settings-tax" className="text-heading">
+          {t("settings.section.tax")}
+        </h2>
+        <p className="text-sm text-muted">{t("settings.tax.lead")}</p>
+        <SelectField
+          label={t("settings.tax.regime")}
+          hint={t("settings.tax.regimeHint")}
+          value={form.taxRegime}
+          options={TAX_REGIMES.map((regime) => ({
+            value: regime,
+            label: t(`settings.tax.regime.${regime}`),
+          }))}
+          onChange={(value) => {
+            const regime = value as TaxRegime;
+            set("taxRegime", regime);
+            // Defaults follow the regime: its general rate unless the saved one belongs to it.
+            for (const key of [
+              "defaultServiceTaxBasisPoints",
+              "defaultProductTaxBasisPoints",
+            ] as const) {
+              const current = Number(form[key]);
+              if (!taxRatesFor(regime).includes(current)) set(key, String(generalTaxRate(regime)));
+            }
+          }}
+        />
+        {(
+          [
+            ["defaultServiceTaxBasisPoints", "settings.tax.service"],
+            ["defaultProductTaxBasisPoints", "settings.tax.product"],
+          ] as const
+        ).map(([key, label]) => (
+          <SelectField
+            key={key}
+            label={t(label)}
+            value={form[key]}
+            options={taxRates(form.taxRegime, form[key]).map((rate) => ({
+              value: rate,
+              label: formatTaxRate(Number(rate), locale),
+            }))}
+            onChange={(value) => set(key, value)}
+          />
+        ))}
       </section>
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={!dirty} loading={save.isPending}>

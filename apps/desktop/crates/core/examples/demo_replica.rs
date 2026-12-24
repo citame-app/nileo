@@ -80,12 +80,14 @@ fn main() {
             .with_timezone(&Utc)
     };
     let booking = |staff: &str, services: &[String], when| NewAppointment {
+        overbook: false,
         staff_id: staff.into(),
         service_ids: services.to_vec(),
         starts_at: when,
         client_id: client.clone(),
         notes: None,
         override_notice: false,
+        client_message: None,
     };
 
     // 1. A booking that is synced and shows up as a normal block.

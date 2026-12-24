@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
   asOwner,
   at,
@@ -10,6 +10,13 @@ import {
   signInAs,
 } from "./admin-helpers";
 import { expectNoSeriousA11yViolations } from "./helpers";
+
+/** Gifts and passes sections: buttons on wide screens, a "Section" select on phones. */
+async function openPassSection(page: Page, name: string) {
+  const select = page.getByRole("combobox", { name: "Section", exact: true });
+  if (await select.isVisible()) await select.selectOption({ label: name });
+  else await page.getByRole("button", { name, exact: true }).click();
+}
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`packages and memberships — ${scheme}`, () => {
@@ -46,8 +53,8 @@ for (const scheme of ["light", "dark"] as const) {
         }
         if (!booking) throw new Error("No free fixture slot");
         await signInAs(page, OWNER_EMAIL, "/admin/commerce");
-        await page.getByRole("button", { name: "Gift cards & rewards", exact: true }).click();
-        await page.getByRole("button", { name: "Packages", exact: true }).click();
+        await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
+        await openPassSection(page, "Packages");
         await page.getByRole("button", { name: "Manage plans", exact: true }).click();
         await page.getByRole("button", { name: "New plan", exact: true }).click();
         await page.getByLabel("Plan name", { exact: true }).fill(label);
@@ -55,6 +62,9 @@ for (const scheme of ["light", "dark"] as const) {
         await page.getByLabel("Included visits", { exact: true }).fill("3");
         await page.getByRole("checkbox", { name: original.name, exact: true }).check();
         await page.getByRole("button", { name: "Save plan", exact: true }).click();
+        await expect(page.getByText("Plan saved", { exact: false }).first()).toBeVisible();
+        // Plans are sold from the catalogue, which plan management hides.
+        await page.getByRole("button", { name: "Close plan management", exact: true }).click();
         const planCard = page
           .locator("div.rounded-xl")
           .filter({ has: page.getByRole("heading", { name: label, exact: true }) });
@@ -64,7 +74,7 @@ for (const scheme of ["light", "dark"] as const) {
         const purchaseResponse = page.waitForResponse(
           (r) => r.url().endsWith("/api/admin/passes") && r.request().method() === "POST",
         );
-        await planCard.getByRole("button", { name: "Create purchase", exact: true }).click();
+        await planCard.getByRole("button", { name: "Sell", exact: true }).click();
         const purchase = await (await purchaseResponse).json();
         const detail = page.getByRole("region", { name: "View pass", exact: true });
         await expect(
@@ -72,8 +82,10 @@ for (const scheme of ["light", "dark"] as const) {
         ).toBeVisible();
         await detail.getByRole("button", { name: "Purchase receipt", exact: true }).click();
         const receipt = detail.getByRole("region", { name: "Receipt", exact: true });
-        await receipt.getByLabel("Payment method", { exact: true }).selectOption("external_card");
-        await receipt.getByRole("button", { name: "Record payment", exact: true }).click();
+        await receipt
+          .getByRole("radio", { name: "Card (terminal)", exact: true })
+          .check({ force: true });
+        await receipt.getByRole("button", { name: /^Charge / }).click();
         await expect(
           detail.getByText("3 available · 0 used · 0 held for refund", { exact: true }),
         ).toBeVisible();
@@ -115,9 +127,9 @@ for (const scheme of ["light", "dark"] as const) {
           .getByRole("dialog")
           .getByRole("button", { name: "Close panel", exact: true })
           .click();
-        await page.getByRole("button", { name: "Gift cards & rewards", exact: true }).click();
-        await page.getByRole("button", { name: "Packages", exact: true }).click();
-        await page.getByLabel("Search pass name", { exact: true }).fill(label);
+        await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
+        await openPassSection(page, "Packages");
+        await page.getByLabel("Search package name", { exact: true }).fill(label);
         await page.getByRole("button", { name: "View pass", exact: true }).click();
         await expect(
           detail.getByText("3 available · 0 used · 0 held for refund", { exact: true }),

@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import {
   CLIENT_CSV_MAX_BYTES,
   type ClientImportPreview,
@@ -5,14 +6,14 @@ import {
   clientImportPreviewInputSchema,
 } from "@sob/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextAreaField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
 import { useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { describeProblem } from "../problems";
 import { UnsavedGuard } from "../unsaved-guard";
@@ -28,12 +29,22 @@ function download(csv: string, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-export function ClientTransfer({ search }: { search?: string }) {
+export function ClientTransfer({
+  search,
+  openRequest = 0,
+}: {
+  search?: string;
+  /** Bumped by another control (an empty state) to open the import. */
+  openRequest?: number;
+}) {
   const { t } = useI18n();
   const queries = useQueryClient();
   const online = useOnline();
   const fileId = useId();
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (openRequest > 0) setOpen(true);
+  }, [openRequest]);
   const [discard, setDiscard] = useState(false);
   const [csv, setCsv] = useState("");
   const [review, setReview] = useState<ClientImportPreview | null>(null);
@@ -47,7 +58,7 @@ export function ClientTransfer({ search }: { search?: string }) {
   const exporting = useMutation({
     mutationFn: () => api().admin.clients.export(search),
     onSuccess: (data) => {
-      download(data.csv, `sisters-of-beauty-clients-${data.exportedAt.slice(0, 10)}.csv`);
+      download(data.csv, `nileo-clients-${data.exportedAt.slice(0, 10)}.csv`);
       setExported(data.count);
     },
   });
@@ -216,7 +227,7 @@ export function ClientTransfer({ search }: { search?: string }) {
                     onClick={() =>
                       download(
                         '\uFEFF"name","email","phone","notes","tags"\r\n',
-                        "sisters-of-beauty-client-template.csv",
+                        "nileo-client-template.csv",
                       )
                     }
                   >
@@ -291,8 +302,7 @@ export function ClientTransfer({ search }: { search?: string }) {
                     {review.rows.map((row) => (
                       <li key={row.row} className="rounded-lg border border-line p-3">
                         <label className="flex items-start gap-3">
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             className="mt-1 size-5 shrink-0 accent-accent"
                             checked={selected.includes(row.row)}
                             disabled={busy || row.status !== "create"}

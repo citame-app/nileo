@@ -49,7 +49,7 @@ for (const scheme of ["light", "dark"] as const) {
         await page.getByRole("button", { name: "Documents and consultation", exact: true }).click();
         await page.getByRole("button", { name: "Record a response", exact: true }).click();
         const sheet = page.getByRole("dialog", { name: "Record a response", exact: true });
-        await sheet.getByRole("checkbox", { name: "Haircut", exact: true }).check();
+        await sheet.getByRole("checkbox", { name: "Corte de pelo", exact: true }).check();
         const form = sheet.getByRole("group", { name: title, exact: true });
         await form
           .getByRole("checkbox", { name: "Complete this optional form", exact: true })
@@ -160,7 +160,7 @@ for (const scheme of ["light", "dark"] as const) {
         await page.getByRole("checkbox", { name: "Apply to every service", exact: true }).uncheck();
         await page
           .getByRole("group", { name: "Applicable services", exact: true })
-          .getByRole("checkbox", { name: "Haircut", exact: true })
+          .getByRole("checkbox", { name: "Corte de pelo", exact: true })
           .check();
         const configure = async (number: number, label: string, kind: string) => {
           if (number > 1)
@@ -210,7 +210,7 @@ for (const scheme of ["light", "dark"] as const) {
           data: {},
         });
         await signInThroughUi(page, fixture.clientEmail, "/book");
-        await page.getByRole("checkbox", { name: "Haircut", exact: true }).check();
+        await page.getByRole("checkbox", { name: "Corte de pelo", exact: true }).check();
         await page.getByRole("button", { name: "Continue", exact: true }).click();
         await pickProfessional(page, "Stylist A");
         await pickFirstTime(page);

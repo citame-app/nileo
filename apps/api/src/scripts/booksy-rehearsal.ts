@@ -62,7 +62,7 @@ export async function booksyRehearsalCli(args: string[]) {
   const connectionUrl = process.env.BOOKSY_REHEARSAL_DATABASE_URL;
   if (!connectionUrl)
     throw new Error(
-      "Use the private rehearsal connection file; the default Citame database is never used",
+      "Use the private rehearsal connection file; the default Nileo database is never used",
     );
   const url = new URL(connectionUrl);
   if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))

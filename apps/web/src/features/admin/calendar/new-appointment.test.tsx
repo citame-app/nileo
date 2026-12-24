@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { renderApp } from "../../../../test/render";
 import { type NewAppointmentInitial, NewAppointmentSheet } from "./new-appointment";
@@ -213,6 +213,36 @@ describe("NewAppointmentSheet", () => {
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
   });
 
+  test("booking again starts from the same client, services and professional, with a message", async () => {
+    open({
+      initial: {
+        staffId: ANA,
+        date: "2026-03-09",
+        minutesOfDay: 9 * 60,
+        clientId: CLIENT,
+        clientName: "Lucia Perez",
+        serviceIds: [CUT],
+      },
+    });
+    expect(await screen.findByText("Selected: Lucia Perez")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Haircut/ }).checked).toBe(
+        true,
+      ),
+    );
+    fireEvent.change(screen.getAllByLabelText("Message to the client (optional)")[0] as Element, {
+      target: { value: " Bring your voucher " },
+    });
+    await clickReady("Create appointment");
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({
+      staffId: ANA,
+      serviceIds: [CUT],
+      clientId: CLIENT,
+      clientMessage: "Bring your voucher",
+    });
+  });
+
   test("books a brand new client inline", async () => {
     open();
     fireEvent.click(await screen.findByRole("radio", { name: "New client" }));
@@ -261,7 +291,8 @@ describe("NewAppointmentSheet", () => {
 
   test("slot_taken keeps the form and explains how to recover", async () => {
     postReply = { status: 409, body: { error: { code: "slot_taken", message: "taken" } } };
-    open();
+    // A professional cannot overbook, so the conflict is only explained.
+    open({ role: "staff", ownStaffId: ANA });
     fireEvent.click(await screen.findByRole("radio", { name: "New client" }));
     fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Nora" } });
     fireEvent.click(await screen.findByRole("checkbox", { name: /Haircut/ }));
@@ -270,6 +301,21 @@ describe("NewAppointmentSheet", () => {
     expect(alert).toHaveTextContent("Someone just took that time. Pick another time to continue.");
     expect(screen.getByLabelText("Full name")).toHaveValue("Nora");
     expect(screen.getByLabelText("Start time")).toHaveFocus();
+  });
+
+  test("slot_taken lets whoever may overbook confirm and book anyway", async () => {
+    postReply = { status: 409, body: { error: { code: "slot_taken", message: "taken" } } };
+    open();
+    fireEvent.click(await screen.findByRole("radio", { name: "New client" }));
+    fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Nora" } });
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Haircut/ }));
+    await clickReady("Create appointment");
+    const dialog = await screen.findByRole("dialog", { name: "Booking conflict" });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).not.toHaveProperty("overbook");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Book anyway" }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1]).toMatchObject({ overbook: true, client: { name: "Nora" } });
   });
 
   test("staff book only into their own calendar", async () => {

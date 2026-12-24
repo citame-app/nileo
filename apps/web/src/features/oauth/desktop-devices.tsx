@@ -5,6 +5,7 @@ import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
+import { desktopDevicesQuery } from "~/lib/oauth-account-queries";
 
 export function DesktopDevices({ userId }: { userId: string }) {
   const { t, locale } = useI18n();
@@ -12,17 +13,15 @@ export function DesktopDevices({ userId }: { userId: string }) {
   const toast = useToast();
   const title = useRef<HTMLHeadingElement>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
-  const queryKey = ["oauth", "desktop-devices", userId] as const;
-  const query = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => api().desktopDevices.list(signal),
-    refetchInterval: 30_000,
-  });
+  const options = desktopDevicesQuery(userId);
+  const { queryKey } = options;
+  const query = useQuery(options);
   const revoke = useMutation({
     mutationFn: (id: string) => api().desktopDevices.revoke(id),
     onSuccess: async (_, id) => {
       title.current?.focus();
       setConfirm(null);
+      await cache.cancelQueries({ queryKey });
       cache.setQueryData(
         queryKey,
         (data: typeof query.data) =>
@@ -49,12 +48,13 @@ export function DesktopDevices({ userId }: { userId: string }) {
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
       {query.data?.devices.length === 0 && <p className="text-sm">{t("desktop.devices.empty")}</p>}
       {!!query.data?.devices.length && (
-        // biome-ignore lint/a11y/noRedundantRoles: preserves list semantics in Safari when CSS hides markers.
+        // preserves list semantics in Safari when CSS hides markers.
         <ul role="list" className="space-y-3">
-          {query.data.devices.map(({ id, label, linkedAt, lastSeenAt }) => (
+          {query.data.devices.map(({ id, kind, label, linkedAt, lastSeenAt }) => (
             <li key={id} className="space-y-3 rounded-lg border border-line bg-surface p-4">
               <div className="space-y-1">
                 <strong className="break-words">{label}</strong>
+                <p className="text-sm text-muted">{t(`desktop.devices.kind.${kind}`)}</p>
                 <p className="text-sm text-muted">
                   {t("desktop.devices.linked")}{" "}
                   <time dateTime={linkedAt}>{date.format(new Date(linkedAt))}</time>

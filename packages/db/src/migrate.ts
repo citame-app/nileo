@@ -19,6 +19,7 @@ const maintenanceMigrations = new Map([
   [1795268629000, "Migration 0106 requires a maintenance upgrade with old API replicas drained."],
   [1795285620000, "Migration 0107 requires a maintenance upgrade with old API replicas drained."],
   [1795398000000, "Migration 0124 requires a maintenance upgrade with old API replicas drained."],
+  [1795547300000, "Migration 0129 requires a maintenance upgrade with old API replicas drained."],
 ]);
 
 /** Summarize the ordered ledger that a successful migration must leave behind. */
@@ -94,6 +95,17 @@ const MERGED_CATALOG_PRESENTATION = originLedger[0]?.timestamp;
 const CATEGORY_COLUMN = 'ALTER TABLE "service" ADD COLUMN "category" text;';
 const WHATSAPP_ENUM = 1794952499559;
 const WHATSAPP_ENUM_ADDITION = `ALTER TYPE "public"."notification_channel" ADD VALUE 'whatsapp';`;
+const COUNTER_METHODS = 1797600000000;
+const VISIT_TERMINAL = 1798800004000;
+
+// 0176 checks the label introduced in 0160. PostgreSQL requires a commit before
+// using it on an existing type. Preserve the enum order from 0150 and 0160.
+async function preparePaymentMethods(db: Pick<Database, "execute">) {
+  await db.execute(sql`ALTER TYPE "public"."payment_method" ADD VALUE IF NOT EXISTS 'chain'`);
+  await db.execute(
+    sql`ALTER TYPE "public"."payment_method" ADD VALUE IF NOT EXISTS 'external_other'`,
+  );
+}
 
 function recordMigration(
   db: Pick<Database, "execute">,
@@ -157,16 +169,43 @@ export async function runMigrations(
       select to_regclass('drizzle.__drizzle_migrations') is not null as initialized
     `;
     const applied = journal?.initialized ? await readAppliedLedger(migrationDb) : [];
+    // Unpublished Cloud builds used the same journal position as chain cancellation.
+    const fork = expected.findIndex((entry) => entry.folderMillis === 1798300000000);
+    const cloud = expected[fork + 2];
+    const previous = applied.at(-1);
+    if (
+      cloud &&
+      applied.length === fork + 1 &&
+      previous?.timestamp === "1798300000000" &&
+      previous.hash === cloud.hash
+    ) {
+      assertLedger(expected.slice(0, fork), applied.slice(0, fork), "exact");
+      if (online) throw new Error("Reconciling Cloud migrations requires a maintenance upgrade.");
+      await migrationDb.transaction(async (tx) => {
+        for (const migration of expected.slice(fork, fork + 2)) {
+          for (const statement of migration.sql) await tx.execute(sql.raw(statement));
+          await recordMigration(tx, migration);
+        }
+        await tx.execute(sql`
+          update drizzle.__drizzle_migrations set created_at = ${cloud.folderMillis}
+          where hash = ${cloud.hash} and created_at = ${previous.timestamp}
+        `);
+        assertLedger(expected.slice(0, fork + 3), await readAppliedLedger(tx), "exact");
+      });
+      await migrate(migrationDb, { migrationsFolder });
+      return;
+    }
     const legacy = legacyOriginEntries(expected, applied);
     if (legacy.length) {
       if (online)
         throw new Error("Merging the upstream migration history requires a maintenance upgrade.");
       const alreadyApplied = new Set(legacy.map(({ timestamp }) => timestamp));
-      // Commit only the enum value before the atomic legacy replay. Older code can still run
-      // if replay fails, and a retry can reuse the value while the old journal remains intact.
+      // Only additive enum values are committed before the atomic legacy replay.
       await migrationDb.execute(
         sql`ALTER TYPE "public"."notification_channel" ADD VALUE IF NOT EXISTS 'whatsapp'`,
       );
+      if (expected.some((migration) => migration.folderMillis === VISIT_TERMINAL))
+        await preparePaymentMethods(migrationDb);
       await migrationDb.transaction(async (tx) => {
         for (const migration of expected.slice(COMMON_MIGRATION_COUNT)) {
           const hasUpstreamEntry = alreadyApplied.has(migration.folderMillis);
@@ -219,6 +258,12 @@ export async function runMigrations(
         }
       });
     }
+    if (
+      latestTimestamp > 0 &&
+      latestTimestamp < COUNTER_METHODS &&
+      expected.some((migration) => migration.folderMillis === VISIT_TERMINAL)
+    )
+      await preparePaymentMethods(migrationDb);
     await migrate(migrationDb, { migrationsFolder });
     assertLedger(expected, await readAppliedLedger(migrationDb), "required");
   } finally {

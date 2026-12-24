@@ -36,6 +36,8 @@ export const warehouseStockQuerySchema = z.object({
   search: z.string().trim().max(100).default(""),
   availableOnly: z.literal("1").optional(),
   includeEmpty: z.literal("1").optional(),
+  /** Leaves out discontinued products, as a stock count does. */
+  activeOnly: z.literal("1").optional(),
   productId: idSchema.transform((id) => id.toLowerCase()).optional(),
   warehouseId: z.union([z.literal("main"), idSchema.transform((id) => id.toLowerCase())]),
 });
@@ -47,6 +49,7 @@ export const warehouseStockSchema = z.object({
       productId: idSchema,
       sku: z.string(),
       name: z.string(),
+      photoVersion: idSchema.optional(),
       active: z.boolean(),
       version: warehouseVersion.positive(),
       onHand: units,

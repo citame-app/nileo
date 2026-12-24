@@ -24,7 +24,7 @@ export const schedulingEn = {
   "series.view": "View recurring visits",
   "series.singleEdit": "Changes and cancellations apply to one visit at a time.",
 } as const;
-export const schedulingEsAR: Record<keyof typeof schedulingEn, string> = {
+export const schedulingEsES: Record<keyof typeof schedulingEn, string> = {
   "series.repeat": "Repetir cita",
   "series.none": "No se repite",
   "series.weekly": "Semanal",

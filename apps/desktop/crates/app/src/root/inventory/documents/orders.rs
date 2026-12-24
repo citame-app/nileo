@@ -27,13 +27,17 @@ impl ReceiptForm {
                 Some(RequestedProduct {
                     product_id: line.id,
                     quantity: line.quantity.read(cx).text().trim().parse().ok()?,
+                    unit_cost_cents: sob_core::inventory_documents::parse_cost(
+                        line.cost.read(cx).text(),
+                    )
+                    .ok()?,
                 })
             })
             .collect::<Option<Vec<_>>>()?;
         proposal.action = PurchaseOrderAction::Save(PurchaseOrderFields {
             supplier_id: self.supplier_id?,
             supplier_reference: optional(&self.invoice, cx),
-            expected_on: optional(&self.date, cx),
+            expected_on: optional_day(&self.date, cx),
             notes: optional(&self.notes, cx),
             lines,
         });
@@ -64,12 +68,19 @@ impl Root {
             return;
         };
         let products = self.svc.store.reviewed_products().unwrap_or_default();
+        let costs: Vec<String> = fields
+            .lines
+            .iter()
+            .map(|line| self.cost_text(line.unit_cost_cents))
+            .collect();
+        let locale = self.locale;
         self.edit_inventory_receipt(None, cx);
         if let Some(panel) = self.document_panel()
             && let Some(Editor::Receipt(form)) = &mut panel.editor
         {
-            form.date =
-                cx.new(|cx| text_input(fields.expected_on.as_deref().unwrap_or(""), "", cx));
+            let expected =
+                sob_core::dates::from_iso(locale, fields.expected_on.as_deref().unwrap_or(""));
+            form.date = cx.new(|cx| text_input(&expected, "", cx));
             form.default_date.clear();
             form.invoice =
                 cx.new(|cx| text_input(fields.supplier_reference.as_deref().unwrap_or(""), "", cx));
@@ -78,13 +89,15 @@ impl Root {
             form.lines = fields
                 .lines
                 .iter()
-                .map(|line| LineEdit {
+                .zip(&costs)
+                .map(|(line, cost)| LineEdit {
                     id: line.product_id,
                     current: products
                         .iter()
                         .find(|product| product.id == line.product_id)
                         .cloned(),
                     quantity: cx.new(|cx| text_input(&line.quantity.to_string(), "", cx)),
+                    cost: cx.new(|cx| text_input(cost, "", cx)),
                 })
                 .collect();
             form.draft_order = Some(draft);
@@ -108,6 +121,7 @@ impl Root {
                         .map(|line| RequestedProduct {
                             product_id: line.product_id,
                             quantity: line.quantity,
+                            unit_cost_cents: line.unit_cost_cents,
                         })
                         .collect(),
                 },
@@ -134,6 +148,38 @@ impl Root {
             None,
             cx,
         );
+    }
+
+    /// "Crear pedido a proveedor" from products picked in the catalogue: a new draft order with
+    /// those lines, waiting for a supplier.
+    pub(in crate::root::inventory) fn order_products(
+        &mut self,
+        lines: Vec<RequestedProduct>,
+        cx: &mut Context<Self>,
+    ) {
+        if lines.is_empty() {
+            return;
+        }
+        self.open_inventory_documents(Tab::Orders, cx);
+        if self.document_panel().is_none() {
+            return;
+        }
+        self.fill_order_draft(
+            PurchaseOrderProposal {
+                id: Uuid::now_v7(),
+                version: 0,
+                action: PurchaseOrderAction::Save(PurchaseOrderFields {
+                    supplier_id: Uuid::nil(),
+                    supplier_reference: None,
+                    expected_on: None,
+                    notes: None,
+                    lines,
+                }),
+            },
+            None,
+            cx,
+        );
+        cx.notify();
     }
 
     pub(super) fn apply_order_review(
@@ -188,6 +234,21 @@ impl Root {
 
     pub(super) fn start_order_delivery(&mut self, order: PurchaseOrder, cx: &mut Context<Self>) {
         let products = self.svc.store.reviewed_products().unwrap_or_default();
+        // The price agreed on the order, otherwise the latest purchase price of the product.
+        let costs: Vec<String> = order
+            .lines
+            .iter()
+            .filter(|line| line.remaining() > 0)
+            .map(|line| {
+                let ordered = line.unit_cost_cents;
+                self.cost_text(
+                    products
+                        .iter()
+                        .find(|product| product.id == line.product_id)
+                        .map_or(ordered, |product| product.suggested_purchase_cost(ordered)),
+                )
+            })
+            .collect();
         self.edit_inventory_receipt(None, cx);
         if let Some(panel) = self.document_panel()
             && let Some(Editor::Receipt(form)) = &mut panel.editor
@@ -197,13 +258,15 @@ impl Root {
                 .lines
                 .iter()
                 .filter(|line| line.remaining() > 0)
-                .map(|line| LineEdit {
+                .zip(&costs)
+                .map(|(line, cost)| LineEdit {
                     id: line.product_id,
                     current: products
                         .iter()
                         .find(|product| product.id == line.product_id)
                         .cloned(),
                     quantity: cx.new(|cx| text_input("0", "", cx)),
+                    cost: cx.new(|cx| text_input(cost, "", cx)),
                 })
                 .collect();
             form.purchase_order = Some(order);

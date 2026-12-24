@@ -11,9 +11,8 @@ export const giftCardMovement = pgTable(
     giftCardId: uuid()
       .notNull()
       .references(() => giftCard.id),
-    checkoutId: uuid()
-      .notNull()
-      .references(() => checkout.id),
+    /** Null only for value spent in another centre of the chain (event key `chain-…`). */
+    checkoutId: uuid().references(() => checkout.id),
     paymentId: uuid().references(() => checkoutPayment.id),
     refundId: uuid().references(() => checkoutRefund.id),
     kind: text().notNull(),
@@ -28,6 +27,10 @@ export const giftCardMovement = pgTable(
     check(
       "gift_card_movement_kind_valid",
       sql`${t.kind} in ('activation', 'redemption', 'redemption_refund', 'purchase_refund', 'purchase_refund_reversal')`,
+    ),
+    check(
+      "gift_card_movement_checkout_valid",
+      sql`${t.checkoutId} is not null or ${t.eventKey} like 'chain-%'`,
     ),
     check(
       "gift_card_movement_amount_valid",

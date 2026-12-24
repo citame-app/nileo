@@ -3,6 +3,8 @@ use sob_core::billing::{UnpaidAppointments, UnpaidRow};
 use sob_core::sync::TransportError;
 use uuid::Uuid;
 
+pub(super) mod fees;
+
 pub(super) struct Desk {
     date: NaiveDate,
     date_field: Entity<TextField>,
@@ -13,6 +15,7 @@ pub(super) struct Desk {
     invalid_date: bool,
     unavailable: Option<(String, Key)>,
     pub(super) needs_refresh: bool,
+    fees: fees::FeeDesk,
 }
 
 impl Desk {
@@ -40,7 +43,7 @@ impl Root {
         let date = self.date;
         let date_field = cx.new(|cx| {
             let mut field = TextField::new(self.t(Key::ShiftDatePlaceholder), false, cx);
-            field.set_text(&date.to_string(), cx);
+            field.set_text(&sob_core::dates::day(self.locale, date), cx);
             field
         });
         self.overlay = Overlay::Unpaid(Box::new(Desk {
@@ -53,7 +56,9 @@ impl Root {
             invalid_date: false,
             unavailable: None,
             needs_refresh: true,
+            fees: Default::default(),
         }));
+        self.refresh_counter_setup(cx);
         self.load_unpaid(cx);
     }
 
@@ -85,9 +90,8 @@ impl Root {
             return;
         };
         let value = desk.date_field.read(cx).text().trim();
-        let date = NaiveDate::parse_from_str(value, "%Y-%m-%d")
-            .ok()
-            .filter(|date| (1..=9998).contains(&date.year()) && date.to_string() == value);
+        let date =
+            sob_core::dates::parse_day(value).filter(|date| (1..=9998).contains(&date.year()));
         if let Some(date) = date {
             self.select_unpaid_date(date, cx);
         } else {
@@ -106,8 +110,9 @@ impl Root {
         }
         desk.date = date;
         desk.invalid_date = false;
+        let text = sob_core::dates::day(self.locale, date);
         desk.date_field
-            .update(cx, |field, cx| field.set_text(&date.to_string(), cx));
+            .update(cx, |field, cx| field.set_text(&text, cx));
         self.load_unpaid(cx);
     }
 
@@ -131,6 +136,8 @@ impl Root {
         let request = Arc::new(());
         desk.request = Some(request.clone());
         desk.error = None;
+        desk.fees = Default::default();
+        self.load_cancellation_fees(cx);
         cx.notify();
         cx.spawn(async move |root, cx| {
             let result = cx
@@ -218,29 +225,40 @@ impl Root {
         viewport: gpui::Size<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let toolbar = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .child(self.button(
-                "unpaid-register",
-                self.t(Key::CashRegister),
+        let toolbar = div().child(self.button(
+            "unpaid-close",
+            self.t(Key::Back),
+            Kind::Ghost,
+            cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+        ));
+        let step = |id: &'static str, label: &'static str, days: i64| {
+            self.button(
+                id,
+                label,
                 Kind::Ghost,
-                cx.listener(|root, _, _, cx| root.load_register(cx)),
-            ))
-            .child(self.button(
-                "unpaid-close",
-                self.t(Key::Close),
-                Kind::Ghost,
-                cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-            ));
+                cx.listener(move |root, _, _, cx| {
+                    if let Overlay::Unpaid(desk) = &root.overlay
+                        && let Some(date) = desk.date.checked_add_signed(Span::days(days))
+                    {
+                        root.select_unpaid_date(date, cx);
+                    }
+                }),
+            )
+        };
         let date = div()
             .flex()
             .flex_wrap()
             .gap_2()
             .items_center()
+            .child(step("unpaid-previous-day", "‹", -1))
             .child(div().w(px(140.)).child(desk.date_field.clone()))
+            .child(step("unpaid-next-day", "›", 1))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(i18n::date_label(self.locale, desk.date)),
+            )
             .child(self.button(
                 "unpaid-date-submit",
                 self.t(Key::DueLoadDate),
@@ -284,13 +302,16 @@ impl Root {
             .when(online && loading, |body| {
                 body.child(self.t(Key::DueLoading))
             })
+            .when(online, |body| {
+                body.child(self.render_cancellation_fees(&desk.fees, cx))
+            })
             .when_some(
                 desk.rows
                     .as_ref()
                     .filter(|_| online && !loading && desk.error.is_none()),
                 |body, rows| {
                     body.when(rows.appointments.is_empty(), |body| {
-                        body.child(self.t(Key::DueEmpty))
+                        body.child(self.empty_state(crate::ui::Icon::Cash, self.t(Key::DueEmpty)))
                     })
                     .children(rows.appointments.iter().map(|appointment| {
                         let mut labels = Vec::new();
@@ -352,24 +373,9 @@ impl Root {
             );
         self.modal_with_height(
             div()
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_lg()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(self.t(Key::DueAppointments)),
-                        )
-                        .child(toolbar),
-                )
+                .child(self.page_header(self.t(Key::DueAppointments), toolbar))
                 .child(self.label(Key::DueDate))
                 .child(date)
-                .child(i18n::date_label(self.locale, desk.date))
                 .child(body),
             (viewport.width - px(24.)).clamp(px(260.), px(820.)),
             (viewport.height - px(24.)).clamp(px(220.), px(780.)),
@@ -396,8 +402,8 @@ impl Root {
             .flex()
             .flex_col()
             .gap_1()
-            .p_2()
-            .rounded_md()
+            .p_3()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .child(
@@ -444,6 +450,7 @@ impl Root {
                         BillingReviewReason::PaidInBooksy => Key::DuePaidInBooksy,
                         BillingReviewReason::InvoicedInBooksy => Key::DueInvoicedInBooksy,
                         BillingReviewReason::UnknownBooksyPayment => Key::DueUnknownBooksyPayment,
+                        BillingReviewReason::BooksyBalanceChanged => Key::DueBooksyBalanceChanged,
                     }))
             }))
             .when_some(unavailable, |body, label| {
@@ -457,6 +464,59 @@ mod tests {
     use super::super::tests::{EXISTING, desk};
     use super::*;
     use gpui::TestAppContext;
+
+    #[gpui::test]
+    async fn pending_cancellation_fees_can_be_waived_only_with_a_reason(cx: &mut TestAppContext) {
+        let (_directory, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1080.), px(820.)));
+        let fee = Uuid::now_v7();
+        root.update(cx, |root, cx| {
+            root.open_unpaid(cx);
+            root.svc.stop_sync();
+            root.status.connectivity = Connectivity::Online;
+            root.apply_counter_setup(
+                serde_json::from_value(serde_json::json!({"permissions": {"refunds": true}}))
+                    .unwrap(),
+                cx,
+            );
+            let Overlay::Unpaid(desk) = &mut root.overlay else {
+                panic!("expected unpaid appointments");
+            };
+            desk.request = None;
+            desk.needs_refresh = false;
+            desk.rows =
+                Some(serde_json::from_value(serde_json::json!({"appointments": []})).unwrap());
+            desk.fees.set_fees(vec![
+                serde_json::from_value(serde_json::json!({
+                    "id": fee, "appointmentId": Uuid::now_v7(), "clientName": "Ana",
+                    "startsAt": "2026-03-02T10:00:00Z", "serviceNames": ["Corte"],
+                    "kind": "no_show", "feeCents": 1500, "coveredCents": 500, "amountCents": 1000,
+                    "status": "pending", "checkoutId": null
+                }))
+                .unwrap(),
+            ]);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("cancellation-fees").is_some());
+        assert!(
+            cx.debug_bounds(format!("fee-charge-{fee}").leak())
+                .is_some()
+        );
+        let waive = cx.debug_bounds(format!("fee-waive-{fee}").leak()).unwrap();
+        cx.simulate_click(waive.center(), Default::default());
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds(format!("fee-waive-confirm-{fee}").leak())
+                .is_none()
+        );
+        root.update(cx, |root, _| {
+            let Overlay::Unpaid(desk) = &root.overlay else {
+                panic!("expected unpaid appointments");
+            };
+            assert!(desk.fees.is_waiving(fee));
+        });
+    }
 
     #[gpui::test]
     async fn closing_an_appointment_restores_the_selected_day(cx: &mut TestAppContext) {

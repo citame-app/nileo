@@ -1,6 +1,12 @@
 import type { Checkout } from "@sob/contracts";
 import type { Translator } from "~/i18n";
 import { formatMoney } from "~/lib/format";
+import { paymentMethodName } from "./payment-method";
+
+/** Short, readable receipt reference: the last six characters of its identifier. */
+export function receiptNumber(id: string): string {
+  return id.replaceAll("-", "").slice(-6).toUpperCase();
+}
 
 /** Build only receipt data. Do not clone the admin page, cash drawer or payment forms. */
 export function printableReceipt(
@@ -9,6 +15,8 @@ export function printableReceipt(
   locale: string,
   t: Translator,
   timeZone = "UTC",
+  footer: string | null = null,
+  salonName: string | null = null,
 ): HTMLElement {
   const main = doc.createElement("main");
   main.style.cssText =
@@ -18,10 +26,13 @@ export function printableReceipt(
     node.textContent = value;
     return node;
   };
+  // The centre's own name heads its receipts.
+  if (salonName) main.append(text("h1", salonName));
   main.append(
-    text("h1", "Sisters of Beauty"),
-    text("h2", t("commerce.receipt")),
-    text("p", sale.id),
+    text(
+      "h2",
+      `${t("commerce.receipt")} ${t("commerce.receiptNumber", { number: receiptNumber(sale.id) })}`,
+    ),
     text(
       "p",
       new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone }).format(
@@ -61,7 +72,15 @@ export function printableReceipt(
     if (!amount && !["commerce.total", "commerce.paid", "commerce.balance"].includes(key)) continue;
     const row = doc.createElement("p");
     row.style.cssText = "display:flex;justify-content:space-between;gap:16px";
-    row.append(text("span", t(key)), text("strong", formatMoney(amount, sale.currency, locale)));
+    row.append(
+      text("span", t(key)),
+      text(
+        "strong",
+        key === "commerce.discount"
+          ? `−${formatMoney(Math.abs(amount), sale.currency, locale)}`
+          : formatMoney(amount, sale.currency, locale),
+      ),
+    );
     main.append(row);
   }
   if (sale.reward) {
@@ -74,11 +93,36 @@ export function printableReceipt(
     if (sale.reward.returnedPoints)
       main.append(text("p", t("loyalty.returned", { points: sale.reward.returnedPoints })));
   }
+  for (const payment of sale.payments.filter((p) => p.status === "succeeded")) {
+    const row = doc.createElement("p");
+    row.style.cssText = "display:flex;justify-content:space-between;gap:16px";
+    row.append(
+      text("span", paymentMethodName(t, payment.method, payment.methodLabel)),
+      text("span", formatMoney(payment.amountCents, sale.currency, locale)),
+    );
+    main.append(row);
+  }
+  const reference = text("p", `${t("commerce.reference")}: ${sale.id}`);
+  reference.style.cssText = "font-size:11px;color:#666;margin-top:16px";
+  main.append(reference);
+  if (footer) {
+    const note = text("p", footer);
+    note.style.cssText =
+      "white-space:pre-wrap;margin-top:24px;border-top:1px solid #ddd;padding-top:12px";
+    main.append(note);
+  }
   return main;
 }
-export function printReceipt(sale: Checkout, locale: string, t: Translator, timeZone: string) {
+export function printReceipt(
+  sale: Checkout,
+  locale: string,
+  t: Translator,
+  timeZone: string,
+  footer: string | null = null,
+  salonName: string | null = null,
+) {
   printDocument(`${t("commerce.receipt")} ${sale.id}`, locale, (doc) =>
-    printableReceipt(doc, sale, locale, t, timeZone),
+    printableReceipt(doc, sale, locale, t, timeZone, footer, salonName),
   );
 }
 export function printDocument(

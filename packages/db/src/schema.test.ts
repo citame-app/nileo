@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { pgErrorCode } from "./errors";
-import { appointment, clientProfile, salonSettings, staffProfile } from "./schema";
+import { appointment, clientProfile, salonSettings, service, staffProfile } from "./schema";
 import { createTestDatabase, type TestDatabase } from "./testing";
 
 let t: TestDatabase;
@@ -154,7 +154,7 @@ describe("keys and defaults", () => {
 
   test("salon_settings is a single-row table", async () => {
     const values = {
-      name: "Sisters of Beauty",
+      name: "Nileo",
       timezone: "America/Argentina/Buenos_Aires",
       slotGranularityMinutes: 15,
       minNoticeMinutes: 60,
@@ -166,5 +166,31 @@ describe("keys and defaults", () => {
       .values({ ...values, id: 2 })
       .catch((e: unknown) => e);
     expect(pgErrorCode(error)).toBe("23514");
+  });
+
+  test("services follow a 21 % default VAT unless they carry a valid rate of their own", async () => {
+    const [settings] = await t.db
+      .insert(salonSettings)
+      .values({ name: "Centro", timezone: "Europe/Madrid" })
+      .returning();
+    expect(settings).toMatchObject({
+      defaultServiceTaxBasisPoints: 2100,
+      defaultProductTaxBasisPoints: 2100,
+    });
+    const [plain] = await t.db
+      .insert(service)
+      .values({ name: "Corte", durationMinutes: 30, priceCents: 2000 })
+      .returning();
+    expect(plain?.taxBasisPoints).toBeNull();
+    const error = await t.db
+      .insert(service)
+      .values({ name: "Tinte", durationMinutes: 30, priceCents: 2000, taxBasisPoints: 10001 })
+      .catch((e: unknown) => e);
+    expect(pgErrorCode(error)).toBe("23514");
+    const invalidDefault = await t.db
+      .update(salonSettings)
+      .set({ defaultProductTaxBasisPoints: -1 })
+      .catch((e: unknown) => e);
+    expect(pgErrorCode(invalidDefault)).toBe("23514");
   });
 });

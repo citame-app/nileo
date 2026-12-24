@@ -1,7 +1,11 @@
 import { assertNotBooksyReviewDatabase, createDb } from "@sob/db";
 import { loadConfig } from "./config";
 import { startMaintenance } from "./maintenance";
+import { startApprovalExpiry } from "./modules/appointments/approval";
+import { startGiftDelivery } from "./modules/gift-cards/delivery";
+import { startLowStockAlerts } from "./modules/inventory/low-stock-alerts";
 import { startInventoryExpiry } from "./modules/inventory/runtime";
+import { startAutomaticReviewRequests } from "./modules/reputation/review-email";
 import { startNotificationRuntime } from "./notifications/runtime";
 import { rootLogger } from "./observability/logger";
 import { startWorkerReadiness } from "./observability/worker-ready";
@@ -21,6 +25,10 @@ const { db, close } = createDb(config.databaseUrl);
 await checkServiceDatabase(db);
 const runtime = startNotificationRuntime({ db, config });
 const inventoryExpiry = startInventoryExpiry(db);
+const approvalExpiry = startApprovalExpiry(db);
+const lowStockAlerts = startLowStockAlerts({ db, config });
+const reviewRequests = startAutomaticReviewRequests({ db, config });
+const giftDelivery = startGiftDelivery({ db, config });
 const maintenance = config.maintenance.enabled
   ? startMaintenance({
       db,
@@ -44,6 +52,10 @@ async function shutdown(signal: string) {
       runtime?.stop(),
       maintenance?.stop(),
       inventoryExpiry.stop(),
+      approvalExpiry.stop(),
+      lowStockAlerts.stop(),
+      reviewRequests.stop(),
+      giftDelivery.stop(),
     ]);
     await close();
     rootLogger.info("worker shutdown complete");

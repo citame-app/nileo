@@ -5,6 +5,7 @@ import {
   account,
   booksyDesktopTestDatabase,
   connectToNamedDatabase,
+  dbOptionsFromEnv,
   runMigrations,
   salonSettings,
   user,
@@ -16,6 +17,7 @@ import { z } from "zod";
 import { createApp } from "../app";
 import { createAccount } from "../auth/accounts";
 import { createAuth } from "../auth/auth";
+import { verifyExistingOAuthSigningKey } from "../auth/signing-readiness";
 import { loadConfig } from "../config";
 import { restoreLegacyBooksyPaymentEvidence } from "../modules/booksy-transfer/operational-rehearsal";
 import { loadBooksySourceModel } from "../modules/booksy-transfer/source-store";
@@ -90,7 +92,10 @@ if (import.meta.main) {
       !databasePattern.test(url.pathname.slice(1))
     )
       throw new Error("Consultation requires isolated loopback services");
-    const db = await connectToNamedDatabase(connection);
+    const db = await connectToNamedDatabase(
+      connection,
+      startup === "--check-prepared" ? { ...dbOptionsFromEnv(), readOnly: true } : undefined,
+    );
     closeDatabase = db.close;
     const snapshot = await loadBooksySourceModel(db.db, snapshotHash);
     if (prepared) {
@@ -144,7 +149,7 @@ if (import.meta.main) {
         .limit(2);
       if (!credential?.hash || duplicate)
         throw new Error("The prepared desktop copy is missing a usable owner credential");
-      const auth = createAuth({ db: db.db, valkey, config });
+      const auth = createAuth({ db: db.db, valkey, config, seedOAuthResources: false });
       try {
         const { password } = await auth.$context;
         const valid = await password
@@ -154,6 +159,9 @@ if (import.meta.main) {
           })
           .catch(() => false);
         if (!valid) throw new Error("The local owner credentials do not match the prepared copy");
+        if (startup === "--check-prepared") {
+          await verifyExistingOAuthSigningKey(db.db, auth.api.signJWT, config);
+        }
       } finally {
         await auth.mailer.stop();
       }
@@ -203,7 +211,7 @@ if (import.meta.main) {
       valkey,
       config,
       ...(desktopTest
-        ? { paymentGateway: null, disableEmailDeliveryTest: true }
+        ? { paymentGateway: null, disableProviderTests: true }
         : native
           ? {
               booksyNativePreview: {

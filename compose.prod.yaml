@@ -4,7 +4,7 @@
 #   write a .env next to this file (docs/env-reference.md has a minimal one)
 #   docker compose -f compose.prod.yaml up -d --build --wait
 #   docker compose -f compose.prod.yaml --profile setup run --rm bootstrap-owner
-#   docker compose -f compose.prod.yaml --profile tls up -d     # optional: automatic HTTPS
+#   docker compose -f compose.prod.yaml --profile tls up -d --wait --wait-timeout 90     # optional: automatic HTTPS
 name: sistersofbeauty-prod
 
 x-api-image: &api-image
@@ -87,8 +87,16 @@ services:
         limits: { cpus: "1", memory: 256m }
 
   api:
+    volumes:
+      - fiscal-certificates:/var/lib/nileo-certificates
+      - fiscal-key:/var/lib/nileo-key
     <<: [*api-image, *hardened]
     environment: &api-env
+      NILEO_UPDATE_URL: ${NILEO_UPDATE_URL:-}
+      NILEO_UPDATE_TOKEN: ${NILEO_UPDATE_TOKEN:-}
+      NILEO_CERTIFICATE_DIR: /var/lib/nileo-certificates
+      NILEO_CERTIFICATE_KEY_DIR: /var/lib/nileo-key
+      NILEO_SIMPLIFIED_LIMIT_EUR: ${NILEO_SIMPLIFIED_LIMIT_EUR:-400}
       NODE_ENV: production
       DATABASE_URL: postgres://sob:${POSTGRES_PASSWORD}@postgres:5432/${SOB_DATABASE_NAME:-sob}
       VALKEY_URL: redis://valkey:6379
@@ -113,8 +121,11 @@ services:
       RATE_LIMIT_MCP_WINDOW_SECONDS: ${RATE_LIMIT_MCP_WINDOW_SECONDS:-60}
       TRUST_PROXY: "true"
       PORT: "3000"
+      NILEO_BOOKING_ORIGINS: ${NILEO_BOOKING_ORIGINS:-}
+      NILEO_DISABLE_PUBLIC_SIGNUP: ${NILEO_DISABLE_PUBLIC_SIGNUP:-false}
       AUTH_REQUIRE_EMAIL_VERIFICATION: ${AUTH_REQUIRE_EMAIL_VERIFICATION:-true}
       PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-none}
+      PAYMENT_HOOKS_ALLOW_PRIVATE: ${PAYMENT_HOOKS_ALLOW_PRIVATE:-false}
       REDSYS_ENVIRONMENT: ${REDSYS_ENVIRONMENT:-test}
       REDSYS_MERCHANT_CODE: ${REDSYS_MERCHANT_CODE:-}
       REDSYS_TERMINAL: ${REDSYS_TERMINAL:-}
@@ -122,6 +133,15 @@ services:
       REDSYS_BIZUM_ENABLED: ${REDSYS_BIZUM_ENABLED:-false}
       REDSYS_RECURRING_ENABLED: ${REDSYS_RECURRING_ENABLED:-false}
       PAYMENT_TOKEN_ENCRYPTION_KEY: ${PAYMENT_TOKEN_ENCRYPTION_KEY:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      STRIPE_LINK_ENABLED: ${STRIPE_LINK_ENABLED:-false}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      ADDON_ENVIRONMENT: ${ADDON_ENVIRONMENT:-test}
+      ADDON_MERCHANT_ID: ${ADDON_MERCHANT_ID:-}
+      ADDON_ACCOUNT: ${ADDON_ACCOUNT:-internet}
+      ADDON_SHARED_SECRET: ${ADDON_SHARED_SECRET:-}
+      ADDON_REBATE_PASSWORD: ${ADDON_REBATE_PASSWORD:-}
       PAYMENT_TOKEN_ENCRYPTION_KEY_FILE: ${PAYMENT_TOKEN_ENCRYPTION_KEY_FILE:-}
       META_WHATSAPP_APP_ID: ${META_WHATSAPP_APP_ID:-}
       META_WHATSAPP_CONFIG_ID: ${META_WHATSAPP_CONFIG_ID:-}
@@ -132,13 +152,16 @@ services:
       META_WHATSAPP_GRAPH_VERSION: ${META_WHATSAPP_GRAPH_VERSION:-v27.0}
       NOTIFY_EMAIL_PROVIDER: ${NOTIFY_EMAIL_PROVIDER:-smtp}
       SMTP_URL: ${SMTP_URL:-}
-      NOTIFY_EMAIL_FROM: ${NOTIFY_EMAIL_FROM:-Sisters of Beauty <no-reply@localhost>}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_API_KEY_FILE: ${RESEND_API_KEY_FILE:-}
+      NOTIFY_EMAIL_FROM: ${NOTIFY_EMAIL_FROM:-Nileo <no-reply@localhost>}
       NOTIFY_SMS_PROVIDER: ${NOTIFY_SMS_PROVIDER:-none}
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
       TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
       TWILIO_FROM: ${TWILIO_FROM:-}
+      NOTIFY_CAMPAIGN_TEST_SMS_TO: ${NOTIFY_CAMPAIGN_TEST_SMS_TO:-}
       NOTIFY_PUBLIC_URL: ${PUBLIC_URL}
-      NOTIFY_DEFAULT_LOCALE: ${NOTIFY_DEFAULT_LOCALE:-en}
+      NOTIFY_DEFAULT_LOCALE: ${NOTIFY_DEFAULT_LOCALE:-es-ES}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       SHUTDOWN_GRACE_MS: "5000"
       # The queue worker runs in its own service below.
@@ -172,8 +195,14 @@ services:
     command: ["bun", "apps/api/src/worker.ts"]
     environment:
       <<: *api-env
+      NILEO_UPDATE_URL: ""
+      NILEO_UPDATE_TOKEN: ""
       PAYMENT_PROVIDER: none
       REDSYS_SECRET_KEY: ""
+      STRIPE_SECRET_KEY: ""
+      STRIPE_WEBHOOK_SECRET: ""
+      ADDON_SHARED_SECRET: ""
+      ADDON_REBATE_PASSWORD: ""
       REDSYS_RECURRING_ENABLED: "false"
       PAYMENT_TOKEN_ENCRYPTION_KEY: ""
       PAYMENT_TOKEN_ENCRYPTION_KEY_FILE: ""
@@ -203,6 +232,7 @@ services:
       dockerfile: docker/web.Dockerfile
     environment:
       NODE_ENV: production
+      NILEO_ADMIN_ONLY: ${NILEO_ADMIN_ONLY:-false}
       API_INTERNAL_URL: http://api:3000
       PORT: "4173"
       PUBLIC_URL: ${PUBLIC_URL}
@@ -235,11 +265,11 @@ services:
       resources:
         limits: { cpus: "1", memory: 384m }
 
-  # Optional automatic HTTPS: `docker compose -f compose.prod.yaml --profile tls up -d`.
+  # Optional automatic HTTPS: `docker compose -f compose.prod.yaml --profile tls up -d --wait --wait-timeout 90`.
   caddy:
     profiles: ["tls"]
     restart: unless-stopped
-    image: caddy:2.10.2-alpine
+    image: caddy:2.11.9-alpine
     read_only: true
     tmpfs:
       - /tmp
@@ -260,6 +290,15 @@ services:
     depends_on:
       web:
         condition: service_healthy
+    healthcheck:
+      # Wait until Caddy loads the HTTP listeners. The admin endpoint stays on container loopback.
+      test:
+        - CMD-SHELL
+        - >-
+          wget -q -O - http://127.0.0.1:2019/config/apps/http/servers | grep -q '"listen"'
+      interval: 5s
+      timeout: 3s
+      retries: 6
     deploy:
       resources:
         limits: { cpus: "1", memory: 128m }
@@ -272,8 +311,14 @@ services:
     command: ["bun", "apps/api/src/scripts/bootstrap-owner.ts"]
     environment:
       <<: *api-env
+      NILEO_UPDATE_URL: ""
+      NILEO_UPDATE_TOKEN: ""
       PAYMENT_PROVIDER: none
       REDSYS_SECRET_KEY: ""
+      STRIPE_SECRET_KEY: ""
+      STRIPE_WEBHOOK_SECRET: ""
+      ADDON_SHARED_SECRET: ""
+      ADDON_REBATE_PASSWORD: ""
       REDSYS_RECURRING_ENABLED: "false"
       PAYMENT_TOKEN_ENCRYPTION_KEY: ""
       PAYMENT_TOKEN_ENCRYPTION_KEY_FILE: ""
@@ -285,6 +330,8 @@ services:
         condition: service_completed_successfully
 
 volumes:
+  fiscal-certificates:
+  fiscal-key:
   postgres-data:
   valkey-data:
   caddy-data:

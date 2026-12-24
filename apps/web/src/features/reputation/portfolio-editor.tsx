@@ -1,3 +1,4 @@
+import { ApiError, NetworkError } from "@sob/api-client";
 import {
   type PortfolioAdminPhoto,
   type PortfolioEdit,
@@ -9,12 +10,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
 import { preparePrivatePhoto } from "~/features/admin/clients/prepare-photo";
 import { useI18n } from "~/i18n/react";
-import { ApiError, NetworkError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { servicesQuery } from "~/lib/queries";
 import { ReviewFailure } from "./review-editor";
@@ -266,8 +267,7 @@ export function PortfolioEditor({
           <p className="text-sm text-muted">{t("portfolio.rights")}</p>
           {photo.status === "draft" && (
             <label className="flex min-h-11 items-start gap-3">
-              <input
-                type="checkbox"
+              <Checkbox
                 className="mt-1.5"
                 checked={permission}
                 disabled={disabled || metadataDirty}

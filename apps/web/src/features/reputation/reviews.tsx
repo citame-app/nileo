@@ -1,15 +1,17 @@
-import type { ReviewPrivate, ReviewPublic } from "@sob/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@sob/api-client";
+import type { ReviewPrivate, ReviewPublic, ReviewSort } from "@sob/contracts";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
+import { StarIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
+import { SocialCreative } from "~/features/acquisition/social-creative";
 import { UnsavedGuard } from "~/features/admin/unsaved-guard";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { servicesQuery } from "~/lib/queries";
 import { ReviewEditor, ReviewFailure } from "./review-editor";
@@ -47,23 +49,30 @@ export function PublicReviews() {
     queryFn: () => api().reviews.public({ before, serviceId: serviceId || undefined }),
     staleTime: 0,
   });
+  // An empty page has nothing to filter or reload; until that is known, the controls wait too.
+  const isEmpty = !serviceId && !before && !query.data?.reviews.length && !query.isError;
   return (
     <section aria-label={t("reviews.title")} className="space-y-6">
       <p className="max-w-prose text-muted">{t("reviews.publicLead")}</p>
-      <div className="max-w-sm">
-        <SelectField
-          label={t("reviews.service")}
-          value={serviceId}
-          options={[
-            { value: "", label: t("reviews.allServices") },
-            ...(catalog.data ?? []).map((service) => ({ value: service.id, label: service.name })),
-          ]}
-          onChange={(value) => {
-            setServiceId(value);
-            setBefore(undefined);
-          }}
-        />
-      </div>
+      {!isEmpty && (
+        <div className="max-w-sm">
+          <SelectField
+            label={t("reviews.service")}
+            value={serviceId}
+            options={[
+              { value: "", label: t("reviews.allServices") },
+              ...(catalog.data ?? []).map((service) => ({
+                value: service.id,
+                label: service.name,
+              })),
+            ]}
+            onChange={(value) => {
+              setServiceId(value);
+              setBefore(undefined);
+            }}
+          />
+        </div>
+      )}
       {query.isPending && <Skeleton className="h-32" />}
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
       {query.data && (
@@ -78,7 +87,9 @@ export function PublicReviews() {
               })}
             </p>
           )}
-          {query.data.reviews.length === 0 && <EmptyState title={t("reviews.empty")} />}
+          {query.data.reviews.length === 0 && (
+            <EmptyState icon={<StarIcon width={24} height={24} />} title={t("reviews.empty")} />
+          )}
           <ul className="grid gap-4 md:grid-cols-2">
             {query.data.reviews.map((review) => (
               <li key={review.id} className="min-w-0 rounded-xl border border-line bg-surface p-5">
@@ -94,25 +105,27 @@ export function PublicReviews() {
           </ul>
         </>
       )}
-      <div className="flex flex-wrap gap-3">
-        <Button
-          variant="ghost"
-          onClick={() => {
-            setBefore(undefined);
-            void query.refetch();
-          }}
-        >
-          {t("reviews.reload")}
-        </Button>
-        {query.data?.nextBefore && (
+      {!isEmpty && (
+        <div className="flex flex-wrap gap-3">
           <Button
-            variant="secondary"
-            onClick={() => setBefore(query.data?.nextBefore ?? undefined)}
+            variant="ghost"
+            onClick={() => {
+              setBefore(undefined);
+              void query.refetch();
+            }}
           >
-            {t("reviews.more")}
+            {t("reviews.reload")}
           </Button>
-        )}
-      </div>
+          {query.data?.nextBefore && (
+            <Button
+              variant="secondary"
+              onClick={() => setBefore(query.data?.nextBefore ?? undefined)}
+            >
+              {t("reviews.more")}
+            </Button>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -153,7 +166,10 @@ export function OwnReviews({ appointmentId }: { appointmentId?: string }) {
       {query.isPending && <Skeleton className="h-32" />}
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
       {query.data?.visits.length === 0 && (
-        <EmptyState title={t(appointmentId ? "reviews.request.unavailable" : "reviews.ownEmpty")} />
+        <EmptyState
+          icon={<StarIcon width={24} height={24} />}
+          title={t(appointmentId ? "reviews.request.unavailable" : "reviews.ownEmpty")}
+        />
       )}
       <ul className="space-y-4">
         {query.data?.visits.map((visit) => (
@@ -342,20 +358,75 @@ export function OwnReviews({ appointmentId }: { appointmentId?: string }) {
     </div>
   );
 }
-export function ReviewModeration() {
+const reviewSummaryQuery = queryOptions({
+  queryKey: ["reviews", "summary"],
+  queryFn: () => api().reviews.summary(),
+});
+
+/** Published reviews by stars, 5 first, as horizontal bars. */
+export function ReviewDistribution() {
+  const { t, locale } = useI18n();
+  const query = useQuery(reviewSummaryQuery);
+  if (!query.data) return null;
+  const summary = query.data;
+  // Five empty bars say less than the list's own empty state.
+  if (summary.total === 0) return null;
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  const max = Math.max(1, ...summary.distribution.map((bucket) => bucket.count));
+  return (
+    <section
+      aria-labelledby="review-distribution"
+      className="flex flex-wrap items-center gap-6 rounded-xl border border-line bg-surface p-5"
+    >
+      <div className="min-w-28">
+        <h3 id="review-distribution" className="sr-only">
+          {t("reviews.distribution")}
+        </h3>
+        <p className="font-display text-4xl">
+          {summary.average === null ? "—" : number.format(summary.average)}
+        </p>
+        <p className="text-sm text-muted">
+          {t("reviews.totalPublished", { count: summary.total })}
+        </p>
+      </div>
+      <ul className="min-w-60 flex-1 space-y-1">
+        {summary.distribution.map((bucket) => (
+          <li key={bucket.rating} className="flex items-center gap-3 text-sm">
+            <span className="w-14 shrink-0 tabular-nums">
+              {t("reviews.stars", { count: bucket.rating })}
+            </span>
+            <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-line" aria-hidden>
+              <span
+                className="block h-full rounded-full bg-accent"
+                style={{ width: `${(bucket.count / max) * 100}%` }}
+              />
+            </span>
+            <span className="w-10 shrink-0 text-right tabular-nums">{bucket.count}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function ReviewModeration({ salonName }: { salonName?: string } = {}) {
   const { t } = useI18n();
   const [status, setStatus] = useState("pending");
+  const [sort, setSort] = useState<ReviewSort>("recent");
   const [before, setBefore] = useState<string>();
+  const [offset, setOffset] = useState<number>();
+  const [sharing, setSharing] = useState<ReviewPrivate>();
+  const summary = useQuery(reviewSummaryQuery);
   const query = useQuery({
-    queryKey: ["reviews", "admin", status, before],
-    queryFn: () => api().reviews.admin({ status: status || undefined, before }),
+    queryKey: ["reviews", "admin", status, sort, before, offset],
+    queryFn: () => api().reviews.admin({ status: status || undefined, sort, before, offset }),
     gcTime: 0,
   });
   const [selected, setSelected] = useState<ReviewPrivate>();
   const [dirty, setDirty] = useState(false);
   const [discard, setDiscard] = useState(false);
   const accessDenied = query.error instanceof ApiError && [401, 403].includes(query.error.status);
-  const data = accessDenied ? undefined : query.data;
+  const data = accessDenied || summary.isPending ? undefined : query.data;
   useEffect(() => {
     if (!accessDenied) return;
     setSelected(undefined);
@@ -373,7 +444,11 @@ export function ReviewModeration() {
     <div className="space-y-5">
       <UnsavedGuard dirty={dirty} />
       <p className="text-muted">{t("reviews.lead")}</p>
-      <div className="max-w-sm">
+      {/* The summary only exists once there are reviews, so nothing below it is painted before
+          knowing: filters that had to move down or up would jump under the pointer. */}
+      {summary.isPending && <Skeleton className="h-[36rem]" />}
+      <ReviewDistribution />
+      <div className={summary.isPending ? "hidden" : "grid max-w-2xl gap-4 sm:grid-cols-2"}>
         <SelectField
           label={t("reviews.filter")}
           value={status}
@@ -387,12 +462,29 @@ export function ReviewModeration() {
           onChange={(value) => {
             setStatus(value);
             setBefore(undefined);
+            setOffset(undefined);
+          }}
+        />
+        <SelectField
+          label={t("reviews.sort")}
+          value={sort}
+          options={(["recent", "best", "worst"] as const).map((value) => ({
+            value,
+            label: t(`reviews.sort.${value}`),
+          }))}
+          onChange={(value) => {
+            setSort(value as ReviewSort);
+            setBefore(undefined);
+            setOffset(undefined);
           }}
         />
       </div>
-      {query.isPending && <Skeleton className="h-32" />}
+      {/* As tall as the empty state (17rem), so the list area does not jump when it loads. */}
+      {query.isPending && !summary.isPending && <Skeleton className="h-[17rem]" />}
       {query.isError && <ErrorState error={query.error} onRetry={() => void query.refetch()} />}
-      {data?.reviews.length === 0 && <EmptyState title={t("reviews.manageEmpty")} />}
+      {data?.reviews.length === 0 && (
+        <EmptyState icon={<StarIcon width={24} height={24} />} title={t("reviews.manageEmpty")} />
+      )}
       <ul className="grid gap-4 md:grid-cols-2">
         {data?.reviews.map((review) => (
           <li
@@ -406,10 +498,20 @@ export function ReviewModeration() {
             {!review.sourceEligible && (
               <p className="text-sm text-muted">{t("reviews.sourceInvalid")}</p>
             )}
-            {review.status !== "withdrawn" && (
-              <Button variant="secondary" onClick={() => setSelected(review)}>
-                {t("reviews.manage")}
-              </Button>
+            <div className="flex flex-wrap gap-2">
+              {review.status !== "withdrawn" && (
+                <Button variant="secondary" onClick={() => setSelected(review)}>
+                  {t("reviews.manage")}
+                </Button>
+              )}
+              {review.status === "published" && review.allowSocialUse && review.sourceEligible && (
+                <Button variant="ghost" onClick={() => setSharing(review)}>
+                  {t("reviews.shareReview")}
+                </Button>
+              )}
+            </div>
+            {review.status === "published" && !review.allowSocialUse && (
+              <p className="text-xs text-muted">{t("reviews.shareNotAllowed")}</p>
             )}
           </li>
         ))}
@@ -419,6 +521,7 @@ export function ReviewModeration() {
           variant="ghost"
           onClick={() => {
             setBefore(undefined);
+            setOffset(undefined);
             void query.refetch();
           }}
         >
@@ -429,7 +532,24 @@ export function ReviewModeration() {
             {t("reviews.more")}
           </Button>
         )}
+        {data?.nextOffset != null && (
+          <Button variant="secondary" onClick={() => setOffset(data.nextOffset ?? undefined)}>
+            {t("reviews.more")}
+          </Button>
+        )}
       </div>
+      <Sheet
+        open={Boolean(sharing)}
+        onOpenChange={(open) => {
+          if (!open) setSharing(undefined);
+        }}
+        title={t("reviews.shareReview")}
+        size="lg"
+      >
+        {sharing && (
+          <SocialCreative key={sharing.id} salonName={salonName ?? ""} initialReview={sharing} />
+        )}
+      </Sheet>
       <Sheet
         open={!accessDenied && Boolean(selected)}
         onOpenChange={(open) => {

@@ -9,10 +9,12 @@ for (const scheme of ["light", "dark"] as const) {
     test("configures room requirements and rejects a capacity reduction that would overbook existing visits", async ({
       page,
     }) => {
+      // Two locales, a11y scans and cleanup: the default 60 s left cleanup unfinished.
+      test.setTimeout(150000);
       const bookings: { id: string; version: number }[] = [];
       let resourceId: string | undefined;
-      await signInThroughUi(page, fixture.ownerEmail, "/admin/services");
-      await expect(page).toHaveURL(/\/admin\/services$/);
+      await signInThroughUi(page, fixture.ownerEmail, "/admin/staff?section=resources");
+      await expect(page).toHaveURL(/\/admin\/staff(\?|$)/);
       const catalog = await (await page.request.get("/api/admin/services")).json();
       const haircut = catalog.services.find((s: { id: string }) => s.id === fixture.haircut);
       const assignment = await page.request.put(`/api/admin/services/${fixture.haircut}/staff`, {
@@ -21,8 +23,8 @@ for (const scheme of ["light", "dark"] as const) {
       expect(assignment.status(), await assignment.text()).toBe(200);
       const name = `Treatment room ${crypto.randomUUID().slice(0, 8)}`;
       try {
-        await page.getByRole("button", { name: "Rooms & equipment", exact: true }).click();
-        const panel = page.getByRole("dialog", { name: "Rooms & equipment", exact: true });
+        // Rooms and equipment are listed inline on the Team page.
+        const panel = page.getByRole("region", { name: "Rooms & equipment", exact: true });
         await panel.getByRole("button", { name: "New resource", exact: true }).click();
         await panel.getByLabel("Resource name", { exact: true }).fill(name);
         await panel.getByLabel("Available units", { exact: true }).fill("1");
@@ -98,10 +100,11 @@ for (const scheme of ["light", "dark"] as const) {
         ).toHaveCount(0);
         await expectNoHorizontalScroll(page);
         await expectNoSeriousA11yViolations(page, `resource editor ${scheme}`);
-        await panel.getByRole("button", { name: "Close panel", exact: true }).click();
         await switchLocale(page, "Español");
-        await page.getByRole("button", { name: "Cabinas y equipos", exact: true }).click();
-        const spanish = page.getByRole("dialog", { name: "Cabinas y equipos", exact: true });
+        const spanish = page.getByRole("region", { name: "Cabinas y equipos", exact: true });
+        // Saving keeps the resource editor open; the per-service requirements live on the list.
+        const backToList = spanish.getByRole("button", { name: "Volver a recursos", exact: true });
+        if (await backToList.isVisible()) await backToList.click();
         await spanish
           .getByLabel("Recursos por servicio", { exact: true })
           .selectOption(fixture.haircut);

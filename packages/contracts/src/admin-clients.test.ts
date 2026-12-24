@@ -109,6 +109,17 @@ describe("update client request", () => {
     expect(updateClientRequestSchema.safeParse({ name: null }).success).toBe(false);
   });
 
+  test("carries the reviewed updatedAt, which alone is not a change", () => {
+    const expectedUpdatedAt = "2026-12-09T08:00:00.000Z";
+    expect(updateClientRequestSchema.safeParse({ name: "Lucía", expectedUpdatedAt }).success).toBe(
+      true,
+    );
+    expect(updateClientRequestSchema.safeParse({ expectedUpdatedAt }).success).toBe(false);
+    expect(
+      updateClientRequestSchema.safeParse({ notes: null, expectedUpdatedAt: "yesterday" }).success,
+    ).toBe(false);
+  });
+
   test("does not let callers change identity fields", () => {
     const parsed = updateClientRequestSchema.parse({ name: "A", email: "x@y.io", userId: "u" });
     expect(parsed).toEqual({ name: "A" });

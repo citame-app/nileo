@@ -176,7 +176,7 @@ test("unpaid carts expire, while unresolved bank attempts retain their reservati
   expect(
     (
       await call(`/admin/commerce/checkouts/${second.id}/payments`, "POST", {
-        method: "redsys_card",
+        method: "online_card",
         amountCents: 2000,
         idempotencyKey: key(),
       })
@@ -236,4 +236,24 @@ test("duplicate product lines share availability and checkout exposes fulfillmen
   };
   expect(sale.fulfilledAt).toEqual(expect.any(String));
   expect(sale.lines[0]?.unitCostCents).toBeUndefined();
+});
+
+test("returning all of a partial payment releases the unfulfilled cart", async () => {
+  const p = await item(1);
+  const sale = (await (await cart(p.id)).json()) as { id: string };
+  const r = await call(`/admin/commerce/checkouts/${sale.id}/payments`, "POST", {
+    method: "external_card",
+    amountCents: 1000,
+    idempotencyKey: key(),
+  });
+  expect(r.status).toBe(201);
+  const pay = (await r.json()) as { payment: { id: string } };
+  const ref = await call(`/admin/commerce/payments/${pay.payment.id}/refunds`, "POST", {
+    amountCents: 1000,
+    reason: "Customer cancellation review",
+    idempotencyKey: key(),
+  });
+  expect(ref.status, await ref.clone().text()).toBe(201);
+  expect(await stock(p.id)).toMatchObject({ stockReserved: 0, stockOnHand: 1, available: 1 });
+  expect((await cart(p.id)).status).toBe(201);
 });

@@ -29,30 +29,47 @@ use crate::config::Config;
 use crate::field::{FieldEvent, TextField};
 use crate::services::Services;
 use crate::theme;
+use crate::ui;
 
 mod account_roles;
+mod agenda_filters;
 mod annotations;
+mod app_logo;
 mod appointment_badges;
+mod appointment_notes;
+mod backups;
+mod benefit_plans;
 mod billing;
 mod blocks;
 mod booking_intake;
 mod booking_policy;
 mod calendar_date;
 mod calendar_overview;
+mod calendar_shortcuts;
+mod centres;
 mod commissions;
+mod offline_payments;
 mod resource_calendar;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod updater;
 mod visit_booking;
 mod visit_group;
+mod visit_payment;
 use calendar_overview::CalendarMode;
 mod cash;
 mod checkout;
+mod client_care;
 mod combination_booking;
 mod combinations;
+mod command_palette;
 mod connection;
+mod deposit_context;
+mod desk_lock;
 mod directory;
 mod email_delivery;
 mod form_admin;
 mod gift_cards;
+mod group_booking;
 mod inbox;
 mod intake_editor;
 mod intake_live;
@@ -61,6 +78,7 @@ mod inventory;
 mod loyalty;
 mod marketing;
 mod notices;
+mod operations;
 mod reports;
 mod resource_pools;
 mod resource_requirements;
@@ -71,12 +89,17 @@ mod scrollbar;
 mod service_assignments;
 mod service_catalog;
 mod settlement;
+mod shell;
+mod theme_picker;
 use settlement::SettlementMode;
+mod messages;
 mod slots;
 mod staff_access;
 mod staff_portraits;
+mod start_fields;
 mod team_calendar;
 mod team_shifts;
+mod time_clock;
 mod transactions;
 mod unpaid;
 mod waitlist;
@@ -84,8 +107,26 @@ mod walk_in;
 mod whatsapp;
 mod workspaces;
 
-const HOUR_PX: f32 = 60.0;
+thread_local! {
+    /// Set from the saved calendar preferences; the UI runs on one thread.
+    static COMPACT_ROWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Height of one hour in the time grid, per the chosen row density.
+fn hour_px() -> f32 {
+    if COMPACT_ROWS.with(std::cell::Cell::get) {
+        40.0
+    } else {
+        60.0
+    }
+}
+
+fn set_compact_rows(compact: bool) {
+    COMPACT_ROWS.with(|cell| cell.set(compact));
+}
 const GUTTER_PX: f32 = 56.0;
+/// Height of the calendar's column headings (professional or day).
+const HEAD_PX: f32 = 52.0;
 
 fn prompt_csv_export(
     filename: &str,
@@ -143,6 +184,28 @@ fn step_appointment_time(tz: Tz, start: DateTime<Utc>, minutes: i64) -> Option<D
     }
 }
 
+/// Today the form starts at the next quarter hour, so a same-day booking needs no stepping from
+/// the morning; other days start at 10:00.
+fn default_booking_minutes(now: DateTime<Tz>, date: NaiveDate) -> i64 {
+    if now.date_naive() != date {
+        return 10 * 60;
+    }
+    let minutes = now.hour() * 60 + now.minute();
+    i64::from((minutes.div_ceil(15) * 15).min(23 * 60 + 45))
+}
+
+fn requested_attendance(conflict: &Conflict) -> Option<Key> {
+    match ops::AppointmentConflictAction::requested(conflict) {
+        Some(ops::AppointmentConflictAction::Outcome(AppointmentStatus::Completed)) => {
+            Some(Key::MarkCompleted)
+        }
+        Some(ops::AppointmentConflictAction::Outcome(AppointmentStatus::NoShow)) => {
+            Some(Key::MarkNoShow)
+        }
+        _ => None,
+    }
+}
+
 fn conflict_requested_start(conflict: &Conflict) -> Option<DateTime<Utc>> {
     conflict.payload.get("startsAt")?.as_str()?.parse().ok()
 }
@@ -159,8 +222,8 @@ fn appointment_bounds(item: &CalendarItem, day: NaiveDate, tz: Tz) -> (f32, f32)
     };
     let from = wall_minute(appointment.starts_at);
     let to = wall_minute(appointment.ends_at);
-    let start = from as f32 * HOUR_PX / 60.;
-    let height = (to.saturating_sub(from) as f32 * HOUR_PX / 60. - 2.).max(22.);
+    let start = from as f32 * hour_px() / 60.;
+    let height = (to.saturating_sub(from) as f32 * hour_px() / 60. - 2.).max(22.);
     (start, start + height)
 }
 
@@ -208,6 +271,8 @@ enum Kind {
     Primary,
     Ghost,
     Danger,
+    /// No border or fill until hovered: secondary actions inside lists and grids.
+    Quiet,
 }
 
 enum Screen {
@@ -227,6 +292,7 @@ struct LoginForm {
 struct NewForm {
     date: NaiveDate,
     minutes: i64,
+    start: start_fields::StartFields,
     selected_end: Option<i64>,
     staff_id: Option<String>,
     services: Vec<String>,
@@ -241,6 +307,7 @@ struct NewForm {
     new_client: Entity<TextField>,
     new_client_phone: Entity<TextField>,
     notes: Entity<TextField>,
+    client_message: Entity<TextField>,
     recurrence: Option<sob_core::booking::Recurrence>,
     series_override: bool,
     visit_parts: Vec<sob_core::booking::visit::VisitPartSelection>,
@@ -248,12 +315,55 @@ struct NewForm {
     visit_review: Option<Box<visit_booking::VisitDesk>>,
     intake: Option<booking_intake::BookingReview>,
     error: Option<Key>,
+    /// Staff confirmed "Reservar igualmente" after the slot was found taken.
+    overbook: bool,
+    /// Extra people booked at the same start (`POST /appointments/group`).
+    group: Option<group_booking::GroupDraft>,
+}
+
+impl NewForm {
+    fn set_start(&mut self, date: NaiveDate, minutes: i64) {
+        if (self.date, self.minutes) == (date, minutes) {
+            return;
+        }
+        if let Some(selection) = &mut self.combination {
+            if self.date == date {
+                selection.selected_start = None;
+            } else {
+                selection.forget_slots();
+            }
+        }
+        (self.date, self.minutes) = (date, minutes);
+        self.selected_end = None;
+        self.error = None;
+    }
 }
 
 enum AppointmentReturn {
     TeamShifts(Box<team_shifts::Desk>),
     Unpaid(Box<unpaid::Desk>),
-    Conflict(String),
+    Conflict {
+        mutation_id: String,
+        schedule: Option<ScheduleConflict>,
+    },
+}
+
+struct ScheduleConflict {
+    action: ops::AppointmentConflictAction,
+    note: Option<String>,
+    cancellation: ops::CancelDetails,
+    keep_start: bool,
+    keep_staff: bool,
+}
+
+struct CancelForm {
+    reason: Option<CancellationReason>,
+    note: Entity<TextField>,
+}
+
+struct DetailsCheckoutAccess {
+    scope: String,
+    deposit: bool,
 }
 
 struct Details {
@@ -261,22 +371,61 @@ struct Details {
     id: String,
     reviewed: ops::ReviewedAppointment,
     start: DateTime<Utc>,
+    start_fields: start_fields::StartFields,
     staff_id: String,
     confirm_cancel: bool,
+    /// The reason and the message for the client, shown once cancelling is armed.
+    cancel_form: Option<CancelForm>,
+    /// A no-show can carry a fee and only managers can correct it, so it takes a second click.
+    confirm_no_show: bool,
     error: Option<String>,
     price_review: Option<billing::PriceReview>,
     settlement_review: Option<settlement::SettlementReview>,
     checkout: Option<checkout::CheckoutReview>,
+    checkout_access: Option<DetailsCheckoutAccess>,
+    visit_payment: Option<visit_payment::Panel>,
     annotations: Option<annotations::Annotations>,
+    note_draft: Option<appointment_notes::Draft>,
+    deposit_outcome_block: Option<AttendanceProtectionBlock>,
     annotations_requested_version: Option<i64>,
+    annotations_commerce_revision: i64,
+    /// A payment being taken while Cloud is unreachable.
+    offline_charge: Option<offline_payments::Charge>,
+    /// The cancellation or no-show fee of a cancelled or missed appointment.
+    fees: unpaid::fees::FeeDesk,
 }
 
 impl Details {
+    fn set_start(&mut self, start: DateTime<Utc>) {
+        if self.start == start {
+            return;
+        }
+        self.start = start;
+        if let Some(review) = self.schedule_conflict_mut() {
+            review.keep_start = true;
+        }
+        self.error = None;
+    }
+
     fn conflict_to_resolve(&self) -> Option<&str> {
-        if let Some(AppointmentReturn::Conflict(mutation_id)) = &self.return_to {
+        if let Some(AppointmentReturn::Conflict { mutation_id, .. }) = &self.return_to {
             Some(mutation_id)
         } else {
             None
+        }
+    }
+
+    fn schedule_conflict(&self) -> Option<&ScheduleConflict> {
+        match &self.return_to {
+            Some(AppointmentReturn::Conflict { schedule, .. }) => schedule.as_ref(),
+            _ => None,
+        }
+    }
+
+    fn schedule_conflict_mut(&mut self) -> Option<&mut ScheduleConflict> {
+        match &mut self.return_to {
+            Some(AppointmentReturn::Conflict { schedule, .. }) => schedule.as_mut(),
+            _ => None,
         }
     }
 }
@@ -302,7 +451,7 @@ enum Overlay {
     Details(Box<Details>),
     Block(Box<blocks::BlockForm>),
     Blocks,
-    Inbox(inbox::Inbox),
+    Inbox(Box<inbox::Inbox>),
     Cash(cash::RegisterDesk),
     WalkIn(Box<walk_in::SaleDesk>),
     WalkInReceipt(checkout::CheckoutReview),
@@ -312,8 +461,14 @@ enum Overlay {
     Inventory(Box<inventory::Desk>),
     Reports(Box<reports::Desk>),
     Commissions(Box<commissions::Desk>),
+    Operations(Box<operations::Desk>),
     CalendarDate(calendar_date::DatePicker),
+    CalendarShortcuts,
+    Backups(Box<backups::Desk>),
+    OfflinePayments,
     TeamShifts(Box<team_shifts::Desk>),
+    TimeClock(Box<time_clock::Desk>),
+    Messages(Box<messages::Desk>),
     StaffPortraits(Box<staff_portraits::Desk>),
     StaffAccess(Box<staff_access::Desk>),
     AccountRoles(Box<account_roles::Desk>),
@@ -326,6 +481,9 @@ enum Overlay {
     ReviewModeration(Box<review_moderation::Desk>),
     Waitlist(Box<waitlist::Desk>),
     Directory(Box<directory::Directory>),
+    CommandPalette(Box<command_palette::Palette>),
+    Themes(Box<theme_picker::Picker>),
+    Plans(Box<benefit_plans::Desk>),
     Conflicts {
         editing: Option<ConflictDraft>,
         error: Option<String>,
@@ -347,12 +505,25 @@ struct CalendarColumnLayout {
 }
 
 pub struct Root {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    update: updater::Update,
     svc: Services,
     locale: Locale,
     screen: Screen,
     login: LoginForm,
     disconnecting: bool,
     disconnect_failed: bool,
+    /// The first click on Sign out asks for confirmation; a stray click must not lock the desk.
+    sign_out_armed: bool,
+    centre_menu: Option<centres::CentreMenu>,
+    /// The content area from the last frame, so fixed-size dialogs never outgrow a small window.
+    modal_viewport: gpui::Size<gpui::Pixels>,
+    /// While a rail workspace renders, its dialog frame becomes a full page of this size.
+    page_frame: std::cell::Cell<Option<gpui::Size<gpui::Pixels>>>,
+    /// A field to focus on the next frame, for handlers that run without the window.
+    /// The open screen was reached from Ajustes, so leaving it goes back there.
+    return_to_settings: bool,
+    pending_focus: Option<Entity<TextField>>,
     date: NaiveDate,
     calendar_now: DateTime<Utc>,
     tz: Tz,
@@ -361,8 +532,11 @@ pub struct Root {
     period_views: Vec<DayView>,
     overview_staff: BTreeSet<String>,
     overview_search: Entity<TextField>,
-    overview_status: Option<AppointmentStatus>,
     overview_show_cancelled: bool,
+    agenda_filter: sob_core::calendar_filters::AgendaFilter,
+    agenda_filters_open: bool,
+    calendar_preferences: sob_core::calendar_filters::CalendarPreferences,
+    calendar_preferences_open: bool,
     calendar_resource: Option<(String, String)>,
     resource_calendar: resource_calendar::Desk,
     resource_access_denied: bool,
@@ -372,12 +546,17 @@ pub struct Root {
     slot_drag: Option<slots::SlotDrag>,
     horizontal_scroll: scrollbar::Scrollbar,
     vertical_scroll: scrollbar::Scrollbar,
+    /// The minute of the day the calendar scrolls to on its next frame.
+    reveal_minute: std::cell::Cell<Option<u32>>,
     week_staff_id: String,
     week_layout: team_calendar::WeekLayout,
     week_working_only: bool,
     team_calendar_scroll: gpui::ScrollHandle,
     time_off_scope: String,
     calendar_scope: Option<String>,
+    calendar_edits_allowed: bool,
+    calendar_read_failed: bool,
+    calendar_access_unreadable: bool,
     replica_generation: Option<String>,
     theme_override: Option<bool>,
     pending_local_today: bool,
@@ -385,13 +564,17 @@ pub struct Root {
     summary: SyncSummary,
     conflicts: Vec<Conflict>,
     clients: Vec<(String, String)>,
+    /// Folded name, email and phone digits per entry of `clients`, for the booking search.
     client_search_names: Vec<String>,
+    /// Phone shown next to a matching client so two people with one name can be told apart.
+    client_phones: HashMap<String, String>,
     staff: Vec<Staff>,
     report_staff_options: Vec<Staff>,
     services: Vec<Service>,
     booking_combinations: Vec<sob_core::combinations::ManagedCombination>,
     service_colors: HashMap<String, String>,
     focus: gpui::FocusHandle,
+    shortcuts_close_focus: gpui::FocusHandle,
     overlay: Overlay,
     pending_loyalty: Option<loyalty::Pending>,
     pending_stamp: Option<loyalty::PendingStamp>,
@@ -399,15 +582,22 @@ pub struct Root {
     notice_cursor: i64,
     notices: Vec<(CalendarNoticeKind, Appointment, Instant)>,
     inbox_generation: u64,
+    calendar_badge: inbox::CalendarBadge,
     reward_badge: inbox::RewardBadge,
     waitlist_generation: u64,
+    waitlist_count: sob_core::waitlist::WaitlistCount,
     review_generation: u64,
+    desk: desk_lock::DeskLock,
+    app_logo: app_logo::AppLogo,
+    /// Payment methods, tips switch and receipt footer, as last read from the server.
+    counter_setup: Arc<sob_core::billing::counter::CounterSetup>,
     _subs: Vec<Subscription>,
 }
 
 impl Root {
     pub fn new(config: Config, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let locale = config.locale;
+        checkout::use_decimal_comma(locale);
         let theme_override = match std::env::var("SOB_THEME").ok().as_deref() {
             Some("dark") => Some(true),
             Some("light") => Some(false),
@@ -416,11 +606,16 @@ impl Root {
         };
         let start_date = config.start_date;
         let start_view = config.start_view.clone();
+        let calendar_preferences = config.saved_calendar_preferences();
+        set_compact_rows(
+            calendar_preferences.density == sob_core::calendar_filters::RowDensity::Compact,
+        );
         let svc = Services::open(config).expect("open the local database");
+        apply_saved_theme(&svc.store);
         let tz = calendar::salon_tz(&svc.store).unwrap_or(Tz::UTC);
         let pending_local_today =
             start_date.is_none() && svc.store.salon_settings().ok().flatten().is_none();
-        let server = cx.new(|cx| TextField::new("https://citame.example", false, cx));
+        let server = cx.new(|cx| TextField::new("https://nileo.example", false, cx));
         let server_editor = svc.config.needs_server_setup();
         let mut subs = vec![];
         subs.push(
@@ -434,6 +629,8 @@ impl Root {
             cx.new(|cx| TextField::new(i18n::t(locale, Key::CalendarOverviewSearch), false, cx));
         subs.push(cx.observe(&overview_search, |_, _, cx| cx.notify()));
         let mut root = Self {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            update: updater::Update::Hidden,
             svc,
             locale,
             screen: Screen::Login,
@@ -447,6 +644,12 @@ impl Root {
             },
             disconnecting: false,
             disconnect_failed: false,
+            sign_out_armed: false,
+            centre_menu: None,
+            modal_viewport: gpui::size(px(1280.), px(800.)),
+            page_frame: std::cell::Cell::new(None),
+            return_to_settings: false,
+            pending_focus: None,
             date: start_date.unwrap_or_else(|| Utc::now().with_timezone(&tz).date_naive()),
             calendar_now: Utc::now(),
             tz,
@@ -459,18 +662,25 @@ impl Root {
             resource_access_denied: false,
             calendar_resources: OnceCell::new(),
             overview_search,
-            overview_status: None,
             overview_show_cancelled: false,
+            agenda_filter: Default::default(),
+            agenda_filters_open: false,
+            calendar_preferences,
+            calendar_preferences_open: false,
             calendar_layout: OnceCell::new(),
             slot_drag: None,
             horizontal_scroll: scrollbar::Scrollbar::default(),
             vertical_scroll: scrollbar::Scrollbar::default(),
+            reveal_minute: std::cell::Cell::new(None),
             week_staff_id: String::new(),
             week_layout: team_calendar::WeekLayout::Timeline,
             week_working_only: false,
             team_calendar_scroll: gpui::ScrollHandle::new(),
             time_off_scope: String::new(),
             calendar_scope: None,
+            calendar_edits_allowed: false,
+            calendar_read_failed: false,
+            calendar_access_unreadable: false,
             replica_generation: None,
             theme_override,
             pending_local_today,
@@ -479,12 +689,14 @@ impl Root {
             conflicts: vec![],
             clients: vec![],
             client_search_names: vec![],
+            client_phones: HashMap::new(),
             staff: vec![],
             report_staff_options: vec![],
             services: vec![],
             booking_combinations: vec![],
             service_colors: HashMap::new(),
             focus: cx.focus_handle(),
+            shortcuts_close_focus: cx.focus_handle(),
             overlay: Overlay::None,
             pending_loyalty: None,
             pending_stamp: None,
@@ -492,9 +704,14 @@ impl Root {
             notice_cursor: 0,
             notices: vec![],
             inbox_generation: 0,
+            calendar_badge: inbox::CalendarBadge::default(),
             reward_badge: inbox::RewardBadge::default(),
             waitlist_generation: 0,
+            waitlist_count: Default::default(),
             review_generation: 0,
+            desk: Default::default(),
+            app_logo: Default::default(),
+            counter_setup: Default::default(),
             _subs: subs,
         };
         if let Some(saved) = root.svc.load_saved_session() {
@@ -505,7 +722,7 @@ impl Root {
             root.validate_saved(saved, cx);
             root.open_start_view(start_view.as_deref(), window, cx);
         } else if server_editor {
-            server.read(cx).focus(window);
+            server.read(cx).handle().focus(window, cx);
         }
         cx.spawn(async move |this, cx| {
             loop {
@@ -518,6 +735,8 @@ impl Root {
             }
         })
         .detach();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Self::watch_updates(cx);
         root
     }
 
@@ -534,6 +753,16 @@ impl Root {
             Some("block") => self.open_block(None, self.date, cx),
             Some("reports") => self.open_reports(cx),
             Some("inventory") => self.open_inventory(cx),
+            Some("directory") => self.open_directory(cx),
+            Some("cash") => self.load_register(cx),
+            Some("team-shifts") => self.open_team_shifts(cx),
+            Some("messages") => self.open_messages(cx),
+            Some("time-clock") => self.open_time_clock(cx),
+            Some("inbox") => self.open_inbox(false, 1, cx),
+            Some("time-off") => {
+                self.overlay = Overlay::Blocks;
+                cx.notify();
+            }
             Some("reviews") => self.open_review_requests(cx),
             Some("review-moderation") => self.open_review_moderation(cx),
             Some("reports-cancelled") => {
@@ -541,6 +770,22 @@ impl Root {
             }
             Some("reports-no-show") => {
                 self.open_outcome_report(sob_core::reports::Outcome::NoShow, cx)
+            }
+            Some(view) if view.starts_with("care:") => {
+                let id = view.trim_start_matches("care:").to_owned();
+                self.open_directory(cx);
+                let name = calendar::directory_clients(&self.svc.store)
+                    .ok()
+                    .and_then(|directory| {
+                        directory
+                            .clients
+                            .into_iter()
+                            .find(|client| client.id == id)
+                            .map(|client| client.name)
+                    })
+                    .unwrap_or_default();
+                self.open_client_care((id, name), cx);
+                self.redraw_client_care_sharp(window, cx);
             }
             Some("conflicts") => {
                 self.overlay = Overlay::Conflicts {
@@ -569,6 +814,11 @@ impl Root {
         i18n::t(self.locale, key)
     }
 
+    /// A VAT rate in basis points as the reader writes it ("21 %" in Spanish).
+    fn tax_rate(&self, basis_points: u32) -> String {
+        sob_core::receipt_print::percent_label(self.locale, i64::from(basis_points))
+    }
+
     // ---------------------------------------------------------------- session
 
     fn submit_login(&mut self, cx: &mut Context<Self>) {
@@ -576,7 +826,7 @@ impl Root {
             return;
         }
         let auth = self.svc.auth.clone();
-        let Ok(flow) = auth.begin_browser_sign_in() else {
+        let Ok(flow) = auth.begin_browser_sign_in(self.locale) else {
             self.login.error = Some(Key::ErrNetwork);
             cx.notify();
             return;
@@ -644,6 +894,7 @@ impl Root {
 
     fn enter_main(&mut self, cx: &mut Context<Self>) {
         self.screen = Screen::Main;
+        self.remember_current_centre();
         self.tz = calendar::salon_tz(&self.svc.store).unwrap_or(Tz::UTC);
         self.pending_local_today = self.svc.config.start_date.is_none()
             && self.svc.store.salon_settings().ok().flatten().is_none();
@@ -652,7 +903,7 @@ impl Root {
             .config
             .start_date
             .unwrap_or_else(|| Utc::now().with_timezone(&self.tz).date_naive());
-        self.calendar_mode = CalendarMode::Day;
+        self.calendar_mode = CalendarMode::from_preference(self.calendar_preferences.view);
         self.resource_access_denied = false;
         self.reset_resource_calendar();
         self.week_staff_id.clear();
@@ -661,14 +912,19 @@ impl Root {
         self.calendar_resource = None;
         self.overview_search
             .update(cx, |field, cx| field.set_text("", cx));
-        self.overview_status = None;
         self.overview_show_cancelled = false;
+        self.agenda_filter = Default::default();
+        self.agenda_filters_open = false;
+        self.calendar_preferences_open = false;
         self.notices.clear();
         self.notice_cursor = self.svc.store.booking_notice_head().unwrap_or_default();
+        self.load_desk();
+        self.load_app_logo();
         if let Err(e) = self.svc.start_sync() {
             eprintln!("could not start sync: {e}");
         }
         self.reload(cx);
+        self.report_replica_recovery(cx);
     }
 
     fn validate_saved(&mut self, session: Session, cx: &mut Context<Self>) {
@@ -697,6 +953,7 @@ impl Root {
         if self.disconnecting {
             return;
         }
+        self.sign_out_armed = false;
         let Some(session) = self.svc.current_session().filter(Session::has_device_link) else {
             self.sign_out(cx);
             return;
@@ -728,6 +985,8 @@ impl Root {
     }
 
     fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.waitlist_count = Default::default();
+        self.calendar_badge = inbox::CalendarBadge::default();
         self.reward_badge = inbox::RewardBadge::default();
         self.pending_loyalty = None;
         self.pending_stamp = None;
@@ -743,6 +1002,8 @@ impl Root {
         self.reset_resource_calendar();
         self.disconnecting = false;
         self.disconnect_failed = false;
+        self.sign_out_armed = false;
+        self.centre_menu = None;
         self.overlay = Overlay::None;
         self.notices.clear();
         cx.notify();
@@ -753,6 +1014,16 @@ impl Root {
     fn tick(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.screen, Screen::Main) {
             return;
+        }
+        let marker = self.svc.config.data_dir.join(".open-certificate");
+        if crate::SHOW_CERTIFICATE.swap(false, std::sync::atomic::Ordering::Relaxed)
+            || (marker.is_dir() && std::fs::remove_dir(marker).is_ok())
+        {
+            cx.activate(true);
+            if matches!(self.overlay, Overlay::None) {
+                self.open_salon_configuration(cx);
+                self.open_fiscal(cx);
+            }
         }
         let before = self.notices.len();
         let now = Instant::now();
@@ -779,8 +1050,11 @@ impl Root {
             });
             return;
         }
+        self.tick_desk(cx);
+        self.refresh_app_logo(reconnected, cx);
         let resource_reconnected = reconnected || (status.stream_live && !self.status.stream_live);
         self.update_inbox_connectivity(&status, cx);
+        self.refresh_waitlist_count(&status, cx);
         self.refresh_open_report(&status, cx);
         self.refresh_commissions(&status, cx);
         if status.connectivity == Connectivity::Online {
@@ -793,6 +1067,7 @@ impl Root {
             self.refresh_checkout_reward_balance(cx);
             self.refresh_waitlist_if_changed(reconnected, cx);
             self.refresh_review_requests(reconnected, cx);
+            self.refresh_messages(reconnected, cx);
             self.refresh_review_moderation(reconnected, cx);
             self.refresh_staff_portraits(reconnected, cx);
         }
@@ -829,14 +1104,35 @@ impl Root {
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
+        let previous_cursor = self.status.cursor;
         self.calendar_layout.take();
         self.calendar_resources.take();
         // Capture the version before reading the view. A sync commit during the reads must
         // still trigger a refresh on the next tick.
         self.data_version = self.svc.store.data_version().ok();
-        let generation = self.svc.store.refresh_reviewed_generation().ok();
-        let scope = self.svc.store.get_meta("calendar_scope").ok().flatten();
-        if (self.calendar_scope.is_some() && self.calendar_scope != scope)
+        apply_saved_theme(&self.svc.store);
+        let Ok(access) = self.svc.store.refresh_reviewed_calendar_access() else {
+            self.calendar_access_unreadable = true;
+            self.calendar_read_failed = true;
+            self.calendar_edits_allowed = false;
+            self.view = None;
+            self.period_views.clear();
+            self.status = self.svc.status();
+            self.clients.clear();
+            self.client_search_names.clear();
+            self.client_phones.clear();
+            self.reload_directory();
+            self.refresh_open_waitlist_scope();
+            self.reload_marketing_invitation_contacts();
+            // Retry on the next readable tick, even if the database version has not changed.
+            self.data_version = None;
+            cx.notify();
+            return;
+        };
+        self.calendar_access_unreadable = false;
+        let generation = Some(access.generation);
+        let scope = access.scope;
+        if self.calendar_scope.as_deref().unwrap_or("all") != scope.as_deref().unwrap_or("all")
             || self.replica_generation != generation
         {
             self.calendar_resource = None;
@@ -855,6 +1151,7 @@ impl Root {
                 && !self.preserve_open_product_photo()
                 && !self.preserve_open_inventory_documents()
                 && !self.preserve_warehouse_panel()
+                && !self.preserve_stock_count()
                 && !self.preserve_inventory_classifications()
                 && !self.preserve_open_points_policy(cx)
                 && !self.preserve_open_stamp_programme(cx)
@@ -862,6 +1159,7 @@ impl Root {
                 self.overlay = Overlay::None;
             }
             self.notices.clear();
+            self.calendar_badge = inbox::CalendarBadge::default();
             self.reward_badge = inbox::RewardBadge::default();
             self.notice_cursor = self.svc.store.booking_notice_head().unwrap_or_default();
         }
@@ -870,45 +1168,46 @@ impl Root {
         if self.calendar_mode == CalendarMode::Resources && !self.can_view_resource_calendar() {
             self.calendar_mode = CalendarMode::Day;
         }
-        self.refresh_open_waitlist_scope();
         self.refresh_notices();
         let store = &self.svc.store;
         let previous_time_off_scope = std::mem::take(&mut self.time_off_scope);
-        self.time_off_scope = store
-            .get_meta("time_off_scope")
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| {
-                if self
-                    .svc
-                    .current_session()
-                    .is_some_and(|s| s.role == "owner")
-                {
-                    "all".into()
-                } else {
-                    "none".into()
-                }
-            });
+        self.time_off_scope = access.time_off_scope.unwrap_or_else(|| {
+            if self
+                .svc
+                .current_session()
+                .is_some_and(|s| s.role == "owner")
+            {
+                "all".into()
+            } else {
+                "none".into()
+            }
+        });
         self.tz = calendar::salon_tz(store).unwrap_or(Tz::UTC);
         if self.pending_local_today && store.salon_settings().ok().flatten().is_some() {
             self.date = Utc::now().with_timezone(&self.tz).date_naive();
             self.pending_local_today = false;
         }
-        self.period_views = self
+        let period = self
             .calendar_mode
-            .period(store, self.date, self.week_layout)
-            .unwrap_or_default();
-        self.view = if matches!(
+            .period(store, self.date, self.week_layout);
+        let view = if matches!(
             self.calendar_mode,
             CalendarMode::Day | CalendarMode::Resources
         ) {
-            calendar::day_view(store, self.date).ok()
+            calendar::day_view(store, self.date).map(Some)
         } else {
-            self.period_views
-                .iter()
-                .find(|day| day.date == self.date)
-                .cloned()
+            Ok(period
+                .as_ref()
+                .ok()
+                .and_then(|days| days.iter().find(|day| day.date == self.date))
+                .cloned())
         };
+        self.calendar_read_failed = period.is_err() || view.is_err();
+        self.period_views = period.unwrap_or_default();
+        self.view = view.unwrap_or_default();
+        self.calendar_edits_allowed = !self.calendar_read_failed
+            && ops::calendar_scope_permits_edit(self.calendar_scope.as_deref(), None)
+            && access.may_edit;
 
         if !self.view.as_ref().is_some_and(|view| {
             view.columns
@@ -926,10 +1225,25 @@ impl Root {
         self.summary = calendar::sync_summary(store).unwrap_or_default();
         self.conflicts = store.conflicts().unwrap_or_default();
         self.clients = calendar::known_clients(store).unwrap_or_default();
+        let contacts: HashMap<String, (Option<String>, Option<String>)> = store
+            .clients()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|client| (client.id, (client.phone, client.email)))
+            .collect();
         self.client_search_names = self
             .clients
             .iter()
-            .map(|(_, name)| name.to_lowercase())
+            .map(|(id, name)| {
+                let (phone, email) = contacts.get(id).cloned().unwrap_or_default();
+                calendar::client_search_key(name, phone.as_deref(), email.as_deref())
+            })
+            .collect();
+        self.client_phones = contacts
+            .into_iter()
+            .filter_map(|(id, (phone, _))| {
+                Some((id, phone.filter(|phone| !phone.trim().is_empty())?))
+            })
             .collect();
         self.report_staff_options = store.staff_including_inactive().unwrap_or_default();
         self.staff = self
@@ -966,12 +1280,31 @@ impl Root {
             .collect();
         self.refresh_service_assignments(&catalogue);
         self.services = catalogue.into_iter().filter(|s| s.active).collect();
+        self.refresh_open_waitlist_scope();
         self.reload_directory();
+        self.refresh_client_care(false, cx);
         self.reload_marketing_invitation_contacts();
         self.refresh_client_controls(cx);
         self.reload_team_shifts();
         self.refresh_weekly_conflicts_if_ready(cx);
-        self.refresh_open_annotations(previous_time_off_scope != self.time_off_scope, cx);
+        if let Overlay::Details(details) = &mut self.overlay
+            && details
+                .checkout_access
+                .as_ref()
+                .is_some_and(|access| access.scope != self.time_off_scope)
+        {
+            details.checkout = None;
+            details.checkout_access = None;
+        }
+        let visit_access_may_have_changed = previous_cursor != self.status.cursor
+            && matches!(&self.overlay, Overlay::Details(details) if details.visit_payment.is_some());
+        if previous_time_off_scope != self.time_off_scope {
+            self.refresh_block_write_scope(cx);
+        }
+        self.refresh_open_annotations(
+            previous_time_off_scope != self.time_off_scope || visit_access_may_have_changed,
+            cx,
+        );
         self.refresh_resource_calendar(self.status.connectivity, false, cx);
         cx.notify();
     }
@@ -1018,7 +1351,7 @@ impl Root {
         }
     }
 
-    fn set_theme(&mut self, dark: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_theme(&mut self, dark: bool, cx: &mut Context<Self>) {
         self.theme_override = Some(dark);
         theme::set_dark(dark);
         if let Err(error) = self.svc.config.save_theme(dark) {
@@ -1104,11 +1437,20 @@ impl Root {
 
     // ---------------------------------------------------------------- dialogs: new
 
+    fn can_edit_staff_calendar(&self, id: &str) -> bool {
+        self.calendar_edits_allowed
+            && ops::calendar_scope_permits_edit(self.calendar_scope.as_deref(), Some(id))
+    }
+
     fn open_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.calendar_edits_allowed {
+            return;
+        }
         let t = |k| i18n::t(self.locale, k);
         let new_client = cx.new(|cx| TextField::new(t(Key::ClientName), false, cx));
         let new_client_phone = cx.new(|cx| TextField::new(t(Key::ClientPhone), false, cx));
         let notes = cx.new(|cx| TextField::new(t(Key::Notes), false, cx));
+        let client_message = cx.new(|cx| TextField::new(t(Key::ClientMessageField), false, cx));
         let client_search = cx.new(|cx| TextField::new(t(Key::SearchClients), false, cx));
         let client_search_sub = cx.subscribe(&client_search, |_, _, event, cx| {
             if matches!(event, FieldEvent::Changed) {
@@ -1124,18 +1466,28 @@ impl Root {
                 cx.notify();
             }
         });
-        let _ = window;
+        // Reception usually books by name or phone first, so the search is ready for typing.
+        client_search.read(cx).handle().focus(window, cx);
         self.overlay = Overlay::New(Box::new(NewForm {
+            start: start_fields::StartFields::new(
+                self.t(Key::ShiftDatePlaceholder),
+                Self::type_new_start,
+                cx,
+            ),
             date: self.date,
-            minutes: 10 * 60,
+            minutes: default_booking_minutes(self.calendar_now.with_timezone(&self.tz), self.date),
             selected_end: None,
             staff_id: self
                 .preferred_calendar_staff()
+                .filter(|id| self.can_edit_staff_calendar(id))
                 .or_else(|| {
                     if self.team_calendar_visible() {
                         None
                     } else {
-                        self.staff.first().map(|member| member.id.as_str())
+                        self.staff
+                            .iter()
+                            .find(|member| self.can_edit_staff_calendar(&member.id))
+                            .map(|member| member.id.as_str())
                     }
                 })
                 .map(str::to_owned),
@@ -1151,6 +1503,7 @@ impl Root {
             new_client,
             new_client_phone,
             notes,
+            client_message,
             recurrence: None,
             series_override: false,
             visit_parts: Vec::new(),
@@ -1158,12 +1511,55 @@ impl Root {
             visit_review: None,
             intake: None,
             error: None,
+            overbook: false,
+            group: None,
         }));
         cx.notify();
     }
 
     /// Choosing a staff member drops selected services they do not perform.
+    /// An unfinished date or time keeps the last valid start.
+    fn type_new_start(&mut self, cx: &mut Context<Self>) {
+        if let Overlay::New(form) = &mut self.overlay
+            && let Some((date, minutes)) = form.start.read(cx)
+        {
+            form.set_start(date, minutes);
+        }
+        cx.notify();
+    }
+
+    fn type_moved_start(&mut self, cx: &mut Context<Self>) {
+        let tz = self.tz;
+        if let Overlay::Details(d) = &mut self.overlay
+            && let Some((date, minutes)) = d.start_fields.read(cx)
+        {
+            match salon_local_instant(tz, date, minutes) {
+                Some(start) => d.set_start(start),
+                None => d.start_fields.invalid = true,
+            }
+        }
+        cx.notify();
+    }
+
+    /// Writes the start in its fields when something other than typing changed it.
+    fn show_typed_start(&mut self, cx: &mut Context<Self>) {
+        let (locale, tz) = (self.locale, self.tz);
+        match &mut self.overlay {
+            Overlay::New(form) => form.start.show(locale, (form.date, form.minutes), cx),
+            Overlay::Details(d) => {
+                let wall = d.start.with_timezone(&tz);
+                let minutes = i64::from(wall.hour() * 60 + wall.minute());
+                d.start_fields
+                    .show(locale, (wall.date_naive(), minutes), cx);
+            }
+            _ => {}
+        }
+    }
+
     fn pick_new_staff(&mut self, id: String, cx: &mut Context<Self>) {
+        if !self.can_edit_staff_calendar(&id) {
+            return;
+        }
         if let Overlay::New(f) = &mut self.overlay {
             if let Some(selection) = &mut f.combination {
                 if !selection.offer.permits_staff(&id)
@@ -1195,6 +1591,23 @@ impl Root {
     }
 
     fn book_reviewed(&mut self, peak_review: Option<&str>, cx: &mut Context<Self>) {
+        if !self.calendar_edits_allowed {
+            if !self.calendar_read_failed {
+                self.show_new_booking_error(CoreError::AppointmentScopeDenied, cx);
+            }
+            return;
+        }
+        if matches!(&self.overlay, Overlay::New(form) if form.group.is_some()) {
+            self.book_group(cx);
+            return;
+        }
+        if let Overlay::New(form) = &mut self.overlay
+            && form.start.invalid
+        {
+            form.error = Some(Key::NewStartInvalid);
+            cx.notify();
+            return;
+        }
         if matches!(&self.overlay, Overlay::New(form) if !form.visit_parts.is_empty()) {
             self.review_grouped_visit(cx);
             return;
@@ -1215,6 +1628,11 @@ impl Root {
         let name = form.new_client.read(cx).text().trim().to_owned();
         let phone = form.new_client_phone.read(cx).text().trim().to_owned();
         let notes = form.notes.read(cx).text().trim().to_owned();
+        let Ok(client_message) = ops::client_message(form.client_message.read(cx).text()) else {
+            form.error = Some(Key::ClientMessageTooLong);
+            cx.notify();
+            return;
+        };
         let Some(staff_id) = form.staff_id.clone() else {
             form.error = Some(Key::ErrPickStaff);
             cx.notify();
@@ -1277,6 +1695,7 @@ impl Root {
         let inline =
             (!has_client).then_some((name.as_str(), (!phone.is_empty()).then_some(phone.as_str())));
         let booking = NewAppointment {
+            overbook: form.overbook,
             staff_id,
             service_ids: services,
             starts_at,
@@ -1287,6 +1706,7 @@ impl Root {
                 .as_ref()
                 .is_some_and(|selection| selection.override_notice)
                 || (form.recurrence.is_some() && form.series_override),
+            client_message,
         };
         if self.status.connectivity == Connectivity::Online && self.svc.transport().is_some() {
             match sob_core::booking::BookingTerms::prepare_reviewed(
@@ -1334,7 +1754,10 @@ impl Root {
 
     fn finish_new_booking(&mut self, starts_at: DateTime<Utc>, cx: &mut Context<Self>) {
         self.overlay = Overlay::None;
-        self.date = starts_at.with_timezone(&self.tz).date_naive();
+        let wall = starts_at.with_timezone(&self.tz);
+        self.date = wall.date_naive();
+        self.reveal_minute
+            .set(Some(wall.hour() * 60 + wall.minute()));
         self.edited(cx);
     }
 
@@ -1348,8 +1771,10 @@ impl Root {
             self.svc.wake(Wake::Manual);
         }
         if let Overlay::New(form) = &mut self.overlay {
+            form.overbook = false;
             form.error = Some(match error {
                 CoreError::TimeOffOverlap => Key::TimeOffOverlap,
+                CoreError::AppointmentScopeDenied => Key::ConflictForbidden,
                 CoreError::StaffCapacityExceeded => Key::ConflictSlotTaken,
                 CoreError::PendingClient => Key::BookingIntakeClientSync,
                 CoreError::CalendarGenerationChanged => Key::BookingIntakeRestore,
@@ -1379,20 +1804,47 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         let synced = a.version > 0;
+        let fee_due = synced
+            && matches!(
+                a.status,
+                AppointmentStatus::Cancelled | AppointmentStatus::NoShow
+            );
+        let fees = uuid::Uuid::parse_str(&a.id)
+            .map(unpaid::fees::FeeDesk::for_appointment)
+            .unwrap_or_default();
         self.overlay = Overlay::Details(Box::new(Details {
             return_to,
             id: a.id.clone(),
             reviewed: (&a).into(),
             start: a.starts_at,
+            start_fields: start_fields::StartFields::new(
+                self.t(Key::ShiftDatePlaceholder),
+                Self::type_moved_start,
+                cx,
+            ),
             staff_id: a.staff_id,
             confirm_cancel: false,
+            cancel_form: None,
+            confirm_no_show: false,
             error: None,
             price_review: None,
             settlement_review: None,
             checkout: None,
+            checkout_access: None,
+            visit_payment: None,
             annotations: None,
+            note_draft: None,
+            deposit_outcome_block: None,
             annotations_requested_version: None,
+            annotations_commerce_revision: 0,
+            offline_charge: None,
+            fees,
         }));
+        if fee_due {
+            // "Omitir tasa" depends on the refunds permission the counter setup carries.
+            self.refresh_counter_setup(cx);
+            self.load_cancellation_fees(cx);
+        }
         if synced {
             self.open_annotations(cx);
         } else {
@@ -1415,7 +1867,7 @@ impl Root {
                 desk.needs_refresh = true;
                 Overlay::Unpaid(desk)
             }
-            Some(AppointmentReturn::Conflict(_)) => Overlay::Conflicts {
+            Some(AppointmentReturn::Conflict { .. }) => Overlay::Conflicts {
                 editing: None,
                 error: None,
             },
@@ -1425,9 +1877,18 @@ impl Root {
     }
 
     fn apply_move(&mut self, cx: &mut Context<Self>) {
+        if self.calendar_read_failed {
+            return;
+        }
+        let invalid = self.t(Key::NewStartInvalid);
         let Overlay::Details(d) = &mut self.overlay else {
             return;
         };
+        if d.start_fields.invalid {
+            d.error = Some(invalid.into());
+            cx.notify();
+            return;
+        }
         let start = (d.start != d.reviewed.starts_at).then_some(d.start);
         let staff = (d.staff_id != d.reviewed.staff_id).then(|| d.staff_id.clone());
         let result = ops::queue_reviewed_appointment_edit(
@@ -1450,32 +1911,70 @@ impl Root {
         let Ok(Some(current)) = calendar::effective_appointment(&self.svc.store, &d.id) else {
             return;
         };
-        if d.start == d.reviewed.starts_at {
+        if d.start == d.reviewed.starts_at
+            && !d
+                .schedule_conflict()
+                .is_some_and(|review| review.keep_start)
+        {
             d.start = current.starts_at;
         }
-        if d.staff_id == d.reviewed.staff_id {
+        if d.staff_id == d.reviewed.staff_id
+            && !d
+                .schedule_conflict()
+                .is_some_and(|review| review.keep_staff)
+        {
             d.staff_id = current.staff_id.clone();
         }
         d.reviewed = (&current).into();
         d.confirm_cancel = false;
+        d.cancel_form = None;
+        d.confirm_no_show = false;
         d.error = None;
         cx.notify();
     }
 
     fn cancel_appointment(&mut self, cx: &mut Context<Self>) {
+        if self.calendar_read_failed {
+            return;
+        }
         let Overlay::Details(d) = &mut self.overlay else {
             return;
         };
         if !d.confirm_cancel {
             d.confirm_cancel = true;
+            let proposed = d
+                .schedule_conflict()
+                .map(|review| review.cancellation.clone())
+                .unwrap_or_default();
+            let placeholder = i18n::t(self.locale, Key::ClientMessageField);
+            let note = cx.new(|cx| {
+                let mut field = TextField::new(placeholder, false, cx);
+                if let Some(text) = &proposed.note {
+                    field.set_text(text, cx);
+                }
+                field
+            });
+            d.cancel_form = Some(CancelForm {
+                reason: proposed.reason,
+                note,
+            });
             cx.notify();
             return;
         }
+        let details = d.cancel_form.as_ref().map_or_else(
+            || Ok(ops::CancelDetails::default()),
+            |form| ops::CancelDetails::new(form.reason, form.note.read(cx).text()),
+        );
+        let Ok(details) = details else {
+            d.error = Some(i18n::t(self.locale, Key::ClientMessageTooLong).to_owned());
+            cx.notify();
+            return;
+        };
         let result = ops::queue_reviewed_appointment_edit(
             &mut self.svc.store,
             &d.id,
             &d.reviewed,
-            ops::AppointmentEdit::Cancel,
+            ops::AppointmentEdit::Cancel(details),
             d.conflict_to_resolve(),
         );
         self.finish_appointment_edit(result, cx);
@@ -1487,9 +1986,27 @@ impl Root {
         now: DateTime<Utc>,
         cx: &mut Context<Self>,
     ) {
+        if self.calendar_read_failed {
+            return;
+        }
         let Overlay::Details(d) = &mut self.overlay else {
             return;
         };
+        let appointment = self.svc.store.appointment(&d.id).ok().flatten();
+        let deposit_status = d.deposit_view(appointment.as_ref());
+        if deposit_status.is_some() && d.has_newer_context(appointment.as_ref()) {
+            d.error = Some(i18n::t(self.locale, Key::DepositAwaitingSync).to_owned());
+            cx.notify();
+            return;
+        }
+        if let Some(block) =
+            deposit_status.map_or(d.deposit_outcome_block, |view| view.status.attendance_block)
+        {
+            let key = deposit_context::attendance_block_label(block);
+            d.error = Some(i18n::t(self.locale, key).to_owned());
+            cx.notify();
+            return;
+        }
         let result = ops::queue_reviewed_appointment_edit(
             &mut self.svc.store,
             &d.id,
@@ -1514,7 +2031,23 @@ impl Root {
                 let message = match error {
                     CoreError::TimeOffOverlap => self.t(Key::TimeOffOverlap).to_owned(),
                     CoreError::StaffCapacityExceeded => self.t(Key::ConflictSlotTaken).to_owned(),
+                    CoreError::AttendanceProtected(block) => self
+                        .t(deposit_context::attendance_block_label(block))
+                        .to_owned(),
                     CoreError::AppointmentChanged => self.t(Key::AppointmentChanged).to_owned(),
+                    CoreError::AppointmentEditsAwaitingSync => {
+                        self.t(Key::AppointmentEditsAwaitingSync).to_owned()
+                    }
+                    CoreError::AppointmentConflictRefreshRequired => {
+                        self.t(Key::ConflictAppointmentSync).to_owned()
+                    }
+                    CoreError::AppointmentConflictActionMismatch => {
+                        self.t(Key::ConflictAppointmentAction).to_owned()
+                    }
+                    CoreError::AppointmentScopeDenied => self.t(Key::ConflictForbidden).to_owned(),
+                    CoreError::IncompatibleServices => {
+                        self.t(Key::AppointmentStaffIncompatible).to_owned()
+                    }
                     other => other.to_string(),
                 };
                 if let Overlay::Details(d) = &mut self.overlay {
@@ -1528,6 +2061,14 @@ impl Root {
     // ---------------------------------------------------------------- dialogs: conflicts
 
     fn resolve(&mut self, mutation_id: &str, resolution: Resolution, cx: &mut Context<Self>) {
+        if self.calendar_read_failed && matches!(resolution, Resolution::Reschedule { .. }) {
+            let message = self.t(Key::CalendarReadFailed).to_owned();
+            if let Overlay::Conflicts { error, .. } = &mut self.overlay {
+                *error = Some(message);
+            }
+            cx.notify();
+            return;
+        }
         match ops::resolve_conflict(&mut self.svc.store, mutation_id, resolution) {
             Ok(()) => {
                 self.overlay = Overlay::Conflicts {
@@ -1539,11 +2080,14 @@ impl Root {
             Err(e) => {
                 let message = match e {
                     CoreError::TimeOffOverlap => self.t(Key::TimeOffOverlap).to_owned(),
+                    CoreError::AppointmentScopeDenied => self.t(Key::ConflictForbidden).to_owned(),
                     CoreError::StaffCapacityExceeded => self.t(Key::ConflictSlotTaken).to_owned(),
                     other => other.to_string(),
                 };
                 if let Overlay::Conflicts { error, .. } = &mut self.overlay {
                     *error = Some(message);
+                } else if let Overlay::Details(details) = &mut self.overlay {
+                    details.error = Some(message);
                 }
                 cx.notify();
             }
@@ -1551,32 +2095,69 @@ impl Root {
     }
 
     fn start_conflict_edit(&mut self, c: &Conflict, cx: &mut Context<Self>) {
+        if c.kind == ops::APPOINTMENT_NOTES_KIND {
+            self.open_appointment_note_conflict(c, cx);
+            return;
+        }
         if c.kind != "appointment.create" {
-            let appointment_changed = self.t(Key::AppointmentChanged);
-            let Ok(Some(current)) = calendar::effective_appointment(&self.svc.store, &c.entity_id)
-            else {
-                if let Overlay::Conflicts { error, .. } = &mut self.overlay {
-                    *error = Some(appointment_changed.into());
+            let review = match ops::review_appointment_conflict(&self.svc.store, &c.mutation_id) {
+                Ok(review) => review,
+                Err(error) => {
+                    let key = match error {
+                        CoreError::AppointmentConflictRefreshRequired => {
+                            self.svc.wake(Wake::Manual);
+                            Key::ConflictAppointmentSync
+                        }
+                        CoreError::AppointmentScopeDenied => Key::ConflictForbidden,
+                        _ => Key::AppointmentChanged,
+                    };
+                    let message = self.t(key).to_owned();
+                    if let Overlay::Conflicts { error, .. } = &mut self.overlay {
+                        *error = Some(message);
+                    }
+                    cx.notify();
+                    return;
                 }
-                cx.notify();
-                return;
             };
+            let proposed_start = review.starts_at;
+            let proposed_staff = review.staff_id;
             self.show_appointment_details(
-                current,
-                Some(AppointmentReturn::Conflict(c.mutation_id.clone())),
+                review.appointment,
+                Some(AppointmentReturn::Conflict {
+                    mutation_id: c.mutation_id.clone(),
+                    schedule: Some(ScheduleConflict {
+                        action: review.action,
+                        note: review.note,
+                        cancellation: review.cancellation,
+                        keep_start: proposed_start.is_some(),
+                        keep_staff: proposed_staff.is_some(),
+                    }),
+                }),
                 cx,
             );
-            if c.kind == "appointment.reschedule"
+            if let Some(requested) = requested_attendance(c) {
+                let message = i18n::fill(
+                    self.t(Key::ConflictAttendanceReview),
+                    &[("action", self.t(requested))],
+                );
+                if let Overlay::Details(details) = &mut self.overlay {
+                    details.error = Some(message);
+                }
+            }
+            if review.action == ops::AppointmentConflictAction::Move
                 && let Overlay::Details(d) = &mut self.overlay
             {
-                if let Some(start) = conflict_requested_start(c) {
+                if let Some(start) = proposed_start {
                     d.start = start;
                 }
-                if let Some(staff) = c.payload.get("staffId").and_then(|value| value.as_str()) {
-                    d.staff_id = staff.into();
+                if let Some(staff) = proposed_staff {
+                    d.staff_id = staff;
                 }
             }
             cx.notify();
+            return;
+        }
+        if !self.calendar_edits_allowed {
             return;
         }
         let start = conflict_requested_start(c).unwrap_or_else(Utc::now);
@@ -1598,6 +2179,31 @@ impl Root {
         cx.notify();
     }
 
+    fn copy_conflict_schedule_note(&mut self, mutation_id: &str, cx: &mut Context<Self>) {
+        match ops::review_appointment_conflict(&self.svc.store, mutation_id) {
+            Ok(review) => {
+                if let Some(note) = review.note {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(note));
+                }
+            }
+            Err(error) => {
+                let key = match error {
+                    CoreError::AppointmentConflictRefreshRequired => {
+                        self.svc.wake(Wake::Manual);
+                        Key::ConflictAppointmentSync
+                    }
+                    CoreError::AppointmentScopeDenied => Key::ConflictForbidden,
+                    _ => Key::AppointmentChanged,
+                };
+                let message = self.t(key).to_owned();
+                if let Overlay::Details(details) = &mut self.overlay {
+                    details.error = Some(message);
+                    cx.notify();
+                }
+            }
+        }
+    }
+
     fn conflict_reason(&self, reason: &str) -> &'static str {
         self.t(match reason {
             "slot_taken" => Key::ConflictSlotTaken,
@@ -1615,14 +2221,8 @@ impl Root {
 
     // ---------------------------------------------------------------- widgets
 
-    fn button(
-        &self,
-        id: impl Into<ElementId>,
-        label: impl Into<SharedString>,
-        kind: Kind,
-        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Stateful<gpui::Div> {
-        let (bg, fg, hover, border) = match kind {
+    fn kind_colors(kind: Kind) -> (gpui::Rgba, gpui::Rgba, gpui::Rgba, gpui::Rgba) {
+        match kind {
             Kind::Primary => (
                 theme::accent(),
                 theme::on_accent(),
@@ -1632,24 +2232,43 @@ impl Root {
             Kind::Ghost => (
                 theme::panel(),
                 theme::text(),
-                theme::accent_soft(),
+                theme::line_soft(),
                 theme::line(),
             ),
             Kind::Danger => (
                 theme::panel(),
                 theme::conflict_fg(),
                 theme::conflict_bg(),
-                theme::conflict_fg(),
+                theme::alpha(theme::conflict_fg(), 0.45),
             ),
-        };
+            Kind::Quiet => (
+                theme::alpha(theme::panel(), 0.),
+                theme::text(),
+                theme::line_soft(),
+                theme::alpha(theme::line(), 0.),
+            ),
+        }
+    }
+
+    /// The shared button frame without its content, so a label or an icon can be added.
+    fn button_frame(
+        &self,
+        id: impl Into<ElementId>,
+        kind: Kind,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<gpui::Div> {
+        let (bg, fg, hover, border) = Self::kind_colors(kind);
         div()
             .id(id)
+            .role(gpui::Role::Button)
             .flex()
+            .flex_none()
             .items_center()
             .justify_center()
+            .gap_2()
             .h(px(34.))
             .px_3()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(border)
             .bg(bg)
@@ -1657,9 +2276,70 @@ impl Root {
             .text_sm()
             .font_weight(FontWeight::MEDIUM)
             .cursor_pointer()
+            .when(kind == Kind::Primary, |button| button.shadow_sm())
             .hover(move |s| s.bg(hover))
+            .active(|s| s.opacity(0.85))
             .on_click(on_click)
-            .child(label.into())
+    }
+
+    fn button(
+        &self,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        kind: Kind,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<gpui::Div> {
+        let label = label.into();
+        self.button_frame(id, kind, on_click)
+            .aria_label(label.clone())
+            .child(label)
+    }
+
+    /// A labelled button led by a line icon in the label's colour.
+    fn icon_text_button(
+        &self,
+        id: impl Into<ElementId>,
+        icon: ui::Icon,
+        label: impl Into<SharedString>,
+        kind: Kind,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<gpui::Div> {
+        let (_, fg, _, _) = Self::kind_colors(kind);
+        let label = label.into();
+        self.button_frame(id, kind, on_click)
+            .aria_label(label.clone())
+            .pl(px(10.))
+            .child(ui::icon(icon, px(16.), fg))
+            .child(label)
+    }
+
+    /// A square, borderless icon button; the tooltip names the action.
+    fn icon_button(
+        &self,
+        id: impl Into<ElementId>,
+        icon: ui::Icon,
+        tooltip: impl Into<SharedString>,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Stateful<gpui::Div> {
+        let tooltip = tooltip.into();
+        div()
+            .id(id)
+            .role(gpui::Role::Button)
+            .aria_label(tooltip.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(34.))
+            .rounded(crate::theme::radius_md())
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .cursor_pointer()
+            .hover(|s| s.bg(theme::line_soft()))
+            .active(|s| s.opacity(0.8))
+            .tooltip(ui::Tooltip::text(tooltip))
+            .on_click(on_click)
+            .child(ui::icon(icon, px(18.), theme::muted()))
     }
 
     fn chip(
@@ -1674,11 +2354,13 @@ impl Root {
             .px_3()
             .h(px(30.))
             .flex()
+            .flex_none()
             .items_center()
+            .gap_1()
             .rounded_full()
             .border_1()
             .border_color(if selected {
-                theme::accent()
+                theme::alpha(theme::accent(), 0.5)
             } else {
                 theme::line()
             })
@@ -1688,28 +2370,34 @@ impl Root {
                 theme::panel()
             })
             .text_color(if selected {
-                theme::accent()
+                theme::accent_soft_fg()
             } else {
                 theme::text()
             })
             .text_sm()
+            .when(selected, |chip| chip.font_weight(FontWeight::MEDIUM))
             .cursor_pointer()
             .hover(|s| s.bg(theme::accent_soft()))
             .on_click(on_click)
+            .when(selected, |chip| {
+                chip.pl(px(8.))
+                    .child(ui::icon(ui::Icon::Check, px(14.), theme::accent_soft_fg()))
+            })
             .child(label.into())
     }
 
     fn badge(&self, label: &str, fg: gpui::Rgba, bg: gpui::Rgba) -> gpui::Div {
         div()
-            .px_2()
-            .h(px(20.))
+            .px(px(10.))
+            .h(px(22.))
             .flex()
+            .flex_none()
             .items_center()
             .rounded_full()
             .bg(bg)
             .text_color(fg)
             .text_xs()
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(FontWeight::SEMIBOLD)
             .child(SharedString::from(label.to_owned()))
     }
 
@@ -1742,34 +2430,72 @@ impl Root {
             .bg(theme::bg())
             .child(
                 div()
-                    .w(px(380.))
-                    .p_6()
+                    .w(px(400.))
+                    .p_8()
                     .flex()
                     .flex_col()
-                    .gap_3()
-                    .rounded_lg()
+                    .gap_4()
+                    .rounded(crate::theme::radius_xl())
                     .border_1()
                     .border_color(theme::line())
                     .bg(theme::panel())
+                    .shadow_xl()
                     .child(
                         div()
-                            .text_xl()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(theme::accent())
-                            .child(t(Key::AppTitle)),
+                            .size(px(48.))
+                            .rounded(crate::theme::radius_lg())
+                            .overflow_hidden()
+                            .child(gpui::img(shell::product_mark()).size_full()),
                     )
                     .child(
                         div()
-                            .text_color(theme::muted())
-                            .text_sm()
-                            .child(t(Key::BrowserSignInHelp)),
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_2xl()
+                                    .font_family(crate::theme::display_font())
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(t(Key::AppTitle)),
+                            )
+                            .child(
+                                div()
+                                    .text_color(theme::muted())
+                                    .text_sm()
+                                    .child(t(Key::BrowserSignInHelp)),
+                            ),
                     )
                     .when_some(self.login.error, |d, e| {
-                        d.child(div().text_sm().text_color(theme::conflict_fg()).child(t(e)))
+                        d.child(
+                            div()
+                                .id("login-error")
+                                .debug_selector(|| "login-error".to_owned())
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .p_3()
+                                .rounded(crate::theme::radius_md())
+                                .bg(theme::conflict_bg())
+                                .text_sm()
+                                .text_color(theme::conflict_fg())
+                                .child(ui::icon(ui::Icon::Alert, px(16.), theme::conflict_fg()))
+                                // `min_w_0` lets the message wrap inside the box instead of
+                                // running past it.
+                                .child(
+                                    div()
+                                        .id("login-error-text")
+                                        .flex_1()
+                                        .min_w_0()
+                                        .debug_selector(|| "login-error-text".to_owned())
+                                        .child(t(e)),
+                                ),
+                        )
                     })
                     .child(
-                        self.button(
+                        self.icon_text_button(
                             "sign-in",
+                            ui::Icon::External,
                             if self.login.busy {
                                 t(Key::BrowserSignInWaiting)
                             } else {
@@ -1778,21 +2504,32 @@ impl Root {
                             Kind::Primary,
                             cx.listener(|this, _, _, cx| this.submit_login(cx)),
                         )
+                        .h(px(42.))
+                        .w_full()
+                        .font_weight(FontWeight::SEMIBOLD)
                         .mt_2(),
                     )
                     .when(self.login.busy, |d| {
-                        d.child(self.button(
-                            "cancel-browser-login",
-                            t(Key::Cancel),
-                            Kind::Ghost,
-                            cx.listener(|this, _, _, cx| this.cancel_browser_login(cx)),
-                        ))
+                        d.child(
+                            self.button(
+                                "cancel-browser-login",
+                                t(Key::Cancel),
+                                Kind::Ghost,
+                                cx.listener(|this, _, _, cx| this.cancel_browser_login(cx)),
+                            )
+                            .w_full(),
+                        )
                     })
                     .child(
                         div()
+                            .mt_2()
+                            .pt_4()
+                            .border_t_1()
+                            .border_color(theme::line_soft())
                             .flex()
                             .items_center()
                             .gap_2()
+                            .child(ui::icon(ui::Icon::Server, px(16.), theme::muted()))
                             .child(
                                 div()
                                     .flex_1()
@@ -1806,7 +2543,7 @@ impl Root {
                                 d.child(self.button(
                                     "login-server",
                                     t(Key::ChangeServer),
-                                    Kind::Ghost,
+                                    Kind::Quiet,
                                     cx.listener(|this, _, window, cx| {
                                         this.open_server_editor(window, cx)
                                     }),
@@ -1818,96 +2555,6 @@ impl Root {
     }
 
     // ---------------------------------------------------------------- render: main
-
-    fn status_cluster(&self, cx: &mut Context<Self>) -> gpui::Div {
-        let s = &self.status;
-        let (dot, label) = match s.connectivity {
-            Connectivity::Online => (theme::online(), Key::Online),
-            Connectivity::Offline => (theme::offline(), Key::Offline),
-            Connectivity::Connecting => (theme::warn(), Key::Connecting),
-            Connectivity::AuthRequired => (theme::conflict_fg(), Key::SessionExpired),
-        };
-        let detail = if s.syncing {
-            self.t(Key::Syncing).to_owned()
-        } else if let Some(wait) = s
-            .retry_in
-            .filter(|_| s.connectivity == Connectivity::Offline)
-        {
-            i18n::fill(
-                self.t(Key::RetryIn),
-                &[("n", &wait.as_secs().max(1).to_string())],
-            )
-        } else if let Some(at) = s.last_sync_at {
-            i18n::fill(self.t(Key::LastSync), &[("time", &self.hhmm(at))])
-        } else {
-            self.t(Key::NeverSynced).to_owned()
-        };
-        let pending = self.summary.pending;
-        let conflicts = self.summary.conflicts;
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().size(px(10.)).rounded_full().bg(dot))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(self.t(label)),
-                    ),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme::muted())
-                    .child(SharedString::from(detail)),
-            )
-            .child(if pending > 0 {
-                self.badge(
-                    &i18n::fill(self.t(Key::PendingCount), &[("n", &pending.to_string())]),
-                    theme::pending_fg(),
-                    theme::pending_bg(),
-                )
-            } else {
-                self.badge(self.t(Key::AllSynced), theme::muted(), theme::line_soft())
-            })
-            .when(conflicts > 0, |d| {
-                d.child(
-                    div()
-                        .id("conflict-badge")
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.overlay = Overlay::Conflicts {
-                                editing: None,
-                                error: None,
-                            };
-                            cx.notify();
-                        }))
-                        .child(self.badge(
-                            &i18n::fill(
-                                self.t(Key::ConflictCount),
-                                &[("n", &conflicts.to_string())],
-                            ),
-                            theme::conflict_fg(),
-                            theme::conflict_bg(),
-                        )),
-                )
-            })
-            .child(self.button(
-                "sync-now",
-                self.t(Key::SyncNow),
-                Kind::Ghost,
-                cx.listener(|this, _, _, cx| {
-                    this.svc.wake(Wake::Manual);
-                    this.force_resource_calendar_refresh(cx);
-                }),
-            ))
-    }
 
     fn cloud_calendar_url(&self) -> Option<url::Url> {
         let origin = self.svc.config.network_origin();
@@ -1937,213 +2584,6 @@ impl Root {
         }
         drop(query);
         Some(link)
-    }
-
-    fn render_header(&self, cx: &mut Context<Self>) -> gpui::Div {
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .min_h(px(60.))
-            .py_2()
-            .px_4()
-            .border_b_1()
-            .border_color(theme::line())
-            .bg(theme::panel())
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(theme::accent())
-                    .child(self.t(Key::AppTitle)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(self.button(
-                        "prev",
-                        "<",
-                        Kind::Ghost,
-                        cx.listener(|this, _, _, cx| this.shift_day(-1, cx)),
-                    ))
-                    .child(self.button(
-                        "today",
-                        self.t(Key::Today),
-                        Kind::Ghost,
-                        cx.listener(|this, _, _, cx| this.today(cx)),
-                    ))
-                    .child(self.button(
-                        "next",
-                        ">",
-                        Kind::Ghost,
-                        cx.listener(|this, _, _, cx| this.shift_day(1, cx)),
-                    ))
-                    .child(self.calendar_date_button(cx)),
-            )
-            .child(
-                div().flex().items_center().gap_1().children(
-                    CalendarMode::ALL
-                        .into_iter()
-                        .filter(|mode| {
-                            *mode != CalendarMode::Resources || self.can_view_resource_calendar()
-                        })
-                        .map(|mode| {
-                            self.button(
-                                mode.button_id(),
-                                self.t(mode.label()),
-                                if self.calendar_mode == mode {
-                                    Kind::Primary
-                                } else {
-                                    Kind::Ghost
-                                },
-                                cx.listener(move |this, _, _, cx| this.set_calendar_mode(mode, cx)),
-                            )
-                            .px_2()
-                        }),
-                ),
-            )
-            .when(self.cloud_calendar_url().is_some(), |d| {
-                d.child(
-                    self.button(
-                        "open-cloud-management",
-                        self.t(Key::CloudManagement),
-                        Kind::Ghost,
-                        cx.listener(|this, _, _, cx| this.open_web_management(cx)),
-                    )
-                    .gap_2()
-                    .child(appointment_badges::Icon::External.element(theme::muted())),
-                )
-            })
-            .child(div().flex_1())
-            .child(self.status_cluster(cx))
-            .when(self.directory_enabled(), |d| {
-                d.child(self.button(
-                    "directory",
-                    self.t(Key::ClientDirectory),
-                    Kind::Ghost,
-                    cx.listener(|this, _, _, cx| this.open_directory(cx)),
-                ))
-            })
-            .child(self.button(
-                "waitlist",
-                self.t(Key::Waitlist),
-                Kind::Ghost,
-                cx.listener(|this, _, _, cx| this.open_waitlist(true, 1, cx)),
-            ))
-            .child(self.button(
-                "cash-register",
-                self.t(Key::CashRegister),
-                Kind::Ghost,
-                cx.listener(|this, _, _, cx| this.load_register(cx)),
-            ))
-            .child(self.button(
-                "inventory",
-                self.t(Key::Inventory),
-                Kind::Ghost,
-                cx.listener(|this, _, _, cx| this.open_inventory(cx)),
-            ))
-            .child(self.button(
-                "reports",
-                self.t(Key::Reports),
-                Kind::Ghost,
-                cx.listener(|this, _, _, cx| this.open_reports(cx)),
-            ))
-            .child(
-                self.button(
-                    "team-shifts",
-                    self.t(Key::TeamShifts),
-                    Kind::Ghost,
-                    cx.listener(|this, _, _, cx| this.open_team_shifts(cx)),
-                )
-                .debug_selector(|| "team-shifts".to_owned()),
-            )
-            .child(self.button(
-                "staff-portraits",
-                self.t(Key::StaffPortraits),
-                Kind::Ghost,
-                cx.listener(|this, _, _, cx| this.open_staff_portraits(cx)),
-            ))
-            .child(self.button(
-                "review-requests",
-                self.t(Key::Reputation),
-                Kind::Ghost,
-                cx.listener(|this, _, _, cx| this.open_review_requests(cx)),
-            ))
-            .child(self.inbox_toolbar_button(cx))
-            .child(self.button(
-                "toggle-theme",
-                self.t(if theme::is_dark() {
-                    Key::ThemeLight
-                } else {
-                    Key::ThemeDark
-                }),
-                Kind::Ghost,
-                cx.listener(|this, _, _, cx| this.set_theme(!theme::is_dark(), cx)),
-            ))
-            .child(self.button(
-                "new",
-                self.t(Key::NewAppointment),
-                Kind::Primary,
-                cx.listener(|this, _, window, cx| this.open_new(window, cx)),
-            ))
-            .when(
-                self.staff
-                    .iter()
-                    .any(|staff| staff.active && self.can_manage_block(staff)),
-                |d| {
-                    d.child(self.button(
-                        "new-time-off",
-                        self.t(Key::BlockTime),
-                        Kind::Ghost,
-                        cx.listener(|this, _, _, cx| this.open_block(None, this.date, cx)),
-                    ))
-                },
-            )
-            .when(
-                self.calendar_columns()
-                    .iter()
-                    .any(|(_, col)| !col.blocks.is_empty()),
-                |d| {
-                    d.child(self.button(
-                        "list-time-off",
-                        self.t(Key::TimeOffList),
-                        Kind::Ghost,
-                        cx.listener(|this, _, _, cx| {
-                            this.overlay = Overlay::Blocks;
-                            cx.notify();
-                        }),
-                    ))
-                },
-            )
-            .when(!self.svc.config.api_url_locked, |d| {
-                d.child(self.button(
-                    "change-server",
-                    self.t(Key::ServerUrl),
-                    Kind::Ghost,
-                    cx.listener(|this, _, window, cx| this.open_server_editor(window, cx)),
-                ))
-            })
-            .when(self.disconnect_failed, |d| {
-                d.child(
-                    div()
-                        .text_sm()
-                        .text_color(theme::conflict_fg())
-                        .child(self.t(Key::DeviceDisconnectFailed)),
-                )
-            })
-            .child(self.button(
-                "sign-out",
-                self.t(if self.disconnecting {
-                    Key::DeviceDisconnecting
-                } else {
-                    Key::SignOut
-                }),
-                Kind::Ghost,
-                cx.listener(|this, _, _, cx| this.request_sign_out(cx)),
-            ))
     }
 
     fn visible_hours(&self, view: &DayView) -> (u32, u32) {
@@ -2189,17 +2629,33 @@ impl Root {
         }
     }
 
+    /// "Pendiente de confirmar · Sobrerreserva · Reserva de grupo", or none.
+    fn booking_control_marks(&self, a: &Appointment) -> Option<String> {
+        let marks: Vec<_> = [
+            a.awaiting_approval().then_some(Key::ApprovalPendingMark),
+            a.overbooked.then_some(Key::OverbookedMark),
+            a.group_booking_id
+                .is_some()
+                .then_some(Key::GroupBookingMark),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|key| self.t(key))
+        .collect();
+        (!marks.is_empty()).then(|| marks.join(" · "))
+    }
+
     fn render_block(
         &self,
         item: &CalendarItem,
         (start, end): (f32, f32),
         (lane, lane_count): (usize, usize),
-        first_hour: u32,
-        total_h: f32,
+        (date, first_hour, total_h): (NaiveDate, u32, f32),
+        can_focus: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let a = &item.appointment;
-        let top = start - first_hour as f32 * HOUR_PX;
+        let top = start - first_hour as f32 * hour_px();
         let (bg, edge) = self.calendar_item_colors(item);
         let id = a.id.clone();
         let services = a
@@ -2209,23 +2665,56 @@ impl Root {
             .collect::<Vec<_>>()
             .join(", ");
         let indicators = appointment_badges::calendar(item);
+        let can_focus = can_focus && matches!(self.overlay, Overlay::None);
+        // Two lines of 16 px and the padding: a shorter visit shows its service beside the name
+        // instead of a second line cut in half.
+        let one_line = end - start < 38.;
+        // With room for a third line the service gets its own, instead of being cut after the time.
+        let own_line = end - start >= 56.;
+        let inline_services = one_line.then(|| SharedString::from(services.clone()));
         let card = div()
-            .id(SharedString::from(format!("appt-{}", a.id)))
+            .id(SharedString::from(format!("appt-{}-{date}", a.id)))
             .debug_selector(|| format!("calendar-appointment-{}", a.id))
             .h_full()
-            .px_2()
-            .py_1()
+            .pl(px(8.))
+            .pr_1()
+            .py(px(3.))
             .overflow_hidden()
-            .rounded_md()
-            .border_l_4()
+            .rounded(crate::theme::radius_sm())
+            .border_l(px(3.))
             .border_color(edge)
             .bg(bg)
+            // Online bookings waiting for the salon's confirmation hold the slot but read as
+            // provisional: outlined, with a mark below the time.
+            .when(a.awaiting_approval(), |card| {
+                card.border_t_1()
+                    .border_r_1()
+                    .border_b_1()
+                    .border_color(theme::pending_fg())
+            })
+            .when(a.overbooked, |card| card.border_color(theme::conflict_fg()))
             .text_xs()
+            .line_height(px(16.))
             .cursor_pointer()
-            .hover(|s| s.opacity(0.85))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .hover(|s| s.shadow_md())
+            .when(can_focus, |card| {
+                card.tab_index(0)
+                    .focus(|style| style.border_color(theme::text()))
+            })
+            .when(
+                can_focus && self.calendar_edits_allowed && a.status == AppointmentStatus::Booked,
+                |card| {
+                    let id = a.id.clone();
+                    let reviewed = ops::ReviewedAppointment::from(a);
+                    card.on_key_down(cx.listener(move |this, event, window, cx| {
+                        this.move_from_calendar_key(&id, &reviewed, date, event, window, cx);
+                    }))
+                },
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
                 if matches!(this.overlay, Overlay::None) {
                     this.open_details(&id, cx);
+                    this.focus.focus(window, cx);
                 }
             }))
             .child(
@@ -2236,12 +2725,33 @@ impl Root {
                     .gap_1()
                     .child(
                         div()
-                            .flex_1()
+                            .map(|name| {
+                                if one_line {
+                                    name.flex_initial()
+                                } else {
+                                    name.flex_1()
+                                }
+                            })
                             .min_w_0()
                             .font_weight(FontWeight::SEMIBOLD)
                             .truncate()
-                            .child(SharedString::from(item.client_name.clone())),
+                            .child(SharedString::from(
+                                item.appointment
+                                    .attendee
+                                    .as_ref()
+                                    .map_or_else(|| item.client_name.clone(), |a| a.name.clone()),
+                            )),
                     )
+                    .when_some(inline_services, |d, services| {
+                        d.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme::text())
+                                .child(services),
+                        )
+                    })
                     .when(indicators.iter().any(Option::is_some), |d| {
                         d.child(
                             div()
@@ -2261,17 +2771,43 @@ impl Root {
                         )
                     }),
             )
-            .child(
-                div()
-                    .text_color(theme::text())
-                    .truncate()
-                    .child(SharedString::from(format!(
-                        "{}-{}  {}",
-                        self.hhmm(a.starts_at),
-                        self.hhmm(a.ends_at),
-                        services
-                    ))),
-            )
+            .when(!one_line, |card| {
+                card.child(
+                    div()
+                        .flex()
+                        .when(own_line, |lines| lines.flex_col())
+                        .when(!own_line, |line| line.gap_1())
+                        .min_w_0()
+                        .child(div().flex_none().text_color(theme::muted()).child(
+                            SharedString::from(format!(
+                                "{} – {}",
+                                self.hhmm(a.starts_at),
+                                self.hhmm(a.ends_at),
+                            )),
+                        ))
+                        .child(
+                            div()
+                                .when(!own_line, |line| line.flex_1())
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme::text())
+                                .child(SharedString::from(services)),
+                        ),
+                )
+            })
+            .when_some(self.booking_control_marks(a), |d, marks| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .truncate()
+                        .text_color(if a.awaiting_approval() {
+                            theme::pending_fg()
+                        } else {
+                            theme::muted()
+                        })
+                        .child(SharedString::from(marks)),
+                )
+            })
             .when(a.services.iter().any(|s| s.processing.is_some()), |d| {
                 let minutes: i64 = a
                     .services
@@ -2292,13 +2828,56 @@ impl Root {
             .w(relative(1.0 / lane_count as f32))
             .h(relative((end - start) / total_h))
             .px(px(3.0))
+            .pb(px(1.0))
             .child(card)
             .into_any_element()
     }
 
+    fn render_calendar_read_error(
+        &self,
+        selector: &'static str,
+        retry: &'static str,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        div()
+            .debug_selector(move || selector.into())
+            .flex_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .p_5()
+            .child(
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.t(Key::CalendarReadFailed)),
+            )
+            .child(
+                div()
+                    .text_color(theme::muted())
+                    .child(self.t(Key::CalendarReadRetryHelp)),
+            )
+            .child(
+                self.button(
+                    retry,
+                    self.t(Key::CalendarReadRetry),
+                    Kind::Primary,
+                    cx.listener(|this, _, _, cx| {
+                        this.svc.wake(Wake::RepairCalendar);
+                        this.reload(cx);
+                    }),
+                )
+                .debug_selector(move || retry.into())
+                .tab_index(0)
+                .focus(|style| style.border_color(theme::text())),
+            )
+    }
+
     fn render_calendar(
         &self,
-        viewport_height: gpui::Pixels,
+        viewport: gpui::Size<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let Some(view) = &self.view else {
@@ -2336,7 +2915,10 @@ impl Root {
                         .items
                         .iter()
                         .enumerate()
-                        .filter(|(_, item)| self.includes_calendar_resource(&item.appointment))
+                        .filter(|(_, item)| {
+                            self.includes_calendar_resource(&item.appointment)
+                                && self.agenda_filter.matches(&item.appointment)
+                        })
                         .map(|(index, item)| (index, appointment_bounds(item, *date, self.tz)))
                         .unzip();
                     let lanes = appointment_lanes(&bounds);
@@ -2346,7 +2928,12 @@ impl Root {
                         item_indices,
                         bounds,
                         lanes,
-                        width: width.max(160.0),
+                        // A week fits seven days beside the rail; a day keeps roomier columns.
+                        width: width.max(if self.calendar_mode == CalendarMode::Week {
+                            136.0
+                        } else {
+                            160.0
+                        }),
                     }
                 })
                 .collect();
@@ -2359,15 +2946,32 @@ impl Root {
             }
         });
         let (first, last) = (*first, *last);
-        let total_h = (last - first) as f32 * HOUR_PX;
+        let total_h = (last - first) as f32 * hour_px();
         // Keep an hour of cards beyond the viewport. Lane placement still uses the whole column.
-        let height = f32::from(viewport_height);
+        let height = f32::from(viewport.height);
         let handle = &self.vertical_scroll.handle;
         let last_body_height = f32::from(handle.bounds().size.height).min(height);
+        // A booking just made is brought into view when its hour is scrolled out of the day.
+        if let Some(minute) = self.reveal_minute.take()
+            && last_body_height > 0.
+        {
+            let y = (minute as f32 / 60. - first as f32) * hour_px();
+            let top = -f32::from(handle.offset().y);
+            if y < top || y + hour_px() > top + last_body_height {
+                let target =
+                    (y - last_body_height / 3.).clamp(0., (total_h - last_body_height).max(0.));
+                handle.set_offset(gpui::point(px(0.), px(-target)));
+            }
+        }
         let scroll_y =
             (-f32::from(handle.offset().y)).clamp(0., (total_h - last_body_height).max(0.));
-        let visible_start = first as f32 * HOUR_PX + scroll_y;
+        let visible_start = first as f32 * hour_px() + scroll_y;
         let visible_end = visible_start + height;
+        let focus_end = visible_start + last_body_height;
+        let width_for_focus = (f32::from(viewport.width) - GUTTER_PX - scrollbar::WIDTH).max(0.);
+        let scroll_x = (-f32::from(self.horizontal_scroll.handle.offset().x))
+            .clamp(0., (*columns_width - width_for_focus).max(0.));
+        let mut column_left = 0.;
         let local_now = self.calendar_now.with_timezone(&self.tz);
         let today = local_now.date_naive();
         let minute = local_now.hour() * 60 + local_now.minute();
@@ -2402,7 +3006,7 @@ impl Root {
                             .mt(px(-9.))
                             .right(px(2.))
                             .px_1()
-                            .rounded_sm()
+                            .rounded(crate::theme::radius_sm())
                             .bg(theme::conflict_fg())
                             .text_color(theme::conflict_bg())
                             .text_xs()
@@ -2426,6 +3030,8 @@ impl Root {
                     lanes,
                     width,
                 } = &layouts[index];
+                let left = column_left;
+                column_left += *width;
                 let weak = root.clone();
                 let preview = selected_slot
                     .as_ref()
@@ -2440,15 +3046,20 @@ impl Root {
                     .border_color(theme::line())
                     .child(
                         gpui::canvas(
-                            |_, _, _| (),
-                            move |bounds, (), window, _| {
+                            // The hitbox keeps a raised popover or dialog from also starting a
+                            // slot selection on the grid underneath it.
+                            |bounds, window, _| {
+                                window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)
+                            },
+                            move |bounds, hitbox, window, _| {
                                 let clip = window.content_mask().bounds;
                                 let weak = weak.clone();
                                 window.on_mouse_event(
-                                    move |event: &gpui::MouseDownEvent, phase, _, app| {
+                                    move |event: &gpui::MouseDownEvent, phase, window, app| {
                                         if phase.bubble()
                                             && bounds.contains(&event.position)
                                             && clip.contains(&event.position)
+                                            && hitbox.is_hovered(window)
                                         {
                                             let _ = weak.update(app, |root, _| {
                                                 root.start_slot_drag(
@@ -2483,11 +3094,12 @@ impl Root {
                                 .absolute()
                                 .debug_selector(|| "calendar-slot-selection".to_string())
                                 .top(relative(
-                                    (slot.start - i64::from(first) * 60) as f32 / total_h * HOUR_PX
+                                    (slot.start - i64::from(first) * 60) as f32 / total_h
+                                        * hour_px()
                                         / 60.,
                                 ))
                                 .h(relative(
-                                    (slot.end - slot.start) as f32 / total_h * HOUR_PX / 60.,
+                                    (slot.end - slot.start) as f32 / total_h * hour_px() / 60.,
                                 ))
                                 .left_0()
                                 .right_0()
@@ -2507,10 +3119,27 @@ impl Root {
                             .map(|&index| &col.items[index])
                             .zip(bounds.iter().copied().zip(lanes.iter().copied()))
                             .filter(|(_, ((start, end), _))| {
-                                *end >= visible_start - HOUR_PX && *start <= visible_end + HOUR_PX
+                                *end >= visible_start - hour_px()
+                                    && *start <= visible_end + hour_px()
                             })
                             .map(|(item, (bounds, lanes))| {
-                                self.render_block(item, bounds, lanes, first, total_h, cx)
+                                let lane_width = *width / lanes.1 as f32;
+                                let card_left = left + lane_width * lanes.0 as f32;
+                                let horizontally_visible = *columns_width <= width_for_focus
+                                    || (card_left + lane_width > scroll_x
+                                        && card_left < scroll_x + width_for_focus);
+                                let can_focus = last_body_height > 0.
+                                    && horizontally_visible
+                                    && bounds.1 > visible_start
+                                    && bounds.0 < focus_end;
+                                self.render_block(
+                                    item,
+                                    bounds,
+                                    lanes,
+                                    (*date, first, total_h),
+                                    can_focus,
+                                    cx,
+                                )
                             }),
                     )
                     .when_some(time_position.filter(|_| *date == today), |column, top| {
@@ -2530,36 +3159,97 @@ impl Root {
             .iter()
             .enumerate()
             .map(|(index, (date, col))| {
-                div()
+                let head = div()
                     .debug_selector(|| format!("calendar-head-{index}"))
                     .flex_1()
                     .min_w(px(layouts[index].width))
-                    .h(px(36.))
+                    .h(px(HEAD_PX))
                     .flex()
                     .items_center()
-                    .justify_center()
+                    .gap_2()
+                    .px_3()
+                    .overflow_hidden()
                     .border_l_1()
-                    .border_color(theme::line())
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(SharedString::from(
-                        if self.calendar_mode == CalendarMode::Week {
-                            format!(
-                                "{} {}",
-                                i18n::weekday_short(self.locale, date.weekday()),
-                                date.format("%d/%m")
+                    .border_color(theme::line());
+                if self.calendar_mode == CalendarMode::Week {
+                    let is_today = *date == today;
+                    head.justify_center()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(if is_today {
+                                    theme::accent_text()
+                                } else {
+                                    theme::muted()
+                                })
+                                .child(SharedString::from(
+                                    i18n::weekday_short(self.locale, date.weekday()).to_uppercase(),
+                                )),
+                        )
+                        .child(
+                            div()
+                                .size(px(30.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .text_base()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .when(is_today, |day| {
+                                    day.bg(theme::accent()).text_color(theme::on_accent())
+                                })
+                                .child(SharedString::from(date.format("%d").to_string())),
+                        )
+                } else {
+                    let name = col.staff.display_name.clone();
+                    let initials: String = name
+                        .split_whitespace()
+                        .filter_map(|word| word.chars().next())
+                        .take(2)
+                        .collect::<String>()
+                        .to_uppercase();
+                    let (tint, edge) = theme::service_color(None, &name);
+                    head.child(
+                        div()
+                            .size(px(30.))
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .bg(tint)
+                            .border_1()
+                            .border_color(theme::alpha(edge, 0.4))
+                            .text_xs()
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(theme::text())
+                            .child(SharedString::from(initials)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(SharedString::from(name)),
                             )
-                        } else {
-                            col.staff.display_name.clone()
-                        },
-                    ))
-                    .when(col.staff.max_concurrent > 1, |d| {
-                        d.child(div().ml_1().text_xs().text_color(theme::muted()).child(
-                            SharedString::from(i18n::fill(
-                                self.t(Key::ConcurrentClients),
-                                &[("n", &col.staff.max_concurrent.to_string())],
-                            )),
-                        ))
-                    })
+                            .when(col.staff.max_concurrent > 1, |d| {
+                                d.child(
+                                    div().text_xs().text_color(theme::muted()).truncate().child(
+                                        SharedString::from(i18n::fill(
+                                            self.t(Key::ConcurrentClients),
+                                            &[("n", &col.staff.max_concurrent.to_string())],
+                                        )),
+                                    ),
+                                )
+                            }),
+                    )
+                }
             });
         let mut time_view = div()
             .id("calendar-scroll")
@@ -2625,7 +3315,7 @@ impl Root {
             .child(
                 div()
                     .flex_none()
-                    .h(px(37.))
+                    .h(px(HEAD_PX + 1.))
                     .border_b_1()
                     .border_color(theme::line()),
             )
@@ -2649,7 +3339,7 @@ impl Root {
                             .flex_col()
                             .flex_none()
                             .w(px(scrollbar::WIDTH))
-                            .child(div().flex_none().h(px(37.)))
+                            .child(div().flex_none().h(px(HEAD_PX + 1.)))
                             .child(self.vertical_scroll.render(scrollbar::Axis::Vertical, cx)),
                     ),
             )
@@ -2690,6 +3380,24 @@ impl Root {
         }
         match &mut self.overlay {
             Overlay::None => return,
+            Overlay::CommandPalette(palette) => {
+                self.overlay = palette.take_previous();
+                cx.notify();
+                return;
+            }
+            Overlay::Plans(_) => {
+                self.dismiss_benefit_plans(cx);
+                return;
+            }
+            Overlay::Themes(_) => {
+                self.overlay = Overlay::None;
+                cx.notify();
+                return;
+            }
+            Overlay::Block(_) => {
+                self.close_block_form(cx);
+                return;
+            }
             Overlay::New(form)
                 if form
                     .intake
@@ -2706,9 +3414,25 @@ impl Root {
             {
                 return;
             }
+            Overlay::Operations(desk) if desk.is_busy() => return,
+            Overlay::New(form)
+                if form
+                    .group
+                    .as_ref()
+                    .is_some_and(group_booking::GroupDraft::is_busy) =>
+            {
+                return;
+            }
             Overlay::WalkIn(sale) if !sale.can_dismiss() => return,
+            Overlay::WalkIn(sale) if sale.is_revision() => {
+                self.leave_revision(cx);
+                return;
+            }
             Overlay::WalkInReceipt(review) if !review.can_go_back() => return,
-            Overlay::WalkIn(_) | Overlay::WalkInReceipt(_) => {
+            Overlay::WalkIn(_)
+            | Overlay::WalkInReceipt(_)
+            | Overlay::Unpaid(_)
+            | Overlay::Operations(_) => {
                 self.load_register(cx);
                 return;
             }
@@ -2727,8 +3451,10 @@ impl Root {
             Overlay::Combinations(_) => self.close_combinations(cx),
             Overlay::StaffAccess(_) => self.close_staff_access(cx),
             Overlay::AccountRoles(_) => self.close_account_roles(cx),
+            Overlay::Directory(desk) if desk.care.is_some() => self.close_client_care(cx),
             Overlay::Directory(desk) if desk.intake.is_some() => self.back_record(cx),
             Overlay::Directory(desk) if desk.has_controls() => self.back_client_controls(cx),
+            Overlay::Directory(desk) if desk.has_files_view() => self.close_client_files(cx),
             Overlay::ReviewModeration(desk) => {
                 if !desk.dismiss_editor(cx) {
                     self.overlay = Overlay::None;
@@ -2767,6 +3493,30 @@ impl Root {
                     return;
                 }
                 details.checkout = None;
+                details.checkout_access = None;
+                if let Some(visit) = &mut details.visit_payment {
+                    visit.receipt_closed();
+                }
+            }
+            Overlay::Details(details) if details.visit_payment.is_some() => {
+                if details
+                    .visit_payment
+                    .as_ref()
+                    .is_some_and(visit_payment::Panel::sending)
+                {
+                    return;
+                }
+                details.visit_payment = None;
+            }
+            Overlay::Details(details)
+                if details.note_draft.is_some()
+                    && calendar::effective_appointment(&self.svc.store, &details.id)
+                        .ok()
+                        .flatten()
+                        .is_some() =>
+            {
+                self.request_appointment_note_close(cx);
+                return;
             }
             Overlay::Details(_) => self.close_appointment_details(false),
             _ => self.overlay = Overlay::None,
@@ -2775,8 +3525,34 @@ impl Root {
         cx.notify();
     }
 
+    /// A standard dialog. On a small window it shrinks to fit and its content scrolls, so the
+    /// actions at the bottom (confirm, cancel, close) always stay reachable.
+    /// A dialog's size, or the whole page when a rail workspace is open as one.
+    fn page_size_or(&self, size: (gpui::Pixels, gpui::Pixels)) -> (gpui::Pixels, gpui::Pixels) {
+        self.page_frame
+            .get()
+            .map_or(size, |page| (page.width, page.height))
+    }
+
     fn modal(&self, body: gpui::Div) -> gpui::Div {
-        self.modal_with_height(body, px(560.), px(720.), None)
+        let viewport = self.modal_viewport;
+        let (width, height) = self.page_size_or((
+            px(560.).min((viewport.width - px(32.)).max(px(280.))),
+            px(720.).min((viewport.height - px(32.)).max(px(240.))),
+        ));
+        self.modal_with_height(
+            div().child(
+                div()
+                    .id("modal-content")
+                    .size_full()
+                    .max_h(height - px(40.))
+                    .overflow_y_scroll()
+                    .child(body.flex().flex_col().gap_3()),
+            ),
+            width,
+            height,
+            None,
+        )
     }
 
     fn modal_with_height(
@@ -2786,6 +3562,28 @@ impl Root {
         max_height: gpui::Pixels,
         backdrop_context: Option<&mut Context<Self>>,
     ) -> gpui::Div {
+        if let Some(page) = self.page_frame.get() {
+            // A workspace page beside the rail: no backdrop, the same card as the calendar.
+            return div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .p(shell::PAGE_GUTTER)
+                .child(
+                    body.w(page.width)
+                        .h(page.height)
+                        .p_6()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .rounded(crate::theme::radius_xl())
+                        .border_1()
+                        .border_color(theme::line())
+                        .bg(theme::panel())
+                        .shadow_sm()
+                        .overflow_hidden(),
+                );
+        }
         div()
             .absolute()
             .top_0()
@@ -2814,11 +3612,11 @@ impl Root {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .rounded_lg()
+                    .rounded(crate::theme::radius_xl())
                     .border_1()
                     .border_color(theme::line())
                     .bg(theme::panel())
-                    .shadow_lg()
+                    .shadow_2xl()
                     .occlude(),
             )
     }
@@ -2840,9 +3638,11 @@ impl Root {
         };
         div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap_2()
             .child(mk("d-", Key::MovePrevDay, -1440, cx))
+            .child(mk("h-", Key::MoveHourEarlier, -60, cx))
             .child(mk("m-", Key::MoveEarlier, -15, cx))
             .child(
                 div()
@@ -2851,12 +3651,32 @@ impl Root {
                     .child(SharedString::from(label)),
             )
             .child(mk("m+", Key::MoveLater, 15, cx))
+            .child(mk("h+", Key::MoveHourLater, 60, cx))
             .child(mk("d+", Key::MoveNextDay, 1440, cx))
     }
 
-    fn staff_chips(
+    fn writable_staff_chips(
         &self,
         staff: &[Staff],
+        prefix: &'static str,
+        selected: &str,
+        cx: &mut Context<Self>,
+        pick: fn(&mut Root, String, &mut Context<Root>),
+    ) -> gpui::Div {
+        self.staff_chips(
+            staff
+                .iter()
+                .filter(|member| self.can_edit_staff_calendar(&member.id)),
+            prefix,
+            selected,
+            cx,
+            pick,
+        )
+    }
+
+    fn staff_chips<'a>(
+        &self,
+        staff: impl IntoIterator<Item = &'a Staff>,
         prefix: &'static str,
         selected: &str,
         cx: &mut Context<Self>,
@@ -2866,12 +3686,12 @@ impl Root {
             .flex()
             .flex_wrap()
             .gap_2()
-            .children(staff.iter().enumerate().map(|(i, s)| {
-                let id = s.id.clone();
+            .children(staff.into_iter().enumerate().map(|(i, member)| {
+                let id = member.id.clone();
                 self.chip(
                     (prefix, i),
-                    SharedString::from(s.display_name.clone()),
-                    s.id == selected,
+                    SharedString::from(member.display_name.clone()),
+                    member.id == selected,
                     cx.listener(move |this, _, _, cx| pick(this, id.clone(), cx)),
                 )
                 .tab_index(0)
@@ -2892,12 +3712,26 @@ impl Root {
             return self.render_booking_intake(f, review, viewport, cx);
         }
         const CLIENT_LIMIT: usize = 12;
+        let can_book = self.calendar_edits_allowed
+            && f.staff_id
+                .as_deref()
+                .is_none_or(|id| self.can_edit_staff_calendar(id))
+            && f.visit_parts
+                .iter()
+                .all(|part| self.can_edit_staff_calendar(&part.staff_id));
         let review_offline_price = f.combination.is_none()
             && self.status.connectivity != Connectivity::Online
             && !f.services.is_empty();
         let offline_price = if review_offline_price {
             salon_local_instant(self.tz, f.date, f.minutes)
-                .map(|start| ops::offline_peak_quote(&self.svc.store, start, &f.services))
+                .map(|start| {
+                    ops::offline_peak_quote(
+                        &self.svc.store,
+                        start,
+                        &f.services,
+                        f.staff_id.as_deref(),
+                    )
+                })
                 .transpose()
                 .map(Option::flatten)
         } else {
@@ -2925,13 +3759,16 @@ impl Root {
                 ))
             });
         let peak_review = offline_price.and_then(|price| price.review);
+        // Staff may stack a booking on a busy professional after saying so explicitly; the API
+        // checks the overbook permission and audits it.
+        let offer_overbook = f.error == Some(Key::ConflictSlotTaken)
+            && !f.overbook
+            // Only when the server says this account may overbook (older servers do not say).
+            && self.counter_setup.permissions.overbook != Some(false)
+            && f.visit_parts.is_empty()
+            && f.recurrence.is_none()
+            && f.combination.is_none();
         let wide = viewport.width >= px(850.);
-        let start_label = format!(
-            "{} {:02}:{:02}",
-            i18n::date_label(self.locale, f.date),
-            f.minutes / 60,
-            f.minutes % 60,
-        );
         let staff = f.staff_id.as_deref().unwrap_or_default();
         let combination_staff = f.combination.as_ref().map(|selection| {
             combination_booking::eligible_combination_staff(
@@ -2942,7 +3779,7 @@ impl Root {
             .cloned()
             .collect::<Vec<_>>()
         });
-        let search = f.client_search.read(cx).text().trim().to_lowercase();
+        let search = f.client_search.read(cx).text().trim().to_owned();
         let selected_client = self
             .clients
             .iter()
@@ -2953,8 +3790,9 @@ impl Root {
             self.clients
                 .iter()
                 .zip(&self.client_search_names)
-                .filter(|((id, _), name)| {
-                    f.client_id.as_ref() != Some(id) && name.contains(&search)
+                .filter(|((id, _), key)| {
+                    f.client_id.as_ref() != Some(id)
+                        && calendar::client_search_matches(key, &search)
                 })
                 .map(|(client, _)| client)
                 .take(CLIENT_LIMIT + 1)
@@ -2974,9 +3812,13 @@ impl Root {
             .gap_1()
             .children(candidates.iter().map(|(id, name)| {
                 let cid = id.clone();
+                let label = match self.client_phones.get(id) {
+                    Some(phone) => format!("{name} · {phone}"),
+                    None => name.clone(),
+                };
                 self.chip(
                     SharedString::from(format!("client-{id}")),
-                    SharedString::from(name.clone()),
+                    SharedString::from(label),
                     f.client_id.as_deref() == Some(id.as_str()),
                     cx.listener(move |this, _, _, cx| {
                         if let Overlay::New(form) = &mut this.overlay {
@@ -3001,8 +3843,8 @@ impl Root {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(self.label(Key::Staff))
-                    .child(self.staff_chips(
+                    .child(self.label(Key::TimeClockProfessional))
+                    .child(self.writable_staff_chips(
                         combination_staff.as_deref().unwrap_or(&self.staff),
                         "new-staff",
                         staff,
@@ -3056,27 +3898,23 @@ impl Root {
                     .flex_col()
                     .gap_2()
                     .child(self.label(Key::Start))
-                    .child(
-                        self.stepper("new-start", start_label, cx, |this, minutes, cx| {
+                    .child(self.render_start_fields(
+                        "new-start",
+                        &f.start,
+                        f.date,
+                        |this, minutes, cx| {
                             if let Overlay::New(form) = &mut this.overlay {
                                 let total = form.minutes + minutes;
-                                let day_change = total.div_euclid(1440);
-                                form.date += Span::days(day_change);
-                                form.minutes = total.rem_euclid(1440);
-                                form.selected_end = None;
-                                if let Some(selection) = &mut form.combination {
-                                    if day_change == 0 {
-                                        selection.selected_start = None;
-                                    } else {
-                                        selection.forget_slots();
-                                    }
-                                }
-                                form.error = None;
+                                form.start.reset();
+                                form.set_start(
+                                    form.date + Span::days(total.div_euclid(1440)),
+                                    total.rem_euclid(1440),
+                                );
                             }
                             cx.notify();
-                        })
-                        .flex_wrap(),
-                    )
+                        },
+                        cx,
+                    ))
                     .children(self.render_combination_slots(f, cx))
                     .when_some(f.selected_end, |section, end| {
                         section.child(div().text_sm().text_color(theme::muted()).child(i18n::fill(
@@ -3086,6 +3924,21 @@ impl Root {
                     }),
             )
             .child(f.notes.clone())
+            .when(f.visit_parts.is_empty(), |fields| {
+                fields.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(f.client_message.clone())
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme::muted())
+                                .child(self.t(Key::ClientMessageBookingHelp)),
+                        ),
+                )
+            })
             .when(
                 f.visit_parts.is_empty() && f.combination.is_none(),
                 |fields| fields.child(self.render_recurrence(f.recurrence, f.series_override, cx)),
@@ -3099,7 +3952,7 @@ impl Root {
                 .unwrap_or_default()
                 .into_iter()
                 .collect();
-        let search = f.service_search.read(cx).text().trim().to_lowercase();
+        let search = calendar::fold_search(f.service_search.read(cx).text().trim());
         let combination_picker = self.render_booking_combinations(f, &search, cx);
         let offered: Vec<_> = self
             .services
@@ -3108,7 +3961,7 @@ impl Root {
                 service.active
                     && f.combination.is_none()
                     && performed.contains(&service.id)
-                    && service.name.to_lowercase().contains(&search)
+                    && calendar::fold_search(&service.name).contains(&search)
                     && !f
                         .visit_parts
                         .iter()
@@ -3130,6 +3983,41 @@ impl Root {
             .filter(|service| f.services.contains(&service.id))
             .map(|service| service.duration_minutes)
             .sum();
+        // The price of the selection with this professional, so the client hears it before
+        // confirming. Hidden prices or mixed currencies show nothing rather than a misleading
+        // figure.
+        let selected_price = {
+            let chosen: Vec<_> = self
+                .services
+                .iter()
+                .filter(|service| f.services.contains(&service.id))
+                .collect();
+            let currency = chosen.first().map(|service| service.currency.as_str());
+            let hidden = chosen.iter().any(|service| {
+                matches!(service.price_type, Some(CatalogPrice::Hidden))
+                    || Some(service.currency.as_str()) != currency
+            });
+            let from = chosen.iter().any(|service| {
+                matches!(
+                    service.price_type,
+                    Some(CatalogPrice::From | CatalogPrice::Variable)
+                )
+            });
+            currency
+                .filter(|_| !hidden && f.combination.is_none())
+                .map(|currency| {
+                    let staff = f.staff_id.as_deref();
+                    let total = chosen.iter().map(|service| service.price_with(staff)).sum();
+                    i18n::fill(
+                        self.t(if from {
+                            Key::ServiceSelectionPriceFrom
+                        } else {
+                            Key::ServiceSelectionPrice
+                        }),
+                        &[("price", &self.amount_label(total, currency))],
+                    )
+                })
+        };
         let service_picker =
             div()
                 .flex_1()
@@ -3138,7 +4026,7 @@ impl Root {
                 .flex_col()
                 .gap_2()
                 .p_3()
-                .rounded_lg()
+                .rounded(crate::theme::radius_lg())
                 .border_1()
                 .border_color(theme::line())
                 .bg(theme::bg())
@@ -3151,24 +4039,6 @@ impl Root {
                 .when(f.combination.is_none(), |list| {
                     list.child(f.service_search.clone())
                 })
-                .when(
-                    f.combination.is_none()
-                        && f.recurrence.is_none()
-                        && !f.services.is_empty()
-                        && f.visit_parts.len() < 7,
-                    |list| {
-                        list.child(
-                            self.button(
-                                "visit-add-step",
-                                self.t(Key::VisitAddStep),
-                                Kind::Ghost,
-                                cx.listener(|root, _, _, cx| root.add_visit_part(cx)),
-                            )
-                            .tab_index(0)
-                            .focus(|style| style.border_color(theme::text())),
-                        )
-                    },
-                )
                 .when(
                     offered.is_empty() && combination_picker.is_none(),
                     |section| {
@@ -3197,6 +4067,25 @@ impl Root {
                                 .into_iter()
                                 .map(|service| self.new_service_row(f, service, cx)),
                         ),
+                )
+                // Below the list, so picking a service never moves the rows under the pointer.
+                .when(
+                    f.combination.is_none()
+                        && f.recurrence.is_none()
+                        && !f.services.is_empty()
+                        && f.visit_parts.len() < 7,
+                    |list| {
+                        list.child(
+                            self.button(
+                                "visit-add-step",
+                                self.t(Key::VisitAddStep),
+                                Kind::Ghost,
+                                cx.listener(|root, _, _, cx| root.add_visit_part(cx)),
+                            )
+                            .tab_index(0)
+                            .focus(|style| style.border_color(theme::text())),
+                        )
+                    },
                 );
 
         let footer = div()
@@ -3233,12 +4122,21 @@ impl Root {
                 self.t(Key::ServiceSelection),
                 &[
                     ("count", &f.services.len().to_string()),
-                    ("minutes", &selected_minutes.to_string()),
+                    ("duration", &i18n::minutes_label(selected_minutes)),
                 ],
             )))
+            .when_some(selected_price, |row, price| {
+                row.child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(price),
+                )
+            })
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .gap_2()
                     .child(self.button(
                         "new-cancel",
@@ -3246,24 +4144,65 @@ impl Root {
                         Kind::Ghost,
                         cx.listener(|this, _, _, cx| this.dismiss_overlay(cx)),
                     ))
-                    .child(
-                        self.button(
-                            "new-book",
-                            self.t(if !f.visit_parts.is_empty() {
-                                Key::VisitReview
-                            } else if f.recurrence.is_some() {
-                                Key::SeriesReview
-                            } else {
-                                Key::Book
-                            }),
-                            Kind::Primary,
-                            cx.listener(move |this, _, _, cx| {
-                                this.book_reviewed(peak_review.as_deref(), cx)
-                            }),
+                    .when(
+                        can_book
+                            && self.status.connectivity == Connectivity::Online
+                            && f.visit_parts.is_empty()
+                            && f.recurrence.is_none()
+                            && f.combination.is_none(),
+                        |actions| {
+                            actions.child(self.button(
+                                "new-group",
+                                self.t(Key::GroupBooking),
+                                if f.group.is_some() {
+                                    Kind::Primary
+                                } else {
+                                    Kind::Ghost
+                                },
+                                cx.listener(|this, _, _, cx| this.toggle_group_booking(cx)),
+                            ))
+                        },
+                    )
+                    .when(can_book && offer_overbook, |actions| {
+                        let peak_review = peak_review.clone();
+                        actions.child(
+                            self.button(
+                                "new-overbook",
+                                self.t(Key::OverbookAnyway),
+                                Kind::Danger,
+                                cx.listener(move |this, _, _, cx| {
+                                    if let Overlay::New(form) = &mut this.overlay {
+                                        form.overbook = true;
+                                        form.error = None;
+                                    }
+                                    this.book_reviewed(peak_review.as_deref(), cx)
+                                }),
+                            )
+                            .tab_index(0),
                         )
-                        .tab_index(0)
-                        .focus(|style| style.border_color(theme::text())),
-                    ),
+                    })
+                    .when(can_book, |actions| {
+                        actions.child(
+                            self.button(
+                                "new-book",
+                                self.t(if f.group.is_some() {
+                                    Key::GroupBook
+                                } else if !f.visit_parts.is_empty() {
+                                    Key::VisitReview
+                                } else if f.recurrence.is_some() {
+                                    Key::SeriesReview
+                                } else {
+                                    Key::Book
+                                }),
+                                Kind::Primary,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.book_reviewed(peak_review.as_deref(), cx)
+                                }),
+                            )
+                            .tab_index(0)
+                            .focus(|style| style.border_color(theme::text())),
+                        )
+                    }),
             );
         self.modal_with_height(
             div()
@@ -3274,6 +4213,7 @@ impl Root {
                     div()
                         .flex_none()
                         .text_xl()
+                        .font_family(crate::theme::display_font())
                         .font_weight(FontWeight::BOLD)
                         .child(self.t(Key::NewAppointment)),
                 )
@@ -3290,15 +4230,28 @@ impl Root {
                                 .when(!wide, |body| body.flex_col())
                                 .child(booking_fields)
                                 .child(service_picker),
-                        ),
+                        )
+                        .children(self.render_group_guests(f, cx)),
                 )
-                .when_some(f.error, |panel, error| {
+                .when_some(
+                    self.booking_form_error(f.error, can_book),
+                    |panel, error| {
+                        panel.child(
+                            div()
+                                .flex_none()
+                                .text_sm()
+                                .text_color(theme::conflict_fg())
+                                .child(self.t(error)),
+                        )
+                    },
+                )
+                .when(offer_overbook && can_book, |panel| {
                     panel.child(
                         div()
                             .flex_none()
-                            .text_sm()
-                            .text_color(theme::conflict_fg())
-                            .child(self.t(error)),
+                            .text_xs()
+                            .text_color(theme::muted())
+                            .child(self.t(Key::OverbookHelp)),
                     )
                 })
                 .child(footer),
@@ -3306,6 +4259,13 @@ impl Root {
             (viewport.height - px(24.)).clamp(px(0.), px(720.)),
             None,
         )
+    }
+
+    fn booking_form_error(&self, error: Option<Key>, can_edit: bool) -> Option<Key> {
+        self.calendar_read_failed
+            .then_some(Key::CalendarReadFailed)
+            .or(error)
+            .or((!can_edit).then_some(Key::BookingIntakeAccessChanged))
     }
 
     fn new_service_row(
@@ -3317,7 +4277,7 @@ impl Root {
         let id = service.id.clone();
         let displayed_quote = service.quote_hash.clone();
         let selected = form.services.contains(&id);
-        let mut duration = format!("{} min", service.duration_minutes);
+        let mut duration = i18n::minutes_label(service.duration_minutes);
         if let Some(processing) = &service.processing {
             duration.push_str(" · ");
             duration.push_str(&i18n::fill(
@@ -3336,7 +4296,7 @@ impl Root {
             .min_h(px(44.))
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(if selected {
                 theme::accent()
@@ -3418,38 +4378,108 @@ impl Root {
         viewport_height: gpui::Pixels,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
+        if self.calendar_access_unreadable {
+            return self.modal_with_height(
+                self.render_calendar_read_error(
+                    "appointment-calendar-read-error",
+                    "retry-appointment-calendar",
+                    cx,
+                ),
+                px(560.),
+                (viewport_height - px(24.)).clamp(px(0.), px(340.)),
+                None,
+            );
+        }
         if let Some(review) = &d.price_review {
             return self.render_price_review(review, cx);
         }
         if let Some(review) = &d.settlement_review {
             return self.render_settlement_review(review, cx);
         }
-        if let Some(checkout) = &d.checkout {
+        if let Some(checkout) = &d.checkout
+            && d.visit_payment
+                .as_ref()
+                .is_none_or(|panel| panel.visible(self, d))
+        {
             return self.render_checkout(checkout, cx);
         }
-        let current = calendar::effective_appointment(&self.svc.store, &d.id)
-            .ok()
-            .flatten();
-        let pending = self.summary.pending > 0
-            && self
-                .svc
-                .store
-                .outbox(usize::MAX)
-                .map(|q| q.iter().any(|e| e.entity_id == d.id))
-                .unwrap_or(false);
+        if let Some(visit) = &d.visit_payment {
+            return self.render_visit_payment(d, visit, viewport_height, cx);
+        }
+        let projection = calendar::appointment_view(&self.svc.store, &d.id).unwrap_or_default();
+        let current = projection.appointment;
+        let pending =
+            self.svc.store.appointment_edit_sync(&d.id).ok() == Some(AppointmentEditSync::Pending);
         let client = current
             .as_ref()
             .map(|a| self.appointment_client_name(a))
             .unwrap_or_default();
         let stale = current.as_ref().is_none_or(|a| !d.reviewed.matches(a));
-        let editable = !stale
-            && current
-                .as_ref()
-                .is_some_and(|a| a.status == AppointmentStatus::Booked);
-        let can_set_outcome =
-            editable && current.as_ref().is_some_and(|a| a.starts_at <= Utc::now());
+        let (shown_start, shown_staff) = current
+            .as_ref()
+            .map_or((d.reviewed.starts_at, d.reviewed.staff_id.as_str()), |a| {
+                (a.starts_at, a.staff_id.as_str())
+            });
+        let editing_note = d.note_draft.is_some() && current.is_some();
+        let editing_service_note =
+            matches!(d.annotations, Some(annotations::Annotations::Editing(_)));
+        let schedule_conflict = d.schedule_conflict();
+        let action = schedule_conflict.map(|review| review.action);
+        let waiting_for_conflict = schedule_conflict.is_some()
+            && d.conflict_to_resolve().is_some_and(|id| {
+                !self
+                    .svc
+                    .store
+                    .appointment_conflict_review_ready(id, &d.id)
+                    .unwrap_or(false)
+            });
+        let editable = !editing_note
+            && !editing_service_note
+            && !stale
+            && !projection.stale_edits
+            && !waiting_for_conflict
+            && current.as_ref().is_some_and(|a| {
+                a.status == AppointmentStatus::Booked && self.can_edit_staff_calendar(&a.staff_id)
+            });
+        let deposit = d.deposit_view(current.as_ref());
+        let can_move =
+            editable && action.is_none_or(|action| action == ops::AppointmentConflictAction::Move);
+        let can_cancel = editable
+            && action.is_none_or(|action| action == ops::AppointmentConflictAction::Cancel);
+        let deposit_block = deposit
+            .as_ref()
+            .map_or(d.deposit_outcome_block, |view| view.status.attendance_block);
+        let online = self.status.connectivity == Connectivity::Online;
+        let annotation_ready = matches!(d.annotations, Some(annotations::Annotations::Ready(_)));
+        let protection = deposit.as_ref().and_then(|view| view.private);
+        let awaiting_deposit_sync = deposit.is_some() && d.has_newer_context(current.as_ref());
+        let outcomes = current
+            .as_ref()
+            .filter(|a| {
+                !editing_note
+                    && !editing_service_note
+                    && !stale
+                    && !projection.stale_edits
+                    && !waiting_for_conflict
+                    && !awaiting_deposit_sync
+                    && self.can_edit_staff_calendar(&a.staff_id)
+                    && deposit_block.is_none()
+            })
+            .map_or(&[][..], |a| {
+                ops::appointment_outcome_options(
+                    a,
+                    Utc::now(),
+                    self.calendar_scope.as_deref() == Some("all"),
+                )
+            })
+            .iter()
+            .copied()
+            .filter(|status| {
+                action
+                    .is_none_or(|action| action == ops::AppointmentConflictAction::Outcome(*status))
+            });
         let changed =
-            editable && (d.start != d.reviewed.starts_at || d.staff_id != d.reviewed.staff_id);
+            can_move && (d.start != d.reviewed.starts_at || d.staff_id != d.reviewed.staff_id);
         let content = div()
             .id("appointment-details")
             .min_h_0()
@@ -3464,9 +4494,11 @@ impl Root {
                     .gap_2()
                     .child(
                         div()
-                            .text_lg()
+                            .min_w_0()
+                            .text_xl()
+                            .font_family(crate::theme::display_font())
                             .font_weight(FontWeight::BOLD)
-                            .child(self.t(Key::Details)),
+                            .child(SharedString::from(client.clone())),
                     )
                     .when(pending, |x| {
                         x.child(self.badge(
@@ -3476,20 +4508,170 @@ impl Root {
                         ))
                     }),
             )
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(SharedString::from(client)),
+            .when_some(
+                current.as_ref().and_then(|a| self.booking_control_marks(a)),
+                |d, marks| {
+                    d.child(
+                        div()
+                            .debug_selector(|| "appointment-booking-controls".into())
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(SharedString::from(marks)),
+                    )
+                },
+            )
+            .when(
+                current.as_ref().is_some_and(Appointment::awaiting_approval),
+                |d| {
+                    d.child(
+                        div()
+                            .text_sm()
+                            .text_color(theme::muted())
+                            .child(self.t(Key::ApprovalPendingHelp)),
+                    )
+                },
+            )
+            .children(
+                current.as_ref().and_then(|a| {
+                    self.render_care_warning(&a.client_id, "appointment-care-warning")
+                }),
+            )
+            .children(
+                current
+                    .as_ref()
+                    .map(|a| self.appointment_messages(a))
+                    .filter(|lines| !lines.is_empty())
+                    .map(|lines| {
+                        div()
+                            .debug_selector(|| "appointment-client-messages".into())
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .text_sm()
+                            .children(lines.into_iter().map(|line| div().child(line)))
+                    }),
+            )
+            .when_some(
+                current.as_ref().and_then(|a| a.home_visit.as_ref()),
+                |d, visit| {
+                    d.child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(
+                        SharedString::from(i18n::fill(
+                            self.t(Key::AppointmentHomeVisit),
+                            &[("address", &format!("{}, {}", visit.address, visit.postcode))],
+                        )),
+                    ))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme::muted())
+                            .child(SharedString::from(i18n::fill(
+                                self.t(Key::AppointmentHomeTravel),
+                                &[
+                                    ("zone", &visit.zone_name),
+                                    ("minutes", &visit.travel_minutes.to_string()),
+                                ],
+                            ))),
+                    )
+                },
+            )
+            .when_some(
+                current.as_ref().and_then(|a| a.attendee.as_ref()),
+                |d, attendee| {
+                    d.child(div().text_sm().child(SharedString::from(i18n::fill(
+                        self.t(Key::AppointmentForBookedBy),
+                        &[("name", &attendee.name), ("client", &client)],
+                    ))))
+                },
             )
             .child(
                 div()
                     .text_sm()
-                    .text_color(theme::muted())
-                    .child(SharedString::from(self.staff_name(&d.reviewed.staff_id))),
+                    .child(SharedString::from(match current.as_ref() {
+                        Some(a) if a.starts_at == shown_start => format!(
+                            "{} – {}",
+                            self.date_time_label(shown_start),
+                            self.hhmm(a.ends_at)
+                        ),
+                        _ => self.date_time_label(shown_start),
+                    }))
+                    .child(
+                        div()
+                            .text_color(theme::muted())
+                            .child(SharedString::from(self.staff_name(shown_staff))),
+                    ),
             )
-            .child(div().text_sm().child(SharedString::from(
-                self.date_time_label(d.reviewed.starts_at),
-            )))
+            .when_some(
+                action.and_then(|action| match action {
+                    ops::AppointmentConflictAction::Move => Some(Key::ConflictMoveReview),
+                    ops::AppointmentConflictAction::Cancel => Some(Key::ConflictCancelReview),
+                    ops::AppointmentConflictAction::Outcome(_) => None,
+                }),
+                |details, key| {
+                    details.child(
+                        div()
+                            .text_sm()
+                            .text_color(theme::muted())
+                            .child(self.t(key)),
+                    )
+                },
+            )
+            .when_some(
+                schedule_conflict.and_then(|review| review.note.as_ref()),
+                |details, note| {
+                    let section = div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(self.label(Key::ConflictAppointmentProposedNote))
+                        .child(div().text_sm().child(note.clone()));
+                    let section = section.when_some(
+                        d.conflict_to_resolve().filter(|_| !waiting_for_conflict),
+                        |section, id| {
+                            let id = id.to_owned();
+                            section.child(self.button(
+                                "copy-appointment-conflict-note",
+                                self.t(Key::ConflictAppointmentCopyNote),
+                                Kind::Ghost,
+                                cx.listener(move |root, _, _, cx| {
+                                    root.copy_conflict_schedule_note(&id, cx)
+                                }),
+                            ))
+                        },
+                    );
+                    details.child(section)
+                },
+            )
+            .when_some(deposit.as_ref(), |details, deposit| {
+                details.child(
+                    self.render_appointment_protection(
+                        deposit,
+                        !matches!(
+                            d.annotations,
+                            Some(
+                                annotations::Annotations::Loading { .. }
+                                    | annotations::Annotations::Editing(_)
+                            )
+                        ),
+                        online
+                            && annotation_ready
+                            && protection
+                                .is_some_and(|p| p.checkout_id.is_some() && !p.receipt_restricted),
+                        awaiting_deposit_sync,
+                        cx,
+                    ),
+                )
+            })
+            .when_some(
+                deposit_block.filter(|_| deposit.is_none()),
+                |details, block| {
+                    details.child(
+                        div()
+                            .text_sm()
+                            .text_color(theme::muted())
+                            .child(self.t(deposit_context::attendance_block_label(block))),
+                    )
+                },
+            )
             .when_some(current.as_ref(), |x, appointment| {
                 x.child(
                     div()
@@ -3552,6 +4734,9 @@ impl Root {
                                             BillingReviewReason::UnknownBooksyPayment => {
                                                 Key::DueUnknownBooksyPayment
                                             }
+                                            BillingReviewReason::BooksyBalanceChanged => {
+                                                Key::DueBooksyBalanceChanged
+                                            }
                                             BillingReviewReason::UnknownAmount => {
                                                 return None;
                                             }
@@ -3600,11 +4785,30 @@ impl Root {
                             })),
                     )
                 })
-                .child(self.render_annotations(appointment, d.annotations.as_ref(), cx))
-                .children(self.render_related_visit(appointment, d, cx))
+                .child(self.render_annotations(appointment, d, !projection.stale_edits, cx))
+                .when(online && !editing_note, |panel| {
+                    panel.child(self.render_cancellation_fees(&d.fees, cx))
+                })
+                .when(!editing_note, |panel| {
+                    panel
+                        .children(self.render_related_visit(appointment, d, cx))
+                        .children(self.visit_payment_button(appointment, d, cx))
+                })
+            })
+            .when(!editing_note && !d.confirm_cancel, |view| {
+                view.children(
+                    current
+                        .as_ref()
+                        .and_then(|a| self.render_offline_charge(a, d, cx)),
+                )
             })
             .when(
-                !pending
+                !editing_note
+                    && !d.confirm_cancel
+                    && !pending
+                    && (deposit.is_none()
+                        || protection
+                            .is_some_and(|p| p.checkout_id.is_none() && !p.receipt_restricted))
                     && current
                         .as_ref()
                         .is_some_and(|a| self.can_open_appointment_checkout(a)),
@@ -3618,7 +4822,8 @@ impl Root {
                 },
             )
             .when(
-                !pending
+                !editing_note
+                    && !pending
                     && current
                         .as_ref()
                         .is_some_and(|a| self.can_open_price_review(a)),
@@ -3631,7 +4836,7 @@ impl Root {
                     ))
                 },
             )
-            .when(!pending, |view| {
+            .when(!editing_note && !pending, |view| {
                 view.children(
                     [
                         ("open-imported-settlement", SettlementMode::Full),
@@ -3656,19 +4861,20 @@ impl Root {
                     }),
                 )
             })
-            .when(editable, |x| {
+            .when(can_move && !d.confirm_cancel, |x| {
                 x.child(self.label(Key::MoveTo))
-                    .child(self.stepper(
+                    .child(self.render_start_fields(
                         "move",
-                        self.date_time_label(d.start),
-                        cx,
+                        &d.start_fields,
+                        d.start.with_timezone(&self.tz).date_naive(),
                         |this, minutes, cx| {
                             let invalid = this.t(Key::ErrInvalidLocalStart);
                             if let Overlay::Details(d) = &mut this.overlay {
                                 if let Some(start) =
                                     step_appointment_time(this.tz, d.start, minutes)
                                 {
-                                    d.start = start;
+                                    d.start_fields.reset();
+                                    d.set_start(start);
                                     d.error = None;
                                 } else {
                                     d.error = Some(invalid.into());
@@ -3676,8 +4882,9 @@ impl Root {
                             }
                             cx.notify();
                         },
+                        cx,
                     ))
-                    .child(self.staff_chips(
+                    .child(self.writable_staff_chips(
                         &self.staff,
                         "move-staff",
                         &d.staff_id,
@@ -3685,6 +4892,9 @@ impl Root {
                         |this, id, cx| {
                             if let Overlay::Details(d) = &mut this.overlay {
                                 d.staff_id = id;
+                                if let Some(review) = d.schedule_conflict_mut() {
+                                    review.keep_staff = true;
+                                }
                             }
                             cx.notify();
                         },
@@ -3698,30 +4908,35 @@ impl Root {
                 }),
                 |x, key| x.child(self.badge(self.t(key), theme::text(), theme::line_soft())),
             )
-            .when(can_set_outcome, |x| {
-                x.child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(self.button(
-                            "mark-completed",
-                            self.t(Key::MarkCompleted),
-                            Kind::Primary,
-                            cx.listener(|this, _, _, cx| {
-                                this.set_outcome(AppointmentStatus::Completed, Utc::now(), cx)
-                            }),
-                        ))
-                        .child(self.button(
-                            "mark-no-show",
-                            self.t(Key::MarkNoShow),
-                            Kind::Ghost,
-                            cx.listener(|this, _, _, cx| {
-                                this.set_outcome(AppointmentStatus::NoShow, Utc::now(), cx)
-                            }),
-                        )),
-                )
+            .when(outcomes.clone().next().is_some(), |panel| {
+                panel.child(div().flex().gap_2().children(outcomes.map(|status| {
+                    let (id, label, kind) = if status == AppointmentStatus::Completed {
+                        ("mark-completed", Key::MarkCompleted, Kind::Primary)
+                    } else if d.confirm_no_show {
+                        ("mark-no-show", Key::ConfirmNoShow, Kind::Danger)
+                    } else {
+                        ("mark-no-show", Key::MarkNoShow, Kind::Ghost)
+                    };
+                    self.button(
+                        id,
+                        self.t(label),
+                        kind,
+                        cx.listener(move |this, _, _, cx| {
+                            if status == AppointmentStatus::NoShow
+                                && let Overlay::Details(d) = &mut this.overlay
+                                && !d.confirm_no_show
+                            {
+                                d.confirm_no_show = true;
+                                cx.notify();
+                                return;
+                            }
+                            this.set_outcome(status, Utc::now(), cx)
+                        }),
+                    )
+                    .debug_selector(move || id.to_owned())
+                })))
             })
-            .when(stale, |x| {
+            .when(!editing_note && !editing_service_note && stale, |x| {
                 x.child(
                     div()
                         .text_sm()
@@ -3737,43 +4952,109 @@ impl Root {
                     ))
                 })
             })
-            .when_some(d.error.clone().filter(|_| !stale), |x, e| {
+            .when(projection.stale_edits, |x| {
+                x.child(
+                    div()
+                        .debug_selector(|| "appointment-queue-review".into())
+                        .text_sm()
+                        .text_color(theme::conflict_fg())
+                        .child(self.t(Key::AppointmentEditsAwaitingSync)),
+                )
+            })
+            .when(waiting_for_conflict, |x| {
                 x.child(
                     div()
                         .text_sm()
                         .text_color(theme::conflict_fg())
-                        .child(SharedString::from(e)),
+                        .child(self.t(Key::ConflictAppointmentSync)),
                 )
-            });
+            })
+            .when_some(
+                d.cancel_form
+                    .as_ref()
+                    .filter(|_| can_cancel && d.confirm_cancel),
+                |view, form| view.child(self.render_cancel_form(form, cx)),
+            )
+            .when_some(
+                d.error
+                    .clone()
+                    .filter(|_| !stale || schedule_conflict.is_some()),
+                |x, e| {
+                    x.child(
+                        div()
+                            .text_sm()
+                            .text_color(theme::conflict_fg())
+                            .child(SharedString::from(e)),
+                    )
+                },
+            );
         let footer = div()
             .flex()
             .flex_none()
             .flex_wrap()
             .justify_between()
             .gap_2()
-            .when(editable, |x| {
-                x.child(self.button(
-                    "cancel-appointment",
-                    if d.confirm_cancel {
-                        "Confirm: ".to_owned() + self.t(Key::CancelAppointment)
-                    } else {
-                        self.t(Key::CancelAppointment).to_owned()
-                    },
-                    Kind::Danger,
-                    cx.listener(|this, _, _, cx| this.cancel_appointment(cx)),
-                ))
+            .when(can_cancel, |x| {
+                x.child(
+                    self.button(
+                        "cancel-appointment",
+                        self.t(if d.confirm_cancel {
+                            Key::ConfirmAppointmentCancellation
+                        } else {
+                            Key::CancelAppointment
+                        }),
+                        Kind::Danger,
+                        cx.listener(|this, _, _, cx| this.cancel_appointment(cx)),
+                    )
+                    .debug_selector(|| "cancel-appointment".into()),
+                )
             })
+            .when_some(
+                d.conflict_to_resolve()
+                    .filter(|_| schedule_conflict.is_some()),
+                |footer, id| {
+                    let id = id.to_owned();
+                    footer.child(self.button(
+                        "keep-saved-appointment",
+                        self.t(Key::ConflictAppointmentKeepSaved),
+                        Kind::Ghost,
+                        cx.listener(move |root, _, _, cx| {
+                            root.resolve(&id, Resolution::Dismiss, cx)
+                        }),
+                    ))
+                },
+            )
             .child(
                 div()
                     .flex()
                     .gap_2()
+                    .ml_auto()
+                    .when(
+                        self.calendar_edits_allowed
+                            && !editing_note
+                            && !editing_service_note
+                            && current.is_some(),
+                        |footer| {
+                            footer.child(
+                                self.button(
+                                    "book-again",
+                                    self.t(Key::BookAgain),
+                                    Kind::Ghost,
+                                    cx.listener(|this, _, window, cx| {
+                                        this.book_again_from_details(window, cx)
+                                    }),
+                                )
+                                .debug_selector(|| "book-again".into()),
+                            )
+                        },
+                    )
                     .child(
                         self.button(
                             "details-close",
                             self.t(match d.return_to {
                                 Some(AppointmentReturn::TeamShifts(_)) => Key::ShiftBackToSchedule,
                                 Some(AppointmentReturn::Unpaid(_)) => Key::DueBack,
-                                Some(AppointmentReturn::Conflict(_)) => Key::Back,
+                                Some(AppointmentReturn::Conflict { .. }) => Key::Back,
                                 None => Key::Close,
                             }),
                             Kind::Ghost,
@@ -3792,10 +5073,13 @@ impl Root {
             );
         self.modal_with_height(
             div().tab_group().child(content).child(footer),
-            px(560.),
+            // Wide enough for the whole "move to" row.
+            px(680.),
             (viewport_height - px(24.)).clamp(px(0.), px(720.)),
-            (!changed && !matches!(d.annotations, Some(annotations::Annotations::Editing(_))))
-                .then_some(cx),
+            (!changed
+                && !editing_note
+                && !matches!(d.annotations, Some(annotations::Annotations::Editing(_))))
+            .then_some(cx),
         )
     }
 
@@ -3806,10 +5090,13 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let cards = self.conflicts.iter().enumerate().map(|(i, c)| {
+            let requested_outcome = requested_attendance(c);
             let kind = self.t(match c.kind.as_str() {
                 "appointment.create" => Key::ConflictCreate,
                 "appointment.reschedule" => Key::ConflictReschedule,
                 "appointment.cancel" => Key::ConflictCancel,
+                "appointment.set_status" => requested_outcome.unwrap_or(Key::ConflictOther),
+                ops::APPOINTMENT_NOTES_KIND => Key::AppointmentAnnotations,
                 "time_off.create" | "time_off.update" | "time_off.delete" => Key::TimeOff,
                 "settings.update" => Key::SalonConfiguration,
                 "service.staff_replace" => Key::ServiceAssignments,
@@ -3836,6 +5123,7 @@ impl Root {
                 | sob_core::inventory_classifications::REORDER => Key::InventoryClassifications,
                 sob_core::warehouses::TRANSFER => Key::InventoryWarehouseTransfer,
                 sob_core::warehouses::ADJUST => Key::InventoryWarehouseAdjust,
+                kind if kind.starts_with("care.") => Key::CareTitle,
                 _ => Key::ConflictOther,
             });
             let when = c
@@ -3845,7 +5133,26 @@ impl Root {
                 .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
                 .map(|d| self.date_time_label(d.with_timezone(&Utc)))
                 .unwrap_or_default();
-            let description = if c.kind == sob_core::warehouses::ADJUST
+            let attendance_appointment = requested_outcome.and_then(|_| {
+                self.svc
+                    .store
+                    .appointment(&c.entity_id)
+                    .ok()
+                    .flatten()
+                    .filter(|appointment| {
+                        ops::calendar_scope_permits_edit(
+                            self.calendar_scope.as_deref(),
+                            Some(&appointment.staff_id),
+                        )
+                    })
+            });
+            let description = if let Some(appointment) = &attendance_appointment {
+                format!(
+                    "{} · {}",
+                    self.date_time_label(appointment.starts_at),
+                    self.appointment_client_name(appointment)
+                )
+            } else if c.kind == sob_core::warehouses::ADJUST
                 && self.svc.store.can_read_cached_orders()
             {
                 serde_json::from_value(c.payload.clone())
@@ -3866,10 +5173,10 @@ impl Root {
             } else {
                 when
             };
-            let staff = c
-                .payload
-                .get("staffId")
-                .and_then(|v| v.as_str())
+            let staff = attendance_appointment
+                .as_ref()
+                .map(|appointment| appointment.staff_id.as_str())
+                .or_else(|| c.payload["staffId"].as_str())
                 .map(|s| self.staff_name(s))
                 .unwrap_or_default();
             let mid = c.mutation_id.clone();
@@ -3879,7 +5186,7 @@ impl Root {
                 .flex_col()
                 .gap_2()
                 .p_3()
-                .rounded_md()
+                .rounded(crate::theme::radius_md())
                 .border_1()
                 .border_color(theme::conflict_fg())
                 .bg(theme::conflict_bg())
@@ -3922,6 +5229,32 @@ impl Root {
                         .flex()
                         .flex_wrap()
                         .gap_2()
+                        .when(c.is_time_off_revision_conflict(), |row| {
+                            let id = mid.clone();
+                            row.child(self.button(
+                                ("review-time-off", i),
+                                self.t(Key::TimeOffReview),
+                                Kind::Primary,
+                                cx.listener(move |root, _, _, cx| {
+                                    root.review_block_conflict(&id, cx)
+                                }),
+                            ))
+                        })
+                        .when(
+                            c.requires_restored_review()
+                                && self.appointment_note_conflict_access(c),
+                            |row| {
+                                let id = mid.clone();
+                                row.child(self.button(
+                                    ("copy-restored-appointment-note", i),
+                                    self.t(Key::CopyNoteDraft),
+                                    Kind::Ghost,
+                                    cx.listener(move |root, _, _, cx| {
+                                        root.copy_appointment_note_conflict(&id, cx)
+                                    }),
+                                ))
+                            },
+                        )
                         .when(
                             c.kind == "settings.update"
                                 && c.payload.get("expectedRevision").is_some()
@@ -3937,6 +5270,7 @@ impl Root {
                         )
                         .when(
                             (c.requires_restored_review()
+                                && c.kind != ops::APPOINTMENT_NOTES_KIND
                                 && !matches!(
                                     c.kind.as_str(),
                                     sob_core::inventory_documents::SUPPLIER_SAVE
@@ -4231,7 +5565,7 @@ impl Root {
                             cx.notify();
                         },
                     ))
-                    .child(self.staff_chips(
+                    .child(self.writable_staff_chips(
                         &self.staff,
                         "c-staff",
                         &dr.staff_id,
@@ -4263,41 +5597,68 @@ impl Root {
                                     cx.notify();
                                 }),
                             ))
-                            .child(self.button(
-                                ("c-apply", i),
-                                self.t(Key::ApplyMove),
-                                Kind::Primary,
-                                cx.listener(move |this, _, _, cx| {
-                                    this.resolve(
-                                        &m,
-                                        Resolution::Reschedule {
-                                            starts_at: start,
-                                            staff_id: Some(staff_id.clone()),
-                                        },
-                                        cx,
-                                    )
-                                }),
-                            )),
+                            .when(!self.calendar_read_failed, |actions| {
+                                actions.child(self.button(
+                                    ("c-apply", i),
+                                    self.t(Key::ApplyMove),
+                                    Kind::Primary,
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.resolve(
+                                            &m,
+                                            Resolution::Reschedule {
+                                                starts_at: start,
+                                                staff_id: Some(staff_id.clone()),
+                                            },
+                                            cx,
+                                        )
+                                    }),
+                                ))
+                            }),
                     );
             }
-            let (m1, m2, m3) = (mid.clone(), mid.clone(), c.clone());
+            let (m1, m2, m3, m4) = (mid.clone(), mid.clone(), c.clone(), mid.clone());
             let new_booking = c.kind == "appointment.create";
+            let book_anyway = new_booking
+                && c.reason == "slot_taken"
+                && c.payload.get("peakPriceReview").is_none()
+                && c.payload.get("combination").is_none()
+                && self.calendar_edits_allowed
+                // Only when the server says this account may overbook (older servers do not say).
+                && self.counter_setup.permissions.overbook != Some(false);
             card.child(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .when(!new_booking || c.reason != "conflict", |x| {
-                        x.child(self.button(
-                            ("c-resched", i),
-                            self.t(if new_booking {
-                                Key::ConflictPickNewTime
-                            } else {
-                                Key::ReviewCurrentAppointment
-                            }),
-                            Kind::Primary,
-                            cx.listener(move |this, _, _, cx| this.start_conflict_edit(&m3, cx)),
-                        ))
+                    .when(
+                        !new_booking || (self.calendar_edits_allowed && c.reason != "conflict"),
+                        |x| {
+                            x.child(self.button(
+                                ("c-resched", i),
+                                self.t(if new_booking {
+                                    Key::ConflictPickNewTime
+                                } else {
+                                    Key::ReviewCurrentAppointment
+                                }),
+                                Kind::Primary,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.start_conflict_edit(&m3, cx)
+                                }),
+                            ))
+                        },
+                    )
+                    .when(book_anyway, |x| {
+                        x.child(
+                            self.button(
+                                ("c-overbook", i),
+                                self.t(Key::OverbookAnyway),
+                                Kind::Ghost,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.resolve(&m4, Resolution::BookAnyway, cx)
+                                }),
+                            )
+                            .debug_selector(move || format!("conflict-overbook-{i}")),
+                        )
                     })
                     .when(new_booking, |x| {
                         x.child(self.button(
@@ -4364,14 +5725,27 @@ impl Root {
     }
 }
 
+/// The theme chosen on the web travels with the replica, so it also applies offline.
+fn apply_saved_theme(store: &sob_core::store::Store) {
+    // `SOB_THEME_PREVIEW` shows another theme for visual QA without changing the account's choice.
+    let preview = std::env::var("SOB_THEME_PREVIEW")
+        .ok()
+        .filter(|id| !id.trim().is_empty());
+    let saved = store.get_meta(sob_core::sync::THEME_META).ok().flatten();
+    theme::set_theme(preview.or(saved).as_deref().unwrap_or(theme::DEFAULT_ID));
+}
+
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(field) = self.pending_focus.take() {
+            field.read(cx).handle().focus(window, cx);
+        }
+        self.follow_settings_return(cx);
         if matches!(self.screen, Screen::Main)
             && !self.login.server_editor
-            && !matches!(self.overlay, Overlay::None)
             && window.focused(cx).is_none()
         {
-            self.focus.focus(window);
+            self.focus.focus(window, cx);
         }
         theme::set_dark(self.theme_override.unwrap_or(matches!(
             window.appearance(),
@@ -4392,6 +5766,8 @@ impl Render for Root {
         let viewport = window.viewport_size();
         let content_viewport =
             gpui::size(viewport.width, (viewport.height - title_height).max(px(0.)));
+        self.modal_viewport = content_viewport;
+        self.show_typed_start(cx);
         let base = div()
             .flex_1()
             .w_full()
@@ -4404,9 +5780,36 @@ impl Render for Root {
         } else {
             match self.screen {
                 Screen::Login => base.child(self.render_login(cx)),
+                Screen::Main if self.desk.locked() => base.child(self.render_desk_lock(cx)),
                 Screen::Main => {
+                    let page = self.is_workspace_page();
+                    self.page_frame.set(page.then(|| {
+                        gpui::size(
+                            (content_viewport.width - self.rail_width() - shell::PAGE_GUTTER * 2.)
+                                .max(px(320.)),
+                            (content_viewport.height - shell::PAGE_GUTTER * 2.).max(px(240.)),
+                        )
+                    }));
                     let overlay = match &self.overlay {
                         Overlay::None => None,
+                        Overlay::CalendarShortcuts => {
+                            Some(self.render_calendar_shortcuts(content_viewport, cx))
+                        }
+                        Overlay::CommandPalette(palette) => {
+                            Some(self.render_command_palette(palette, content_viewport, cx))
+                        }
+                        Overlay::Themes(picker) => {
+                            Some(self.render_theme_picker(picker, content_viewport, cx))
+                        }
+                        Overlay::Plans(desk) => {
+                            Some(self.render_benefit_plans(desk, content_viewport, cx))
+                        }
+                        Overlay::Backups(desk) => {
+                            Some(self.render_backups(desk, content_viewport, cx))
+                        }
+                        Overlay::OfflinePayments => {
+                            Some(self.render_offline_payments(content_viewport, cx))
+                        }
                         Overlay::Cloud(desk) => {
                             Some(self.render_web_management(desk, content_viewport, cx))
                         }
@@ -4433,9 +5836,11 @@ impl Render for Root {
                         Overlay::Details(d) => {
                             Some(self.render_details(d, content_viewport.height, cx))
                         }
-                        Overlay::Block(f) => Some(self.render_block_form(f, cx)),
+                        Overlay::Block(f) => Some(self.render_block_form(f, content_viewport, cx)),
                         Overlay::Blocks => Some(self.render_time_off_list(cx)),
-                        Overlay::Inbox(inbox) => Some(self.render_inbox(inbox, cx)),
+                        Overlay::Inbox(inbox) => {
+                            Some(self.render_inbox(inbox, content_viewport, cx))
+                        }
                         Overlay::Cash(desk) => Some(self.render_cash_register(desk, cx)),
                         Overlay::Loyalty(desk) => {
                             Some(self.render_loyalty(desk, content_viewport, cx))
@@ -4462,11 +5867,20 @@ impl Render for Root {
                         Overlay::Commissions(desk) => {
                             Some(self.render_commissions(desk, content_viewport, cx))
                         }
+                        Overlay::Operations(desk) => {
+                            Some(self.render_operations(desk, content_viewport, cx))
+                        }
                         Overlay::CalendarDate(picker) => {
                             Some(self.render_calendar_date(picker, content_viewport, cx))
                         }
                         Overlay::TeamShifts(desk) => {
                             Some(self.render_team_shifts(desk, content_viewport, cx))
+                        }
+                        Overlay::TimeClock(desk) => {
+                            Some(self.render_time_clock(desk, content_viewport, cx))
+                        }
+                        Overlay::Messages(desk) => {
+                            Some(self.render_messages(desk, content_viewport, cx))
                         }
                         Overlay::StaffPortraits(desk) => {
                             Some(self.render_staff_portraits(desk, content_viewport, cx))
@@ -4498,7 +5912,9 @@ impl Render for Root {
                         Overlay::ReviewModeration(desk) => {
                             Some(self.render_review_moderation(desk, content_viewport, cx))
                         }
-                        Overlay::Waitlist(desk) => Some(self.render_waitlist(desk, cx)),
+                        Overlay::Waitlist(desk) => {
+                            Some(self.render_waitlist(desk, content_viewport, cx))
+                        }
                         Overlay::Directory(directory) => {
                             Some(self.render_directory(directory, content_viewport, cx))
                         }
@@ -4506,71 +5922,172 @@ impl Render for Root {
                             Some(self.render_conflicts(editing, error, cx))
                         }
                     };
-                    base.flex()
-                        .flex_col()
-                        .child(self.render_header(cx))
-                        .when(self.calendar_mode == CalendarMode::Resources, |frame| {
-                            frame.child(self.render_resource_calendar(content_viewport.width, cx))
-                        })
-                        .when(self.calendar_mode != CalendarMode::Resources, |frame| {
-                            frame.children(self.render_calendar_resource_filter(cx))
-                        })
-                        .when(self.calendar_mode == CalendarMode::Week, |frame| {
-                            frame.child(self.render_week_controls(cx))
-                        })
-                        .when(self.team_calendar_visible(), |frame| {
-                            frame
-                                .child(self.render_overview_filter(cx))
-                                .child(self.render_team_calendar(content_viewport.width, cx))
-                        })
-                        .when(self.calendar_mode.is_overview(), |frame| {
-                            frame
-                                .child(self.render_overview_filter(cx))
-                                .child(self.render_calendar_overview(cx))
-                        })
-                        .when(
-                            self.calendar_mode != CalendarMode::Resources
-                                && !self.calendar_mode.is_overview()
-                                && !self.team_calendar_visible(),
-                            |frame| {
+                    self.page_frame.set(None);
+                    if page {
+                        // A rail workspace replaces the calendar beside the rail.
+                        base.flex()
+                            .flex_row()
+                            .child(self.render_rail(cx))
+                            .children(overlay)
+                            .children(self.render_account_popover(cx))
+                            .children(self.render_centre_menu(cx))
+                    } else {
+                        let main_viewport = gpui::size(
+                            (content_viewport.width
+                                - self.rail_width()
+                                - shell::PAGE_GUTTER * 2.
+                                - px(2.))
+                            .max(px(0.)),
+                            content_viewport.height,
+                        );
+                        let calendar = div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .mx(shell::PAGE_GUTTER)
+                            .mb(px(16.))
+                            .rounded(theme::radius_xl())
+                            .border_1()
+                            .border_color(theme::line())
+                            .bg(theme::panel())
+                            .shadow_sm()
+                            .overflow_hidden()
+                            .when(self.calendar_read_failed, |frame| {
+                                frame.child(self.render_calendar_read_error(
+                                    "calendar-read-error",
+                                    "retry-calendar-read",
+                                    cx,
+                                ))
+                            })
+                            .when(!self.calendar_read_failed, |frame| {
                                 frame
+                                    .when(self.calendar_preferences_open, |frame| {
+                                        frame.child(self.render_calendar_preferences(cx))
+                                    })
                                     .when(
-                                        self.calendar_mode == CalendarMode::Day
-                                            && !self.overview_staff.is_empty(),
-                                        |frame| frame.child(self.render_overview_staff_filter(cx)),
+                                        self.agenda_filters_open
+                                            && self.calendar_mode != CalendarMode::Resources,
+                                        |frame| frame.child(self.render_agenda_filter(cx)),
                                     )
-                                    .child(self.render_calendar(content_viewport.height, cx))
-                            },
-                        )
-                        .when(!self.notices.is_empty(), |d| {
-                            d.child(self.render_notices(cx))
-                        })
-                        .children(self.render_slot_tooltip(viewport, title_height))
-                        .children(overlay)
+                                    .when(self.calendar_mode == CalendarMode::Resources, |frame| {
+                                        frame.child(
+                                            self.render_resource_calendar(main_viewport.width, cx),
+                                        )
+                                    })
+                                    .when(self.calendar_mode != CalendarMode::Resources, |frame| {
+                                        frame.children(self.render_calendar_resource_filter(cx))
+                                    })
+                                    .when(self.calendar_mode == CalendarMode::Week, |frame| {
+                                        frame.child(self.render_week_controls(cx))
+                                    })
+                                    .when(self.team_calendar_visible(), |frame| {
+                                        frame.child(self.render_overview_filter(cx)).child(
+                                            self.render_team_calendar(main_viewport.width, cx),
+                                        )
+                                    })
+                                    .when(self.calendar_mode.is_overview(), |frame| {
+                                        frame
+                                            .child(self.render_overview_filter(cx))
+                                            .child(self.render_calendar_overview(cx))
+                                    })
+                                    .when(
+                                        self.calendar_mode != CalendarMode::Resources
+                                            && !self.calendar_mode.is_overview()
+                                            && !self.team_calendar_visible(),
+                                        |frame| {
+                                            frame
+                                                .when(
+                                                    self.calendar_mode == CalendarMode::Day
+                                                        && !self.overview_staff.is_empty(),
+                                                    |frame| {
+                                                        frame.child(
+                                                            self.render_overview_staff_filter(cx),
+                                                        )
+                                                    },
+                                                )
+                                                .child(self.render_calendar(main_viewport, cx))
+                                        },
+                                    )
+                            });
+                        base.flex()
+                            .flex_row()
+                            .child(self.render_rail(cx))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h_full()
+                                    .child(self.render_header(cx))
+                                    .child(self.render_calendar_toolbar(cx))
+                                    .child(calendar),
+                            )
+                            .when(
+                                !self.calendar_access_unreadable && !self.notices.is_empty(),
+                                |d| d.child(self.render_notices(cx)),
+                            )
+                            .children(self.render_slot_tooltip(viewport, title_height))
+                            .children(self.render_account_popover(cx))
+                            .children(self.render_centre_menu(cx))
+                            .children(overlay)
+                    }
                 }
             }
         };
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let content = content.children(
+            self.update_button(cx)
+                .map(|button| div().absolute().bottom(px(10.)).left(px(10.)).child(button)),
+        );
+        window.set_rem_size(theme::base_size());
         div()
             .size_full()
+            .font_family(theme::text_font())
             .track_focus(&self.focus)
             .flex()
             .flex_col()
             .text_color(theme::text())
+            .capture_any_mouse_down(
+                cx.listener(|this, _: &gpui::MouseDownEvent, _, _| this.touch_desk()),
+            )
+            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                this.touch_desk();
+                if matches!(this.screen, Screen::Main)
+                    && !this.login.server_editor
+                    && (this.desk_key(&event.keystroke.key, cx)
+                        || this.command_palette_key(event, window, cx)
+                        || this.theme_picker_key(event, cx))
+                {
+                    cx.stop_propagation();
+                }
+            }))
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key == "tab"
+                    && matches!(this.overlay, Overlay::CalendarShortcuts)
+                {
+                    cx.stop_propagation();
+                    return;
+                }
+                if event.keystroke.key == "tab"
+                    && matches!(this.screen, Screen::Main)
+                    && !this.login.server_editor
                     && (matches!(
                         this.overlay,
-                        Overlay::Directory(_)
+                        Overlay::None
+                            | Overlay::Directory(_)
                             | Overlay::Details(_)
                             | Overlay::New(_)
                             | Overlay::Marketing(_)
                             | Overlay::Loyalty(_)
+                            | Overlay::Waitlist(_)
                     ) || this.checkout_review_mut().is_some())
                 {
                     if event.keystroke.modifiers.shift {
-                        window.focus_prev();
+                        window.focus_prev(cx);
                     } else {
-                        window.focus_next();
+                        window.focus_next(cx);
                     }
                     cx.stop_propagation();
                     return;
@@ -4582,13 +6099,19 @@ impl Render for Root {
                 {
                     if !event.is_held {
                         this.dismiss_overlay(cx);
+                        if matches!(this.overlay, Overlay::None) {
+                            this.focus.focus(window, cx);
+                        }
                     }
                     cx.stop_propagation();
+                    return;
                 }
+                this.handle_calendar_shortcut(event, window, cx);
             }))
-            .on_mouse_move(
-                cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| this.drag_slot(event, cx)),
-            )
+            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
+                this.touch_desk();
+                this.drag_slot(event, cx)
+            }))
             .capture_any_mouse_up(cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
                 this.finish_slot_drag(event, cx)
             }))
@@ -4619,8 +6142,8 @@ mod tests {
 
     const ANA: &str = "01a1d81e-0000-7000-8000-000000000001";
     const BEA: &str = "01a1d81e-0000-7000-8000-000000000002";
-    const CUT: &str = "01a1d81e-0000-7000-8000-0000000000a1";
-    const NAILS: &str = "01a1d81e-0000-7000-8000-0000000000a2";
+    pub(super) const CUT: &str = "01a1d81e-0000-7000-8000-0000000000a1";
+    pub(super) const NAILS: &str = "01a1d81e-0000-7000-8000-0000000000a2";
     const LUCIA: &str = "01a1d81e-0000-7000-8000-0000000000c1";
     pub(super) const EXISTING: &str = "01a1d81e-0000-7000-8000-0000000000e1";
     const T0: &str = "2026-03-01T10:00:00.000Z";
@@ -4696,6 +6219,297 @@ mod tests {
             .into_iter()
             .map(|e| e.kind)
             .collect()
+    }
+
+    #[gpui::test]
+    async fn ctrl_k_searches_everything_and_escape_returns_to_the_page(cx: &mut TestAppContext) {
+        let (_dir, win) = open(cx);
+        win.update(cx, |root, _, cx| {
+            root.overlay = Overlay::Blocks;
+            cx.notify();
+        })
+        .unwrap();
+
+        cx.simulate_keystrokes(win.into(), "ctrl-k m a n i");
+        win.update(cx, |root, _, cx| {
+            assert!(matches!(root.overlay, Overlay::CommandPalette(_)));
+            let hits = root.palette_hits(cx);
+            assert!(hits.iter().any(|hit| hit.title == "Manicure"
+                && hit.target == command_palette::Target::Service(NAILS.into())));
+            assert!(hits.iter().all(|hit| hit.title != "Haircut"));
+        })
+        .unwrap();
+
+        cx.simulate_keystrokes(win.into(), "escape");
+        win.update(cx, |root, _, _| {
+            assert!(matches!(root.overlay, Overlay::Blocks))
+        })
+        .unwrap();
+
+        cx.simulate_keystrokes(win.into(), "ctrl-k b e a");
+        win.update(cx, |root, _, cx| {
+            let hits = root.palette_hits(cx);
+            assert_eq!(hits[0].title, "Bea");
+            assert_eq!(hits[0].target, command_palette::Target::Staff(BEA.into()));
+        })
+        .unwrap();
+
+        cx.simulate_keystrokes(win.into(), "ctrl-k");
+        win.update(cx, |root, _, _| {
+            assert!(matches!(root.overlay, Overlay::Blocks))
+        })
+        .unwrap();
+
+        win.update(cx, |root, _, cx| {
+            root.overlay = Overlay::None;
+            cx.notify();
+        })
+        .unwrap();
+        cx.simulate_keystrokes(win.into(), "ctrl-k b l o c k s");
+        win.update(cx, |root, _, cx| {
+            let hits = root.palette_hits(cx);
+            assert_eq!(hits.len(), 1);
+            assert_eq!(
+                hits[0].target,
+                command_palette::Target::Place(command_palette::Place::TimeOff)
+            );
+        })
+        .unwrap();
+        cx.simulate_keystrokes(win.into(), "down enter");
+        win.update(cx, |root, _, _| {
+            assert!(matches!(root.overlay, Overlay::Blocks))
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
+    async fn unreadable_calendar_access_preserves_an_open_booking_until_the_next_read(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let session = FileTokenStore::new(config.session_path())
+            .load()
+            .unwrap()
+            .unwrap();
+        let connection = rusqlite::Connection::open(config.db_path(&session)).unwrap();
+        let win = cx.add_window(|window, cx| Root::new(config, window, cx));
+        win.update(cx, |root, window, cx| {
+            root.svc.stop_sync();
+            let access_keys = [
+                ("calendar_scope", "all"),
+                ("time_off_scope", "all"),
+                ("viewer_edit_calendar", "1"),
+                ("sync_generation", "initial"),
+            ];
+            for (key, value) in access_keys {
+                root.svc.store.set_meta(key, value).unwrap();
+            }
+            root.reload(cx);
+            root.open_new(window, cx);
+            let Overlay::New(form) = &root.overlay else {
+                panic!("expected the booking form");
+            };
+            form.notes
+                .update(cx, |field, cx| field.set_text("Synthetic draft", cx));
+
+            for (key, value) in access_keys {
+                connection
+                    .execute("UPDATE meta SET value = x'ff' WHERE key = ?1", [key])
+                    .unwrap();
+                root.reload(cx);
+                assert!(matches!(root.overlay, Overlay::New(_)));
+                assert!(
+                    root.calendar_read_failed && !root.calendar_edits_allowed,
+                    "{key}"
+                );
+                assert_eq!(root.calendar_scope.as_deref(), Some("all"));
+                root.book(cx);
+                assert!(outbox_kinds(root).is_empty());
+
+                let data_version = root.svc.store.data_version().unwrap();
+                root.svc.store.set_meta(key, value).unwrap();
+                assert_eq!(root.svc.store.data_version().unwrap(), data_version);
+                root.tick(cx);
+                assert!(
+                    !root.calendar_read_failed && root.calendar_edits_allowed,
+                    "{key}"
+                );
+                assert!(matches!(&root.overlay, Overlay::New(form)
+                    if form.notes.read(cx).text() == "Synthetic draft"));
+            }
+
+            connection
+                .execute(
+                    "INSERT INTO meta (key, value) VALUES ('client_directory', x'ff')",
+                    [],
+                )
+                .unwrap();
+            root.tick(cx);
+            assert!(!root.calendar_read_failed && root.calendar_edits_allowed);
+
+            connection
+                .execute(
+                    "UPDATE meta SET value = 'none' WHERE key = 'calendar_scope'",
+                    [],
+                )
+                .unwrap();
+            root.tick(cx);
+            assert!(!root.calendar_edits_allowed);
+            assert!(matches!(root.overlay, Overlay::None));
+
+            connection
+                .execute("DELETE FROM meta WHERE key = 'calendar_scope'", [])
+                .unwrap();
+            root.tick(cx);
+            root.open_new(window, cx);
+            assert!(matches!(root.overlay, Overlay::New(_)));
+            connection
+                .execute(
+                    "INSERT INTO meta (key, value) VALUES ('calendar_scope', 'none')",
+                    [],
+                )
+                .unwrap();
+            root.tick(cx);
+            assert!(matches!(root.overlay, Overlay::None));
+
+            root.svc
+                .store
+                .set_meta("client_directory", "allowed")
+                .unwrap();
+            root.open_directory(cx);
+            assert!(matches!(root.overlay, Overlay::Directory(_)));
+            connection
+                .execute(
+                    "UPDATE meta SET value = x'ff' WHERE key = 'viewer_edit_calendar'",
+                    [],
+                )
+                .unwrap();
+            connection
+                .execute(
+                    "UPDATE meta SET value = 'denied' WHERE key = 'client_directory'",
+                    [],
+                )
+                .unwrap();
+            root.reload(cx);
+            assert!(root.calendar_read_failed);
+            assert!(matches!(root.overlay, Overlay::None));
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
+    async fn appointment_details_are_hidden_while_calendar_access_is_unreadable(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let session = FileTokenStore::new(config.session_path())
+            .load()
+            .unwrap()
+            .unwrap();
+        let connection = rusqlite::Connection::open(config.db_path(&session)).unwrap();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1100.), px(740.)));
+        root.update(cx, |root, cx| {
+            root.svc.stop_sync();
+            root.svc
+                .store
+                .set_meta("viewer_edit_calendar", "1")
+                .unwrap();
+            root.open_details(EXISTING, cx);
+            root.notices.push((
+                CalendarNoticeKind::New,
+                root.svc.store.appointment(EXISTING).unwrap().unwrap(),
+                Instant::now() + Duration::from_secs(60),
+            ));
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("appointment-details-services").is_some());
+        assert!(cx.debug_bounds("calendar-notices").is_some());
+
+        connection
+            .execute(
+                "UPDATE meta SET value = x'ff' WHERE key = 'viewer_edit_calendar'",
+                [],
+            )
+            .unwrap();
+        root.update(cx, |root, cx| root.reload(cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("appointment-calendar-read-error").is_some());
+        assert!(cx.debug_bounds("appointment-details-services").is_none());
+        assert!(cx.debug_bounds("calendar-notices").is_none());
+
+        root.update(cx, |root, cx| {
+            root.svc
+                .store
+                .set_meta("viewer_edit_calendar", "1")
+                .unwrap();
+            root.tick(cx);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("appointment-details-services").is_some());
+    }
+
+    #[gpui::test]
+    async fn an_unreadable_calendar_blocks_new_appointments_until_it_recovers(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1100.), px(740.)));
+        cx.run_until_parked();
+        cx.update(|window, app| {
+            root.update(app, |root, cx| {
+                root.svc.stop_sync();
+                assert!(root.calendar_edits_allowed);
+                root.svc
+                    .store
+                    .set_meta("client_directory", "allowed")
+                    .unwrap();
+                ops::create_time_off(
+                    &mut root.svc.store,
+                    BEA,
+                    "2026-03-09T21:00:00Z".parse().unwrap(),
+                    "2026-03-09T21:30:00Z".parse().unwrap(),
+                    "Retained offline block",
+                )
+                .unwrap();
+                root.open_new(window, cx);
+                assert!(matches!(root.overlay, Overlay::New(_)));
+                root.date = NaiveDate::MAX;
+                root.set_calendar_mode(CalendarMode::Month, cx);
+                assert!(!root.calendar_edits_allowed);
+                root.book(cx);
+                assert!(matches!(&root.overlay, Overlay::New(form)
+                    if root.booking_form_error(form.error, false) == Some(Key::CalendarReadFailed)));
+                assert_eq!(outbox_kinds(root), ["time_off.create"]);
+                root.overlay = Overlay::None;
+                root.open_new(window, cx);
+                root.open_block(None, root.date, cx);
+                assert!(matches!(root.overlay, Overlay::None));
+                root.open_directory(cx);
+                assert!(matches!(root.overlay, Overlay::Directory(_)));
+                root.overlay = Overlay::None;
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("calendar-read-error").is_some());
+        let retry = cx.debug_bounds("retry-calendar-read").unwrap().center();
+        cx.simulate_click(retry, Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("calendar-read-error").is_some());
+        root.update(cx, |root, _| {
+            root.date = "2026-03-09".parse().unwrap();
+            root.calendar_mode = CalendarMode::Day;
+        });
+        cx.simulate_click(retry, Default::default());
+        cx.run_until_parked();
+        root.update(cx, |root, _| {
+            assert!(root.calendar_edits_allowed);
+            assert!(!root.calendar_read_failed);
+            assert_eq!(root.view.as_ref().unwrap().columns[0].items.len(), 1);
+            assert_eq!(outbox_kinds(root), ["time_off.create"]);
+        });
     }
 
     #[gpui::test]
@@ -4781,6 +6595,27 @@ mod tests {
                 assert_eq!(query["staff"], root.week_staff_id);
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    async fn an_older_queued_cancellation_keeps_current_details_readable(cx: &mut TestAppContext) {
+        let (_dir, config) = desk();
+        let (entity, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        entity.update(cx, |root, cx| {
+            root.svc.stop_sync();
+            let store = &mut root.svc.store;
+            let mut saved = store.appointment(EXISTING).unwrap().unwrap();
+            ops::cancel_appointment(store, EXISTING).unwrap();
+            saved.starts_at += chrono::Duration::hours(2);
+            saved.ends_at += chrono::Duration::hours(2);
+            saved.version += 1;
+            store.apply_page(&[up(11, "appointment", EXISTING, json!(saved))], 11).unwrap();
+            root.open_details(EXISTING, cx);
+            assert!(matches!(&root.overlay, Overlay::Details(details) if details.reviewed.matches(&saved)));
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("appointment-queue-review").is_some());
+        assert!(cx.debug_bounds("edit-appointment-note").is_none());
     }
 
     #[gpui::test]
@@ -4913,6 +6748,29 @@ mod tests {
                 else { assert!(root.date == before || root.date == after, "first synced catalog should open local today"); }
             }).unwrap();
         }
+    }
+
+    #[gpui::test]
+    async fn the_synced_theme_applies_on_reload_and_hides_the_light_switch(
+        cx: &mut TestAppContext,
+    ) {
+        let (_d, win) = open(cx);
+        win.update(cx, |root, _, cx| {
+            root.svc
+                .store
+                .set_meta(sob_core::sync::THEME_META, "medianoche")
+                .unwrap();
+            root.reload(cx);
+            assert_eq!(theme::active().id, "medianoche");
+            assert!(theme::is_dark() && !theme::can_toggle());
+            root.svc
+                .store
+                .set_meta(sob_core::sync::THEME_META, theme::DEFAULT_ID)
+                .unwrap();
+            root.reload(cx);
+            assert!(theme::can_toggle());
+        })
+        .unwrap();
     }
 
     #[gpui::test]
@@ -5113,6 +6971,73 @@ mod tests {
     }
 
     #[gpui::test]
+    async fn calendar_shortcuts_use_the_current_view_and_leave_form_input_alone(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, win) = open(cx);
+        let initial = win.update(cx, |root, _, _| root.date).unwrap();
+
+        cx.simulate_keystrokes(win.into(), "w right");
+        win.update(cx, |root, _, _| {
+            assert_eq!(root.calendar_mode, CalendarMode::Week);
+            assert_eq!(root.date, initial + Span::weeks(1));
+        })
+        .unwrap();
+
+        cx.simulate_keystrokes(win.into(), "ctrl-d n");
+        win.update(cx, |root, window, cx| {
+            assert_eq!(root.calendar_mode, CalendarMode::Week);
+            let Overlay::New(form) = &root.overlay else {
+                panic!("expected booking form");
+            };
+            assert_eq!(form.date, initial + Span::weeks(1));
+            form.client_search.read(cx).handle().focus(window, cx);
+        })
+        .unwrap();
+        cx.simulate_keystrokes(win.into(), "d w");
+        win.update(cx, |root, _, cx| {
+            let Overlay::New(form) = &root.overlay else {
+                panic!("expected booking form");
+            };
+            assert_eq!(form.client_search.read(cx).text(), "dw");
+            assert_eq!(root.calendar_mode, CalendarMode::Week);
+            assert!(outbox_kinds(root).is_empty());
+        })
+        .unwrap();
+
+        cx.simulate_keystrokes(win.into(), "escape m left l d shift-/->?");
+        win.update(cx, |root, _, _| {
+            assert_eq!(root.calendar_mode, CalendarMode::Day);
+            assert_eq!(
+                root.date,
+                CalendarMode::Month.shift(initial + Span::weeks(1), -1)
+            );
+            assert!(matches!(root.overlay, Overlay::CalendarShortcuts));
+        })
+        .unwrap();
+        cx.simulate_keystrokes(win.into(), "tab");
+        win.update(cx, |root, window, _| {
+            assert!(root.shortcuts_close_focus.is_focused(window));
+        })
+        .unwrap();
+        let mut visual = gpui::VisualTestContext::from_window(win.into(), cx);
+        visual.simulate_event(gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        visual.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+        });
+        cx.simulate_keystrokes(win.into(), "t");
+        win.update(cx, |root, _, _| {
+            assert!(matches!(root.overlay, Overlay::None));
+            assert_eq!(root.date, Utc::now().with_timezone(&root.tz).date_naive());
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
     async fn escape_closes_the_booking_form_with_a_focused_field(cx: &mut TestAppContext) {
         let (_dir, win) = open(cx);
         win.update(cx, |root, window, cx| {
@@ -5120,7 +7045,7 @@ mod tests {
             let Overlay::New(form) = &root.overlay else {
                 panic!("expected booking form");
             };
-            form.client_search.read(cx).focus(window);
+            form.client_search.read(cx).handle().focus(window, cx);
         })
         .unwrap();
         cx.simulate_keystrokes(win.into(), "escape");
@@ -5135,7 +7060,7 @@ mod tests {
     async fn a_details_modal_blocks_the_calendar_and_closes_in_one_click(cx: &mut TestAppContext) {
         let (_dir, config) = desk();
         let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
-        cx.simulate_resize(gpui::size(px(1200.), px(600.)));
+        cx.simulate_resize(gpui::size(px(1100.), px(600.)));
         cx.run_until_parked();
         const SELECTOR: &str = "calendar-appointment-01a1d81e-0000-7000-8000-0000000000e1";
         let card = cx.debug_bounds(SELECTOR).unwrap();
@@ -5147,7 +7072,7 @@ mod tests {
         });
 
         let close = cx.debug_bounds("calendar-details-close").unwrap();
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: point,
             delta: gpui::ScrollDelta::Lines(gpui::point(0., 12.)),
             ..Default::default()
@@ -5175,6 +7100,78 @@ mod tests {
         cx.simulate_click(close.center(), Default::default());
         cx.run_until_parked();
         root.update(cx, |root, _| assert!(matches!(root.overlay, Overlay::None)));
+    }
+
+    #[test]
+    fn a_same_day_booking_starts_at_the_next_quarter_hour() {
+        let tz: Tz = "Europe/Madrid".parse().unwrap();
+        let at = |time: &str| {
+            tz.from_local_datetime(&format!("2026-12-04T{time}").parse().unwrap())
+                .unwrap()
+        };
+        let today = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
+        assert_eq!(default_booking_minutes(at("16:52:10"), today), 17 * 60);
+        assert_eq!(default_booking_minutes(at("16:45:00"), today), 16 * 60 + 45);
+        assert_eq!(default_booking_minutes(at("23:58:00"), today), 23 * 60 + 45);
+        assert_eq!(
+            default_booking_minutes(at("16:52:10"), today.succ_opt().unwrap()),
+            10 * 60
+        );
+    }
+
+    #[gpui::test]
+    async fn sign_out_needs_a_second_click_and_can_be_cancelled(cx: &mut TestAppContext) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1440.), px(800.)));
+        cx.run_until_parked();
+        let sign_out = cx.debug_bounds("sign-out").unwrap();
+        cx.simulate_click(sign_out.center(), Default::default());
+        cx.run_until_parked();
+        root.update(cx, |root, _| {
+            assert!(matches!(root.screen, Screen::Main));
+            assert!(root.sign_out_armed);
+        });
+        let cancel = cx.debug_bounds("cancel-sign-out").unwrap();
+        cx.simulate_click(cancel.center(), Default::default());
+        cx.run_until_parked();
+        root.update(cx, |root, _| {
+            assert!(matches!(root.screen, Screen::Main));
+            assert!(!root.sign_out_armed);
+        });
+        let sign_out = cx.debug_bounds("sign-out").unwrap();
+        cx.simulate_click(sign_out.center(), Default::default());
+        cx.run_until_parked();
+        let confirm = cx.debug_bounds("confirm-sign-out").unwrap();
+        cx.simulate_click(confirm.center(), Default::default());
+        cx.run_until_parked();
+        root.update(cx, |root, _| assert!(matches!(root.screen, Screen::Login)));
+    }
+
+    #[gpui::test]
+    async fn a_long_sign_in_error_wraps_inside_its_box(cx: &mut TestAppContext) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1100.), px(740.)));
+        root.update(cx, |root, cx| {
+            root.svc.stop_sync();
+            root.screen = Screen::Login;
+            root.login.error = Some(Key::ErrServerResponse);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let (frame, text) = (
+            cx.debug_bounds("login-error").expect("the error box"),
+            cx.debug_bounds("login-error-text").expect("the error text"),
+        );
+        assert!(
+            text.right() <= frame.right() && text.left() >= frame.left(),
+            "the message ({text:?}) must stay inside its box ({frame:?})"
+        );
+        assert!(
+            text.size.height > px(20.),
+            "a message this long takes more than one line"
+        );
     }
 
     #[gpui::test]
@@ -5250,7 +7247,7 @@ mod tests {
             let (start, end) = slots::slot_times(tz, spring, 540, 600).unwrap();
             item.appointment.starts_at = start;
             item.appointment.ends_at = end;
-            assert_eq!(appointment_bounds(&item, spring, tz).0, 9. * HOUR_PX);
+            assert_eq!(appointment_bounds(&item, spring, tz).0, 9. * hour_px());
             assert!(slots::slot_times(tz, spring, 120, 180).is_none());
             assert!(slots::slot_times(tz, autumn, 120, 180).is_none());
             let (start, end) = slots::slot_times(tz, spring, 90, 210).unwrap();
@@ -5301,7 +7298,7 @@ mod tests {
         let footer = cx.debug_bounds("new-appointment-footer").unwrap();
         assert!(list.bottom() <= footer.top());
         assert!(footer.bottom() <= panel.bottom() && panel.bottom() < px(690.));
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: list.center(),
             delta: gpui::ScrollDelta::Lines(gpui::point(0., -6.)),
             ..Default::default()
@@ -5382,7 +7379,7 @@ mod tests {
             .debug_bounds("calendar-head-0")
             .expect("professional heading");
         let hour = cx.debug_bounds("calendar-hour-12").unwrap();
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: gpui::point(px(350.), px(400.)),
             delta: gpui::ScrollDelta::Lines(gpui::point(0., -12.)),
             ..Default::default()
@@ -5398,7 +7395,7 @@ mod tests {
             after.origin.y - before.origin.y
         );
         let rail = cx.debug_bounds("calendar-hour-rail").unwrap();
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: gpui::point(rail.left() + px(10.), px(420.)),
             delta: gpui::ScrollDelta::Lines(gpui::point(0., 12.)),
             ..Default::default()
@@ -5406,6 +7403,61 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(cx.debug_bounds("calendar-col-0").unwrap(), before);
         assert_eq!(cx.debug_bounds("calendar-hour-12").unwrap(), hour);
+    }
+
+    #[gpui::test]
+    async fn a_typed_start_books_that_minute_and_the_calendar_scrolls_to_it(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(900.), px(550.)));
+        cx.run_until_parked();
+        root.update_in(cx, |root, window, cx| {
+            root.open_new(window, cx);
+            root.pick_new_staff(ANA.into(), cx);
+        });
+        cx.run_until_parked();
+        let (date, time) = root.update(cx, |root, _| {
+            let Overlay::New(form) = &root.overlay else {
+                panic!("the form is open");
+            };
+            (form.start.date.clone(), form.start.time.clone())
+        });
+        let day = root.update(cx, |root, _| root.date + Span::days(1));
+        for (field, text) in [(&date, "31/02/2026"), (&time, "1830")] {
+            field.update(cx, |field, cx| {
+                field.set_text(text, cx);
+                cx.emit(FieldEvent::Changed);
+            });
+        }
+        cx.run_until_parked();
+        root.update(cx, |root, cx| {
+            root.book(cx);
+            let Overlay::New(form) = &root.overlay else {
+                panic!("an unfinished date never books");
+            };
+            assert_eq!(form.error, Some(Key::NewStartInvalid));
+        });
+        date.update(cx, |field, cx| {
+            field.set_text(&day.format("%d/%m/%Y").to_string(), cx);
+            cx.emit(FieldEvent::Changed);
+        });
+        cx.run_until_parked();
+        let starts_at = root.update(cx, |root, _| {
+            let Overlay::New(form) = &root.overlay else {
+                panic!("the form is open");
+            };
+            assert_eq!((form.date, form.minutes), (day, 18 * 60 + 30));
+            assert_eq!(form.error, None);
+            salon_local_instant(root.tz, form.date, form.minutes).unwrap()
+        });
+        root.update(cx, |root, cx| root.finish_new_booking(starts_at, cx));
+        cx.run_until_parked();
+        root.update(cx, |root, _| {
+            assert_eq!(root.date, day);
+            assert!(root.vertical_scroll.handle.offset().y < px(-100.));
+        });
     }
 
     #[gpui::test]
@@ -5434,8 +7486,8 @@ mod tests {
         cx.run_until_parked();
         root.update(cx, |root, _| {
             let handle = &root.vertical_scroll.handle;
-            assert!(handle.max_offset().height > px(100.));
-            assert_eq!(handle.offset().y, -handle.max_offset().height);
+            assert!(handle.max_offset().y > px(100.));
+            assert_eq!(handle.offset().y, -handle.max_offset().y);
         });
     }
 
@@ -5451,7 +7503,7 @@ mod tests {
         let before = cx.debug_bounds("calendar-head-6").expect("Sunday heading");
         let hour = cx.debug_bounds("calendar-hour-12").unwrap();
         assert!(before.right() > px(800.));
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: gpui::point(px(400.), px(400.)),
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(-600.), px(0.))),
             ..Default::default()
@@ -5518,6 +7570,124 @@ mod tests {
             assert_eq!(root.summary.pending, 1);
         })
         .unwrap();
+    }
+
+    #[gpui::test]
+    async fn a_rejected_block_removal_requires_review_of_the_current_block(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, window) = open(cx);
+        window
+            .update(cx, |root, _, cx| {
+                let mut saved = TimeOff {
+                    id: "01a1d81e-0000-7000-8000-0000000000ff".into(),
+                    staff_id: root.staff[0].id.clone(),
+                    starts_at: "2026-03-09T18:30:00Z".parse().unwrap(),
+                    ends_at: "2026-03-09T19:00:00Z".parse().unwrap(),
+                    reason: Some("Original block".into()),
+                    updated_at: T0.parse().unwrap(),
+                    external: false,
+                };
+                let change =
+                    |seq, row: &TimeOff| up(seq, "time_off", &row.id, serde_json::json!(row));
+                let store = &mut root.svc.store;
+                store.apply_page(&[change(11, &saved)], 11).unwrap();
+                ops::delete_time_off(store, &saved).unwrap();
+                let sent = store.outbox(10).unwrap();
+                saved.reason = Some("Changed in Cloud".into());
+                saved.updated_at = "2026-03-09T09:01:00Z".parse().unwrap();
+                store.apply_page(&[change(12, &saved)], 12).unwrap();
+                let mutation_id = sent[0].mutation_id.clone();
+                store
+                    .apply_push_results(
+                        &sent,
+                        &[MutationResult::Rejected {
+                            mutation_id: mutation_id.clone(),
+                            reason: "conflict".into(),
+                            message: "Changed in Cloud".into(),
+                            replayed: false,
+                        }],
+                    )
+                    .unwrap();
+                root.overlay = Overlay::Conflicts {
+                    editing: None,
+                    error: None,
+                };
+                root.review_block_conflict(&mutation_id, cx);
+                assert!(matches!(root.overlay, Overlay::Block(_)));
+                root.remove_block(cx);
+                assert_eq!(root.svc.store.outbox_len().unwrap(), 0);
+                assert!(root.svc.store.conflict(&mutation_id).unwrap().is_some());
+                root.remove_block(cx);
+                let pending = root.svc.store.outbox(10).unwrap();
+                assert_eq!(pending[0].kind, "time_off.delete");
+                assert_eq!(
+                    pending[0].payload["expectedUpdatedAt"],
+                    "2026-03-09T09:01:00.000Z"
+                );
+                assert!(root.svc.store.conflict(&mutation_id).unwrap().is_none());
+                assert!(matches!(root.overlay, Overlay::Conflicts { .. }));
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    async fn a_legacy_block_edit_keeps_unselected_cloud_values(cx: &mut TestAppContext) {
+        let (_dir, window) = open(cx);
+        window
+            .update(cx, |root, _, cx| {
+                let saved = TimeOff {
+                    id: "01a1d81e-0000-7000-8000-0000000000ff".into(),
+                    staff_id: root.staff[0].id.clone(),
+                    starts_at: "2026-03-09T19:30:00Z".parse().unwrap(),
+                    ends_at: "2026-03-09T20:00:00Z".parse().unwrap(),
+                    reason: Some("Cloud reason".into()),
+                    updated_at: "2026-03-09T09:01:00Z".parse().unwrap(),
+                    external: false,
+                };
+                let store = &mut root.svc.store;
+                store
+                    .apply_page(&[up(11, "time_off", &saved.id, json!(saved))], 11)
+                    .unwrap();
+                let sent = store
+                    .enqueue(
+                        "time_off.update",
+                        &saved.id,
+                        json!({
+                            "id": saved.id, "staffId": saved.staff_id, "expectedUpdatedAt": T0,
+                            "startsAt": "2026-03-09T18:30:00Z", "endsAt": "2026-03-09T19:00:00Z",
+                            "reason": "Offline reason",
+                        }),
+                    )
+                    .unwrap();
+                let mutation_id = sent.mutation_id.clone();
+                store
+                    .apply_push_results(
+                        &[sent],
+                        &[MutationResult::Rejected {
+                            mutation_id: mutation_id.clone(),
+                            reason: "conflict".into(),
+                            message: String::new(),
+                            replayed: false,
+                        }],
+                    )
+                    .unwrap();
+                root.overlay = Overlay::Conflicts {
+                    editing: None,
+                    error: None,
+                };
+                root.review_block_conflict(&mutation_id, cx);
+                root.save_block(cx);
+                assert!(root.svc.store.conflict(&mutation_id).unwrap().is_some());
+                assert_eq!(root.svc.store.outbox_len().unwrap(), 0);
+                root.use_block_proposal_field(blocks::BlockField::Reason, cx);
+                root.save_block(cx);
+                let pending = root.svc.store.outbox(10).unwrap().remove(0);
+                assert_eq!(pending.payload["reason"], "Offline reason");
+                assert!(pending.payload.get("startsAt").is_none());
+                assert!(pending.payload.get("endsAt").is_none());
+            })
+            .unwrap();
     }
 
     #[gpui::test]
@@ -5712,6 +7882,116 @@ mod tests {
     }
 
     #[gpui::test]
+    async fn read_only_calendar_blocks_new_shortcuts_and_keeps_existing_details(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, win) = open(cx);
+        win.update(cx, |root, _, cx| {
+            root.svc
+                .store
+                .set_meta("viewer_edit_calendar", "0")
+                .unwrap();
+            root.reload(cx);
+        })
+        .unwrap();
+        cx.simulate_keystrokes(win.into(), "n");
+        win.update(cx, |root, _, cx| {
+            assert!(matches!(root.overlay, Overlay::None));
+            root.open_details(EXISTING, cx);
+            assert!(matches!(root.overlay, Overlay::Details(_)));
+            assert!(outbox_kinds(root).is_empty());
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
+    async fn calendar_card_shortcuts_move_by_a_slot_and_validate_the_next_staff_member(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1440.), px(1080.)));
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes("tab tab alt-down");
+        root.update(cx, |root, _| {
+            let moved = calendar::effective_appointment(&root.svc.store, EXISTING)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                moved.starts_at,
+                "2026-03-09T15:15:00Z".parse::<DateTime<Utc>>().unwrap()
+            );
+            assert_eq!(moved.staff_id, ANA);
+            assert_eq!(outbox_kinds(root), ["appointment.reschedule"]);
+            assert!(matches!(root.overlay, Overlay::None));
+        });
+        cx.simulate_keystrokes("alt-right");
+        root.update(cx, |root, cx| {
+            assert_eq!(outbox_kinds(root), ["appointment.reschedule"]);
+            assert!(
+                matches!(&root.overlay, Overlay::Details(details)
+                    if details.error.as_deref() == Some(root.t(Key::AppointmentStaffIncompatible)))
+            );
+            root.svc
+                .store
+                .apply_page(
+                    &[up(
+                        10,
+                        "service_staff",
+                        "l3",
+                        json!({"id":"l3", "staffId":BEA, "serviceId":CUT}),
+                    )],
+                    10,
+                )
+                .unwrap();
+            root.reload(cx);
+        });
+        cx.simulate_keystrokes("escape tab tab alt-right");
+        root.update(cx, |root, _| {
+            let moved = calendar::effective_appointment(&root.svc.store, EXISTING)
+                .unwrap()
+                .unwrap();
+            assert_eq!(moved.staff_id, BEA);
+            let pending = root.svc.store.outbox(5).unwrap();
+            assert_eq!(pending.len(), 2);
+            assert_eq!(pending[1].payload["version"], json!(4));
+            assert!(matches!(root.overlay, Overlay::None));
+        });
+    }
+
+    #[gpui::test]
+    async fn calendar_card_shortcuts_ignore_appointments_beyond_the_scrolled_viewport(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1100.), px(520.)));
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes("pagedown");
+        root.update(cx, |root, cx| {
+            let scroll = &root.vertical_scroll.handle;
+            assert!(scroll.offset().y < px(0.));
+            let view = root.view.as_ref().unwrap();
+            let item = &view.columns[0].items[0];
+            let (_, end) = appointment_bounds(item, root.date, root.tz);
+            let first = root.visible_hours(view).0;
+            let offset = px(end - first as f32 * hour_px() + 8.);
+            assert!(scroll.max_offset().y >= offset);
+            scroll.set_offset(gpui::point(px(0.), -offset));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds("calendar-appointment-01a1d81e-0000-7000-8000-0000000000e1")
+                .is_some()
+        );
+        cx.simulate_keystrokes("tab tab alt-down");
+        root.update(cx, |root, _| assert!(outbox_kinds(root).is_empty()));
+    }
+
+    #[gpui::test]
     async fn moving_then_cancelling_queues_consecutive_versions_and_cancel_needs_confirmation(
         cx: &mut TestAppContext,
     ) {
@@ -5791,13 +8071,59 @@ mod tests {
     }
 
     #[gpui::test]
+    async fn a_cancellation_conflict_offers_only_the_confirmed_cancellation(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let (entity, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        entity.update(cx, |root, cx| {
+            root.svc.stop_sync();
+            let store = &mut root.svc.store;
+            let mut saved = store.appointment(EXISTING).unwrap().unwrap();
+            ops::cancel_appointment(store, EXISTING).unwrap();
+            let sent = store.outbox(1).unwrap();
+            let id = sent[0].mutation_id.clone();
+            store.apply_push_results(&sent, &[MutationResult::Rejected {
+                mutation_id: id.clone(), reason: "conflict".into(),
+                message: "Cloud moved the appointment".into(), replayed: false,
+            }]).unwrap();
+            store.set_meta(&format!("appointment_review_head:{id}"), "11").unwrap();
+            let conflict = store.conflict(&id).unwrap().unwrap();
+            root.overlay = Overlay::Conflicts { editing: None, error: None };
+            root.start_conflict_edit(&conflict, cx);
+            assert!(matches!(&root.overlay, Overlay::Conflicts { error: Some(_), .. }));
+            let store = &mut root.svc.store;
+            saved.version += 1;
+            saved.starts_at += Span::hours(2);
+            saved.ends_at += Span::hours(2);
+            store.apply_page(&[up(11, "appointment", EXISTING, json!(saved))], 11).unwrap();
+            root.start_conflict_edit(&conflict, cx);
+            assert!(matches!(&root.overlay, Overlay::Details(details)
+                if details.reviewed.matches(&saved)
+                && details.schedule_conflict().is_some_and(|schedule| schedule.action == ops::AppointmentConflictAction::Cancel)));
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("cancel-appointment").is_some());
+        assert!(cx.debug_bounds("mark-no-show").is_none());
+        assert!(cx.debug_bounds("mark-completed").is_none());
+        entity.update(cx, |root, cx| {
+            root.cancel_appointment(cx);
+            assert!(outbox_kinds(root).is_empty());
+            root.cancel_appointment(cx);
+            assert_eq!(outbox_kinds(root), ["appointment.cancel"]);
+            assert_eq!(root.svc.store.outbox(1).unwrap()[0].payload["version"], 4);
+            assert!(root.svc.store.conflicts().unwrap().is_empty());
+        });
+    }
+
+    #[gpui::test]
     async fn reviewing_a_conflict_queues_only_the_intended_change_after_review(
         cx: &mut TestAppContext,
     ) {
         let (_dir, win) = open(cx);
         win.update(cx, |root, _, cx| {
             let proposed = "2026-03-09T17:00:00Z".parse().unwrap();
-            ops::reschedule_appointment(&mut root.svc.store, EXISTING, Some(proposed), None)
+            ops::reschedule_appointment(&mut root.svc.store, EXISTING, Some(proposed), Some(ANA))
                 .unwrap();
             let sent = root.svc.store.outbox(1).unwrap();
             root.svc
@@ -5813,10 +8139,18 @@ mod tests {
                 )
                 .unwrap();
             let conflict = root.svc.store.conflicts().unwrap().remove(0);
+            root.svc
+                .store
+                .set_meta(
+                    &format!("appointment_review_head:{}", conflict.mutation_id),
+                    "0",
+                )
+                .unwrap();
             root.start_conflict_edit(&conflict, cx);
             assert!(matches!(&root.overlay, Overlay::Details(d) if d.start == proposed));
             let mut cloud = root.svc.store.appointment(EXISTING).unwrap().unwrap();
             cloud.version += 1;
+            cloud.staff_id = BEA.into();
             cloud.starts_at += Span::hours(4);
             cloud.ends_at += Span::hours(4);
             root.svc
@@ -5827,22 +8161,24 @@ mod tests {
             assert!(root.svc.store.outbox(1).unwrap().is_empty());
             assert_eq!(root.svc.store.conflicts().unwrap().len(), 1);
             root.review_updated_appointment(cx);
+            assert!(matches!(&root.overlay, Overlay::Details(details)
+                if details.staff_id == ANA && details.reviewed.staff_id == BEA));
             root.apply_move(cx);
             assert!(matches!(root.overlay, Overlay::Conflicts { .. }));
             assert!(root.svc.store.conflicts().unwrap().is_empty());
             let next = root.svc.store.outbox(1).unwrap().remove(0);
             assert_eq!(next.payload["version"], json!(cloud.version));
-            assert!(next.payload.get("staffId").is_none());
+            assert_eq!(next.payload["staffId"], json!(ANA));
         })
         .unwrap();
     }
 
     #[gpui::test]
-    async fn recording_an_outcome_queues_it_offline_and_prevents_further_edits(
-        cx: &mut TestAppContext,
-    ) {
+    async fn a_personal_calendar_can_record_but_cannot_correct_attendance(cx: &mut TestAppContext) {
         let (_d, win) = open(cx);
         win.update(cx, |root, _, cx| {
+            root.svc.store.set_meta("calendar_scope", ANA).unwrap();
+            root.reload(cx);
             root.open_details(EXISTING, cx);
             root.set_outcome(
                 AppointmentStatus::Completed,
@@ -5869,6 +8205,284 @@ mod tests {
             assert_eq!(outbox_kinds(root).len(), 1);
         })
         .unwrap();
+    }
+
+    #[gpui::test]
+    async fn the_details_show_protection_and_hide_attendance_until_the_deposit_is_paid(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1280.), px(1000.)));
+        let now = "2026-03-10T12:00:00Z".parse().unwrap();
+        root.update(cx, |root, cx| {
+            root.open_details(EXISTING, cx);
+            let Overlay::Details(details) = &mut root.overlay else {
+                panic!("expected appointment details");
+            };
+            let notes = serde_json::from_value(json!({
+                "appointmentVersion": 3, "canEdit": true, "rows": [],
+                "protection": {
+                    "state": "pending", "attendanceBlock": "pending_deposit",
+                    "expiresAt": now, "cancellationCutoff": now, "depositCents": 2500
+                }
+            }))
+            .unwrap();
+            details.install_annotation_context(notes);
+            root.set_outcome(AppointmentStatus::Completed, now, cx);
+            assert!(outbox_kinds(root).is_empty());
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("appointment-protection").is_some());
+        assert!(cx.debug_bounds("mark-completed").is_none());
+        root.update(cx, |root, cx| {
+            let Overlay::Details(details) = &mut root.overlay else {
+                panic!("expected appointment details");
+            };
+            details.annotations = Some(annotations::Annotations::Unavailable);
+            root.set_outcome(AppointmentStatus::Completed, now, cx);
+            assert!(outbox_kinds(root).is_empty());
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("mark-completed").is_none());
+
+        root.update(cx, |root, cx| {
+            let mut appointment = root.svc.store.appointment(EXISTING).unwrap().unwrap();
+            appointment.version += 1;
+            root.svc
+                .store
+                .apply_page(&[up(10, "appointment", EXISTING, json!(appointment))], 10)
+                .unwrap();
+            let Overlay::Details(details) = &mut root.overlay else {
+                panic!("expected appointment details");
+            };
+            let notes = serde_json::from_value(json!({
+                "appointmentVersion": 4, "canEdit": true, "rows": [],
+                "protection": {
+                    "state": "confirmed", "expiresAt": now, "cancellationCutoff": now,
+                    "depositCents": 2500
+                }
+            }))
+            .unwrap();
+            details.install_annotation_context(notes);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("mark-completed").is_none());
+        root.update(cx, |root, cx| root.review_updated_appointment(cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("mark-completed").is_some());
+    }
+
+    #[gpui::test]
+    async fn opening_a_synced_appointment_offline_keeps_its_protection_status(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1280.), px(1000.)));
+        root.update(cx, |root, cx| {
+            root.status.connectivity = Connectivity::Offline;
+            let mut booking =
+                serde_json::to_value(root.svc.store.appointment(EXISTING).unwrap().unwrap())
+                    .unwrap();
+            booking["depositStatus"] = json!({
+                "state": "pending", "attendanceBlock": "pending_deposit",
+                "expiresAt": "2026-03-09T14:00:00Z",
+                "cancellationCutoff": "2026-03-08T15:00:00Z"
+            });
+            root.svc
+                .store
+                .apply_page(&[up(10, "appointment", EXISTING, booking)], 10)
+                .unwrap();
+            root.open_details(EXISTING, cx);
+            root.set_outcome(
+                AppointmentStatus::Completed,
+                "2026-03-10T12:00:00Z".parse().unwrap(),
+                cx,
+            );
+            assert!(outbox_kinds(root).is_empty());
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("appointment-protection").is_some());
+        assert!(cx.debug_bounds("mark-completed").is_none());
+        assert!(cx.debug_bounds("open-deposit-receipt").is_none());
+        root.update(cx, |root, _| {
+            let mut appointment = root.svc.store.appointment(EXISTING).unwrap().unwrap();
+            let Overlay::Details(details) = &mut root.overlay else {
+                panic!("expected appointment details");
+            };
+            let confirmed = serde_json::from_value(json!({
+                "appointmentVersion": 4, "rows": [],
+                "protection": {
+                    "state": "confirmed", "depositCents": 2500,
+                    "expiresAt": "2026-03-09T14:00:00Z",
+                    "cancellationCutoff": "2026-03-08T15:00:00Z"
+                }
+            }))
+            .unwrap();
+            details.install_annotation_context(confirmed);
+            let view = details.deposit_view(Some(&appointment)).unwrap();
+            assert_eq!(view.status.state, AppointmentProtectionState::Confirmed);
+            assert_eq!(view.private.and_then(|p| p.deposit_cents), Some(2500));
+
+            appointment.version = 5;
+            let status = appointment.deposit_status.as_mut().unwrap();
+            status.state = AppointmentProtectionState::NoShow;
+            status.attendance_block = Some(AttendanceProtectionBlock::ClosedProtection);
+            let view = details.deposit_view(Some(&appointment)).unwrap();
+            assert_eq!(
+                view.status.attendance_block,
+                Some(AttendanceProtectionBlock::ClosedProtection)
+            );
+            assert!(view.private.is_none());
+        });
+    }
+
+    #[gpui::test]
+    async fn deposit_receipts_require_a_current_checkout_link_and_drop_it_when_access_changes(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1280.), px(1000.)));
+        root.update(cx, |root, cx| {
+            root.open_details(EXISTING, cx);
+            root.status.connectivity = Connectivity::Online;
+            let Overlay::Details(details) = &mut root.overlay else {
+                panic!("expected appointment details");
+            };
+            let context = serde_json::from_value(json!({
+                "appointmentVersion": 3, "rows": [],
+                "protection": {
+                    "state": "confirmed",
+                    "expiresAt": "2026-03-09T14:00:00Z",
+                    "cancellationCutoff": "2026-03-08T15:00:00Z"
+                }
+            }))
+            .unwrap();
+            details.install_annotation_context(context);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("open-deposit-receipt").is_none());
+        root.update(cx, |root, cx| {
+            let Overlay::Details(details) = &mut root.overlay else {
+                panic!("expected appointment details");
+            };
+            let context = serde_json::from_value(json!({
+                "appointmentVersion": 3, "rows": [],
+                "protection": {
+                    "state": "confirmed",
+                    "checkoutId": "01a1d81e-0000-7000-8000-000000000f01",
+                    "expiresAt": "2026-03-09T14:00:00Z",
+                    "cancellationCutoff": "2026-03-08T15:00:00Z"
+                }
+            }))
+            .unwrap();
+            details.install_annotation_context(context);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("open-deposit-receipt").is_some());
+        root.update(cx, |root, cx| {
+            let Overlay::Details(details) = &mut root.overlay else {
+                panic!("expected appointment details");
+            };
+            details.checkout = Some(checkout::CheckoutReview::Failed);
+            details.checkout_access = Some(DetailsCheckoutAccess {
+                scope: root.time_off_scope.clone(),
+                deposit: true,
+            });
+            root.status.connectivity = Connectivity::Offline;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("deposit-receipt-offline").is_some());
+        root.update(cx, |root, cx| {
+            for deposit in [true, false] {
+                root.svc.store.set_meta("time_off_scope", "all").unwrap();
+                root.reload(cx);
+                let Overlay::Details(details) = &mut root.overlay else {
+                    panic!("expected appointment details");
+                };
+                details.checkout = Some(checkout::CheckoutReview::Failed);
+                details.checkout_access = Some(DetailsCheckoutAccess {
+                    scope: root.time_off_scope.clone(),
+                    deposit,
+                });
+                root.svc.store.set_meta("time_off_scope", "none").unwrap();
+                root.reload(cx);
+                assert!(
+                    matches!(&root.overlay, Overlay::Details(details) if details.checkout.is_none())
+                );
+            }
+            root.status.connectivity = Connectivity::Offline;
+            assert!(root.ready_deposit_receipt().is_none());
+        });
+    }
+
+    #[gpui::test]
+    async fn an_all_calendar_editor_can_correct_a_closed_appointment_from_details(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1280.), px(1000.)));
+        root.update(cx, |root, cx| {
+            root.svc.store.set_meta("calendar_scope", "all").unwrap();
+            root.reload(cx);
+            root.open_details(EXISTING, cx);
+            root.set_outcome(
+                AppointmentStatus::NoShow,
+                "2026-03-10T12:00:00Z".parse().unwrap(),
+                cx,
+            );
+            root.open_details(EXISTING, cx);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("mark-no-show").is_none());
+        let correction = cx.debug_bounds("mark-completed").unwrap().center();
+        cx.simulate_click(correction, gpui::Modifiers::none());
+        root.update(cx, |root, _| {
+            assert!(matches!(root.overlay, Overlay::None));
+            let jobs = root.svc.store.outbox(5).unwrap();
+            assert_eq!(jobs.len(), 2);
+            assert_eq!(jobs[1].payload["version"], json!(4));
+            assert_eq!(jobs[1].payload["status"], json!("completed"));
+        });
+    }
+
+    #[gpui::test]
+    async fn attendance_conflict_review_shows_the_rejected_outcome_without_resending_it(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, win) = open(cx);
+        win.update(cx, |root, _, cx| {
+            ops::set_appointment_status(
+                &mut root.svc.store,
+                EXISTING,
+                AppointmentStatus::NoShow,
+                "2026-03-10T12:00:00Z".parse().unwrap(),
+            )
+            .unwrap();
+            let sent = root.svc.store.outbox(1).unwrap();
+            root.svc.store.apply_push_results(&sent, &[MutationResult::Rejected {
+                mutation_id: sent[0].mutation_id.clone(),
+                reason: "conflict".into(),
+                message: "Cloud appointment changed".into(),
+                replayed: false,
+            }]).unwrap();
+            let conflict = root.svc.store.conflicts().unwrap().remove(0);
+            root.svc.store.set_meta(&format!("appointment_review_head:{}", conflict.mutation_id), "0").unwrap();
+            let expected = i18n::fill(
+                root.t(Key::ConflictAttendanceReview),
+                &[("action", root.t(Key::MarkNoShow))],
+            );
+            root.start_conflict_edit(&conflict, cx);
+            assert!(matches!(&root.overlay, Overlay::Details(details) if details.error.as_deref() == Some(expected.as_str())));
+            assert!(outbox_kinds(root).is_empty());
+        }).unwrap();
     }
 
     #[gpui::test]
@@ -5949,6 +8563,53 @@ mod tests {
     }
 
     #[gpui::test]
+    async fn a_taken_time_can_be_booked_anyway_from_the_conflict_list(cx: &mut TestAppContext) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1100.), px(800.)));
+        root.update_in(cx, |root, window, cx| {
+            root.svc.stop_sync();
+            root.open_new(window, cx);
+            let Overlay::New(f) = &mut root.overlay else {
+                panic!()
+            };
+            f.staff_id = Some(ANA.into());
+            f.services = vec![CUT.into()];
+            f.client_id = Some(LUCIA.into());
+            root.book(cx);
+            let sent = root.svc.store.outbox(1).unwrap();
+            let rejected = MutationResult::Rejected {
+                mutation_id: sent[0].mutation_id.clone(),
+                reason: "slot_taken".into(),
+                message: "taken".into(),
+                replayed: false,
+            };
+            root.svc
+                .store
+                .apply_push_results(&sent, &[rejected])
+                .unwrap();
+            root.reload(cx);
+            root.overlay = Overlay::Conflicts {
+                editing: None,
+                error: None,
+            };
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let button = cx
+            .debug_bounds("conflict-overbook-0")
+            .expect("a taken time offers booking anyway");
+        cx.simulate_click(button.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        root.update(cx, |root, _| {
+            assert_eq!(root.summary.conflicts, 0);
+            let queued = root.svc.store.outbox(5).unwrap();
+            assert_eq!(queued.len(), 1);
+            assert_eq!(queued[0].payload["overbook"], json!(true));
+        });
+    }
+
+    #[gpui::test]
     async fn conflict_reasons_have_user_facing_copy(cx: &mut TestAppContext) {
         let (_d, win) = open(cx);
         win.update(cx, |root, _, _| {
@@ -5984,5 +8645,124 @@ mod tests {
             assert!(root.svc.current_session().is_none());
         })
         .unwrap();
+    }
+
+    #[gpui::test]
+    async fn the_front_desk_locks_when_idle_and_works_as_whoever_types_their_pin(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let session = FileTokenStore::new(config.session_path())
+            .load()
+            .unwrap()
+            .unwrap();
+        let team: sob_core::desk::DeskOperators = serde_json::from_value(json!({
+            "enabled": true,
+            "idleMinutes": 2,
+            "operators": [{"staffId": ANA, "displayName": "Ana",
+                "salt": "Y2l0YW1lLWRlc2stc2FsdA==",
+                "hash": "/2RX8XllunVPIegABWK0DeFmG2LGeNF/TiWEUOL/QZI=", "iterations": 10000}],
+        }))
+        .unwrap();
+        Store::open(&config.db_path(&session))
+            .unwrap()
+            .cache_desk_operators(&team)
+            .unwrap();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1100.), px(740.)));
+        root.update(cx, |root, _| root.svc.stop_sync());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("desk-key-1").is_some(), "starts locked");
+
+        cx.simulate_keystrokes("1 2 3 5");
+        root.update(cx, |root, _| {
+            assert!(root.desk.locked());
+            assert_eq!(*root.svc.desk_operator.read().unwrap(), None);
+        });
+
+        cx.simulate_keystrokes("1 2 3 4");
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("desk-lock-now").is_some());
+        root.update(cx, |root, cx| {
+            assert!(!root.desk.locked());
+            assert_eq!(root.svc.desk_operator.read().unwrap().as_deref(), Some(ANA));
+            root.desk.active_at = Instant::now() - Duration::from_secs(3 * 60);
+            root.tick(cx);
+            assert!(root.desk.locked(), "two idle minutes lock it again");
+            assert_eq!(*root.svc.desk_operator.read().unwrap(), None);
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("desk-key-1").is_some());
+    }
+
+    #[gpui::test]
+    async fn the_rail_shows_the_cached_salon_logo_instead_of_the_citame_mark(
+        cx: &mut TestAppContext,
+    ) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1100.), px(740.)));
+        root.update(cx, |root, _| root.svc.stop_sync());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("rail-salon-logo").is_none());
+
+        root.update(cx, |root, cx| {
+            root.svc
+                .store
+                .cache_app_logo(Some(("v1", &[255, 216, 255, 224])))
+                .unwrap();
+            root.load_app_logo();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("rail-salon-logo").is_some());
+    }
+
+    #[gpui::test]
+    async fn the_waitlist_opens_from_another_section_too(cx: &mut TestAppContext) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1100.), px(740.)));
+        root.update(cx, |root, cx| {
+            root.svc.stop_sync();
+            root.svc
+                .store
+                .set_meta("client_directory", "allowed")
+                .unwrap();
+            root.calendar_edits_allowed = true;
+            root.status.connectivity = Connectivity::Offline;
+            root.open_reports(cx);
+        });
+        cx.run_until_parked();
+        let bounds = cx
+            .debug_bounds("rail-waitlist")
+            .expect("waitlist in the rail");
+        cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        root.update(cx, |root, _| {
+            assert!(matches!(root.overlay, Overlay::Waitlist(_)));
+        });
+    }
+
+    #[gpui::test]
+    async fn the_agenda_returns_to_the_calendar_from_another_section(cx: &mut TestAppContext) {
+        let (_dir, config) = desk();
+        let (root, cx) = cx.add_window_view(|window, cx| Root::new(config, window, cx));
+        cx.simulate_resize(gpui::size(px(1100.), px(740.)));
+        root.update(cx, |root, cx| {
+            root.svc.stop_sync();
+            root.status.connectivity = Connectivity::Offline;
+            root.open_reports(cx);
+        });
+        cx.run_until_parked();
+        let bounds = cx.debug_bounds("rail-agenda").expect("agenda in the rail");
+        cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        root.update(cx, |root, _| {
+            assert!(
+                matches!(root.overlay, Overlay::None),
+                "the calendar is showing"
+            );
+        });
     }
 }

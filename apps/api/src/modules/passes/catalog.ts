@@ -11,11 +11,13 @@ import { requirePermission } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
 import type { Tx } from "../../tx";
+import { planLines } from "./terms";
 export const intentHash = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
-export function planView(row: typeof benefitPlan.$inferSelect) {
+export function planView(row: typeof benefitPlan.$inferSelect, publicView = false) {
   return {
     ...row,
+    internalNote: publicView ? undefined : row.internalNote,
     currency: "EUR" as const,
     kind: row.kind as "package" | "membership",
     createdBy: undefined,
@@ -50,7 +52,7 @@ export async function listPlans(db: Database, principal?: Principal) {
         .from(benefitPlan)
         .where(principal ? undefined : eq(benefitPlan.active, true))
         .orderBy(asc(benefitPlan.name), asc(benefitPlan.id))
-    ).map(planView),
+    ).map((row) => planView(row, !principal)),
   };
 }
 export async function createPlan(db: Database, input: CreateBenefitPlanInput, p: Principal) {
@@ -75,7 +77,7 @@ export async function createPlan(db: Database, input: CreateBenefitPlanInput, p:
     await validateServices(tx, input.serviceIds);
     const [row] = await tx
       .insert(benefitPlan)
-      .values({ ...input, createdBy: p.userId, requestHash: hash })
+      .values({ ...input, lines: planLines(input), createdBy: p.userId, requestHash: hash })
       .returning();
     if (!row) throw new Error("Plan insert failed");
     await recordAudit(tx, {
@@ -101,6 +103,13 @@ export async function updatePlan(
       throw new DomainError("version_conflict", "Plan changed; reload before editing");
     const { version, ...change } = input;
     const merged = { ...old, ...change };
+    // A shared pool follows its totals; plans with several lines must send their new lines.
+    if (
+      !change.lines &&
+      old.lines.length <= 1 &&
+      (change.includedUses !== undefined || change.serviceIds)
+    )
+      merged.lines = [];
     const parsed = benefitPlanTermsSchema.safeParse(
       Object.fromEntries(
         [
@@ -112,6 +121,8 @@ export async function updatePlan(
           "includedUses",
           "discountBasisPoints",
           "serviceIds",
+          "lines",
+          "internalNote",
           "validityDays",
           "periodMonths",
           "active",
@@ -122,7 +133,7 @@ export async function updatePlan(
     if (change.serviceIds) await validateServices(tx, change.serviceIds);
     const [saved] = await tx
       .update(benefitPlan)
-      .set({ ...parsed.data, version: version + 1 })
+      .set({ ...parsed.data, lines: planLines(parsed.data), version: version + 1 })
       .where(eq(benefitPlan.id, id))
       .returning();
     if (!saved) throw new Error("Plan update failed");

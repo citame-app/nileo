@@ -1,5 +1,21 @@
 import { z } from "zod";
 import { idSchema, instantSchema, syncGenerationSchema } from "./common";
+import { workingRangeSchema } from "./staff";
+/** Own weekly opening hours of a resource; null follows the professionals' hours only. */
+export const resourceHoursSchema = z
+  .array(workingRangeSchema)
+  .max(7 * 8)
+  .superRefine((ranges, ctx) => {
+    ranges.forEach((range, index) => {
+      if (range.startTime >= range.endTime)
+        ctx.addIssue({
+          code: "custom",
+          path: [index, "endTime"],
+          message: "startTime must be before endTime",
+        });
+    });
+  })
+  .nullable();
 export const resourceKindSchema = z.enum(["room", "equipment", "station", "other"]);
 const fields = {
   name: z.string().trim().min(1).max(80),
@@ -7,15 +23,26 @@ const fields = {
   capacity: z.number().int().min(1).max(20),
 };
 export const resourceCreateSchema = z
-  .object({ ...fields, idempotencyKey: z.string().min(8).max(120) })
+  .object({
+    ...fields,
+    weeklyHours: resourceHoursSchema.default(null),
+    idempotencyKey: z.string().min(8).max(120),
+  })
   .strict();
 export type ResourceCreate = z.infer<typeof resourceCreateSchema>;
 export const resourceUpdateSchema = z
-  .object({ ...fields, active: z.boolean(), version: z.number().int().positive() })
+  .object({
+    ...fields,
+    /** Omitted keeps the saved hours. */
+    weeklyHours: resourceHoursSchema.optional(),
+    active: z.boolean(),
+    version: z.number().int().positive(),
+  })
   .strict();
 export type ResourceUpdate = z.infer<typeof resourceUpdateSchema>;
 export const resourceSchema = z.object({
   ...fields,
+  weeklyHours: resourceHoursSchema.default(null),
   id: idSchema,
   active: z.boolean(),
   version: z.number().int().positive(),

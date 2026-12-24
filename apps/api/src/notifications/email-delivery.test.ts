@@ -10,7 +10,7 @@ import { createNotificationWorker } from "./worker";
 
 const sentId = "ebb2189f-8fe4-45a4-af8b-f16ed463352c";
 const secret = "re_synthetic-only";
-const settings = { provider: "resend", fromEmail: "bookings@example.com", fromName: "Citame Test" };
+const settings = { provider: "resend", fromEmail: "bookings@example.com", fromName: "Nileo Test" };
 const outbound: Request[] = [];
 let providerStatus = 200;
 const emailFetch = (async (url: string, init?: RequestInit) => {

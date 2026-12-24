@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import type { ReportStaffWorkDay, ReportStaffWorkPeriod } from "@sob/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { createColumnHelper, type SortingState } from "@tanstack/react-table";
@@ -6,7 +7,6 @@ import { Button } from "~/components/ui/button";
 import { DataTable, type DataTableFeatures } from "~/components/ui/data-table";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { formatDateWithYear, formatDuration, formatTime, localDateOf } from "~/lib/format";
 import { formatRate, OCCUPANCY_MINUTES, sortBy } from "./logic";

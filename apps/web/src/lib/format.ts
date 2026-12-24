@@ -36,7 +36,7 @@ function unit(locale: string, unitName: "hour" | "minute", value: number): strin
   return new Intl.NumberFormat(locale, {
     style: "unit",
     unit: unitName,
-    unitDisplay: "narrow",
+    unitDisplay: "short",
   }).format(value);
 }
 
@@ -55,7 +55,7 @@ export function formatTime(instant: string, timeZone: string, locale: string): s
   return dateFormatter(locale, {
     hour: locale.startsWith("es") ? "2-digit" : "numeric",
     minute: "2-digit",
-    // Explicit: the default clock for a locale differs between ICU versions (es-AR is 24h in one
+    // Explicit: the default clock for a locale differs between ICU versions (es-ES is 24h in one
     // and "a. m./p. m." in another), which would make server and browser render different text.
     hourCycle: locale.startsWith("es") ? "h23" : "h12",
     timeZone,
@@ -135,4 +135,53 @@ export function hourOf(instant: string, timeZone: string): number {
     timeZone,
   }).format(new Date(instant));
   return Number(hour);
+}
+
+/** A VAT rate in basis points as a percentage, the reader's way ("21 %" in Spanish). */
+export function formatTaxRate(basisPoints: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 2 }).format(
+    basisPoints / 10000,
+  );
+}
+
+/** A plain count or quantity, grouped the reader's way ("1.234" in Spanish). */
+export function formatNumber(value: number, locale: string, maximumFractionDigits = 2): string {
+  return new Intl.NumberFormat(locale, { maximumFractionDigits }).format(value);
+}
+
+/**
+ * A phone number grouped for reading: "+34 600 111 222" for Spain, "600 111 222" for a
+ * national number. Anything else is returned as typed.
+ */
+export function formatPhone(phone: string): string {
+  const trimmed = phone.trim();
+  if (!/^\+?[\d\s().-]+$/.test(trimmed)) return trimmed;
+  const digits = trimmed.replace(/\D/g, "");
+  const groups = (value: string) => value.match(/.{1,3}/g)?.join(" ") ?? value;
+  if (!trimmed.startsWith("+")) return digits.length === 9 ? groups(digits) : trimmed;
+  if (digits.startsWith("34") && digits.length === 11) return `+34 ${groups(digits.slice(2))}`;
+  return trimmed;
+}
+
+/** Up to two initials for an avatar: "Lucía Pérez" gives "LP". */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const picked = words.length > 1 ? [words[0], words[words.length - 1]] : words;
+  return picked
+    .map((word) => [...(word ?? "")][0] ?? "")
+    .join("")
+    .toLocaleUpperCase();
+}
+
+/**
+ * A time zone as clients read it: "hora peninsular" instead of "Europe/Madrid". Known Spanish
+ * zones get their everyday name; any other zone shows its city.
+ */
+export function friendlyTimeZone(timeZone: string, locale: string): string {
+  const english = locale.startsWith("en");
+  if (timeZone === "Europe/Madrid") return english ? "mainland Spain time" : "hora peninsular";
+  if (timeZone === "Atlantic/Canary") return english ? "Canary Islands time" : "hora de Canarias";
+  if (timeZone === "Africa/Ceuta") return english ? "Ceuta time" : "hora de Ceuta";
+  const city = timeZone.split("/").at(-1)?.replaceAll("_", " ") ?? timeZone;
+  return english ? `${city} time` : `hora de ${city}`;
 }

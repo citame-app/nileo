@@ -1,4 +1,8 @@
+import { readAccess, saveAccess } from "../booking-elements/access";
 import {
+  bookingAccessUpdateSchema,
+  paymentGatewayCredentialsSchema,
+  paymentGatewayUpdateSchema,
   advanceInventoryNumberingSchema,
   bookingPolicyInputSchema,
   idSchema,
@@ -10,15 +14,28 @@ import {
   reviewedSalonSettingsRequestSchema,
   updateSalonSettingsRequestSchema,
 } from "@sob/contracts";
-import { Hono } from "hono";
+import {
+  checkPaymentGateway,
+  getPaymentGateways,
+  savePaymentGateways,
+} from "../../payments/settings";
+import { Hono, type MiddlewareHandler } from "hono";
 import type { AppDeps } from "../../app";
 import { requireRole } from "../../auth/policy";
 import type { AppEnv } from "../../auth/principal";
 import { DomainError } from "../../errors";
 import { parseOrThrow, readJson } from "../../http";
 import { getBookingPolicy, publishBookingPolicy } from "../booking-protection/policy";
+import { cloudProof } from "./cloud";
+import { readProfileCompleteness } from "./completeness";
 import { advanceInventoryNumbering, reviewInventoryNumbering } from "./inventory-numbering";
-import { readProfileImage, reviewProfileMedia, saveProfileMedia } from "./profile-media";
+import {
+  readAppBrand,
+  readAppLogo,
+  readProfileImage,
+  reviewProfileMedia,
+  saveProfileMedia,
+} from "./profile-media";
 import {
   getSalonSettings,
   toOwnerSettings,
@@ -28,8 +45,47 @@ import {
 } from "./service";
 
 /** Owner-only salon settings, mounted at `/admin/settings` behind `requireAuth`. */
-export function settingsAdminRoutes({ db, config }: AppDeps) {
+export function settingsAdminRoutes({ db, config, now = () => new Date() }: AppDeps) {
+  const ownerWeb: MiddlewareHandler<AppEnv> = async (c, next) => {
+    c.header("Cache-Control", "private, no-store");
+    requireRole(c.get("principal"), "owner");
+    if (c.get("mcpAuditSource") || c.get("desktopRequest") || c.get("appRequest"))
+      throw new DomainError("forbidden", "Owner web session required");
+    await next();
+  };
   return new Hono<AppEnv>()
+    .use("/payment-gateways/*", ownerWeb)
+    .use("/booking-access/*", ownerWeb)
+    .get("/booking-access", async (c) => c.json((await readAccess({ db, config })).view))
+    .put("/booking-access", async (c) => {
+      const parsed = bookingAccessUpdateSchema.safeParse(await readJson(c));
+      if (!parsed.success)
+        throw new DomainError("validation_error", "Invalid booking access settings");
+      return c.json(await saveAccess({ db, config }, parsed.data, c.get("principal").userId));
+    })
+    .get("/payment-gateways", async (c) => c.json(await getPaymentGateways({ db, config })))
+    .post("/payment-gateways/check", async (c) => {
+      const parsed = paymentGatewayCredentialsSchema.safeParse(await readJson(c));
+      if (!parsed.success) throw new DomainError("validation_error", "Invalid gateway credentials");
+      return c.json(await checkPaymentGateway({ db, config }, parsed.data));
+    })
+    .put("/payment-gateways", async (c) => {
+      const parsed = paymentGatewayUpdateSchema.safeParse(await readJson(c));
+      if (!parsed.success)
+        throw new DomainError("validation_error", "Invalid payment gateway settings");
+      return c.json(
+        await savePaymentGateways({ db, config }, parsed.data, c.get("principal").userId),
+      );
+    })
+    .get("/cloud", (c) => {
+      requireRole(c.get("principal"), "owner");
+      const origin = new URL(config.notifications.publicUrl).origin;
+      c.header("Cache-Control", "private, no-store");
+      return c.json({
+        origin,
+        proof: cloudProof(config.auth.secret, origin, now().getTime(), c.get("principal").userId),
+      });
+    })
     .get("/booking-policy", async (c) => {
       requireRole(c.get("principal"), "owner");
       return c.json(await getBookingPolicy(db));
@@ -92,6 +148,19 @@ export function settingsAdminRoutes({ db, config }: AppDeps) {
           "Cache-Control": "private, no-store",
         },
       );
+    })
+    .get("/brand", async (c) => {
+      requireRole(c.get("principal"), "owner", "staff");
+      return c.json(await readAppBrand(db), 200, { "Cache-Control": "private, no-store" });
+    })
+    .get("/brand/logo/:version", (c) => {
+      requireRole(c.get("principal"), "owner", "staff");
+      return readAppLogo(db, parseOrThrow(idSchema, c.req.param("version")));
+    })
+    .get("/profile/completeness", async (c) => {
+      requireRole(c.get("principal"), "owner");
+      c.header("Cache-Control", "private, no-store");
+      return c.json(await readProfileCompleteness(db));
     })
     .get("/profile/images", async (c) => {
       requireRole(c.get("principal"), "owner");

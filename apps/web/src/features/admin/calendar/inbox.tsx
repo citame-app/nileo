@@ -1,32 +1,56 @@
+import { ApiError } from "@sob/api-client";
 import type { CalendarInboxQuery, CalendarNotice } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { BellIcon } from "~/components/ui/icons";
+import { NativeSelect } from "~/components/ui/native-select";
 import { Sheet } from "~/components/ui/sheet";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { StampNotices, useStampNoticeCount } from "~/features/notifications/stamp-notices";
 import { useI18n } from "~/i18n/react";
+import { calendarInboxUserKey, clearCalendarInbox } from "~/lib/admin-queries";
 import { api } from "~/lib/api/instance";
 import { formatDateLong, formatTime, localDateOf } from "~/lib/format";
 
-export const calendarInboxQuery = (userId: string, query: CalendarInboxQuery = {}) => ({
-  queryKey: ["calendar-inbox", userId, query],
-  queryFn: () => api().calendarInbox.list(query),
-  refetchInterval: 30_000,
-});
+function isAccessDenied(error: unknown) {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+}
+
+function useCalendarInboxQuery(
+  userId: string,
+  accessScope?: string,
+  query: CalendarInboxQuery = {},
+) {
+  const queries = useQueryClient();
+  return useQuery({
+    queryKey: [...calendarInboxUserKey(userId), accessScope, query],
+    queryFn: async ({ signal, queryKey }) => {
+      try {
+        return await api().calendarInbox.list(query, signal, accessScope);
+      } catch (error) {
+        if (!isAccessDenied(error)) throw error;
+        await clearCalendarInbox(queries, userId, queryKey);
+        return null;
+      }
+    },
+    refetchInterval: 30_000,
+  });
+}
 
 export function CalendarInbox({
   userId,
+  accessScope,
   rewardAccess = false,
 }: {
   userId: string;
+  accessScope?: string;
   rewardAccess?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const count = useQuery(calendarInboxQuery(userId));
+  const count = useCalendarInboxQuery(userId, accessScope);
   const rewards = useStampNoticeCount("admin", userId, rewardAccess);
   const total = (count.data?.total ?? 0) + rewards;
   return (
@@ -54,7 +78,9 @@ export function CalendarInbox({
       >
         {open && (
           <InboxSections
+            key={userId}
             userId={userId}
+            accessScope={accessScope}
             rewardAccess={rewardAccess}
             onNavigate={() => setOpen(false)}
           />
@@ -66,10 +92,12 @@ export function CalendarInbox({
 
 function InboxSections({
   userId,
+  accessScope,
   rewardAccess,
   onNavigate,
 }: {
   userId: string;
+  accessScope?: string;
   rewardAccess: boolean;
   onNavigate: () => void;
 }) {
@@ -94,33 +122,50 @@ function InboxSections({
       {rewards && rewardAccess ? (
         <StampNotices mode="admin" userId={userId} onNavigate={onNavigate} />
       ) : (
-        <InboxContents userId={userId} onNavigate={onNavigate} />
+        <InboxContents userId={userId} accessScope={accessScope} onNavigate={onNavigate} />
       )}
     </div>
   );
 }
 
-function InboxContents({ onNavigate, userId }: { onNavigate: () => void; userId: string }) {
+function InboxContents({
+  onNavigate,
+  userId,
+  accessScope,
+}: {
+  onNavigate: () => void;
+  userId: string;
+  accessScope?: string;
+}) {
   const { t, locale, timeZone } = useI18n();
   const online = useOnline();
   const queries = useQueryClient();
   const [archived, setArchived] = useState(false);
   const [kind, setKind] = useState<CalendarInboxQuery["kind"]>();
   const [page, setPage] = useState(1);
-  const query = useQuery(
-    calendarInboxQuery(userId, {
-      archived: archived ? "true" : "false",
-      ...(kind ? { kind } : {}),
-      page,
-    }),
-  );
+  const query = useCalendarInboxQuery(userId, accessScope, {
+    archived: archived ? "true" : "false",
+    ...(kind ? { kind } : {}),
+    page,
+  });
   const archive = useMutation({
-    mutationFn: (ids: string[]) => api().calendarInbox.archive(ids, !archived),
-    onSuccess: () => {
+    mutationKey: calendarInboxUserKey(userId),
+    mutationFn: (request: {
+      ids: string[];
+      userId: string;
+      archived: boolean;
+      accessScope?: string;
+    }) => api().calendarInbox.archive(request.ids, request.archived, request.accessScope),
+    onSuccess: (_, request) => {
       setPage(1);
-      void queries.invalidateQueries({ queryKey: ["calendar-inbox"] });
+      void queries.invalidateQueries({ queryKey: calendarInboxUserKey(request.userId) });
+    },
+    onError: async (error, request) => {
+      if (isAccessDenied(error)) await clearCalendarInbox(queries, request.userId);
     },
   });
+  const updateArchive = (ids: string[]) =>
+    archive.mutate({ ids, archived: !archived, userId, accessScope });
   const groups = new Map<string, CalendarNotice[]>();
   for (const notice of query.data?.entries ?? []) {
     const day = localDateOf(notice.createdAt, timeZone);
@@ -128,6 +173,9 @@ function InboxContents({ onNavigate, userId }: { onNavigate: () => void; userId:
   }
   return (
     <div className="space-y-5">
+      <div role="status" className="sr-only">
+        {query.data === null ? t("calendar.inbox.unavailable") : ""}
+      </div>
       <fieldset className="flex gap-2">
         <legend className="sr-only">{t("calendar.inbox.state")}</legend>
         {[false, true].map((value) => (
@@ -146,8 +194,8 @@ function InboxContents({ onNavigate, userId }: { onNavigate: () => void; userId:
       </fieldset>
       <label className="block text-sm font-medium">
         {t("calendar.inbox.filter")}
-        <select
-          className="mt-2 min-h-11 w-full rounded-md border border-line bg-surface px-3"
+        <NativeSelect
+          wrapperClassName="mt-2"
           value={kind ?? ""}
           onChange={(e) => {
             setKind((e.target.value || undefined) as typeof kind);
@@ -160,16 +208,35 @@ function InboxContents({ onNavigate, userId }: { onNavigate: () => void; userId:
               {t(`calendar.live.${value}`)}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
-      {archive.isError && <ErrorState error={archive.error} />}
+      {archive.isError && !isAccessDenied(archive.error) && <ErrorState error={archive.error} />}
       {query.isPending ? (
         <Skeleton className="h-48" />
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+      ) : query.data === null ? (
+        <EmptyState title={t("calendar.inbox.unavailable")}>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              void queries.refetchQueries({
+                queryKey: calendarInboxUserKey(userId),
+                type: "active",
+              })
+            }
+          >
+            {t("common.retry")}
+          </Button>
+        </EmptyState>
       ) : (
         <>
-          {!query.data.entries.length && <EmptyState title={t("calendar.inbox.empty")} />}
+          {!query.data.entries.length && (
+            <EmptyState
+              icon={<BellIcon width={24} height={24} />}
+              title={t("calendar.inbox.empty")}
+            />
+          )}
           {[...groups].map(([day, notices]) => (
             <section key={day} className="space-y-2">
               <div className="flex items-center justify-between gap-3">
@@ -178,7 +245,7 @@ function InboxContents({ onNavigate, userId }: { onNavigate: () => void; userId:
                   <Button
                     variant="ghost"
                     disabled={!online || archive.isPending}
-                    onClick={() => archive.mutate(notices.map((n) => n.id))}
+                    onClick={() => updateArchive(notices.map((n) => n.id))}
                   >
                     {t("calendar.inbox.archiveDay")}
                   </Button>
@@ -200,7 +267,7 @@ function InboxContents({ onNavigate, userId }: { onNavigate: () => void; userId:
                         className="block space-y-1"
                         onClick={onNavigate}
                       >
-                        <span className="block text-xs font-semibold uppercase text-muted">
+                        <span className="block text-sm font-semibold text-muted">
                           {t(`calendar.live.${notice.kind}`)}
                         </span>
                         <strong className="block text-sm">
@@ -215,7 +282,7 @@ function InboxContents({ onNavigate, userId }: { onNavigate: () => void; userId:
                         variant="ghost"
                         className="mt-1"
                         disabled={!online || archive.isPending}
-                        onClick={() => archive.mutate([notice.id])}
+                        onClick={() => updateArchive([notice.id])}
                       >
                         {t(archived ? "calendar.inbox.restore" : "calendar.inbox.archive")}
                       </Button>

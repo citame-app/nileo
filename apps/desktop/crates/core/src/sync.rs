@@ -1,17 +1,22 @@
 //! Sync engine: push the outbox serially, pull with the cursor, per docs/sync-protocol.md.
 
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    time::Duration,
+};
 
 use thiserror::Error;
 
 use crate::error::CoreError;
 use crate::model::*;
-use crate::store::{INITIAL_GENERATION, Store};
+use crate::store::{CalendarCacheScope, INITIAL_GENERATION, Store, UnreadableAppointment};
 
 pub const PUSH_BATCH: usize = 100;
 // Leave headroom below the server's default one-MiB request limit.
 const PUSH_JSON_BYTES: usize = 900 * 1024;
 pub const PULL_PAGE: u32 = 200;
+/// Replica key of the theme the signed-in person chose.
+pub const THEME_META: &str = "appearance_theme";
 pub type CatalogColors = BTreeMap<String, String>;
 pub(crate) const CATALOG_COLORS_CACHED: &str = "catalog_colors_cached";
 
@@ -55,8 +60,25 @@ pub trait Transport: Send + Sync {
     fn push(&self, request: &PushRequest) -> Result<PushResponse, TransportError>;
     fn pull(&self, since: i64, limit: u32) -> Result<PullResponse, TransportError>;
 
+    /// The theme chosen by the signed-in person, when the server can say.
+    fn appearance(&self) -> Option<String> {
+        None
+    }
+
     fn owner_salon_configuration(&self) -> Option<crate::http::ReviewedSalonConfiguration> {
         None
+    }
+
+    /// Registers a payment taken while offline on its appointment's receipt. Transports that do
+    /// not support it leave the payment waiting.
+    fn settle_offline_payment(
+        &self,
+        _payment: &crate::store::offline_payments::OfflinePayment,
+    ) -> Result<crate::store::offline_payments::Settled, crate::store::offline_payments::SettleError>
+    {
+        Err(crate::store::offline_payments::SettleError::Retry(
+            TransportError::Offline("offline payments are not supported by this transport".into()),
+        ))
     }
 
     fn pull_with_catalog_colors(
@@ -122,6 +144,7 @@ pub struct PushReport {
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct PullReport {
+    pub viewer_theme_id: Option<String>,
     pub pages: usize,
     pub changes: usize,
     pub cursor: i64,
@@ -146,6 +169,18 @@ fn classify(e: TransportError) -> SyncError {
         TransportError::CursorAhead => SyncError::Fatal("unexpected cursor conflict".into()),
         TransportError::ReplicaGenerationChanged => SyncError::ReplicaGenerationChanged,
     }
+}
+
+fn classify_repair_storage(error: CoreError) -> SyncError {
+    if let CoreError::Db(rusqlite::Error::SqliteFailure(code, _)) = &error
+        && matches!(
+            code.code,
+            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+        )
+    {
+        return SyncError::Retry("The local calendar is busy".into());
+    }
+    error.into()
 }
 
 /// Sends the outbox head in batches of up to 100, one request at a time, in creation order.
@@ -231,6 +266,103 @@ pub fn push_outbox(store: &mut Store, transport: &dyn Transport) -> Result<PushR
     }
 }
 
+/// Restore malformed appointment JSON from the server's current projection of known changes.
+/// Normal sync owns changes to the cursor, scope, versions and indexed scheduling fields.
+pub(crate) struct CalendarRepair {
+    scope: CalendarCacheScope,
+    cursor: i64,
+    since: i64,
+    unreadable: BTreeMap<String, UnreadableAppointment>,
+    repairs: Vec<(Appointment, UnreadableAppointment)>,
+}
+
+impl CalendarRepair {
+    pub(crate) fn new(store: &Store) -> Result<Self, SyncError> {
+        Ok(Self {
+            scope: store
+                .calendar_cache_scope()
+                .map_err(classify_repair_storage)?,
+            cursor: store.cursor().map_err(classify_repair_storage)?,
+            since: 0,
+            unreadable: store
+                .unreadable_appointments()
+                .map_err(classify_repair_storage)?,
+            repairs: Vec::new(),
+        })
+    }
+
+    pub(crate) fn run(
+        &mut self,
+        store: &mut Store,
+        transport: &dyn Transport,
+    ) -> Result<(), SyncError> {
+        if store
+            .calendar_cache_scope()
+            .map_err(classify_repair_storage)?
+            != self.scope
+            || store.cursor().map_err(classify_repair_storage)? != self.cursor
+        {
+            return Ok(());
+        }
+        while !self.unreadable.is_empty() && self.since < self.cursor {
+            let (page, _) = match transport.pull_with_catalogue(
+                self.since,
+                PULL_PAGE,
+                false,
+                CatalogueSnapshots {
+                    full_resource_pools: false,
+                    full_combinations: false,
+                    full_booking_combinations: false,
+                    full_peak_prices: false,
+                },
+            ) {
+                Ok(response) => response,
+                Err(TransportError::CursorAhead | TransportError::ReplicaGenerationChanged) => {
+                    return Ok(());
+                }
+                Err(error) => return Err(classify(error)),
+            };
+            if !self.scope.matches_pull(&page) || page.head_seq < self.cursor {
+                // Let normal sync handle visibility changes and restored backups.
+                return Ok(());
+            }
+            if page.next_cursor < self.since
+                || page.next_cursor > page.head_seq
+                || (page.has_more && page.next_cursor == self.since)
+            {
+                return Err(SyncError::Fatal("Invalid calendar repair cursor".into()));
+            }
+            for change in page.changes {
+                if change.entity != "appointment"
+                    || change.op != "upsert"
+                    || change.seq <= self.since
+                    || change.seq > self.cursor.min(page.next_cursor)
+                {
+                    continue;
+                }
+                if let Entry::Occupied(saved) = self.unreadable.entry(change.id)
+                    && let Some(data) = change.data
+                    && let Ok(appointment) = serde_json::from_value::<Appointment>(data)
+                    && &appointment.id == saved.key()
+                    && appointment.version == saved.get().version
+                {
+                    self.repairs.push((appointment, saved.remove()));
+                }
+            }
+            self.since = page.next_cursor;
+            if !page.has_more {
+                break;
+            }
+        }
+        if !self.repairs.is_empty() {
+            store
+                .repair_appointment_json(&self.scope, &self.repairs)
+                .map_err(classify_repair_storage)?;
+        }
+        Ok(())
+    }
+}
+
 /// Pulls until the log is drained, applying each page together with its cursor.
 pub fn pull_all(store: &mut Store, transport: &dyn Transport) -> Result<PullReport, SyncError> {
     let mut report = PullReport::default();
@@ -238,7 +370,7 @@ pub fn pull_all(store: &mut Store, transport: &dyn Transport) -> Result<PullRepo
     let mut switched_generation = false;
     let snapshot_complete = store.get_meta("calendar_snapshot_complete")?.is_some();
     let mut request_colors = store.get_meta(CATALOG_COLORS_CACHED)?.is_none();
-    let (client_groups_supported, booked_resource_ids_supported) = loop {
+    let (client_groups_supported, booked_resource_ids_supported, deposit_status_supported) = loop {
         let since = store.cursor()?;
         let response = transport.pull_with_catalogue(
             since,
@@ -311,81 +443,104 @@ pub fn pull_all(store: &mut Store, transport: &dyn Transport) -> Result<PullRepo
             store.apply_catalog_colors(&colors, Some(&generation))?;
         }
         request_colors = false;
-        if let Some(scope) = page.time_off_scope.as_deref()
-            && store.get_meta("time_off_scope")?.as_deref() != Some(scope)
-        {
-            store.set_meta_in("time_off_scope", scope, &generation)?;
-        }
+        report.viewer_theme_id = page.viewer_theme_id;
         report.pages += 1;
         report.changes += applied;
         if !page.has_more {
             break (
                 page.client_groups == Some(true),
                 page.booked_resource_ids == Some(true),
+                page.appointment_deposit_status == Some(true),
             );
         }
     };
-    if client_groups_supported {
-        backfill_client_groups(store, transport, &generation, &mut report)?;
-    }
-    if booked_resource_ids_supported {
-        backfill_booked_resources(store, transport, &generation, &mut report)?;
+    for (supported, projection) in [
+        (true, BackfillProjection::Care),
+        (client_groups_supported, BackfillProjection::ClientGroups),
+        (
+            booked_resource_ids_supported,
+            BackfillProjection::BookedResources,
+        ),
+        (
+            deposit_status_supported,
+            BackfillProjection::AppointmentDeposits,
+        ),
+    ] {
+        if supported {
+            backfill_projection(store, transport, &generation, &mut report, projection)?;
+        }
     }
     report.cursor = store.cursor()?;
     Ok(report)
 }
 
-/// Fill allocations discarded by an older Desktop without replaying booking notices or outbox state.
-fn backfill_booked_resources(
-    store: &mut Store,
-    transport: &dyn Transport,
-    generation: &str,
-    report: &mut PullReport,
-) -> Result<(), SyncError> {
-    while let Some(since) = store.booked_resources_cursor()? {
-        let page = transport.pull(since, PULL_PAGE).map_err(classify)?;
-        if page.generation.as_deref().unwrap_or(INITIAL_GENERATION) != generation
-            || page.booked_resource_ids != Some(true)
-        {
-            break;
-        }
-        if page.next_cursor < since || (page.has_more && page.next_cursor == since) {
-            return Err(SyncError::Fatal(
-                "The booked resources backfill cursor did not advance".into(),
-            ));
-        }
-        report.changes += store.apply_booked_resource_page(
-            &page.changes,
-            page.next_cursor,
-            page.has_more,
-            generation,
-        )?;
-        report.pages += 1;
-    }
-    Ok(())
+#[derive(Clone, Copy)]
+enum BackfillProjection {
+    /// Care records the account could not read before (see `store::care`).
+    Care,
+    ClientGroups,
+    BookedResources,
+    AppointmentDeposits,
 }
 
-/// Enrich existing client rows without reapplying unrelated events or moving the primary cursor.
-fn backfill_client_groups(
+/// Enrich legacy rows without replaying calendar notices, outbox state or the primary cursor.
+fn backfill_projection(
     store: &mut Store,
     transport: &dyn Transport,
     generation: &str,
     report: &mut PullReport,
+    projection: BackfillProjection,
 ) -> Result<(), SyncError> {
-    while let Some(since) = store.client_groups_cursor()? {
+    loop {
+        let since = match projection {
+            BackfillProjection::Care => store.care_backfill_cursor()?,
+            BackfillProjection::ClientGroups => store.client_groups_cursor()?,
+            BackfillProjection::BookedResources => store.booked_resources_cursor()?,
+            BackfillProjection::AppointmentDeposits => store.appointment_deposit_cursor()?,
+        };
+        let Some(since) = since else { break };
         let page = transport.pull(since, PULL_PAGE).map_err(classify)?;
+        let (supported, label) = match projection {
+            BackfillProjection::Care => (page.care, "care record"),
+            BackfillProjection::ClientGroups => (page.client_groups, "client groups"),
+            BackfillProjection::BookedResources => (page.booked_resource_ids, "booked resources"),
+            BackfillProjection::AppointmentDeposits => {
+                (page.appointment_deposit_status, "appointment deposit")
+            }
+        };
         if page.generation.as_deref().unwrap_or(INITIAL_GENERATION) != generation
-            || page.client_groups != Some(true)
+            || supported != Some(true)
         {
             break;
         }
         if page.next_cursor < since || (page.has_more && page.next_cursor == since) {
-            return Err(SyncError::Fatal(
-                "The client groups backfill cursor did not advance".into(),
-            ));
+            return Err(SyncError::Fatal(format!(
+                "The {label} backfill cursor did not advance"
+            )));
         }
-        report.changes +=
-            store.apply_client_group_page(&page.changes, page.next_cursor, generation)?;
+        report.changes += match projection {
+            BackfillProjection::Care => store.apply_care_backfill_page(
+                &page.changes,
+                page.next_cursor,
+                page.has_more,
+                generation,
+            )?,
+            BackfillProjection::ClientGroups => {
+                store.apply_client_group_page(&page.changes, page.next_cursor, generation)?
+            }
+            BackfillProjection::BookedResources => store.apply_booked_resource_page(
+                &page.changes,
+                page.next_cursor,
+                page.has_more,
+                generation,
+            )?,
+            BackfillProjection::AppointmentDeposits => store.apply_appointment_deposit_page(
+                &page.changes,
+                page.next_cursor,
+                page.has_more,
+                generation,
+            )?,
+        };
         report.pages += 1;
         if !page.has_more {
             break;
@@ -397,6 +552,14 @@ fn backfill_client_groups(
 /// Push edits in the current history, then pull. A recovery fence stops the push before any
 /// stale edit is applied. Pull then switches histories and preserves the edits as conflicts.
 pub fn sync_cycle(store: &mut Store, transport: &dyn Transport) -> Result<CycleReport, SyncError> {
+    sync_cycle_before_pull(store, transport, |_, _| Ok(()))
+}
+
+pub(crate) fn sync_cycle_before_pull(
+    store: &mut Store,
+    transport: &dyn Transport,
+    before_pull: impl FnOnce(&mut Store, &dyn Transport) -> Result<(), SyncError>,
+) -> Result<CycleReport, SyncError> {
     let push = match push_outbox(store, transport) {
         Ok(push) => push,
         Err(SyncError::ReplicaGenerationChanged) => {
@@ -413,7 +576,22 @@ pub fn sync_cycle(store: &mut Store, transport: &dyn Transport) -> Result<CycleR
         }
         Err(error) => return Err(error),
     };
-    let pull = pull_all(store, transport)?;
+    before_pull(store, transport)?;
+    let mut pull = pull_all(store, transport)?;
+    // Stale appointment edits that do not overlap the other change are merged and sent again.
+    let mut push = push;
+    if crate::ops::auto_merge_appointment_conflicts(store, chrono::Utc::now())? > 0 {
+        let again = push_outbox(store, transport)?;
+        push.batches += again.batches;
+        push.applied += again.applied;
+        push.rejected += again.rejected;
+        let more = pull_all(store, transport)?;
+        pull.viewer_theme_id = more.viewer_theme_id;
+        pull.pages += more.pages;
+        pull.changes += more.changes;
+        pull.cursor = more.cursor;
+        pull.replica_reset |= more.replica_reset;
+    }
     Ok(CycleReport { push, pull })
 }
 

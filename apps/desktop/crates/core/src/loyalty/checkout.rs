@@ -164,6 +164,7 @@ mod tests {
                     start_minute: 600,
                     end_minute: 900,
                     last_minute_hours: None,
+                    windows: None,
                 },
                 time_zone: "Europe/Madrid".into(),
             }),

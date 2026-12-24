@@ -40,6 +40,7 @@ function toTimeOff(row: TimeOffRow): TimeOff {
     startsAt: row.startsAt.toISOString(),
     endsAt: row.endsAt.toISOString(),
     reason: row.reason,
+    ...(row.externalCalendarId ? { external: true as const } : {}),
   };
 }
 
@@ -313,6 +314,11 @@ async function requireTimeOff(db: Executor, staffId: string, id: string): Promis
     .from(timeOff)
     .where(and(eq(timeOff.id, id), eq(timeOff.staffId, staffId), isNull(timeOff.deletedAt)));
   if (!row) throw new DomainError("not_found", `Time off ${id} not found`);
+  if (row.externalCalendarId)
+    throw new DomainError(
+      "invalid_state",
+      "This busy time comes from an external calendar; change it in that calendar",
+    );
   return row;
 }
 

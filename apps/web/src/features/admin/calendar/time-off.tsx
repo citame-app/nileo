@@ -32,6 +32,7 @@ export function CalendarTimeOff({
       entry={null}
       onClose={onClose}
       title={t(absence ? "calendar.addAbsence" : "calendar.blockTime")}
+      submitLabel={absence ? undefined : t("calendar.blockTime")}
       initialAllDay={absence}
       initialForm={{ startDate: date, endDate: date, startTime: "09:00", endTime: "09:30" }}
       staffSelector={

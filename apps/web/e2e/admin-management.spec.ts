@@ -38,12 +38,13 @@ test("the owner can draft, publish, revise and withdraw the public business prof
     });
   }
   const form = page.getByRole("form", { name: "Public business profile" });
-  const description = form.getByLabel("Short description");
+  const description = form.getByRole("textbox", { name: "Description", exact: true });
   const publish = form.getByRole("checkbox", {
     name: "Publish on the booking site",
   });
   const save = form.getByRole("button", { name: "Save settings" });
   const label = `Studio overview ${crypto.randomUUID()}`;
+  const longDescription = `${label}\n\n${"Opening and treatment details. ".repeat(42).trim()}`;
   const publicPage = () => visitor.goto(fixture.baseURL);
   async function saveAndWait() {
     const saved = page.waitForResponse(
@@ -55,9 +56,18 @@ test("the owner can draft, publish, revise and withdraw the public business prof
     await expect(page.getByText("Settings saved", { exact: true }).first()).toBeVisible();
   }
   try {
-    await description.fill(label);
+    await description.fill("Paragraph\n".repeat(64) + "Last line");
+    await save.click();
+    await expect(description).toHaveAttribute("aria-invalid", "true");
+    await expect(description).toBeFocused();
+    const overlong = "x".repeat(2_001);
+    await description.fill(overlong);
+    await save.click();
+    await expect(description).toHaveAttribute("aria-invalid", "true");
+    await expect(description).toHaveValue(overlong);
+    await description.fill(longDescription);
     await form.getByLabel("Public address").fill("9 Synthetic Street");
-    await form.getByLabel("Website (HTTPS)").fill("https://example.test/studio");
+    await form.getByLabel("Website").fill("https://example.test/studio");
     await form.getByRole("checkbox", { name: "Wi-Fi", exact: true }).check();
     const monday = form.getByRole("group", { name: "Monday", exact: true });
     await form.getByRole("checkbox", { name: "Set regular opening hours" }).check();
@@ -109,7 +119,10 @@ test("the owner can draft, publish, revise and withdraw the public business prof
     await saveAndWait();
     await publicPage();
     const profile = visitor.getByRole("region", { name: "About the centre" });
-    await expect(profile.getByText(label)).toBeVisible();
+    const publishedDescription = profile.getByText(label);
+    await expect(publishedDescription).toBeVisible();
+    await expect(publishedDescription).toHaveJSProperty("textContent", longDescription);
+    await expect(publishedDescription).toHaveCSS("white-space", "pre-wrap");
     await expect(profile.getByText("9 Synthetic Street")).toBeVisible();
     await expect(
       profile.getByText("9:00 AM–12:00 PM, 2:00 PM–6:00 PM", { exact: true }).first(),
@@ -246,44 +259,54 @@ test("centre photos follow image publication and profile visibility", async ({ p
 test("settings search finds fields and linked pages without discarding drafts", async ({
   page,
 }) => {
-  await signInThroughUi(page, fixture.ownerEmail, "/admin/settings");
+  await signInThroughUi(page, fixture.ownerEmail, "/admin/settings?section=business");
   const name = page.getByLabel("Salon name", { exact: true });
   await name.fill("Unsaved test name");
+  const back = page.getByRole("link", { name: "All settings", exact: true });
+  await back.click();
+  await expect(page).not.toHaveURL(/section=/);
   const search = page.getByRole("searchbox", { name: "Search settings", exact: true });
-  const directory = page.getByRole("navigation", { name: "Settings", exact: true });
+  // Each settings section is a card on the index; linked pages sit under "Related pages".
+  const cards = page.locator('main a[href*="/admin/settings?section="]');
+  const card = (section: string) => page.locator(`main a[href$="section=${section}"]`);
   await search.fill("MÍNIMUM NOTICE");
-  await expect(directory.getByRole("link")).toHaveCount(1);
-  await directory.getByRole("link", { name: "Online booking", exact: true }).click();
+  await expect(cards).toHaveCount(1);
+  await card("booking").click();
   await expect(page).toHaveURL(/section=booking/);
-  await expect(page.getByLabel("Minimum notice (minutes)", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Minimum notice to book", { exact: true })).toBeVisible();
+  await back.click();
 
   await search.fill("nonexistent option");
   await expect(page.getByText("No settings match your search.")).toBeVisible();
-  await expect(page.getByLabel("Minimum notice (minutes)", { exact: true })).toBeVisible();
+  await expect(cards).toHaveCount(0);
 
   for (const provider of ["SMTP", "Google Workspace", "Resend"]) {
     await search.fill(provider);
-    await expect(directory.getByRole("link")).toHaveCount(1);
-    await expect(
-      directory.getByRole("link", { name: "Email delivery", exact: true }),
-    ).toBeVisible();
+    await expect(cards).toHaveCount(1);
+    await expect(card("email")).toBeVisible();
   }
   await search.fill("FIRST REMINDER");
-  await expect(directory.getByRole("link")).toHaveCount(1);
-  await directory.getByRole("link").click();
-  await expect(page.getByLabel("First reminder (minutes before)", { exact: true })).toBeVisible();
+  await expect(cards).toHaveCount(1);
+  await card("reminders").click();
+  await expect(
+    page.getByLabel("First reminder (before the appointment)", { exact: true }),
+  ).toBeVisible();
+  await back.click();
 
   await search.fill("no-show fee");
-  await expect(directory.getByRole("link")).toHaveCount(1);
-  await directory.getByRole("link").click();
+  await expect(cards).toHaveCount(1);
+  await card("protection").click();
   await expect(page.getByLabel("No-show fee (% of service price)", { exact: true })).toBeVisible();
+  await back.click();
 
   await search.fill("timezone");
-  await directory.getByRole("link", { name: "Business settings", exact: true }).click();
+  await card("business").click();
   await expect(name).toHaveValue("Unsaved test name");
+  await back.click();
 
   await search.fill("inventory");
-  await expect(directory.getByRole("link", { name: "Inventory", exact: true })).toHaveAttribute(
+  const related = page.getByRole("region", { name: "Related pages", exact: true });
+  await expect(related.getByRole("link", { name: /^Inventory/ })).toHaveAttribute(
     "href",
     "/admin/commerce?view=inventory",
   );
@@ -301,8 +324,8 @@ for (const scheme of ["light", "dark"] as const) {
       await signInThroughUi(page, fixture.ownerEmail, "/admin/clients");
       await page.getByRole("button", { name: "New customer", exact: true }).click();
       const form = page.getByRole("dialog", { name: "New customer", exact: true });
-      await form.getByLabel("First name", { exact: true }).fill(`Contact ${unique}`);
-      await form.getByLabel("Phone", { exact: true }).fill("+34 600 123 123");
+      await form.getByLabel("First name (required)", { exact: true }).fill(`Contact ${unique}`);
+      await form.getByLabel("Phone", { exact: true }).fill("600 123 123");
       await form.getByLabel("Email", { exact: true }).fill(`contact-${unique}@example.com`);
       await form.getByLabel("Client tags", { exact: true }).fill(`group-${unique.slice(0, 8)}`);
       await form.getByRole("button", { name: "Create", exact: true }).click();
@@ -395,7 +418,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Save product", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Stock history", exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Back to inventory", exact: true }).click();
-      await page.getByRole("button", { name: "Stock movements", exact: true }).click();
+      await page.getByRole("button", { name: "Movements", exact: true }).click();
       await page.getByLabel("Search movements", { exact: true }).fill(unique);
       await expect(
         page.getByRole("heading", { name: `Product ${unique}`, exact: true }),
@@ -409,7 +432,9 @@ for (const scheme of ["light", "dark"] as const) {
         .click();
       await page.getByRole("button", { name: "New campaign", exact: true }).click();
       const campaign = page.getByRole("dialog", { name: "New campaign", exact: true });
-      await campaign.getByRole("button", { name: "Birthday greeting", exact: true }).click();
+      await campaign
+        .getByRole("combobox", { name: "Template library", exact: true })
+        .selectOption({ label: "Basic · Birthday greeting" });
       await campaign.getByLabel("Campaign name", { exact: true }).fill(`Birthday ${unique}`);
       await campaign.getByRole("button", { name: "Save draft", exact: true }).click();
       await expect(campaign).not.toBeVisible();
@@ -424,7 +449,7 @@ for (const scheme of ["light", "dark"] as const) {
         .click();
       const editor = page.getByRole("dialog");
       await expect(editor.getByLabel("When to send", { exact: true })).toHaveValue("birthday");
-      await editor.getByRole("button", { name: "Review recipients", exact: true }).click();
+      await editor.getByRole("button", { name: "Save and review recipients", exact: true }).click();
       const review = page.getByRole("dialog", { name: "Review recipients", exact: true });
       await expect(review.getByText(/Delivery is unavailable/)).toBeVisible();
       await expect(
@@ -437,14 +462,21 @@ for (const scheme of ["light", "dark"] as const) {
       });
       await review.getByRole("button", { name: "Cancel", exact: true }).click();
       await page.goto("/admin/settings?section=booking");
-      const bookingLink = page.getByRole("link", { name: "Online booking", exact: true });
-      await expect(bookingLink).toHaveAttribute("aria-current", "page");
+      // Settings is an index of cards; each section has a heading and a way back to the index.
+      const bookingHeading = page.getByRole("heading", {
+        name: "Online booking",
+        exact: true,
+        level: 2,
+      });
+      await expect(bookingHeading.first()).toBeVisible();
       await page.reload();
-      const notice = page.getByLabel("Minimum notice (minutes)", { exact: true });
+      const notice = page.getByLabel("Minimum notice to book", { exact: true });
       await notice.fill("180");
-      await page.getByRole("link", { name: "Reminders", exact: true }).click();
+      await page.getByRole("link", { name: "All settings", exact: true }).click();
+      await page.locator('main a[href$="section=reminders"]').click();
       await expect(page).toHaveURL(/section=reminders/);
-      await expect(bookingLink).not.toHaveAttribute("aria-current", "page");
+      await expect(bookingHeading).toHaveCount(0);
+      await page.goBack();
       await page.goBack();
       await expect(page).toHaveURL(/section=booking/);
       await expect(notice).toHaveValue("180");

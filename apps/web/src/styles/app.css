@@ -1,11 +1,20 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 @import "@fontsource-variable/nunito-sans/wght.css";
 @import "@fontsource-variable/lora/wght.css";
 @import "./tokens.css";
+@import "./scale.css";
 @import "./redesign.css";
+@import "./public.css";
+@import "./account.css";
 @import "./calendar.css";
 @import "./admin.css";
 @import "./commerce.css";
+@import "./workspace.css";
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/playfair-display/wght.css";
+@import "./themes.css";
+@import "./select.css";
 
 /* Snapshot only the workspace. The navigation rails, header and fixed controls stay live. */
 @media (prefers-reduced-motion: no-preference) {
@@ -46,6 +55,49 @@
   }
 }
 
+/*
+ * Stand-ins shown until the web fonts arrive, sized to the same metrics (computed from
+ * @capsizecss/metrics) so text does not re-wrap and push the page when they swap.
+ */
+@font-face {
+  font-family: "Nunito Sans Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Arimo");
+  size-adjust: 101.39%;
+  ascent-override: 99.71%;
+  descent-override: 34.82%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Nunito Sans Fallback Android";
+  src: local("Roboto");
+  size-adjust: 101.61%;
+  ascent-override: 99.49%;
+  descent-override: 34.74%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Lora Fallback";
+  src: local("Times New Roman"), local("Liberation Serif"), local("Tinos");
+  size-adjust: 115.2%;
+  ascent-override: 87.33%;
+  descent-override: 23.78%;
+  line-gap-override: 0%;
+}
+
+/* ---- Layout stability (e2e/layout-stability.spec.ts) ---- */
+html {
+  /* A scrollbar that appears or disappears must not move the page sideways. */
+  scrollbar-gutter: stable;
+}
+/* The footer stays below the fold while a page is still loading its content. */
+main#main:not([data-area="admin"]):not([data-area="widget"]) {
+  min-height: 100svh;
+}
+/* An outgoing tab panel stays mounted for a frame: never lay it out beside the incoming one. */
+[role="tabpanel"][inert] {
+  display: none;
+}
+
 @theme inline {
   --color-canvas: var(--bg);
   --color-surface: var(--surface);
@@ -69,9 +121,31 @@
   --color-warning-fg: var(--warning-fg);
   --color-scrim: var(--scrim);
 
+  /*
+   * shadcn/ui roles, resolved to Nileo's tokens so every theme and dark mode keep working.
+   * shadcn's `accent` and `muted` backgrounds clash with Nileo's names (brand colour and
+   * secondary text); `bun run ui:add` rewrites them to `sunken` in the components it adds.
+   */
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--fg);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--fg);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-fg);
+  --color-secondary: var(--surface-sunken);
+  --color-secondary-foreground: var(--fg);
+  --color-muted-foreground: var(--fg-muted);
+  --color-accent-foreground: var(--fg);
+  --color-destructive: var(--danger-fg);
+  --color-border: var(--border);
+  --color-input: var(--border-strong);
+
   --font-sans:
-    "Nunito Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Lora Variable", ui-serif, "Iowan Old Style", Georgia, serif;
+    "Nunito Sans Variable", "Nunito Sans Fallback", "Nunito Sans Fallback Android", ui-sans-serif,
+    system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Lora Variable", "Lora Fallback", ui-serif, "Iowan Old Style", Georgia, serif;
 
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
@@ -100,6 +174,8 @@
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     scroll-padding-top: 5rem;
+    /* A focused or revealed time stops above the fixed booking bar of phones. */
+    scroll-padding-bottom: calc(var(--booking-summary-height, 0px) + 1rem);
   }
   body {
     min-height: 100dvh;
@@ -107,7 +183,6 @@
     color: var(--fg);
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
   }
   h1,
   h2,
@@ -143,7 +218,9 @@
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    /* Not a near-zero duration: with `transition-property: all` as the default, that delays every
+       style change by a frame, margins and padding included, which paints a stale layout. */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

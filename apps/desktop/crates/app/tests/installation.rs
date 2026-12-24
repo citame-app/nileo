@@ -30,7 +30,7 @@ fn the_packaged_entry_point_requires_writable_storage_and_leaves_no_replica() {
     );
     assert_eq!(
         String::from_utf8_lossy(&available.stdout).trim_end(),
-        concat!("Citame ", env!("CARGO_PKG_VERSION"), " SQLite ready")
+        concat!("Nileo ", env!("CARGO_PKG_VERSION"), " SQLite ready")
     );
     assert!(temp.path().read_dir().unwrap().next().is_none());
 }
@@ -64,6 +64,6 @@ fn a_second_process_exits_before_opening_an_occupied_profile() {
     let result = duplicate.wait_with_output().unwrap();
     let error = String::from_utf8_lossy(&result.stderr);
     assert!(result.status.success(), "{error}");
-    assert!(error.contains("Citame is already open with this local profile."));
+    assert!(error.contains("Nileo is already open with this local profile."));
     assert_eq!(profile.path().read_dir().unwrap().count(), 1);
 }

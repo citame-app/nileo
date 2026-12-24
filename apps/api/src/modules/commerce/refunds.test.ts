@@ -31,7 +31,8 @@ beforeAll(async () => {
         provider: "redsys",
         environment: "test",
         checkout: (input) => bank.checkout(input),
-        verify: (input) => bank.verify(input),
+        supportsBizum: false,
+        receive: (request) => bank.receive(request),
         refund: async (input) => {
           dispatches++;
           if (mode === "unknown") throw new Error("timeout");
@@ -65,7 +66,7 @@ beforeEach(async () => {
   checkoutId = ((await sale.json()) as { id: string }).id;
   const created = await call(`/admin/commerce/checkouts/${checkoutId}/payments`, {
     amountCents: 1000,
-    method: "redsys_card",
+    method: "online_card",
     idempotencyKey: crypto.randomUUID(),
   });
   paymentId = ((await created.json()) as { payment: { id: string } }).payment.id;

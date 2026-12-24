@@ -2,6 +2,7 @@ import { type GiftEligibleService, maximumGiftServices } from "@sob/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
@@ -79,8 +80,7 @@ export function GiftServicePicker({
                   return (
                     <li key={service.id}>
                       <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={checked}
                           className="h-4 w-4 accent-current"
                           disabled={!checked && selected.length >= maximum}

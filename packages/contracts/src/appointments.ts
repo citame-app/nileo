@@ -10,6 +10,8 @@ import {
   pageSizeSchema,
   syncGenerationSchema,
 } from "./common";
+import { appointmentAttendeeSchema } from "./family";
+import { appointmentHomeVisitSchema, homeVisitRequestSchema } from "./home-visits";
 import { intakeBookingShape } from "./intake";
 import { peakPriceReviewSchema } from "./peak-prices";
 import { fixedCombinationReviewSchema } from "./service-combinations";
@@ -18,6 +20,35 @@ import { processingTimeSchema, workWindowSchema } from "./staff-capacity";
 
 export const appointmentStatusSchema = z.enum(["booked", "completed", "cancelled", "no_show"]);
 export type AppointmentStatus = z.infer<typeof appointmentStatusSchema>;
+
+/** Why the salon cancelled an appointment. Clients cancelling their own booking give none. */
+export const cancellationReasonSchema = z.enum([
+  "client_request",
+  "salon_issue",
+  "staff_unavailable",
+  "duplicate",
+  "other",
+]);
+export type CancellationReason = z.infer<typeof cancellationReasonSchema>;
+
+/** Longest message to the client sent with a cancellation or confirmation notice. */
+export const CLIENT_MESSAGE_MAX = 500;
+/** A message to the client: trimmed, never blank. */
+export const clientMessageSchema = z.string().trim().min(1).max(CLIENT_MESSAGE_MAX);
+
+export const appointmentCancellationSchema = z.object({
+  reason: cancellationReasonSchema.nullable(),
+  /** Sent to the client with the cancellation notice. */
+  note: z.string().nullable(),
+});
+export type AppointmentCancellation = z.infer<typeof appointmentCancellationSchema>;
+
+/**
+ * Manual confirmation of an online booking. `pending` holds the slot until the salon accepts or
+ * rejects it; `rejected` bookings are cancelled. Shown to people as "pendiente de confirmar".
+ */
+export const approvalStateSchema = z.enum(["pending", "accepted", "rejected"]);
+export type ApprovalState = z.infer<typeof approvalStateSchema>;
 
 export const appointmentServiceSchema = z
   .object({
@@ -58,14 +89,30 @@ export const appointmentSchema = z.object({
     .optional(),
   id: idSchema,
   visitGroupId: idSchema.optional(),
+  /** Shared by the appointments of a group booking (several people booked together). */
+  groupBookingId: idSchema.optional(),
+  /** Present when the booking needed (or needs) the salon's confirmation. */
+  approvalState: approvalStateSchema.optional(),
+  /** When a pending booking is rejected automatically; absent when it never expires. */
+  approvalExpiresAt: instantSchema.optional(),
+  /** Staff booked it over an occupied slot after confirming the overlap. */
+  overbooked: z.literal(true).optional(),
   itineraryId: idSchema.optional(),
   combinationId: idSchema.optional(),
   staffId: idSchema,
   clientId: idSchema,
+  /** Set when the client booked for a family member or friend. */
+  attendee: appointmentAttendeeSchema.nullable().optional(),
+  /** Set for visits at the client's home; `startsAt` is when the professional arrives. */
+  homeVisit: appointmentHomeVisitSchema.nullable().optional(),
   startsAt: instantSchema,
   endsAt: instantSchema,
   status: appointmentStatusSchema,
   notes: z.string().nullable(),
+  /** Present on a cancelled appointment when the salon gave a reason or a note. */
+  cancellation: appointmentCancellationSchema.optional(),
+  /** Message to the client sent with the confirmation. */
+  clientMessage: z.string().optional(),
   version: z.number().int().positive(),
   services: z.array(appointmentServiceSchema),
   workWindows: z.array(workWindowSchema).max(48).optional(),
@@ -112,12 +159,23 @@ export const createAppointmentBaseSchema = z.object({
   startsAt: instantSchema,
   clientId: idSchema.optional(),
   client: inlineClientSchema.optional(),
+  /** A family member of the booking client who receives the service. */
+  attendeeId: idSchema.optional(),
+  /** Book at the client's home; every service must allow it and the postcode be covered. */
+  homeVisit: homeVisitRequestSchema.optional(),
   notes: z.string().max(LIMITS.notes).optional(),
+  /** Staff and owners only: a message to the client, included in the confirmation notice. */
+  clientMessage: clientMessageSchema.optional(),
   /**
    * Staff and owners only: book inside the minimum-notice window. It never bypasses working
    * hours, time off or the maximum advance window, and the use is audited.
    */
   override: z.boolean().optional(),
+  /**
+   * Staff and owners with the `overbook` permission only: book even though the professional has
+   * no capacity left ("Reservar igualmente"). Working hours and time off still apply; audited.
+   */
+  overbook: z.boolean().optional(),
   protectionAcceptedVersion: z.number().int().positive().optional(),
   protectionAcceptedTotalCents: z.number().int().min(0).max(999999999).optional(),
   protectionAcceptedDepositCents: z.number().int().min(0).max(999999999).optional(),
@@ -163,7 +221,19 @@ export const updateAppointmentRequestSchema = z
     staffId: idSchema.optional(),
     notes: z.string().max(LIMITS.notes).optional(),
     override: z.boolean().optional(),
+    /** Staff with the `overbook` permission only: move it over an occupied slot. */
+    overbook: z.boolean().optional(),
+    /** Staff and owners only, with `status: "cancelled"`. */
+    cancellationReason: cancellationReasonSchema.optional(),
+    /** Staff and owners only, with `status: "cancelled"`: sent to the client with the notice. */
+    cancellationNote: clientMessageSchema.optional(),
   })
+  .refine(
+    (value) =>
+      value.status === "cancelled" ||
+      (value.cancellationReason === undefined && value.cancellationNote === undefined),
+    { message: "A cancellation reason goes with a cancellation", path: ["cancellationReason"] },
+  )
   .refine(
     (value) =>
       value.status !== undefined ||
@@ -220,3 +290,99 @@ export const listAppointmentsResponseSchema = pageInfoSchema.extend({
   appointments: z.array(appointmentSchema),
 });
 export type ListAppointmentsResponse = z.infer<typeof listAppointmentsResponseSchema>;
+
+/** Most people in one group booking. */
+export const GROUP_BOOKING_MAX = 8;
+
+/** One person of a group booking: who comes, with whom and for what. */
+export const groupBookingGuestSchema = z
+  .object({
+    /** Optional client-generated id of this guest's appointment. */
+    id: idSchema.optional(),
+    clientId: idSchema.optional(),
+    client: inlineClientSchema.optional(),
+    staffId: idSchema,
+    serviceIds: z.array(idSchema).min(1).max(24),
+    notes: z.string().max(LIMITS.notes).optional(),
+  })
+  .refine((value) => (value.clientId === undefined) !== (value.client === undefined), {
+    message: "Provide exactly one of clientId or client",
+    path: ["clientId"],
+  });
+export type GroupBookingGuest = z.infer<typeof groupBookingGuestSchema>;
+
+/**
+ * `POST /appointments/group`: several people booked together at the same time. Every guest gets
+ * an ordinary appointment; all of them share `id` as their `groupBookingId`. Staff only.
+ */
+export const groupBookingRequestSchema = z
+  .object({
+    /** The group id, also the idempotency key: repeating the request returns the same group. */
+    id: idSchema,
+    startsAt: instantSchema,
+    guests: z.array(groupBookingGuestSchema).min(2).max(GROUP_BOOKING_MAX),
+    clientMessage: clientMessageSchema.optional(),
+    override: z.boolean().optional(),
+    overbook: z.boolean().optional(),
+  })
+  .refine(
+    (value) => {
+      const ids = value.guests.flatMap((guest) => (guest.id ? [guest.id] : []));
+      return new Set(ids).size === ids.length;
+    },
+    { message: "Guest appointment ids must be unique", path: ["guests"] },
+  );
+export type GroupBookingRequest = z.infer<typeof groupBookingRequestSchema>;
+
+export const groupBookingResponseSchema = z.object({
+  groupBookingId: idSchema,
+  appointments: z.array(appointmentSchema.extend({ clientName: z.string().optional() })).min(1),
+});
+export type GroupBookingResponse = z.infer<typeof groupBookingResponseSchema>;
+
+/** `POST /appointments/:id/approval`: the salon accepts or rejects a pending online booking. */
+export const approvalDecisionSchema = z.object({
+  version: z.number().int().positive(),
+  decision: z.enum(["accept", "reject"]),
+  /** Sent to the client with the confirmation or the rejection notice. */
+  message: clientMessageSchema.optional(),
+});
+export type ApprovalDecision = z.infer<typeof approvalDecisionSchema>;
+
+/** One online booking waiting for the salon's confirmation. */
+export const pendingApprovalSchema = z.object({
+  id: idSchema,
+  version: z.number().int().positive(),
+  staffId: idSchema,
+  staffName: z.string(),
+  clientId: idSchema,
+  clientName: z.string(),
+  startsAt: instantSchema,
+  endsAt: instantSchema,
+  serviceNames: z.array(z.string()),
+  customerComment: z.string().nullable(),
+  /** When it is rejected automatically; null when it waits until someone decides. */
+  expiresAt: instantSchema.nullable(),
+  createdAt: instantSchema,
+});
+export type PendingApproval = z.infer<typeof pendingApprovalSchema>;
+
+/** `GET /appointments/pending-approvals`, soonest first. */
+export const pendingApprovalsResponseSchema = z.object({
+  entries: z.array(pendingApprovalSchema),
+  total: z.number().int().nonnegative(),
+});
+export type PendingApprovalsResponse = z.infer<typeof pendingApprovalsResponseSchema>;
+
+/**
+ * Whether a client may still reschedule an appointment online: `minHours` is the salon's
+ * minimum notice (`clientRescheduleMinHours`); null means no limit beyond the start time.
+ */
+export function clientCanReschedule(
+  startsAt: string | Date,
+  minHours: number | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  const start = typeof startsAt === "string" ? Date.parse(startsAt) : startsAt.getTime();
+  return start - now.getTime() > (minHours ?? 0) * 3_600_000;
+}

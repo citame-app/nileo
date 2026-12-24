@@ -3,11 +3,11 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { privateWrite } from "../apps/api/src/modules/booksy-transfer/vault";
 import {
   restorePortableBooksyBackup,
   sealBooksyBackup,
 } from "../apps/api/src/scripts/booksy-portable-backup";
-import { privateWrite } from "../apps/api/src/modules/booksy-transfer/vault";
 
 const digest = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
@@ -27,7 +27,7 @@ test("seal recovers the original bytes and rejects a tampered package before Pos
       "--passphrase",
       "",
       "--quick-generate-key",
-      "Citame synthetic recovery",
+      "Nileo synthetic recovery",
       "future-default",
       "default",
       "0",

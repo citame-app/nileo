@@ -48,6 +48,10 @@ function MockLink({
       className,
       "aria-label": (rest as Record<string, string>)["aria-label"],
       "aria-current": (rest as Record<string, string>)["aria-current"],
+      "aria-selected": (rest as Record<string, string>)["aria-selected"],
+      id: (rest as Record<string, string>).id,
+      role: (rest as Record<string, string>).role,
+      onClick: (rest as Record<string, unknown>).onClick,
     },
     children as never,
   );
@@ -55,7 +59,12 @@ function MockLink({
 mock.module("@tanstack/react-router", () => ({
   ...router,
   Link: MockLink,
-  useNavigate: () => () => Promise.resolve(),
+  // Tests that care where a navigation goes read the targets from this global.
+  useNavigate: () => (target: unknown) => {
+    const store = globalThis as { __navigations?: unknown[] };
+    store.__navigations = [...(store.__navigations ?? []), target];
+    return Promise.resolve();
+  },
   // Tests drive the unsaved-changes blocker through these globals.
   useBlocker: (options: unknown) => {
     (globalThis as Record<string, unknown>).__blockerOptions = options;

@@ -1,12 +1,18 @@
 import { createCipheriv, createHmac, timingSafeEqual } from "node:crypto";
 import { type MandateReference, mandateReferenceSchema } from "./mandate-types";
+import {
+  type BankNotification,
+  type HostedPaymentForm,
+  InvalidBankNotificationError,
+  type NotificationRequest,
+  type PaymentGateway,
+  type ProviderNotification,
+  paymentOrigin,
+  validAmount,
+  validOrder,
+} from "./types";
 
-export class InvalidBankNotificationError extends Error {
-  constructor() {
-    super("Invalid bank notification");
-    this.name = "InvalidBankNotificationError";
-  }
-}
+export { InvalidBankNotificationError };
 
 export type RedsysEnvironment = "test" | "live";
 export interface RedsysConfig {
@@ -16,24 +22,13 @@ export interface RedsysConfig {
   environment: RedsysEnvironment;
   publicURL: string;
   recurringEnabled?: boolean;
+  bizumEnabled?: boolean;
 }
-export interface HostedPaymentForm {
-  action: string;
-  fields: { Ds_MerchantParameters: string; Ds_Signature: string; Ds_SignatureVersion: string };
-}
-export interface BankNotification {
-  order: string;
-  amountCents: number;
-  currency: "EUR";
-  transactionType: string;
-  responseCode: string;
-  success: boolean;
-  authorizationCode: string | null;
-  /** Sensitive opaque reference: callers must encrypt it and must not log it. */
-  mandate?: MandateReference;
-}
-const validOrder = (order: string) => /^\d{4}[A-Za-z0-9]{0,8}$/.test(order);
-const validAmount = (amount: number) => Number.isSafeInteger(amount) && amount > 0 && amount < 1e12;
+type RedsysFields = {
+  Ds_MerchantParameters: string;
+  Ds_Signature: string;
+  Ds_SignatureVersion: string;
+};
 
 /** Redsys V2 uses the first 16 UTF-8 key characters and the Base64 AES output as HMAC key. */
 export function redsysSignature(secret: string, order: string, merchantParameters: string): string {
@@ -51,7 +46,7 @@ export function redsysSignature(secret: string, order: string, merchantParameter
 }
 
 /** Card entry stays on Redsys. Browser return URLs never establish payment status. */
-export class RedsysGateway {
+export class RedsysGateway implements PaymentGateway {
   readonly provider = "redsys";
   private readonly config: RedsysConfig;
   constructor(
@@ -67,27 +62,10 @@ export class RedsysGateway {
       throw new Error("Invalid Redsys merchant configuration");
     if (config.environment !== "test" && config.environment !== "live")
       throw new Error("Invalid Redsys environment");
-    const origin = new URL(config.publicURL);
-    if (
-      origin.username ||
-      origin.password ||
-      origin.search ||
-      origin.hash ||
-      origin.pathname !== "/"
-    )
-      throw new Error("Redsys public URL must be an origin");
-    if (
-      origin.protocol !== "https:" &&
-      !(
-        config.environment === "test" &&
-        origin.protocol === "http:" &&
-        ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)
-      )
-    )
-      throw new Error("Redsys requires HTTPS outside local tests");
+    const origin = paymentOrigin(config.publicURL, config.environment, "Redsys");
     this.config = {
       ...config,
-      publicURL: origin.origin,
+      publicURL: origin,
       terminal: config.terminal.padStart(3, "0"),
     };
   }
@@ -97,7 +75,10 @@ export class RedsysGateway {
   get supportsRecurring() {
     return this.config.recurringEnabled === true;
   }
-  private signed(parameters: Record<string, string>): HostedPaymentForm["fields"] {
+  get supportsBizum() {
+    return this.config.bizumEnabled === true;
+  }
+  private signed(parameters: Record<string, string>): RedsysFields {
     const encoded = Buffer.from(JSON.stringify(parameters), "utf8").toString("base64url");
     return {
       Ds_MerchantParameters: encoded,
@@ -109,13 +90,26 @@ export class RedsysGateway {
       Ds_SignatureVersion: "HMAC_SHA512_V2",
     };
   }
-  checkout(input: {
+  async checkout(input: {
     order: string;
     amountCents: number;
     currency: string;
     method: "card" | "bizum";
     createMandate?: boolean;
-  }): HostedPaymentForm {
+  }): Promise<HostedPaymentForm> {
+    return this.form(input);
+  }
+  /** Synchronous signing, kept separate so the reference vectors can be tested directly. */
+  form(
+    input: {
+      order: string;
+      amountCents: number;
+      currency: string;
+      method: "card" | "bizum";
+      createMandate?: boolean;
+    },
+    cloud = false,
+  ): HostedPaymentForm & { method: "POST"; fields: RedsysFields } {
     if (!validOrder(input.order) || !validAmount(input.amountCents))
       throw new Error("Invalid payment order or amount");
     if (input.currency !== "EUR")
@@ -125,7 +119,9 @@ export class RedsysGateway {
     if (input.createMandate && (!this.supportsRecurring || input.method !== "card"))
       throw new Error("Recurring card payments are not configured");
     const root = this.config.publicURL;
+    const result = cloud ? "https://nileo.app/?cuenta=citas" : `${root}/payments/${input.order}`;
     return {
+      method: "POST",
       action:
         this.config.environment === "test"
           ? "https://sis-t.redsys.es:25443/sis/realizarPago"
@@ -138,8 +134,8 @@ export class RedsysGateway {
         DS_MERCHANT_MERCHANTCODE: this.config.merchantCode,
         DS_MERCHANT_TERMINAL: this.config.terminal,
         DS_MERCHANT_MERCHANTURL: `${root}/api/payments/redsys/notify`,
-        DS_MERCHANT_URLOK: `${root}/payments/${input.order}`,
-        DS_MERCHANT_URLKO: `${root}/payments/${input.order}`,
+        DS_MERCHANT_URLOK: result,
+        DS_MERCHANT_URLKO: result,
         ...(input.method === "bizum" ? { DS_MERCHANT_PAYMETHODS: "z" } : {}),
         ...(input.createMandate
           ? {
@@ -223,6 +219,7 @@ export class RedsysGateway {
     currency: string;
     refundId: string;
   }): Promise<BankNotification> {
+    // Redsys refunds address the original order; no provider reference is needed.
     if (
       !validOrder(input.order) ||
       !validAmount(input.amountCents) ||
@@ -264,6 +261,15 @@ export class RedsysGateway {
       // A lost response can follow a completed refund. Blind retries could refund twice.
       throw new Error("Bank refund requires reconciliation");
     }
+  }
+  async receive(request: NotificationRequest): Promise<ProviderNotification> {
+    if (request.body.length > 16000) throw new InvalidBankNotificationError();
+    const fields: Record<string, unknown> = {};
+    for (const [key, value] of new URLSearchParams(request.body)) {
+      if (Object.hasOwn(fields, key)) throw new InvalidBankNotificationError();
+      fields[key] = value;
+    }
+    return { notification: this.verify(fields), reply: { kind: "text", body: "OK" } };
   }
   verify(fields: Record<string, unknown>, expectedType = "0"): BankNotification {
     try {

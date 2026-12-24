@@ -33,7 +33,9 @@ test("WhatsApp popup permissions end when the owner leaves the settings document
   expect(settingsDocument.headers()["content-security-policy"]).toContain(
     "https://connect.facebook.net",
   );
-  await expect(page.getByRole("heading", { name: "WhatsApp Business" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "WhatsApp Business", level: 1, exact: true }),
+  ).toBeVisible();
   // Wait for AdminShell's client effect so an unhydrated anchor cannot make this pass.
   await expect
     .poll(() =>
@@ -62,11 +64,13 @@ test("WhatsApp popup permissions end when the owner leaves the settings document
   expect(calendarHeaders?.["content-security-policy"]).not.toMatch(/facebook\.(com|net)/);
 
   await page.goBack();
-  await expect(page.getByRole("heading", { name: "WhatsApp Business" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "WhatsApp Business", level: 1, exact: true }),
+  ).toBeVisible();
   await page.goForward();
   await expect(page).toHaveURL(/\/admin\/calendar(?:\?|$)/);
   const calendarTimeOrigin = await page.evaluate(() => performance.timeOrigin);
   await page.getByRole("link", { name: "Clients", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Clients", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Clients\b/, level: 1 })).toBeVisible();
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(calendarTimeOrigin);
 });

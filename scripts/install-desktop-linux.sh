@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Install from an extracted Citame Linux archive for the current user.
+# Install from an extracted Nileo Linux archive for the current user.
 set -euo pipefail
 
 [ "$(uname -s)" = Linux ] || { echo "This installer targets Linux" >&2; exit 1; }
 bundle="$(cd "$(dirname "$0")" && pwd)"
 [ -x "$bundle/sob-desktop" ] && [ -r "$bundle/icon.svg" ] || {
-  echo "Extract the full Citame archive before installing it" >&2
+  echo "Extract the full Nileo archive before installing it" >&2
   exit 1
 }
 
@@ -37,12 +37,18 @@ exec_path="$(printf '%s' "$bin_dir/sob-desktop" | sed -e 's/[\\"$`]/\\&/g' -e 's
 cat > "$launcher" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=Citame
+Name=Nileo
 Comment=Appointments and salon reception
 Comment[es]=Agenda y recepción del centro
-Exec=/usr/bin/env -- "$exec_path"
+GenericName=Salon appointments
+GenericName[es]=Agenda del centro
+Keywords=appointments;calendar;booking;salon;
+Keywords[es]=citas;agenda;reservas;centro;estética;caja;
+Exec=/usr/bin/env -- "$exec_path" %u
+MimeType=x-scheme-handler/nileo;
 Icon=$app_id
 Terminal=false
+StartupWMClass=$app_id
 Categories=Office;Calendar;
 DESKTOP
 chmod 644 "$launcher"
@@ -50,4 +56,5 @@ chmod 644 "$launcher"
 mv -fT -- "$binary" "$bin_dir/sob-desktop"
 mv -fT -- "$icon" "$icon_dir/$app_id.svg"
 mv -fT -- "$launcher" "$app_dir/$app_id.desktop"
-printf 'Citame is installed. Launch it from the applications menu or run %s\n' "$bin_dir/sob-desktop"
+if command -v update-desktop-database >/dev/null; then update-desktop-database "$app_dir" || true; fi
+printf 'Nileo is installed. Launch it from the applications menu or run %s\n' "$bin_dir/sob-desktop"

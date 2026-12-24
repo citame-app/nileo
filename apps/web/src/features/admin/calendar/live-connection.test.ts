@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test";
+import { ApiError } from "@sob/api-client";
 import type { SyncChange, SyncPullResponse } from "@sob/contracts";
 import { waitFor } from "@testing-library/react";
-import { ApiError } from "~/lib/api/client";
 import { connectCalendarLive, type LiveSource } from "./live-connection";
 import { liveQueryKeys } from "./live-queries";
 

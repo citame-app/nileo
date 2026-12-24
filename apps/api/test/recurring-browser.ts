@@ -123,7 +123,8 @@ const gateway: PaymentGateway = {
   environment: "test",
   supportsRecurring: true,
   checkout: (input) => bank.checkout(input),
-  verify: (fields, type) => bank.verify(fields, type),
+  supportsBizum: false,
+  receive: (request) => bank.receive(request),
   refund: async (input) => ({
     ...input,
     currency: "EUR",
@@ -217,7 +218,7 @@ app.post("/__recurring-fixture/billing", async (c) => {
   if (body.advance) {
     const anchor = new Date(
       Temporal.Instant.from(now.toISOString())
-        .toZonedDateTimeISO("America/Argentina/Buenos_Aires")
+        .toZonedDateTimeISO("Europe/Madrid")
         .subtract({ months: 1 }).epochMilliseconds,
     );
     await database.db

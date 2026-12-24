@@ -8,12 +8,15 @@ import {
   dateShiftPreviewSchema,
   dateShiftResultSchema,
   dateShiftsResponseSchema,
+  desktopDeviceLinkResponseSchema,
+  desktopDevicesSchema,
   intakeAdminFormSchema,
   intakeFormSummariesSchema,
   intakeFormsSchema,
   intakeSubmissionSchema,
   intakeSubmissionsSchema,
   listServicesResponseSchema,
+  oauthAccessTokenResponseSchema,
   reviewedBookingPolicySchema,
   reviewedSalonSettingsSchema,
   reviewedServiceListSchema,
@@ -132,6 +135,47 @@ test("desktop stamp programme and card access preserves role and method restrict
     ).status,
   ).toBe(200);
   expect((await mutate(`${path}/cards`, "POST", owner.access, {})).status).toBe(400);
+});
+
+test("the desktop reads messages, the working-time record and the client ranking, by method", async () => {
+  const { access } = await tokens("owner", "messages-owner");
+  const call = (path: string, method = "GET") =>
+    t.app.request(path, { method, headers: { authorization: `Bearer ${access}` } });
+  const id = crypto.randomUUID();
+  const range = "from=2026-11-18&to=2026-11-19";
+  for (const path of [
+    "/admin/messages",
+    "/admin/time-clock",
+    `/admin/time-clock/entries?${range}`,
+    `/admin/time-clock/entries/export?${range}`,
+    `/admin/reports/client-ranking?${range}`,
+    "/admin/marketing/overview",
+    "/admin/marketing/templates",
+  ]) {
+    const response = await call(path);
+    expect([path, response.status]).toEqual([path, 200]);
+    if (path.includes("/export?")) {
+      expect(response.headers.get("content-type")).toContain("text/csv");
+      expect(await response.text()).toContain("\r\n");
+    }
+  }
+  // Each of these is refused before its handler, whatever the owner may do on the web.
+  for (const [path, method] of [
+    ["/admin/time-clock/entries", "POST"],
+    [`/admin/time-clock/entries/${id}`, "PUT"],
+    ["/admin/time-clock/clock-in", "GET"],
+    ["/admin/messages", "POST"],
+    [`/admin/messages/${id}`, "DELETE"],
+    [`/admin/messages/${id}/read`, "GET"],
+    [`/admin/commerce/visits/${id}/checkouts`, "GET"],
+    [`/admin/commerce/appointments/${id}/imported-unpaid`, "POST"],
+    [`/admin/clients/${id}/booking-invitation`, "PUT"],
+    ["/appointments/calendar", "POST"],
+  ] as const) {
+    const refused = await call(path, method);
+    expect([path, refused.status]).toEqual([path, 403]);
+    expect(await refused.text()).toContain("outside desktop access");
+  }
 });
 
 test("desktop commissions authorize only reviewed writes and fence versions and generations", async () => {
@@ -724,7 +768,7 @@ async function assertHostedReceiptPayment(receiptId: string, cookie: string, acc
     t.app,
     `${path}/payments`,
     "POST",
-    { method: "redsys_bizum", amountCents: 1200, idempotencyKey: crypto.randomUUID() },
+    { method: "online_bizum", amountCents: 1200, idempotencyKey: crypto.randomUUID() },
     cookie,
   );
   expect(response.status).toBe(201);
@@ -800,7 +844,7 @@ test("desktop reconciliation is scoped, waits for the bank and updates the share
     `${path}/payments`,
     "POST",
     {
-      method: "redsys_card",
+      method: "online_card",
       amountCents: 1800,
       idempotencyKey: crypto.randomUUID(),
     },
@@ -878,6 +922,26 @@ test("a desktop owner can review and replay a dated shift without broader staff 
     replayed: true,
     days: [{ date, ranges: [], version: 1 }],
   });
+});
+
+test("desktop lists sold passes and edits the plan catalogue, nothing more", async () => {
+  const owner = await tokens("owner", "desktop-plans-owner");
+  const desktop = (path: string, method: string, body?: object) =>
+    t.app.request(path, {
+      method,
+      headers: { authorization: `Bearer ${owner.access}`, "content-type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  expect((await desktop("/admin/passes?search=ana&page=1", "GET")).status).toBe(200);
+  expect((await desktop("/admin/passes", "POST", {})).status).toBe(403);
+  const plans = await desktop("/admin/benefit-plans", "GET");
+  expect(plans.status).toBe(200);
+  expect(await plans.json()).toEqual({ plans: [] });
+  expect((await desktop("/admin/benefit-plans", "POST", {})).status).toBe(400);
+  const missing = `/admin/benefit-plans/${Bun.randomUUIDv7()}`;
+  expect((await desktop(missing, "PATCH", { version: 1, active: false })).status).toBe(404);
+  expect((await desktop(missing, "DELETE")).status).toBe(403);
+  expect((await desktop(missing, "GET")).status).toBe(403);
 });
 
 test("desktop form administration uses live permissions and versioned, immutable publication", async () => {
@@ -1202,6 +1266,15 @@ test("desktop review invitations and moderation require the live management perm
     .returning({ id: staffProfile.id });
   expect((await request(requests, access)).status).toBe(200);
   expect((await send()).status).toBe(400);
+  const automatic = (method: string) =>
+    t.app.request(`${requests}/automatic`, {
+      method,
+      headers: { authorization: `Bearer ${access}`, "content-type": "application/json" },
+      body: method === "GET" ? undefined : JSON.stringify({ delayHours: 24 }),
+    });
+  expect((await automatic("GET")).status).toBe(200);
+  expect((await automatic("PUT")).status).toBe(200);
+  expect((await automatic("POST")).status).toBe(403);
   expect((await request(`/admin/reviews/${visit}/social`, access)).status).toBe(403);
   const customer = await actor(t, "client", "native-reviewer@example.test");
   await t.db.insert(appointment).values({
@@ -1279,77 +1352,77 @@ test("desktop review invitations and moderation require the live management perm
   ).toBe(403);
 });
 
+const deviceEndpoint = (action: string, body: unknown, bearer?: string) =>
+  t.app.request(`/api/auth/desktop/${action}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(bearer && { authorization: `Bearer ${bearer}` }),
+    },
+    body: JSON.stringify(body),
+  });
+
+async function linkDevice(cookie: string, label: string) {
+  const { tokens: initial } = await obtainTokens(t.app, {
+    clientId: DESKTOP_CLIENT_ID,
+    cookie,
+    scope: DESKTOP_SIGN_IN_SCOPE,
+    resource,
+    redirectUri,
+  });
+  expect(initial.refresh_token).toBeUndefined();
+  expect((await request("/me", initial.access_token)).status).toBe(401);
+  const pair = generateKeyPairSync("ed25519");
+  const publicKey = pair.publicKey
+    .export({ type: "spki", format: "der" })
+    .subarray(-32)
+    .toString("base64url");
+  const linked = await deviceEndpoint("link", { label, publicKey }, initial.access_token);
+  expect(linked.status).toBe(200);
+  const { deviceId } = desktopDeviceLinkResponseSchema.parse(await linked.json());
+  expect(
+    await (await deviceEndpoint("link", { label, publicKey }, initial.access_token)).json(),
+  ).toEqual({ deviceId });
+  const wrongKey = generateKeyPairSync("ed25519")
+    .publicKey.export({ type: "spki", format: "der" })
+    .subarray(-32)
+    .toString("base64url");
+  expect(
+    (await deviceEndpoint("link", { label, publicKey: wrongKey }, initial.access_token)).status,
+  ).toBe(403);
+
+  return {
+    id: deviceId,
+    proof(
+      action: "token" | "revoke" | "browser-ticket",
+      issuedAt = Math.floor(Date.now() / 1000),
+      binding: string[] = [],
+    ) {
+      const nonce = randomBytes(32).toString("base64url");
+      const bytes = Buffer.from(
+        ["citame-desktop-v1", resource, deviceId, action, issuedAt, nonce, ...binding].join("\n"),
+      );
+      return {
+        deviceId,
+        issuedAt,
+        nonce,
+        signature: sign(null, bytes, pair.privateKey).toString("base64url"),
+      };
+    },
+  };
+}
+
 test("linked devices renew independently and can be revoked from either client", async () => {
   const who = await actor(t, "owner", "devices@example.com");
   const other = await actor(t, "owner", "other-devices@example.com");
   const webHeaders = { cookie: who.cookie, origin: ORIGIN };
   const list = () => t.app.request("/me/desktop-devices", { headers: webHeaders });
-  const endpoint = (action: string, body: unknown, bearer?: string) =>
-    t.app.request(`/api/auth/desktop/${action}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...(bearer && { authorization: `Bearer ${bearer}` }),
-      },
-      body: JSON.stringify(body),
-    });
-
-  async function connect(label: string) {
-    const { tokens: initial } = await obtainTokens(t.app, {
-      clientId: DESKTOP_CLIENT_ID,
-      cookie: who.cookie,
-      scope: DESKTOP_SIGN_IN_SCOPE,
-      resource,
-      redirectUri,
-    });
-    expect(initial.refresh_token).toBeUndefined();
-    expect((await request("/me", initial.access_token)).status).toBe(401);
-    const pair = generateKeyPairSync("ed25519");
-    const publicKey = pair.publicKey
-      .export({ type: "spki", format: "der" })
-      .subarray(-32)
-      .toString("base64url");
-    const linked = await endpoint("link", { label, publicKey }, initial.access_token);
-    expect(linked.status).toBe(200);
-    const { deviceId } = (await linked.json()) as { deviceId: string };
-    expect(
-      await (await endpoint("link", { label, publicKey }, initial.access_token)).json(),
-    ).toEqual({ deviceId });
-    const wrongKey = generateKeyPairSync("ed25519")
-      .publicKey.export({ type: "spki", format: "der" })
-      .subarray(-32)
-      .toString("base64url");
-    expect(
-      (await endpoint("link", { label, publicKey: wrongKey }, initial.access_token)).status,
-    ).toBe(403);
-
-    return {
-      id: deviceId,
-      proof(
-        action: "token" | "revoke" | "browser-ticket",
-        issuedAt = Math.floor(Date.now() / 1000),
-        binding: string[] = [],
-      ) {
-        const nonce = randomBytes(32).toString("base64url");
-        const bytes = Buffer.from(
-          ["citame-desktop-v1", resource, deviceId, action, issuedAt, nonce, ...binding].join("\n"),
-        );
-        return {
-          deviceId,
-          issuedAt,
-          nonce,
-          signature: sign(null, bytes, pair.privateKey).toString("base64url"),
-        };
-      },
-    };
-  }
-
-  const first = await connect("Recepción · Linux");
-  const second = await connect("Despacho · Mac");
+  const first = await linkDevice(who.cookie, "Recepción · Linux");
+  const second = await linkDevice(who.cookie, "Despacho · Mac");
   const browserOrigin = "http://127.0.0.1:54321";
   const calendar = { date: "2026-11-18", view: "week" };
   const issueBrowser = async (destination = calendar) => {
-    const response = await endpoint("browser-ticket", {
+    const response = await deviceEndpoint("browser-ticket", {
       proof: first.proof("browser-ticket", undefined, [
         browserOrigin,
         destination.date,
@@ -1410,18 +1483,20 @@ test("linked devices renew independently and can be revoked from either client",
     proof: first.proof("browser-ticket", undefined, [browserOrigin, "workspace", "inventory"]),
   };
   expect(
-    (await endpoint("browser-ticket", { ...workspaceRequest, workspace: "settings" })).status,
+    (await deviceEndpoint("browser-ticket", { ...workspaceRequest, workspace: "settings" })).status,
   ).toBe(401);
   expect(
     (
-      await endpoint("browser-ticket", {
+      await deviceEndpoint("browser-ticket", {
         ...workspaceRequest,
         workspace: "https://outside.example.test",
       })
     ).status,
   ).toBe(400);
-  expect((await endpoint("browser-ticket", { ...workspaceRequest, calendar })).status).toBe(400);
-  const workspaceTicket = await endpoint("browser-ticket", workspaceRequest);
+  expect((await deviceEndpoint("browser-ticket", { ...workspaceRequest, calendar })).status).toBe(
+    400,
+  );
+  const workspaceTicket = await deviceEndpoint("browser-ticket", workspaceRequest);
   expect(workspaceTicket.status).toBe(200);
   const workspace = await redeemBrowser(
     ((await workspaceTicket.json()) as { ticket: string }).ticket,
@@ -1448,13 +1523,17 @@ test("linked devices renew independently and can be revoked from either client",
     proof: first.proof("browser-ticket", undefined, [browserOrigin, "receipt", receiptId]),
   });
   expect(
-    (await endpoint("browser-ticket", { ...receiptTicketRequest(), receipt: crypto.randomUUID() }))
-      .status,
+    (
+      await deviceEndpoint("browser-ticket", {
+        ...receiptTicketRequest(),
+        receipt: crypto.randomUUID(),
+      })
+    ).status,
   ).toBe(401);
   const missingReceipt = crypto.randomUUID();
   expect(
     (
-      await endpoint("browser-ticket", {
+      await deviceEndpoint("browser-ticket", {
         origin: browserOrigin,
         receipt: missingReceipt,
         proof: first.proof("browser-ticket", undefined, [browserOrigin, "receipt", missingReceipt]),
@@ -1462,14 +1541,14 @@ test("linked devices renew independently and can be revoked from either client",
     ).status,
   ).toBe(403);
   const issueReceipt = async () => {
-    const response = await endpoint("browser-ticket", receiptTicketRequest());
+    const response = await deviceEndpoint("browser-ticket", receiptTicketRequest());
     expect(response.status).toBe(200);
     return ((await response.json()) as { ticket: string }).ticket;
   };
   const redeemReceipt = await redeemBrowser(await issueReceipt());
   expect(redeemReceipt.status).toBe(303);
   expect(redeemReceipt.headers.get("location")).toBe(`/admin/commerce?checkout=${receiptId}`);
-  const observer = await endpoint("token", second.proof("token"));
+  const observer = await deviceEndpoint("token", second.proof("token"));
   expect(observer.status).toBe(200);
   await assertHostedReceiptPayment(
     receiptId,
@@ -1514,12 +1593,12 @@ test("linked devices renew independently and can be revoked from either client",
   expect(deniedWorkspace.status).toBe(403);
   const revokedTicket = await issueBrowser();
   const payload = first.proof("token");
-  const issuance = await endpoint("token", payload);
+  const issuance = await deviceEndpoint("token", payload);
   expect(issuance.status).toBe(200);
   const firstToken = ((await issuance.json()) as { access_token: string }).access_token;
-  expect((await endpoint("token", payload)).status).toBe(401);
-  expect((await endpoint("revoke", second.proof("token"))).status).toBe(401);
-  expect((await endpoint("token", second.proof("token", 1))).status).toBe(401);
+  expect((await deviceEndpoint("token", payload)).status).toBe(401);
+  expect((await deviceEndpoint("revoke", second.proof("token"))).status).toBe(401);
+  expect((await deviceEndpoint("token", second.proof("token", 1))).status).toBe(401);
   const menu = await request("/me/desktop-workspaces", firstToken);
   expect(menu.status).toBe(200);
   expect(await menu.json()).toMatchObject({
@@ -1563,12 +1642,14 @@ test("linked devices renew independently and can be revoked from either client",
     devices: expect.arrayContaining([
       {
         id: first.id,
+        kind: "desktop",
         label: "Recepción · Linux",
         linkedAt: expect.any(String),
         lastSeenAt: expect.any(String),
       },
       {
         id: second.id,
+        kind: "desktop",
         label: "Despacho · Mac",
         linkedAt: expect.any(String),
         lastSeenAt: expect.any(String),
@@ -1598,17 +1679,53 @@ test("linked devices renew independently and can be revoked from either client",
   expect((await request(salesReportPath, firstToken)).status).toBe(401);
   expect((await request(outcomeExportPath, firstToken)).status).toBe(401);
   expect((await redeemBrowser(revokedTicket)).status).toBe(403);
-  expect((await endpoint("token", first.proof("token"))).status).toBe(404);
+  expect((await deviceEndpoint("token", first.proof("token"))).status).toBe(404);
   while (!(await reader.read()).done) {
     /* Drain the live connection until revocation closes it. */
   }
 
-  const secondIssued = await endpoint("token", second.proof("token"));
+  const secondIssued = await deviceEndpoint("token", second.proof("token"));
   expect(secondIssued.status).toBe(200);
   const secondToken = ((await secondIssued.json()) as { access_token: string }).access_token;
   expect((await request("/me", secondToken)).status).toBe(200);
-  expect((await endpoint("revoke", second.proof("revoke"))).status).toBe(204);
-  expect((await endpoint("revoke", second.proof("revoke"))).status).toBe(404);
+  expect((await deviceEndpoint("revoke", second.proof("revoke"))).status).toBe(204);
+  expect((await deviceEndpoint("revoke", second.proof("revoke"))).status).toBe(404);
   expect((await request("/sync/pull", secondToken)).status).toBe(401);
   expect(await (await list()).json()).toEqual({ devices: [] });
+});
+
+test("revoking the Desktop connection disconnects every device for that account", async () => {
+  const owner = await actor(t, "owner", "grant-owner@example.com");
+  const another = await actor(t, "owner", "another-grant-owner@example.com");
+  const reception = await linkDevice(owner.cookie, "Test reception");
+  const backOffice = await linkDevice(owner.cookie, "Test back office");
+  const unrelated = await linkDevice(another.cookie, "Unrelated device");
+
+  async function token(device: Awaited<ReturnType<typeof linkDevice>>) {
+    const response = await deviceEndpoint("token", device.proof("token"));
+    expect(response.status).toBe(200);
+    const { access_token } = oauthAccessTokenResponseSchema.parse(await response.json());
+    expect((await request("/sync/pull", access_token)).status).toBe(200);
+    return access_token;
+  }
+
+  const [frontToken, backToken, unrelatedToken] = await Promise.all([
+    token(reception),
+    token(backOffice),
+    token(unrelated),
+  ]);
+  const response = await t.app.request(`/me/connections/${DESKTOP_CLIENT_ID}`, {
+    method: "DELETE",
+    headers: { cookie: owner.cookie, origin: ORIGIN },
+  });
+  expect(response.status).toBe(204);
+  for (const existing of [frontToken, backToken])
+    expect((await request("/sync/pull", existing)).status).toBe(401);
+  for (const device of [reception, backOffice])
+    expect((await deviceEndpoint("token", device.proof("token"))).status).toBe(404);
+  const list = await t.app.request("/me/desktop-devices", { headers: { cookie: owner.cookie } });
+  expect(list.status).toBe(200);
+  expect(desktopDevicesSchema.parse(await list.json()).devices).toEqual([]);
+  expect((await request("/sync/pull", unrelatedToken)).status).toBe(200);
+  await token(unrelated);
 });

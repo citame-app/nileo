@@ -2,6 +2,7 @@ import type { NotificationPreferences, UpdateNotificationPreferencesRequest } fr
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { SelectField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
@@ -53,9 +54,8 @@ function Group({
       htmlFor={`${id}-${category}`}
       className="flex min-h-11 items-start gap-3 rounded-md border border-line px-3.5 py-3 hover:bg-sunken has-[:disabled]:opacity-60"
     >
-      <input
+      <Checkbox
         id={`${id}-${category}`}
-        type="checkbox"
         className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]"
         checked={values[category]}
         disabled={disabled}
@@ -105,7 +105,8 @@ export function PreferencesForm() {
   });
 
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  if (!saved || !draft) return <Skeleton className="h-72" />;
+  // As tall as the loaded form, so the consent and notices below do not jump.
+  if (!saved || !draft) return <Skeleton className="h-[51.75rem] sm:h-[45rem]" />;
 
   const request = diffPreferences(saved, draft);
   const dirty = Object.keys(request).length > 0;
@@ -127,10 +128,10 @@ export function PreferencesForm() {
         options={[
           { value: "", label: t("notify.language.default") },
           { value: "en", label: t("notify.language.en") },
-          { value: "es-AR", label: t("notify.language.esAR") },
+          { value: "es-ES", label: t("notify.language.esES") },
         ]}
         onChange={(value) =>
-          setDraft({ ...draft, locale: value === "" ? null : (value as "en" | "es-AR") })
+          setDraft({ ...draft, locale: value === "" ? null : (value as "en" | "es-ES") })
         }
       />
       <Group

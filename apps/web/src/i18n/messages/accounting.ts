@@ -17,6 +17,14 @@ export const accountingEn = {
   "accounting.serviceRate": "Service commission (%)",
   "accounting.productRate": "Product commission (%)",
   "accounting.saveRates": "Save commission rates",
+  "accounting.giftCardRate": "Gift card commission (%)",
+  "accounting.packageRate": "Package commission (%)",
+  "accounting.membershipRate": "Membership commission (%)",
+  "accounting.teamRates": "Team commission rates",
+  "accounting.teamRatesHelp":
+    "These rates apply to every professional who has no rate of their own for that kind of sale.",
+  "accounting.overrideHelp": "Leave a field empty to use the team rate.",
+  "accounting.teamDefault": "Team rate: {rate} %",
   "accounting.payoutAmount": "Payout amount (EUR)",
   "accounting.reference": "Transfer or payment reference",
   "accounting.recordPayout": "Record completed payout",
@@ -125,7 +133,7 @@ export const accountingEn = {
   "accounting.refresh": "Reload balances",
   "accounting.noStaff": "No professional is linked to this account.",
 } as const;
-export const accountingEsAR: Record<keyof typeof accountingEn, string> = {
+export const accountingEsES: Record<keyof typeof accountingEn, string> = {
   "accounting.export": "Exportar resumen económico (CSV)",
   "accounting.exportCommissions": "Exportar comisiones de esta página (CSV)",
   "accounting.title": "Informes económicos y comisiones",
@@ -144,6 +152,14 @@ export const accountingEsAR: Record<keyof typeof accountingEn, string> = {
   "accounting.serviceRate": "Comisión de servicios (%)",
   "accounting.productRate": "Comisión de productos (%)",
   "accounting.saveRates": "Guardar porcentajes",
+  "accounting.giftCardRate": "Comisión de tarjetas regalo (%)",
+  "accounting.packageRate": "Comisión de bonos (%)",
+  "accounting.membershipRate": "Comisión de suscripciones (%)",
+  "accounting.teamRates": "Comisiones del equipo",
+  "accounting.teamRatesHelp":
+    "Se aplican a cada profesional que no tenga un porcentaje propio para ese tipo de venta.",
+  "accounting.overrideHelp": "Deja un campo vacío para usar el porcentaje del equipo.",
+  "accounting.teamDefault": "Porcentaje del equipo: {rate} %",
   "accounting.payoutAmount": "Importe pagado al equipo (EUR)",
   "accounting.reference": "Referencia de transferencia o pago",
   "accounting.recordPayout": "Registrar pago ya realizado",
@@ -154,15 +170,16 @@ export const accountingEsAR: Record<keyof typeof accountingEn, string> = {
   "accounting.adjusted": "Después de devoluciones",
   "accounting.negative":
     "Las devoluciones posteriores superaron la comisión pendiente. La diferencia se compensará con futuras comisiones.",
-  "accounting.error": "No se pudo guardar. Recarga los porcentajes o el saldo y revisa los datos.",
+  "accounting.error":
+    "No se ha podido guardar. Recarga los porcentajes o el saldo y revisa los datos.",
   "accounting.saved": "Cambios guardados",
   "accounting.empty": "Todavía no hay comisiones devengadas",
   "accounting.emptyHelp":
     "Los servicios y productos del catálogo, asignados a un profesional y cobrados por completo, generan la comisión configurada.",
   "accounting.sales": "Ventas y cobros",
-  "accounting.clientSales": "Informe de ventas del cliente",
+  "accounting.clientSales": "Informe de ventas de cliente",
   "accounting.allReports": "Todos los informes",
-  "accounting.backToClient": "Volver a la ficha del cliente",
+  "accounting.backToClient": "Volver a la ficha de cliente",
   "accounting.clientReportRestricted":
     "No tienes permiso para consultar las ventas de este cliente.",
   "accounting.allStaff": "Todo el equipo",

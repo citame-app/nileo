@@ -1,11 +1,15 @@
 use super::*;
 use sob_core::http::{
     ReviewedSalonConfiguration, SALON_SLOT_STEPS, SalonConfiguration, SalonConfigurationDraft,
+    TaxRegime,
 };
 use sob_core::store::SalonConfigurationWork;
 
 mod business_profile;
+mod counter_methods;
+mod fiscal;
 mod numbering;
+mod payment_connections;
 mod profile_media;
 use business_profile::BusinessEditor;
 
@@ -31,6 +35,8 @@ pub(super) struct Desk {
     review_after_restore: bool,
     media: profile_media::MediaDesk,
     numbering: numbering::NumberingDesk,
+    fiscal: fiscal::FiscalDesk,
+    counter: counter_methods::CounterDesk,
 }
 
 impl Desk {
@@ -50,9 +56,28 @@ struct Editor {
     inputs: [Entity<TextField>; 6],
     online: bool,
     step: u32,
+    /// Default VAT for services and for new products, in basis points.
+    service_tax: u32,
+    product_tax: u32,
+    /// Whether the counter offers a tip field.
+    tips: bool,
+    footer: Entity<TextField>,
+    /// The salon's tax; changing it moves the defaults to its general rate when needed.
+    regime: TaxRegime,
+    /// Most drawers open at once, approval expiry hours and client reschedule notice hours.
+    controls: [Entity<TextField>; 3],
+    drawer_per_staff: bool,
+    approval_required: bool,
+    avoid_gaps: bool,
     profile: Option<BusinessEditor>,
     show_profile: bool,
 }
+
+const CONTROL_LABELS: [Key; 3] = [
+    Key::SalonMaxDrawers,
+    Key::SalonApprovalExpiry,
+    Key::SalonRescheduleHours,
+];
 
 impl Editor {
     fn new(
@@ -84,9 +109,40 @@ impl Editor {
             .business_profile
             .as_ref()
             .map(|profile| BusinessEditor::new(profile, cx));
+        let footer_text = input.receipt_footer.clone().unwrap_or_default();
+        let footer = cx.new(|cx| {
+            let mut field = TextField::new("", false, cx);
+            field.set_text(&footer_text, cx);
+            field
+        });
+        cx.observe(&footer, |_, _, cx| cx.notify()).detach();
+        let optional = |value: Option<u32>| value.map(|n| n.to_string()).unwrap_or_default();
+        let control_values = [
+            input.max_open_cash_drawers.to_string(),
+            optional(input.online_approval_expiry_hours),
+            optional(input.client_reschedule_min_hours),
+        ];
+        let controls = std::array::from_fn(|i| {
+            let field = cx.new(|cx| {
+                let mut field = TextField::new("", false, cx);
+                field.set_text(&control_values[i], cx);
+                field
+            });
+            cx.observe(&field, |_, _, cx| cx.notify()).detach();
+            field
+        });
         Self {
+            regime: input.tax_regime,
+            controls,
+            drawer_per_staff: input.cash_drawer_per_staff,
+            approval_required: input.online_approval_required,
+            avoid_gaps: input.avoid_booking_gaps,
+            tips: input.tips_enabled,
+            footer,
             online: input.online_booking_enabled,
             step: input.slot_granularity_minutes,
+            service_tax: input.default_service_tax_basis_points,
+            product_tax: input.default_product_tax_basis_points,
             saved,
             inputs,
             profile,
@@ -99,6 +155,10 @@ impl Editor {
             .inputs
             .each_ref()
             .map(|input| input.read(cx).text().trim());
+        let [drawers, expiry, reschedule] = self
+            .controls
+            .each_ref()
+            .map(|input| input.read(cx).text().trim());
         let mut draft = SalonConfigurationDraft {
             name,
             timezone: zone,
@@ -108,6 +168,17 @@ impl Editor {
             online_booking: self.online,
             first_reminder: first,
             second_reminder: second,
+            service_tax: self.service_tax,
+            product_tax: self.product_tax,
+            tips_enabled: self.tips,
+            receipt_footer: self.footer.read(cx).text(),
+            tax_regime: self.regime,
+            max_drawers: drawers,
+            drawer_per_staff: self.drawer_per_staff,
+            approval_required: self.approval_required,
+            approval_expiry: expiry,
+            avoid_gaps: self.avoid_gaps,
+            reschedule_hours: reschedule,
         }
         .validated()?;
         if let Some(profile) = &self.profile {
@@ -153,6 +224,8 @@ impl Root {
             review_after_restore: false,
             media: profile_media::MediaDesk::default(),
             numbering: numbering::NumberingDesk::default(),
+            fiscal: fiscal::FiscalDesk::default(),
+            counter: counter_methods::CounterDesk::default(),
         }));
         self.request_salon_configuration(false, cx);
     }
@@ -164,12 +237,16 @@ impl Root {
         let keep = desk.editor.as_ref().is_some_and(|editor| editor.dirty(cx))
             || desk.reviewing_conflict.is_some()
             || desk.media.dirty()
-            || desk.numbering.dirty();
+            || desk.numbering.dirty()
+            || desk.fiscal.dirty(cx)
+            || desk.counter.dirty(cx);
         if keep {
             desk.instance = Arc::new(());
             desk.busy = false;
             desk.media.reset_request();
             desk.numbering.reset_request();
+            desk.fiscal.reset_request();
+            desk.counter.reset_request();
             desk.review_after_restore = true;
             desk.message = Some(Key::SalonRestoreReview);
         }
@@ -219,6 +296,7 @@ impl Root {
         }
         self.refresh_profile_images(observed, reconnected, cx);
         self.refresh_numbering(reconnected, cx);
+        self.refresh_fiscal(reconnected, cx);
     }
 
     fn request_salon_configuration(&mut self, review_conflict: bool, cx: &mut Context<Self>) {
@@ -370,13 +448,20 @@ impl Root {
         let Overlay::SalonConfiguration(desk) = &mut self.overlay else {
             return;
         };
-        if desk.busy || desk.media.busy() || desk.numbering.busy {
+        if desk.busy
+            || desk.media.busy()
+            || desk.numbering.busy
+            || desk.fiscal.busy
+            || desk.counter.is_busy()
+        {
             return;
         }
         if desk.confirm_close {
             desk.confirm_close = false;
         } else if desk.media.dirty()
             || desk.numbering.dirty()
+            || desk.fiscal.dirty(cx)
+            || desk.counter.dirty(cx)
             || desk.editor.as_ref().is_some_and(|editor| editor.dirty(cx))
         {
             desk.confirm_close = true;
@@ -401,6 +486,36 @@ impl Root {
                         .flex_1()
                         .overflow_y_scroll()
                         .child(self.render_numbering(&desk.numbering, cx)),
+                ),
+                (viewport.width - px(32.)).max(px(220.)).min(px(610.)),
+                (viewport.height - px(28.)).max(px(140.)),
+                Some(cx),
+            );
+        }
+        if desk.counter.open && !desk.confirm_close {
+            return self.modal_with_height(
+                div().flex().min_h_0().child(
+                    div()
+                        .id("salon-counter-scroll")
+                        .min_h_0()
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .child(self.render_counter_methods(&desk.counter, cx)),
+                ),
+                (viewport.width - px(32.)).max(px(220.)).min(px(610.)),
+                (viewport.height - px(28.)).max(px(140.)),
+                Some(cx),
+            );
+        }
+        if desk.fiscal.open && !desk.confirm_close {
+            return self.modal_with_height(
+                div().flex().min_h_0().child(
+                    div()
+                        .id("salon-fiscal-scroll")
+                        .min_h_0()
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .child(self.render_fiscal(&desk.fiscal, cx)),
                 ),
                 (viewport.width - px(32.)).max(px(220.)).min(px(610.)),
                 (viewport.height - px(28.)).max(px(140.)),
@@ -542,7 +657,24 @@ impl Root {
                             self.t(Key::NumberingTitle),
                             Kind::Ghost,
                             cx.listener(|root, _, _, cx| root.open_numbering(cx)),
-                        ));
+                        ))
+                        .child(
+                            self.button(
+                                "salon-fiscal",
+                                self.t(Key::SalonFiscal),
+                                Kind::Ghost,
+                                cx.listener(|root, _, _, cx| root.open_fiscal(cx)),
+                            )
+                            .debug_selector(|| "salon-fiscal".to_owned()),
+                        );
+                }
+                if online && desk.editor.is_some() {
+                    actions = actions.child(self.button(
+                        "salon-counter",
+                        self.t(Key::CounterMethodsTitle),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| root.open_counter_methods(cx)),
+                    ));
                 }
                 body.when(pending, |body| body.child(self.t(Key::SalonQueued)))
                     .when(
@@ -555,12 +687,17 @@ impl Root {
                             .filter(|_| !locked || desk.review_after_restore),
                         |body, editor| body.child(self.render_salon_editor(editor, cx)),
                     )
-                    .child(actions.child(self.button(
-                        "salon-close",
-                        self.t(Key::Close),
-                        Kind::Ghost,
-                        cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-                    )))
+                    .child(
+                        actions.child(
+                            self.button(
+                                "salon-close",
+                                self.t(Key::Close),
+                                Kind::Ghost,
+                                cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                            )
+                            .ml_auto(),
+                        ),
+                    )
             });
         self.modal_with_height(
             body,
@@ -587,10 +724,42 @@ impl Root {
             "reminderSecondLeadMinutes" => Key::SalonSecondReminder,
             "slotGranularityMinutes" => Key::SalonStep,
             "onlineBookingEnabled" => Key::SalonBooking,
+            "defaultServiceTaxBasisPoints" => Key::SalonServiceTax,
+            "defaultProductTaxBasisPoints" => Key::SalonProductTax,
+            "tipsEnabled" => Key::SalonTips,
+            "receiptFooter" => Key::SalonReceiptFooter,
+            "taxRegime" => Key::SalonTaxRegime,
+            "maxOpenCashDrawers" => Key::SalonMaxDrawers,
+            "cashDrawerPerStaff" => Key::SalonDrawerPerStaff,
+            "onlineApprovalRequired" => Key::SalonApprovalRequired,
+            "onlineApprovalExpiryHours" => Key::SalonApprovalExpiry,
+            "avoidBookingGaps" => Key::SalonAvoidGaps,
+            "clientRescheduleMinHours" => Key::SalonRescheduleHours,
             _ => return None,
         };
         let value = match value {
+            serde_json::Value::Number(rate) if field.ends_with("TaxBasisPoints") => rate
+                .as_u64()
+                .and_then(|rate| u32::try_from(rate).ok())
+                .map_or_else(|| value.to_string(), |rate| self.tax_rate(rate)),
+            serde_json::Value::String(text) if field == "taxRegime" => text.to_uppercase(),
             serde_json::Value::String(text) => text.clone(),
+            serde_json::Value::Bool(enabled)
+                if matches!(
+                    field,
+                    "tipsEnabled"
+                        | "cashDrawerPerStaff"
+                        | "onlineApprovalRequired"
+                        | "avoidBookingGaps"
+                ) =>
+            {
+                self.t(if *enabled {
+                    Key::CounterMethodEnabled
+                } else {
+                    Key::CounterMethodDisabled
+                })
+                .to_owned()
+            }
             serde_json::Value::Bool(enabled) => self
                 .t(if *enabled {
                     Key::SalonBookingOn
@@ -610,13 +779,38 @@ impl Root {
         )
     }
 
+    /// A tick box bound to one of the editor's switches.
+    fn salon_switch(
+        &self,
+        id: &'static str,
+        label: Key,
+        on: bool,
+        field: fn(&mut Editor) -> &mut bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        self.checkbox(
+            id,
+            self.t(label),
+            on,
+            cx.listener(move |root, _, _, cx| {
+                if let Overlay::SalonConfiguration(desk) = &mut root.overlay
+                    && let Some(editor) = &mut desk.editor
+                {
+                    let value = field(editor);
+                    *value = !*value;
+                    cx.notify();
+                }
+            }),
+        )
+    }
+
     fn render_salon_editor(&self, editor: &Editor, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
             .gap_2()
             .min_h(px(0.))
-            .flex_shrink()
+            .flex_shrink_1()
             .when(editor.profile.is_some(), |view| {
                 view.child(
                     div().flex().flex_wrap().gap_2().children(
@@ -625,14 +819,10 @@ impl Root {
                             (true, Key::BusinessProfileTitle),
                         ]
                         .map(|(show_profile, label)| {
-                            self.button(
+                            self.chip(
                                 ("salon-settings-section", show_profile as usize),
                                 self.t(label),
-                                if show_profile == editor.show_profile {
-                                    Kind::Primary
-                                } else {
-                                    Kind::Ghost
-                                },
+                                show_profile == editor.show_profile,
                                 cx.listener(move |root, _, _, cx| {
                                     if let Overlay::SalonConfiguration(desk) = &mut root.overlay
                                         && let Some(editor) = &mut desk.editor
@@ -667,7 +857,7 @@ impl Root {
             .flex_col()
             .gap_2()
             .min_h(px(0.))
-            .flex_shrink()
+            .flex_shrink_1()
             .overflow_y_scroll()
             .children(LABELS.iter().zip(&editor.inputs).map(|(label, input)| {
                 div()
@@ -690,14 +880,10 @@ impl Root {
                     .flex_wrap()
                     .gap_2()
                     .children(SALON_SLOT_STEPS.map(|step| {
-                        self.button(
+                        self.chip(
                             ("salon-step", step as usize),
                             SharedString::from(format!("{step} {minutes}")),
-                            if editor.step == step {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                            editor.step == step,
                             cx.listener(move |root, _, _, cx| {
                                 if let Overlay::SalonConfiguration(desk) = &mut root.overlay
                                     && let Some(editor) = &mut desk.editor
@@ -709,19 +895,10 @@ impl Root {
                         )
                     })),
             )
-            .child(div().text_sm().child(self.t(Key::SalonBooking)))
-            .child(self.button(
+            .child(self.checkbox(
                 "salon-online",
-                self.t(if editor.online {
-                    Key::SalonBookingOn
-                } else {
-                    Key::SalonBookingOff
-                }),
-                if editor.online {
-                    Kind::Primary
-                } else {
-                    Kind::Ghost
-                },
+                self.t(Key::SalonBooking),
+                editor.online,
                 cx.listener(|root, _, _, cx| {
                     if let Overlay::SalonConfiguration(desk) = &mut root.overlay
                         && let Some(editor) = &mut desk.editor
@@ -731,6 +908,184 @@ impl Root {
                     }
                 }),
             ))
+            .child(self.salon_switch(
+                "salon-approval",
+                Key::SalonApprovalRequired,
+                editor.approval_required,
+                |editor| &mut editor.approval_required,
+                cx,
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(self.t(Key::SalonApprovalHelp)),
+            )
+            .child(self.salon_switch(
+                "salon-avoid-gaps",
+                Key::SalonAvoidGaps,
+                editor.avoid_gaps,
+                |editor| &mut editor.avoid_gaps,
+                cx,
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(self.t(Key::SalonAvoidGapsHelp)),
+            )
+            .children([1, 2].map(|index| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_sm().child(self.t(CONTROL_LABELS[index])))
+                    .child(editor.controls[index].clone())
+            }))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(self.t(Key::SalonHoursHelp)),
+            )
+            .child(div().text_sm().child(self.t(Key::SalonTaxRegime)))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .children(TaxRegime::ALL.map(|regime| {
+                        self.chip(
+                            ("salon-tax-regime", regime as usize),
+                            regime.name(),
+                            editor.regime == regime,
+                            cx.listener(move |root, _, _, cx| {
+                                if let Overlay::SalonConfiguration(desk) = &mut root.overlay
+                                    && let Some(editor) = &mut desk.editor
+                                {
+                                    editor.regime = regime;
+                                    // Defaults the new tax does not have move to its general rate.
+                                    for rate in [&mut editor.service_tax, &mut editor.product_tax] {
+                                        if !regime.rates().contains(rate) {
+                                            *rate = regime.general_rate();
+                                        }
+                                    }
+                                    cx.notify();
+                                }
+                            }),
+                        )
+                    })),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(self.t(Key::SalonTaxHelp)),
+            )
+            .children([false, true].map(|product| {
+                let (label, current, saved) = if product {
+                    (
+                        Key::SalonProductTax,
+                        editor.product_tax,
+                        editor.saved.settings.default_product_tax_basis_points,
+                    )
+                } else {
+                    (
+                        Key::SalonServiceTax,
+                        editor.service_tax,
+                        editor.saved.settings.default_service_tax_basis_points,
+                    )
+                };
+                let mut rates = editor.regime.rates().to_vec();
+                if !rates.contains(&saved) {
+                    rates.push(saved);
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().text_sm().child(self.t(label)))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .children(rates.into_iter().map(|rate| {
+                                self.chip(
+                                    (
+                                        if product {
+                                            "salon-product-tax"
+                                        } else {
+                                            "salon-service-tax"
+                                        },
+                                        rate as usize,
+                                    ),
+                                    SharedString::from(self.tax_rate(rate)),
+                                    current == rate,
+                                    cx.listener(move |root, _, _, cx| {
+                                        if let Overlay::SalonConfiguration(desk) = &mut root.overlay
+                                            && let Some(editor) = &mut desk.editor
+                                        {
+                                            if product {
+                                                editor.product_tax = rate;
+                                            } else {
+                                                editor.service_tax = rate;
+                                            }
+                                            cx.notify();
+                                        }
+                                    }),
+                                )
+                            })),
+                    )
+            }))
+            .child(
+                div()
+                    .pt_2()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.t(Key::SalonCounterSection)),
+            )
+            .child(self.checkbox(
+                "salon-tips",
+                self.t(Key::SalonTips),
+                editor.tips,
+                cx.listener(|root, _, _, cx| {
+                    if let Overlay::SalonConfiguration(desk) = &mut root.overlay
+                        && let Some(editor) = &mut desk.editor
+                    {
+                        editor.tips = !editor.tips;
+                        cx.notify();
+                    }
+                }),
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(self.t(Key::SalonTipsHelp)),
+            )
+            .child(div().text_sm().child(self.t(CONTROL_LABELS[0])))
+            .child(editor.controls[0].clone())
+            .child(self.salon_switch(
+                "salon-drawer-per-staff",
+                Key::SalonDrawerPerStaff,
+                editor.drawer_per_staff,
+                |editor| &mut editor.drawer_per_staff,
+                cx,
+            ))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(self.t(Key::SalonDrawersHelp)),
+            )
+            .child(div().text_sm().child(self.t(Key::SalonReceiptFooter)))
+            .child(editor.footer.clone())
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme::muted())
+                    .child(self.t(Key::SalonReceiptFooterHelp)),
+            )
     }
 }
 
@@ -778,7 +1133,7 @@ mod tests {
             editor.online = false;
             root.overlay = Overlay::SalonConfiguration(Box::new(Desk {
                 instance: Arc::new(()), editor: Some(editor), busy: false, work: SalonConfigurationWork::Idle,
-                reviewing_conflict: None, confirm_close: false, observed: None, message: None, read_failed: false, review_after_restore: false, media: profile_media::MediaDesk::default(), numbering: numbering::NumberingDesk::default(),
+                reviewing_conflict: None, confirm_close: false, observed: None, message: None, read_failed: false, review_after_restore: false, media: profile_media::MediaDesk::default(), numbering: numbering::NumberingDesk::default(), fiscal: fiscal::FiscalDesk::default(), counter: counter_methods::CounterDesk::default(),
             }));
             assert!(root.preserve_open_salon_draft(cx));
             root.save_salon_configuration(cx);

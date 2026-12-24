@@ -362,7 +362,8 @@ impl Root {
             .booking_combinations
             .iter()
             .filter(|offer| {
-                (search.is_empty() || offer.draft.name.to_lowercase().contains(search))
+                (search.is_empty()
+                    || sob_core::calendar::fold_search(&offer.draft.name).contains(search))
                     && eligible_combination_staff(
                         &self.staff,
                         self.calendar_scope.as_deref(),

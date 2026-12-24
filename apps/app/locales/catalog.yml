@@ -1,0 +1,839 @@
+_version: 2
+
+catalog.section:
+  en: "Salon management"
+  es: "Gestión del centro"
+catalog.save:
+  en: "Save"
+  es: "Guardar"
+catalog.saved:
+  en: "Saved."
+  es: "Guardado."
+catalog.done:
+  en: "Done"
+  es: "Listo"
+catalog.optional:
+  en: "Optional"
+  es: "Opcional"
+catalog.less:
+  en: "One less"
+  es: "Uno menos"
+catalog.moreOne:
+  en: "One more"
+  es: "Uno más"
+catalog.noAccessTitle:
+  en: "Your access doesn't include this"
+  es: "Tu acceso no incluye esta sección"
+catalog.noAccessMessage:
+  en: "Ask the owner if you need it."
+  es: "Pídeselo a la dueña si lo necesitas."
+catalog.noResultsTitle:
+  en: "No results"
+  es: "Sin resultados"
+catalog.noResultsMessage:
+  en: "Nothing matches “%{query}”."
+  es: "Nada coincide con «%{query}»."
+catalog.errors.invalid:
+  en: "Some details aren't valid. Check them and try again."
+  es: "Algún dato no es válido. Revísalo y vuelve a intentarlo."
+catalog.time.hour:
+  en: "Hour"
+  es: "Hora"
+catalog.time.minute:
+  en: "Minutes"
+  es: "Minutos"
+catalog.duration.minutes:
+  en: "%{count} min"
+  es: "%{count} min"
+catalog.duration.hours:
+  en: "%{hours} h"
+  es: "%{hours} h"
+catalog.duration.hoursMinutes:
+  en: "%{hours} h %{minutes} min"
+  es: "%{hours} h %{minutes} min"
+catalog.conflicts.titleOne:
+  en: "1 appointment is left outside"
+  es: "1 cita queda fuera"
+catalog.conflicts.titleOther:
+  en: "%{count} appointments are left outside"
+  es: "%{count} citas quedan fuera"
+catalog.conflicts.hint:
+  en: "They stay booked: move or cancel them from the agenda."
+  es: "Siguen reservadas: muévelas o cancélalas desde la agenda."
+catalog.services.title:
+  en: "Services"
+  es: "Servicios"
+catalog.services.subtitle:
+  en: "Prices, times, variants and extras"
+  es: "Precios, tiempos, variantes y extras"
+catalog.services.add:
+  en: "New service"
+  es: "Nuevo servicio"
+catalog.services.search:
+  en: "Search services"
+  es: "Buscar servicios"
+catalog.services.active:
+  en: "Active"
+  es: "Activos"
+catalog.services.archived:
+  en: "Archived"
+  es: "Archivados"
+catalog.services.archivedOne:
+  en: "archived"
+  es: "archivado"
+catalog.services.emptyTitle:
+  en: "No services yet"
+  es: "Aún no hay servicios"
+catalog.services.emptyMessage:
+  en: "Add the first one with +."
+  es: "Añade el primero con +."
+catalog.services.noArchivedTitle:
+  en: "Nothing archived"
+  es: "No hay nada archivado"
+catalog.services.noCategory:
+  en: "No category"
+  es: "Sin categoría"
+catalog.services.priceFrom:
+  en: "From %{price}"
+  es: "Desde %{price}"
+catalog.services.priceVariable:
+  en: "Variable price"
+  es: "Precio variable"
+catalog.services.priceFree:
+  en: "Free"
+  es: "Gratis"
+catalog.services.priceHidden:
+  en: "%{price} (hidden online)"
+  es: "%{price} (oculto online)"
+catalog.services.variant:
+  en: "Variant"
+  es: "Variante"
+catalog.services.variantOf:
+  en: "Variant of %{name}"
+  es: "Variante de %{name}"
+catalog.services.addon:
+  en: "Extra"
+  es: "Extra"
+catalog.services.notOnline:
+  en: "Not online"
+  es: "No se reserva online"
+catalog.services.nobody:
+  en: "Nobody does it"
+  es: "Nadie lo hace"
+catalog.service.newTitle:
+  en: "New service"
+  es: "Nuevo servicio"
+catalog.service.editTitle:
+  en: "Edit service"
+  es: "Editar servicio"
+catalog.service.newVariant:
+  en: "New variant"
+  es: "Nueva variante"
+catalog.service.newAddon:
+  en: "New extra"
+  es: "Nuevo extra"
+catalog.service.kindService:
+  en: "Service"
+  es: "Servicio"
+catalog.service.kindVariant:
+  en: "Variant"
+  es: "Variante"
+catalog.service.kindAddon:
+  en: "Extra"
+  es: "Extra"
+catalog.service.name:
+  en: "Name"
+  es: "Nombre"
+catalog.service.category:
+  en: "Category"
+  es: "Categoría"
+catalog.service.categoryPlaceholder:
+  en: "Nails, hair, waxing…"
+  es: "Uñas, peluquería, depilación…"
+catalog.service.description:
+  en: "Description"
+  es: "Descripción"
+catalog.service.variantSection:
+  en: "Variant"
+  es: "Variante"
+catalog.service.parent:
+  en: "Variant of"
+  es: "Variante de"
+catalog.service.parentFixed:
+  en: "A variant stays with its service."
+  es: "Una variante no cambia de servicio."
+catalog.service.option:
+  en: "Option"
+  es: "Opción"
+catalog.service.optionPlaceholder:
+  en: "Short hair, long hair…"
+  es: "Pelo corto, pelo largo…"
+catalog.service.addonSection:
+  en: "Extra for"
+  es: "Extra de"
+catalog.service.allowedHint:
+  en: "Choose the services clients can add it to."
+  es: "Elige a qué servicios se puede añadir."
+catalog.service.timeSection:
+  en: "Time"
+  es: "Tiempo"
+catalog.service.duration:
+  en: "Duration (min)"
+  es: "Duración (min)"
+catalog.service.buffer:
+  en: "Break after (min)"
+  es: "Descanso después (min)"
+catalog.service.bufferHint:
+  en: "The break keeps the professional free to tidy up before the next client."
+  es: "El descanso deja tiempo para recoger antes de la siguiente cita."
+catalog.service.processingSection:
+  en: "Processing time"
+  es: "Tiempo de exposición"
+catalog.service.processingToggle:
+  en: "Free the professional during processing"
+  es: "Dejar libre a quien atiende durante la exposición"
+catalog.service.processingHint:
+  en: "During the hands-off middle they can take another booking. The visit lasts the same; rooms, equipment and cleanup stay reserved. Applies to new bookings."
+  es: "En el tramo intermedio sin atención activa puede atender otra cita. La cita dura lo mismo; las salas, los equipos y la limpieza siguen reservados. Se aplica a las nuevas reservas."
+catalog.service.processingBefore:
+  en: "Work before (min)"
+  es: "Trabajo previo (min)"
+catalog.service.processingMinutes:
+  en: "Processing (min)"
+  es: "Exposición (min)"
+catalog.service.processingNeeds:
+  en: "Needs the professional during minutes 0–%{firstEnd} and %{secondStart}–%{end}; free for %{minutes} min in between."
+  es: "Necesita a quien atiende en los minutos 0–%{firstEnd} y %{secondStart}–%{end}; queda libre %{minutes} min entre medias."
+catalog.service.processingInvalid:
+  en: "Enter whole minutes and leave at least one minute of work before and after processing."
+  es: "Introduce minutos enteros y deja al menos un minuto de trabajo antes y después de la exposición."
+catalog.service.priceSection:
+  en: "Price"
+  es: "Precio"
+catalog.service.tax:
+  en: "%{tax} included"
+  es: "%{tax} incluido"
+catalog.service.exemption:
+  en: "Reason for the 0 % rate"
+  es: "Motivo del tipo 0 %"
+catalog.service.taxRate:
+  en: "%{rate}%"
+  es: "%{rate} %"
+catalog.service.taxDefault:
+  en: "Salon default"
+  es: "Por defecto"
+catalog.service.taxDefaultRate:
+  en: "Default (%{rate})"
+  es: "Por defecto (%{rate})"
+catalog.service.priceFixed:
+  en: "Fixed"
+  es: "Fijo"
+catalog.service.priceFrom:
+  en: "From"
+  es: "Desde"
+catalog.service.priceVariable:
+  en: "Variable"
+  es: "Variable"
+catalog.service.priceFree:
+  en: "Free"
+  es: "Gratis"
+catalog.service.priceHidden:
+  en: "Hidden online"
+  es: "Oculto online"
+catalog.service.price:
+  en: "Price (%{currency})"
+  es: "Precio (%{currency})"
+catalog.service.bookingSection:
+  en: "Booking"
+  es: "Reservas"
+catalog.service.online:
+  en: "Bookable online"
+  es: "Se reserva online"
+catalog.service.onlineHint:
+  en: "Clients can book it from the booking page."
+  es: "La clientela puede reservarlo desde la web."
+catalog.service.homeVisit:
+  en: "Also at home"
+  es: "También a domicilio"
+catalog.service.staffSection:
+  en: "Who does it"
+  es: "Quién lo hace"
+catalog.service.noStaff:
+  en: "There's nobody on the team yet."
+  es: "Aún no hay nadie en el equipo."
+catalog.service.nobodyHint:
+  en: "Nobody does it: it can't be booked."
+  es: "Nadie lo hace: no se podrá reservar."
+catalog.service.optionsSection:
+  en: "Variants and extras"
+  es: "Variantes y extras"
+catalog.service.addVariant:
+  en: "Add variant"
+  es: "Añadir variante"
+catalog.service.addAddon:
+  en: "Add extra"
+  es: "Añadir extra"
+catalog.service.create:
+  en: "Create service"
+  es: "Crear servicio"
+catalog.service.archive:
+  en: "Archive"
+  es: "Archivar"
+catalog.service.restore:
+  en: "Restore"
+  es: "Recuperar"
+catalog.service.archiveTitle:
+  en: "Archive %{name}?"
+  es: "¿Archivar %{name}?"
+catalog.service.archiveMessage:
+  en: "It won't be bookable anymore. Bookings already made stay, and you can restore it later."
+  es: "Ya no se podrá reservar. Las citas hechas se mantienen y podrás recuperarlo."
+catalog.service.nameRequired:
+  en: "Give it a name."
+  es: "Ponle un nombre."
+catalog.service.durationInvalid:
+  en: "Write the duration in minutes."
+  es: "Escribe la duración en minutos."
+catalog.service.bufferInvalid:
+  en: "Write the break in minutes."
+  es: "Escribe el descanso en minutos."
+catalog.service.priceInvalid:
+  en: "Write a valid price, like 25 or 25,50."
+  es: "Escribe un precio válido, como 25 o 25,50."
+catalog.service.parentRequired:
+  en: "Choose the service it's a variant of."
+  es: "Elige de qué servicio es variante."
+catalog.service.optionRequired:
+  en: "Name the option, like “Long hair”."
+  es: "Pon nombre a la opción, como «Pelo largo»."
+catalog.service.allowedRequired:
+  en: "Choose at least one service for the extra."
+  es: "Elige al menos un servicio para el extra."
+catalog.combinations.title:
+  en: "Combinations"
+  es: "Combinaciones"
+catalog.combinations.add:
+  en: "New combination"
+  es: "Nueva combinación"
+catalog.combinations.emptyTitle:
+  en: "No combinations yet"
+  es: "Aún no hay combinaciones"
+catalog.combinations.emptyMessage:
+  en: "Book several services together, with a closed price if you like."
+  es: "Reserva varios servicios juntos, con precio cerrado si quieres."
+catalog.combinations.inactive:
+  en: "Inactive"
+  es: "Inactiva"
+catalog.combinations.fixed:
+  en: "Fixed price"
+  es: "Precio cerrado"
+catalog.combinations.notBookable:
+  en: "Not bookable"
+  es: "No se puede reservar"
+catalog.combination.newTitle:
+  en: "New combination"
+  es: "Nueva combinación"
+catalog.combination.editTitle:
+  en: "Edit combination"
+  es: "Editar combinación"
+catalog.combination.name:
+  en: "Name"
+  es: "Nombre"
+catalog.combination.description:
+  en: "Description"
+  es: "Descripción"
+catalog.combination.servicesSection:
+  en: "Services, in order"
+  es: "Servicios, en orden"
+catalog.combination.servicesHint:
+  en: "Tap them in the order they're done."
+  es: "Tócalos en el orden en que se hacen."
+catalog.combination.priceSection:
+  en: "Price"
+  es: "Precio"
+catalog.combination.fixed:
+  en: "Closed price"
+  es: "Precio cerrado"
+catalog.combination.fixedHint:
+  en: "A price for each service, done by the chosen team."
+  es: "Un precio por servicio, con el equipo que elijas."
+catalog.combination.priceOf:
+  en: "Price of %{name}"
+  es: "Precio de %{name}"
+catalog.combination.total:
+  en: "Total: %{price}"
+  es: "Total: %{price}"
+catalog.combination.staff:
+  en: "Who does it"
+  es: "Quién lo hace"
+catalog.combination.online:
+  en: "Bookable online"
+  es: "Se reserva online"
+catalog.combination.active:
+  en: "Active"
+  es: "Activa"
+catalog.combination.activeHint:
+  en: "Inactive combinations can't be booked."
+  es: "Las inactivas no se pueden reservar."
+catalog.combination.create:
+  en: "Create combination"
+  es: "Crear combinación"
+catalog.combination.nameRequired:
+  en: "Give it a name."
+  es: "Ponle un nombre."
+catalog.combination.servicesRequired:
+  en: "Choose at least two services."
+  es: "Elige al menos dos servicios."
+catalog.combination.pricesRequired:
+  en: "Write a valid price for each service."
+  es: "Escribe un precio válido para cada servicio."
+catalog.combination.staffRequired:
+  en: "Choose who does it."
+  es: "Elige quién la hace."
+catalog.resources.title:
+  en: "Resources"
+  es: "Recursos"
+catalog.resources.add:
+  en: "New resource"
+  es: "Nuevo recurso"
+catalog.resources.newTitle:
+  en: "New resource"
+  es: "Nuevo recurso"
+catalog.resources.editTitle:
+  en: "Edit resource"
+  es: "Editar recurso"
+catalog.resources.emptyTitle:
+  en: "No resources yet"
+  es: "Aún no hay recursos"
+catalog.resources.emptyMessage:
+  en: "Rooms, machines or stations that bookings share."
+  es: "Cabinas, máquinas o puestos que comparten las citas."
+catalog.resources.room:
+  en: "Room"
+  es: "Cabina"
+catalog.resources.equipment:
+  en: "Equipment"
+  es: "Aparato"
+catalog.resources.station:
+  en: "Station"
+  es: "Puesto"
+catalog.resources.other:
+  en: "Other"
+  es: "Otro"
+catalog.resources.name:
+  en: "Name"
+  es: "Nombre"
+catalog.resources.namePlaceholder:
+  en: "Room 1, laser…"
+  es: "Cabina 1, láser…"
+catalog.resources.nameRequired:
+  en: "Give it a name."
+  es: "Ponle un nombre."
+catalog.resources.kind:
+  en: "Kind"
+  es: "Tipo"
+catalog.resources.capacity:
+  en: "At the same time"
+  es: "A la vez"
+catalog.resources.capacityHint:
+  en: "How many bookings can use it at once."
+  es: "Cuántas citas pueden usarlo a la vez."
+catalog.resources.capacityValue:
+  en: "%{count} at once"
+  es: "%{count} a la vez"
+catalog.resources.active:
+  en: "Active"
+  es: "Activo"
+catalog.resources.activeHint:
+  en: "Off, it's no longer offered; its history stays."
+  es: "Si lo apagas, deja de ofrecerse; su historial se queda."
+catalog.resources.ownHours:
+  en: "Own opening hours"
+  es: "Horario propio"
+catalog.resources.ownHoursHint:
+  en: "Off: it's available whenever the team works. On: no booking uses it outside these hours."
+  es: "Desactivado: está disponible siempre que trabaje el equipo. Activado: ninguna cita lo usa fuera de este horario."
+catalog.resources.hoursPlaceholder:
+  en: "Closed · e.g. 10:00-14:00, 16:00-20:00"
+  es: "Cerrado · p. ej. 10:00-14:00, 16:00-20:00"
+catalog.resources.hoursInvalid:
+  en: "Write the hours as 10:00-14:00, separated by commas."
+  es: "Escribe el horario como 10:00-14:00, separado por comas."
+catalog.resources.inactive:
+  en: "Inactive"
+  es: "Inactivo"
+catalog.resources.create:
+  en: "Create resource"
+  es: "Crear recurso"
+catalog.peak.title:
+  en: "Peak prices"
+  es: "Precios de hora punta"
+catalog.peak.hint:
+  en: "A percentage added at busy times. Times in %{zone}."
+  es: "Un porcentaje extra en las horas de más demanda. Horas de %{zone}."
+catalog.peak.empty:
+  en: "No peak prices: every time costs the same."
+  es: "Sin hora punta: todas las horas cuestan lo mismo."
+catalog.peak.rule:
+  en: "Rule %{number}"
+  es: "Regla %{number}"
+catalog.peak.remove:
+  en: "Remove"
+  es: "Quitar"
+catalog.peak.increase:
+  en: "Increase (%)"
+  es: "Incremento (%)"
+catalog.peak.services:
+  en: "Services"
+  es: "Servicios"
+catalog.peak.allServices:
+  en: "None chosen: it applies to every service."
+  es: "Sin elegir: se aplica a todos los servicios."
+catalog.peak.add:
+  en: "Add rule"
+  es: "Añadir regla"
+catalog.peak.invalid:
+  en: "Check each rule: the start before the end and an increase between 0,01 and 100 %."
+  es: "Revisa cada regla: el inicio antes del fin y un incremento entre 0,01 y 100 %."
+catalog.team.title:
+  en: "Team"
+  es: "Equipo"
+catalog.team.subtitle:
+  en: "Hours, time off and access"
+  es: "Horarios, ausencias y accesos"
+catalog.team.add:
+  en: "Add person"
+  es: "Añadir persona"
+catalog.team.newTitle:
+  en: "New person"
+  es: "Nueva persona"
+catalog.team.member:
+  en: "Team member"
+  es: "Persona del equipo"
+catalog.team.emptyTitle:
+  en: "No one on the team yet"
+  es: "Aún no hay nadie en el equipo"
+catalog.team.emptyMessage:
+  en: "Add the people who see clients."
+  es: "Añade a las personas que atienden."
+catalog.team.active:
+  en: "Active"
+  es: "Activa"
+catalog.team.inactive:
+  en: "Inactive"
+  es: "Inactiva"
+catalog.team.servicesCount:
+  en: "Services: %{count}"
+  es: "Servicios: %{count}"
+catalog.team.hasAccount:
+  en: "With account"
+  es: "Con cuenta"
+catalog.team.noAccount:
+  en: "No account"
+  es: "Sin cuenta"
+catalog.team.name:
+  en: "Full name"
+  es: "Nombre completo"
+catalog.team.displayName:
+  en: "Name clients see"
+  es: "Nombre que ve la clientela"
+catalog.team.displayNameHint:
+  en: "As it shows when booking."
+  es: "Tal y como sale al reservar."
+catalog.team.email:
+  en: "Email"
+  es: "Email"
+catalog.team.invite:
+  en: "Send an invitation"
+  es: "Enviar invitación"
+catalog.team.inviteHint:
+  en: "They'll get an email to choose their own password."
+  es: "Recibirá un email para elegir su contraseña."
+catalog.team.password:
+  en: "Password"
+  es: "Contraseña"
+catalog.team.passwordHint:
+  en: "At least 8 characters. Give it to them in person."
+  es: "Mínimo 8 caracteres. Dásela en persona."
+catalog.team.sendInvite:
+  en: "Send invitation"
+  es: "Enviar invitación"
+catalog.team.create:
+  en: "Create account"
+  es: "Crear cuenta"
+catalog.team.nameRequired:
+  en: "Write their name."
+  es: "Escribe su nombre."
+catalog.team.emailInvalid:
+  en: "Write a valid email."
+  es: "Escribe un email válido."
+catalog.team.passwordShort:
+  en: "The password needs at least 8 characters."
+  es: "La contraseña necesita al menos 8 caracteres."
+catalog.team.emailTaken:
+  en: "That email already has an account."
+  es: "Ese email ya tiene una cuenta."
+catalog.team.emailUnavailable:
+  en: "That email can't be used. Try another one."
+  es: "Ese email no se puede usar. Prueba con otro."
+catalog.team.invited:
+  en: "Invitation sent to %{email}."
+  es: "Invitación enviada a %{email}."
+catalog.team.createdDone:
+  en: "Account created. They can sign in now."
+  es: "Cuenta creada. Ya puede entrar."
+catalog.member.schedule:
+  en: "Schedule"
+  es: "Horario"
+catalog.member.hoursHint:
+  en: "The usual week"
+  es: "La semana de siempre"
+catalog.member.timeOffHint:
+  en: "Holidays and absences"
+  es: "Vacaciones y ausencias"
+catalog.member.shiftsHint:
+  en: "Special hours on given days"
+  es: "Horarios especiales por fecha"
+catalog.member.profile:
+  en: "Profile"
+  es: "Perfil"
+catalog.member.jobTitle:
+  en: "Job title"
+  es: "Puesto"
+catalog.member.jobTitleHint:
+  en: "Shown to clients next to the name, e.g. Senior stylist."
+  es: "Se muestra a la clientela junto al nombre, por ejemplo Estilista sénior."
+catalog.member.bio:
+  en: "About"
+  es: "Presentación"
+catalog.member.bioHint:
+  en: "Clients read it when they choose who to book with online."
+  es: "La clientela la lee al elegir profesional en la reserva online."
+catalog.member.calendarVisible:
+  en: "Visible in the agenda"
+  es: "Visible en la agenda"
+catalog.member.calendarVisibleHint:
+  en: "Off: hidden from the agenda until someone picks them in the filter."
+  es: "Desactivado: no aparece en la agenda hasta que se elija en el filtro."
+catalog.member.onlineBookable:
+  en: "Bookable online"
+  es: "Reservable online"
+catalog.member.onlineBookableHint:
+  en: "Off: clients can't choose them online; the team can still book them."
+  es: "Desactivado: la clientela no puede elegirle online; el equipo sí puede darle citas."
+catalog.member.status:
+  en: "Status"
+  es: "Estado"
+catalog.member.deactivate:
+  en: "Deactivate"
+  es: "Desactivar"
+catalog.member.activate:
+  en: "Activate again"
+  es: "Volver a activar"
+catalog.member.deactivateTitle:
+  en: "Deactivate %{name}?"
+  es: "¿Desactivar a %{name}?"
+catalog.member.deactivateMessage:
+  en: "They won't take bookings anymore. Their history stays."
+  es: "Dejará de recibir citas. Su historial se mantiene."
+catalog.member.hasAppointments:
+  en: "They still have appointments ahead. Move or cancel them first."
+  es: "Aún tiene citas pendientes. Muévelas o cancélalas primero."
+catalog.capacity.title:
+  en: "Clients at once"
+  es: "Personas a la vez"
+catalog.capacity.hint:
+  en: "How many clients this person can look after at the same time."
+  es: "Cuántas personas puede atender a la vez."
+catalog.capacity.confirmTitle:
+  en: "Look after %{count} at once?"
+  es: "¿Atender a %{count} a la vez?"
+catalog.capacity.confirmMessage:
+  en: "New bookings will follow it from now on."
+  es: "Las nuevas reservas lo tendrán en cuenta desde ahora."
+catalog.capacity.occupied:
+  en: "The lower limit doesn't fit the active work or held offers already booked. Nothing changed; review the agenda or choose another limit."
+  es: "El límite menor no cabe con el trabajo activo o las ofertas ya reservadas. No se ha cambiado nada; revisa la agenda o elige otro límite."
+catalog.access.title:
+  en: "Access"
+  es: "Acceso"
+catalog.access.hint:
+  en: "What their account can do in Nileo."
+  es: "Lo que puede hacer su cuenta en Nileo."
+catalog.access.linked:
+  en: "Account: %{email}"
+  es: "Cuenta: %{email}"
+catalog.access.owner:
+  en: "This is the owner's account: it can do everything."
+  es: "Es la cuenta de la dueña: puede hacerlo todo."
+catalog.access.save:
+  en: "Save access"
+  es: "Guardar acceso"
+catalog.access.managerHint:
+  en: "Everything except accounts and salon settings."
+  es: "Todo menos cuentas y ajustes del centro."
+catalog.access.receptionistHint:
+  en: "Every agenda, clients, sales and the till."
+  es: "Todas las agendas, la clientela, las ventas y la caja."
+catalog.access.professionalHint:
+  en: "Their own agenda, clients and sales."
+  es: "Su agenda, su clientela y sus ventas."
+catalog.access.restrictedHint:
+  en: "Only their own agenda, to look at."
+  es: "Solo ver su propia agenda."
+catalog.access.linkTitle:
+  en: "Give them an account"
+  es: "Darle una cuenta"
+catalog.access.linkHint:
+  en: "Their calendar has no account yet."
+  es: "Su agenda aún no tiene cuenta."
+catalog.hours.title:
+  en: "Weekly hours"
+  es: "Horario semanal"
+catalog.hours.titleOf:
+  en: "%{name}'s hours"
+  es: "Horario de %{name}"
+catalog.hours.hint:
+  en: "Turn on the days they work. Add a second range for a split shift."
+  es: "Activa los días que trabaja. Añade otro tramo si tiene jornada partida."
+catalog.hours.from:
+  en: "From"
+  es: "Desde"
+catalog.hours.to:
+  en: "To"
+  es: "Hasta"
+catalog.hours.dayOff:
+  en: "Day off"
+  es: "Libre"
+catalog.hours.addRange:
+  en: "Add another range"
+  es: "Añadir otro tramo"
+catalog.hours.addFirstRange:
+  en: "Add hours"
+  es: "Añadir horario"
+catalog.hours.removeRange:
+  en: "Remove range"
+  es: "Quitar tramo"
+catalog.hours.orderIssue:
+  en: "The end must be after the start."
+  es: "El fin tiene que ser después del inicio."
+catalog.hours.overlapIssue:
+  en: "It overlaps another range."
+  es: "Se solapa con otro tramo."
+catalog.hours.copy:
+  en: "Copy to the other working days"
+  es: "Copiar a los demás días que trabaja"
+catalog.hours.invalid:
+  en: "Some hours don't fit. Check the ranges in red."
+  es: "Hay horarios que no cuadran. Revisa los tramos en rojo."
+catalog.hours.save:
+  en: "Save hours"
+  es: "Guardar horario"
+catalog.hours.saved:
+  en: "Hours saved."
+  es: "Horario guardado."
+catalog.timeOff.title:
+  en: "Time off"
+  es: "Ausencias"
+catalog.timeOff.add:
+  en: "Add time off"
+  es: "Añadir ausencia"
+catalog.timeOff.newTitle:
+  en: "New time off"
+  es: "Nueva ausencia"
+catalog.timeOff.emptyTitle:
+  en: "No time off ahead"
+  es: "No hay ausencias próximas"
+catalog.timeOff.emptyMessage:
+  en: "Holidays, courses or a visit to the doctor."
+  es: "Vacaciones, cursos o una visita al médico."
+catalog.timeOff.days:
+  en: "Whole days"
+  es: "Días enteros"
+catalog.timeOff.hours:
+  en: "A few hours"
+  es: "Unas horas"
+catalog.timeOff.from:
+  en: "From"
+  es: "Desde"
+catalog.timeOff.to:
+  en: "To (included)"
+  es: "Hasta (incluido)"
+catalog.timeOff.day:
+  en: "Day"
+  es: "Día"
+catalog.timeOff.reason:
+  en: "Reason"
+  es: "Motivo"
+catalog.timeOff.reasonPlaceholder:
+  en: "Holidays, course… (optional)"
+  es: "Vacaciones, curso… (opcional)"
+catalog.timeOff.save:
+  en: "Save time off"
+  es: "Guardar ausencia"
+catalog.timeOff.saved:
+  en: "Time off saved."
+  es: "Ausencia guardada."
+catalog.timeOff.delete:
+  en: "Delete"
+  es: "Eliminar"
+catalog.timeOff.deleteTitle:
+  en: "Delete this time off?"
+  es: "¿Eliminar esta ausencia?"
+catalog.timeOff.deleted:
+  en: "Time off deleted."
+  es: "Ausencia eliminada."
+catalog.timeOff.external:
+  en: "External calendar"
+  es: "Calendario externo"
+catalog.timeOff.orderDays:
+  en: "The last day can't be before the first."
+  es: "El último día no puede ser antes del primero."
+catalog.timeOff.orderHours:
+  en: "The end must be after the start."
+  es: "El fin tiene que ser después del inicio."
+catalog.shifts.title:
+  en: "Hours by date"
+  es: "Horario por fechas"
+catalog.shifts.hint:
+  en: "Tap a day to give it its own hours or make it a day off."
+  es: "Toca un día para darle un horario especial o hacerlo libre."
+catalog.shifts.previous:
+  en: "Previous two weeks"
+  es: "Dos semanas antes"
+catalog.shifts.next:
+  en: "Next two weeks"
+  es: "Dos semanas después"
+catalog.shifts.usual:
+  en: "Usual"
+  es: "Habitual"
+catalog.shifts.custom:
+  en: "Special"
+  es: "Especial"
+catalog.shifts.off:
+  en: "Day off"
+  es: "Libre"
+catalog.shifts.usualHint:
+  en: "This day follows the weekly hours."
+  es: "Este día sigue el horario semanal."
+catalog.shifts.customHint:
+  en: "Only this day: the weekly hours don't change."
+  es: "Solo este día: el horario semanal no cambia."
+catalog.shifts.offHint:
+  en: "No bookings this day."
+  es: "Este día no se reciben citas."
+catalog.shifts.reviewTitle:
+  en: "Apply the change?"
+  es: "¿Aplicar el cambio?"
+catalog.shifts.reviewConflicts:
+  en: "Appointments left outside: %{count}. They stay booked."
+  es: "Citas que quedan fuera: %{count}. Siguen reservadas."
+catalog.shifts.reviewOffers:
+  en: "Waitlist offers withdrawn: %{count}."
+  es: "Ofertas de lista de espera retiradas: %{count}."
+catalog.shifts.apply:
+  en: "Apply"
+  es: "Aplicar"
+catalog.shifts.saved:
+  en: "Day saved."
+  es: "Día guardado."

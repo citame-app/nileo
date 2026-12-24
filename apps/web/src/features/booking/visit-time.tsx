@@ -1,5 +1,6 @@
 import { localDateSchema } from "@sob/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { Radio } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
@@ -42,7 +43,7 @@ export function VisitTime({ booking }: { booking: BookingContext }) {
       step="time"
       search={search}
       title={t("booking.time.title")}
-      lead={t("booking.time.lead", { timezone: salon.timezone.replaceAll("_", " ") })}
+      lead={t("booking.time.lead")}
       summary={
         <BookingSummary
           services={selectedServices}
@@ -99,8 +100,7 @@ export function VisitTime({ booking }: { booking: BookingContext }) {
                 key={slot.startsAt}
                 className="flex min-h-11 cursor-pointer gap-3 rounded-lg border border-line p-4 has-checked:border-accent has-checked:bg-accent-soft"
               >
-                <input
-                  type="radio"
+                <Radio
                   name="visit-slot"
                   className="mt-1 shrink-0"
                   checked={chosen?.startsAt === slot.startsAt}

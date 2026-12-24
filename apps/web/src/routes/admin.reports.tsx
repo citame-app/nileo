@@ -3,6 +3,10 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { PageHeading } from "~/components/pages";
 import { AccountingView, SalesReport } from "~/features/admin/commerce/accounting-view";
+import { ReportCatalog } from "~/features/admin/reports/catalog";
+import { ChainReport } from "~/features/admin/reports/chain-report";
+import { ReportFilterBar } from "~/features/admin/reports/filter-bar";
+import { FinancialReports } from "~/features/admin/reports/financial-reports";
 import {
   type ReportSection,
   resolveRange,
@@ -82,11 +86,19 @@ function ReportsPage() {
   const all = permissions.allCalendars;
   const sections: ReportSection[] = ["overview"];
   if (permissions.financialReports) sections.push("clients", "financial");
-  if (permissions.commerce) sections.push("commissions");
+  const owner = session.user.role === "owner";
+  if (owner) sections.push("chain");
   const requestedSection = search.section ?? "overview";
+  // Commissions are configured in Team → Commissions; old links land on a pointer there.
+  const commissionsMoved = requestedSection === "commissions" && permissions.commerce;
   const section = sections.includes(requestedSection) ? requestedSection : "overview";
-  const financialRange =
-    search.preset === "custom" ? resolveRange(search, today) : { from: today, to: today };
+  // One period for every tab: the same filter bar drives overview, clients and financial.
+  const financialRange = resolveRange(search, today);
+  const setSearch = (next: typeof search) =>
+    void navigate({
+      search: (current) => ({ ...next, section: current.section, marginPage: undefined }),
+      replace: true,
+    });
   return (
     <div className="view-reports">
       <PageHeading title={t("reports.title")} lead={t(all ? "reports.lead" : "reports.leadOwn")} />
@@ -108,11 +120,44 @@ function ReportsPage() {
                   ? "reports.clients"
                   : value === "financial"
                     ? "pos.financialReports"
-                    : "accounting.commissions",
+                    : value === "chain"
+                      ? "chain.tab"
+                      : "accounting.commissions",
             )}
           </button>
         ))}
       </nav>
+      <ReportCatalog
+        sections={sections}
+        onOpen={(target, anchor) => {
+          setVisited((current) => new Set([...current, section]));
+          void navigate({ search: (current) => ({ ...current, section: target }) }).then(() => {
+            if (anchor) {
+              window.setTimeout(
+                () => document.getElementById(anchor)?.scrollIntoView({ block: "start" }),
+                150,
+              );
+            }
+          });
+        }}
+      />
+      {permissions.commerce && (
+        <p className="my-3 text-sm text-muted">
+          {t("reportsUx.commissionsMoved")}{" "}
+          <Link
+            to="/admin/staff"
+            search={{ section: "commissions", tab: "hours" }}
+            className="font-medium text-accent-text underline underline-offset-4"
+          >
+            {t("reportsUx.commissionsLink")}
+          </Link>
+        </p>
+      )}
+      {commissionsMoved && (
+        <p role="status" className="rounded-lg border border-line bg-sunken p-3 text-sm">
+          {t("reportsUx.commissionsMovedNotice")}
+        </p>
+      )}
       <div
         hidden={section !== "overview" && !(section === "clients" && permissions.financialReports)}
       >
@@ -132,24 +177,50 @@ function ReportsPage() {
         />
       </div>
       {(section === "financial" || visited.has("financial")) && permissions.financialReports && (
-        <div hidden={section !== "financial"}>
+        <div hidden={section !== "financial"} className="space-y-6">
+          <ReportFilterBar
+            search={search}
+            onSearchChange={setSearch}
+            range={financialRange}
+            showStaff
+          />
+          <div id="report-sales" />
+          {/* Sibling keys must differ: a shared key left a stale copy on screen after a range change. */}
           <AccountingView
-            key={JSON.stringify([financialRange.from, financialRange.to, search.staff])}
+            key={JSON.stringify(["sales", financialRange.from, financialRange.to, search.staff])}
             role="owner"
             section="reports"
+            sharedFilters
             salesFilters={{ ...financialRange, staffId: search.staff }}
             onApplySalesFilters={applyFinancialFilters}
             marginPaging={marginPaging}
           />
-        </div>
-      )}
-      {(section === "commissions" || visited.has("commissions")) && permissions.commerce && (
-        <div hidden={section !== "commissions"}>
-          <AccountingView
-            role={permissions.financialReports ? "owner" : session.user.role}
-            section="commissions"
+          <FinancialReports
+            key={JSON.stringify(["fiscal", financialRange.from, financialRange.to, search.staff])}
+            hideFilters
+            initial={{ ...financialRange, staffId: search.staff }}
           />
         </div>
+      )}
+      {section === "chain" && owner && (
+        <>
+          <ReportFilterBar
+            search={search}
+            onSearchChange={setSearch}
+            range={resolveRange(search, today)}
+            showStaff={false}
+          />
+          <ChainReport
+            hideRange
+            range={resolveRange(search, today)}
+            onRangeChange={({ from, to }) =>
+              void navigate({
+                search: (current) => ({ ...current, preset: "custom", from, to }),
+                replace: true,
+              })
+            }
+          />
+        </>
       )}
     </div>
   );

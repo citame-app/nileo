@@ -1,5 +1,6 @@
+use super::product_extras::reason_label;
 use super::*;
-use sob_core::inventory::{LedgerKind, StockKind};
+use sob_core::inventory::{LedgerKind, ReasonCode, StockKind};
 use sob_core::warehouses::WarehouseLocation;
 
 pub(super) struct Panel {
@@ -172,7 +173,12 @@ impl Root {
         if let Overlay::Inventory(desk) = &self.overlay
             && let Some(panel) = &desk.ledger
         {
-            self.filter_inventory_ledger(panel.query.kind, panel.query.warehouse, cx);
+            self.filter_inventory_ledger(
+                panel.query.kind,
+                panel.query.warehouse,
+                panel.query.reason_code,
+                cx,
+            );
         }
     }
 
@@ -180,6 +186,7 @@ impl Root {
         &mut self,
         kind: Option<LedgerKind>,
         warehouse: Option<WarehouseLocation>,
+        reason: Option<ReasonCode>,
         cx: &mut Context<Self>,
     ) {
         let Overlay::Inventory(desk) = &mut self.overlay else {
@@ -197,6 +204,7 @@ impl Root {
             return;
         };
         query.warehouse = warehouse;
+        query.reason_code = reason;
         self.request_inventory(Action::Ledger(query, 1), cx);
     }
 
@@ -254,7 +262,7 @@ impl Root {
         panel.export_notice = None;
         cx.notify();
         prompt_csv_export(
-            "citame-stock-movements.csv",
+            "nileo-stock-movements.csv",
             |_| true,
             move |output| {
                 transport
@@ -287,6 +295,7 @@ impl Root {
         let results = panel.results.as_ref();
         let warehouse = panel.query.warehouse;
         let kind = panel.query.kind;
+        let reason = panel.query.reason_code;
         let locations = self.svc.store.cached_warehouses().ok().flatten();
         div()
             .flex()
@@ -342,20 +351,36 @@ impl Root {
                                 .into_iter()
                                 .enumerate()
                                 .map(|(index, (kind, label))| {
-                                    self.button(
+                                    self.chip(
                                         SharedString::from(format!("ledger-filter-{index}")),
                                         self.t(label),
-                                        if kind == panel.query.kind {
-                                            Kind::Primary
-                                        } else {
-                                            Kind::Ghost
-                                        },
+                                        kind == panel.query.kind,
                                         cx.listener(move |root, _, _, cx| {
-                                            root.filter_inventory_ledger(kind, warehouse, cx)
+                                            root.filter_inventory_ledger(
+                                                kind, warehouse, reason, cx,
+                                            )
                                         }),
                                     )
                                 }),
                         ),
+                )
+                .child(self.label(Key::InventoryQuickAdjustReason))
+                .child(
+                    div().flex().flex_wrap().gap_2().children(
+                        std::iter::once(None)
+                            .chain(ReasonCode::ALL.into_iter().map(Some))
+                            .enumerate()
+                            .map(|(index, code)| {
+                                self.chip(
+                                    ("ledger-reason-filter", index),
+                                    self.t(code.map_or(Key::InventoryReasonAll, reason_label)),
+                                    code == reason,
+                                    cx.listener(move |root, _, _, cx| {
+                                        root.filter_inventory_ledger(kind, warehouse, code, cx)
+                                    }),
+                                )
+                            }),
+                    ),
                 )
             })
             .when(ready && locations.is_some(), |body| {
@@ -379,16 +404,12 @@ impl Root {
                         .gap_2()
                         .children(options.into_iter().enumerate().map(
                             |(index, (filter, name))| {
-                                self.button(
+                                self.chip(
                                     ("ledger-warehouse-filter", index),
                                     name,
-                                    if filter == warehouse {
-                                        Kind::Primary
-                                    } else {
-                                        Kind::Ghost
-                                    },
+                                    filter == warehouse,
                                     cx.listener(move |root, _, _, cx| {
-                                        root.filter_inventory_ledger(kind, filter, cx)
+                                        root.filter_inventory_ledger(kind, filter, reason, cx)
                                     }),
                                 )
                             },
@@ -481,7 +502,7 @@ impl Root {
                                     div()
                                         .text_sm()
                                         .text_color(theme::muted())
-                                        .child(movement.reason.clone()),
+                                        .child(self.stock_movement_detail(movement)),
                                 ),
                         )
                         .when(ready, |row| {
@@ -580,7 +601,12 @@ mod tests {
             let panel = desk.ledger.as_mut().unwrap();
             panel.query = query.clone();
             panel.page = 2;
-            root.filter_inventory_ledger(Some(LedgerKind::Movement(StockKind::Return)), None, cx);
+            root.filter_inventory_ledger(
+                Some(LedgerKind::Movement(StockKind::Return)),
+                None,
+                None,
+                cx,
+            );
             let Overlay::Inventory(desk) = &mut root.overlay else {
                 panic!("ledger should remain open after the offline request");
             };

@@ -5,10 +5,17 @@ import { type CalendarView, calendarViews, shiftMonth } from "./logic";
 export interface CalendarSearch {
   view: CalendarView;
   date: string;
-  /** Comma separated staff ids; empty means everyone the caller may see. */
+  /**
+   * Comma separated staff ids. Empty means the calendars marked visible; "all" also shows the
+   * professionals hidden from the agenda by default.
+   */
   staff?: string;
   working?: boolean;
   appointment?: string;
+  /** "Rebook" from a client's history: the past appointment to copy into a new one. */
+  rebook?: string;
+  /** "Nueva cita" from a client profile: the client to start a new appointment for. */
+  client?: string;
 }
 
 /** The URL is the calendar state, so views are deep-linkable and survive a reload. */
@@ -24,11 +31,17 @@ export function validateCalendarSearch(
   return {
     view: calendarViews.find((view) => view === raw.view) ?? "day",
     date: date.success ? date.data : today,
-    ...(staff.length > 0 ? { staff: staff.join(",") } : {}),
+    ...(staff.length > 0
+      ? { staff: staff.join(",") }
+      : raw.staff === "all"
+        ? { staff: "all" }
+        : {}),
     ...(raw.working === true || raw.working === "true" ? { working: true } : {}),
     ...(idSchema.safeParse(raw.appointment).success
       ? { appointment: raw.appointment as string }
       : {}),
+    ...(idSchema.safeParse(raw.rebook).success ? { rebook: raw.rebook as string } : {}),
+    ...(idSchema.safeParse(raw.client).success ? { client: raw.client as string } : {}),
   };
 }
 

@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { EmptyState } from "~/components/ui/states";
 import { CatalogBrowser } from "~/features/booking/catalog-browser";
 import { toggleCatalogSelection } from "~/features/booking/catalog-selection";
+import { ChainCentres } from "~/features/booking/chain-centres";
 import { CombinationChoices } from "~/features/booking/combination-choices";
 import { BookingFrame } from "~/features/booking/frame";
 import { BookingSummary } from "~/features/booking/summary";
@@ -44,7 +45,17 @@ function ServicesStep() {
               (Boolean(search.combinationId) ||
                 !canPlanVisit(search.services, catalog, booking.staff)))
           }
-          onCta={() => booking.go("professional", search)}
+          onCta={() =>
+            booking.eligible.length > 0 && !search.combinationId
+              ? booking.go("time", {
+                  ...search,
+                  staff:
+                    search.staff && booking.eligible.some(({ id }) => id === search.staff)
+                      ? search.staff
+                      : "any",
+                })
+              : booking.go("professional", search)
+          }
           onRemoveService={(id) =>
             booking.go(
               "services",
@@ -55,6 +66,7 @@ function ServicesStep() {
         />
       }
     >
+      <ChainCentres salonName={salon.name} />
       {catalog.length === 0 ? (
         <EmptyState
           title={t("booking.services.empty.title")}

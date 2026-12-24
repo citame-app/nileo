@@ -23,6 +23,15 @@ describe("logger", () => {
     });
   });
 
+  test("query logs omit bound parameters including multiline client notes", () => {
+    const { logger, lines } = capture();
+    const message =
+      "Failed query: select id from client_profile where id=$1\nparams: private note\nmore sensitive details";
+    logger.error(message, { err: new Error(message) });
+    expect(lines[0]).toContain("Database query failed");
+    expect(lines[0]).not.toMatch(/private note|sensitive details|client_profile/);
+  });
+
   test("child loggers add their base fields", () => {
     const { logger, last } = capture();
     logger.child({ component: "worker" }).warn("slow");
@@ -33,11 +42,13 @@ describe("logger", () => {
     const { logger, lines } = capture();
     logger.info("login", {
       password: "hunter2",
+      bundle: "private-archive",
+      privateKey: "private-rsa",
       nested: { accessToken: "abc", Authorization: "Bearer xyz", cookie: "a=b", ok: 1 },
       list: [{ secret: "s" }],
     });
     const text = lines.join("");
-    for (const leaked of ["hunter2", "abc", "xyz", "a=b", '"s"'])
+    for (const leaked of ["hunter2", "private-archive", "private-rsa", "abc", "xyz", "a=b", '"s"'])
       expect(text).not.toContain(leaked);
     expect(text).toContain('"ok":1');
     expect(text).toContain("[redacted]");

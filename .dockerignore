@@ -17,3 +17,24 @@ docs
 .agents
 .taste-skill
 skills-lock.json
+
+**/*.[pP]12
+**/*.[pP][fF][xX]
+**/*.[pP][eE][mM]
+**/*.[kK][eE][yY]
+**/active.enc
+**/.wrangler
+**/.dev.vars*
+.audit
+
+**/*.nileo
+**/*.sqlite*
+
+# Local indexes, native build caches and signing material.
+.codegraph
+.playwright-cli
+**/.nsh
+**/*.jks
+**/*.keystore
+**/*.mobileprovision
+**/google-services.json

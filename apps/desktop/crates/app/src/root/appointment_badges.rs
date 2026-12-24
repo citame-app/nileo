@@ -10,7 +10,6 @@ pub(super) enum Icon {
     Comment,
     Pending,
     Conflict,
-    External,
 }
 
 impl Icon {
@@ -23,7 +22,6 @@ impl Icon {
             Self::Comment => ((0x16626e, 0xdcf3f6), (0xa2e4ed, 0x1d4249)),
             Self::Pending => return (theme::pending_fg(), theme::pending_bg()),
             Self::Conflict => return (theme::conflict_fg(), theme::conflict_bg()),
-            Self::External => return (theme::muted(), theme::panel()),
         };
         let (fg, bg) = if theme::is_dark() { dark } else { light };
         (rgb(fg), rgb(bg))
@@ -98,11 +96,6 @@ impl Icon {
                         ],
                     ],
                     Self::Conflict => &[&[(6., 2.), (6., 6.7)], &[(6., 9.), (6., 10.)]],
-                    Self::External => &[
-                        &[(5., 2.), (2., 2.), (2., 10.), (10., 10.), (10., 7.)],
-                        &[(7., 1.4), (10.6, 1.4), (10.6, 5.)],
-                        &[(10.6, 1.4), (5.7, 6.3)],
-                    ],
                     Self::Requested => unreachable!(),
                 };
                 for line in lines {
@@ -142,7 +135,7 @@ impl Render for BadgeTooltip {
         div()
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .bg(theme::panel())

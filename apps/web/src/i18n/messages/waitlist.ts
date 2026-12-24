@@ -12,6 +12,14 @@ export const waitlistEn = {
   "waitlist.importedChooseStaff": "Confirm the staff preference",
   "waitlist.help":
     "Offers appear in your account and expire if you do not accept them. Joining the waitlist does not sign you up for marketing.",
+  "waitlist.staffLead":
+    "Clients waiting for a time. When a gap opens, Nileo offers it to whoever fits best.",
+  "waitlist.staffHelp":
+    "The client gets the offer in their account and it expires if they do not accept it.",
+  "waitlist.staffPaused":
+    "Automatic offers are paused. An owner can turn them on under Waitlist policy.",
+  "waitlist.staffJoin": "Add a client",
+  "waitlist.noMatch": "No requests with this status",
   "waitlist.empty": "No waitlist requests yet",
   "waitlist.join": "Join the waitlist",
   "waitlist.new": "New waitlist request",
@@ -56,6 +64,12 @@ export const waitlistEn = {
   "waitlist.professional": "With {name}",
   "waitlist.price": "Services: {price}",
   "waitlist.accept": "Accept and book this time",
+  "waitlist.retryBooking": "Verify or retry booking",
+  "waitlist.unconfirmed":
+    "The booking response was interrupted. Verify or retry to recover the result of the same request.",
+  "waitlist.leaveReview": "Leave offer review",
+  "waitlist.leaveUnconfirmed":
+    "The appointment may already be booked. Check the waitlist or the calendar before making another booking.",
   "waitlist.accepted": "Your waitlist appointment is booked",
   "waitlist.viewBooking": "View appointment",
   "waitlist.decline": "Decline and keep waiting",
@@ -87,7 +101,7 @@ export const waitlistEn = {
     "The customer must accept the deposit policy from their account, or a manager must record an explicit waiver.",
   "waitlist.refresh": "Refresh requests",
 } as const;
-export const waitlistEsAR: Record<keyof typeof waitlistEn, string> = {
+export const waitlistEsES: Record<keyof typeof waitlistEn, string> = {
   "waitlist.title": "Lista de espera",
   "admin.nav.waitlist": "Lista de espera",
   "waitlist.lead":
@@ -96,11 +110,18 @@ export const waitlistEsAR: Record<keyof typeof waitlistEn, string> = {
   "waitlist.importedPaused":
     "Puedes completar las solicitudes importadas mientras las ofertas automáticas están pausadas.",
   "waitlist.importedRequiresPause":
-    "La persona propietaria debe pausar las ofertas automáticas para poder guardar esta solicitud importada.",
+    "La persona titular debe pausar las ofertas automáticas para poder guardar esta solicitud importada.",
   "waitlist.importedPast": "La fecha solicitada ya ha pasado.",
   "waitlist.importedChooseStaff": "Confirma la preferencia de profesional",
   "waitlist.help":
     "Las ofertas aparecen en tu cuenta y caducan si no las aceptas. Apuntarte no te suscribe a comunicaciones comerciales.",
+  "waitlist.staffLead":
+    "Clientes que esperan un horario. Cuando queda un hueco, Nileo lo ofrece a quien mejor encaja.",
+  "waitlist.staffHelp": "La oferta llega a la cuenta de cada cliente y caduca si no la acepta.",
+  "waitlist.staffPaused":
+    "Las ofertas automáticas están pausadas. La persona titular puede activarlas en Política de lista de espera.",
+  "waitlist.staffJoin": "Añadir cliente",
+  "waitlist.noMatch": "No hay solicitudes con este estado",
   "waitlist.empty": "Todavía no hay solicitudes de lista de espera",
   "waitlist.join": "Apuntarme a la lista de espera",
   "waitlist.new": "Nueva solicitud de lista de espera",
@@ -109,12 +130,12 @@ export const waitlistEsAR: Record<keyof typeof waitlistEn, string> = {
   "waitlist.importedTitle": "Solicitudes de Booksy por revisar",
   "waitlist.importedHistory": "Solicitudes anteriores de Booksy",
   "waitlist.importedHelp":
-    "Confirma con el cliente el servicio y la franja horaria antes de añadir la solicitud a la lista activa.",
+    "Confirma con la persona el servicio y la franja horaria antes de añadir la solicitud a la lista activa.",
   "waitlist.importedWindow": "{date} · {minutes} min solicitados",
   "waitlist.importedFlexible": "Flexible",
   "waitlist.importedReview": "Completar solicitud",
   "waitlist.importedRequest":
-    "{client} solicitó {minutes} minutos. Elige el servicio y la franja horaria confirmados.",
+    "{client} ha pedido {minutes} minutos. Elige el servicio y la franja horaria confirmados.",
   "waitlist.services": "Servicios para la lista de espera",
   "waitlist.staff": "Profesional de preferencia",
   "waitlist.anyStaff": "Cualquier profesional cualificado",
@@ -146,6 +167,12 @@ export const waitlistEsAR: Record<keyof typeof waitlistEn, string> = {
   "waitlist.professional": "Con {name}",
   "waitlist.price": "Servicios: {price}",
   "waitlist.accept": "Aceptar y reservar este horario",
+  "waitlist.retryBooking": "Verificar o reintentar la reserva",
+  "waitlist.unconfirmed":
+    "Se ha interrumpido la respuesta de la reserva. Verifica o reintenta para recuperar el resultado de la misma solicitud.",
+  "waitlist.leaveReview": "Salir de la revisión",
+  "waitlist.leaveUnconfirmed":
+    "Puede que la cita ya esté reservada. Comprueba la lista de espera o la agenda antes de crear otra reserva.",
   "waitlist.accepted": "Tu cita de lista de espera está reservada",
   "waitlist.viewBooking": "Ver cita",
   "waitlist.decline": "Rechazar y seguir esperando",
@@ -174,6 +201,6 @@ export const waitlistEsAR: Record<keyof typeof waitlistEn, string> = {
   "waitlist.page_one": "Página {page} · {count} solicitud",
   "waitlist.page_other": "Página {page} · {count} solicitudes",
   "waitlist.askCustomer":
-    "El cliente debe aceptar la política de señal desde su cuenta, o un responsable debe registrar una exención explícita.",
+    "La persona debe aceptar la política de señal desde su cuenta, o alguien responsable debe registrar una exención explícita.",
   "waitlist.refresh": "Actualizar solicitudes",
 };

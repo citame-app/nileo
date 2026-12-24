@@ -68,9 +68,9 @@ function WidgetBody({
             value={locale}
             options={[
               { value: "en", label: "English" },
-              { value: "es-AR", label: "Español" },
+              { value: "es-ES", label: "Español" },
             ]}
-            onChange={(value) => onLocaleChange(value === "es-AR" ? "es-AR" : "en")}
+            onChange={(value) => onLocaleChange(value === "es-ES" ? "es-ES" : "en")}
           />
         </div>
       </div>

@@ -7,6 +7,7 @@
 // Bookings are made as the owner (who may book for any client), so no client sign-ups are
 // needed; the load on the booking transaction is identical.
 
+import { sleep } from "k6";
 import exec from "k6/execution";
 import http from "k6/http";
 import { Counter } from "k6/metrics";
@@ -19,6 +20,8 @@ const created = new Counter("contention_created");
 const slotTaken = new Counter("contention_slot_taken");
 const unexpected = new Counter("contention_unexpected");
 const violations = new Counter("contention_slot_violations");
+// `503 busy` (a lock wait ran out; nothing was written) is retried like the real clients do.
+const busyRetries = new Counter("contention_busy_retries");
 
 const scenarios = {};
 for (let r = 0; r < ROUNDS; r++) {
@@ -74,17 +77,24 @@ export function setup() {
 export function race(data) {
   const round = Number(__ENV.ROUND);
   const slot = data.slots[round];
-  const res = http.post(
-    url("/appointments"),
-    JSON.stringify({
-      staffId: data.staffId,
-      serviceIds: [data.serviceId],
-      startsAt: slot.startsAt,
-      // Inline client: found by email, so every racer books for the same (created once) client.
-      client: { name: "k6 load client", email: "k6-load@example.com" },
-    }),
-    { headers: { ...JSON_HEADERS, Cookie: data.cookie }, tags: { name: "book" } },
-  );
+  const body = JSON.stringify({
+    staffId: data.staffId,
+    serviceIds: [data.serviceId],
+    startsAt: slot.startsAt,
+    // Inline client: found by email, so every racer books for the same (created once) client.
+    client: { name: "k6 load client", email: "k6-load@example.com" },
+  });
+  const params = { headers: { ...JSON_HEADERS, Cookie: data.cookie }, tags: { name: "book" } };
+  let res = http.post(url("/appointments"), body, params);
+  for (
+    let retry = 0;
+    retry < 2 && res.status === 503 && res.json("error.code") === "busy";
+    retry++
+  ) {
+    busyRetries.add(1);
+    sleep(Number(res.headers["Retry-After"] || 1) * (retry + 1) * (0.5 + Math.random()));
+    res = http.post(url("/appointments"), body, params);
+  }
   if (res.status === 201) created.add(1);
   else if (res.status === 409 && res.json("error.code") === "slot_taken") slotTaken.add(1);
   else {

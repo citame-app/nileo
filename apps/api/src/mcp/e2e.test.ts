@@ -8,6 +8,7 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
+import { APP_CLIENT_ID, DESKTOP_CLIENT_ID } from "@sob/contracts";
 import { appointment, auditLog, oauthClient } from "@sob/db";
 import { eq } from "drizzle-orm";
 import {
@@ -165,8 +166,10 @@ describe("MCP client end to end over HTTP", () => {
     // Dynamic registration happened exactly once, as a public client.
     expect(provider.registrations).toBe(1);
     const registered = await t.db.select().from(oauthClient);
-    expect(registered).toHaveLength(2); // the desktop client and the one just registered
-    const dcr = registered.find((row) => row.clientId !== "sob-desktop");
+    expect(registered).toHaveLength(3); // the desktop and app clients and the one just registered
+    const dcr = registered.find(
+      (row) => row.clientId !== DESKTOP_CLIENT_ID && row.clientId !== APP_CLIENT_ID,
+    );
     expect(dcr?.clientSecret ?? null).toBeNull();
     expect(dcr?.tokenEndpointAuthMethod).toBe("none");
     expect(provider.saved?.access_token).toBeString();

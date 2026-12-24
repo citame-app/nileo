@@ -22,6 +22,7 @@ export function CatalogChoices({
   visibleFamilies,
   staff,
   allowMultipleProfessionals = false,
+  dense = false,
 }: {
   catalog: Service[];
   selected: string[];
@@ -32,6 +33,8 @@ export function CatalogChoices({
   visibleFamilies?: string[];
   staff?: Staff[];
   allowMultipleProfessionals?: boolean;
+  /** Compact rows for reception forms. */
+  dense?: boolean;
 }) {
   const { t } = useI18n();
   const ids = normalizeCatalogSelection(selected, catalog, maxSelected);
@@ -68,7 +71,7 @@ export function CatalogChoices({
   const toggle = (id: string, baseId?: string) =>
     onChange(toggleCatalogSelection(ids, id, catalog, baseId, maxSelected));
   return (
-    <div className="space-y-4">
+    <div className={dense ? "space-y-2" : "space-y-4"}>
       {groups
         .filter((root) => !visibleFamilies || visibleFamilies.includes(root.id))
         .map((root) => {
@@ -81,9 +84,10 @@ export function CatalogChoices({
               )
             : [];
           return (
-            <section key={root.id} className="space-y-3">
+            <section key={root.id} className={dense ? "space-y-2" : "space-y-3"}>
               {options.length === 1 ? (
                 <ServiceChoice
+                  dense={dense}
                   service={root.first}
                   selected={Boolean(chosen)}
                   disabled={
@@ -97,6 +101,7 @@ export function CatalogChoices({
                   <legend className="px-1 font-medium">{root.name}</legend>
                   {options.map((s) => (
                     <ServiceChoice
+                      dense={dense}
                       key={s.id}
                       service={s}
                       selected={chosen?.id === s.id}
@@ -131,6 +136,7 @@ export function CatalogChoices({
                   <p className="text-sm text-muted">{t("booking.options.once")}</p>
                   {extras.map((s) => (
                     <ServiceChoice
+                      dense={dense}
                       key={s.id}
                       service={s}
                       selected={ids.includes(s.id)}

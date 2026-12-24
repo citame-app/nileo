@@ -15,6 +15,7 @@ import {
   promotion,
   salonSettings,
   service,
+  servicePriceHistory,
 } from "@sob/db";
 import { eq } from "drizzle-orm";
 import {
@@ -98,6 +99,91 @@ function request(reviewHash: string, extra = {}) {
   const { code, ...fields } = selection;
   return { ...fields, id: crypto.randomUUID(), promotion: { code, reviewHash }, ...extra };
 }
+test("public flash offers disclose the lowest price of the 30 days before they started", async () => {
+  const day = 86_400_000;
+  const startsAt = new Date(NOW.getTime() - day);
+  const at = (days: number) => new Date(startsAt.getTime() - days * day);
+  // Only history before the offer counts: the fixture rows written "now" are later.
+  await t.db.insert(servicePriceHistory).values([
+    {
+      serviceId: f.haircutId,
+      priceCents: 900,
+      priceType: "fixed",
+      currency: "EUR",
+      validFrom: at(90),
+    },
+    {
+      serviceId: f.haircutId,
+      priceCents: 3000,
+      priceType: "fixed",
+      currency: "EUR",
+      validFrom: at(60),
+    },
+    {
+      serviceId: f.haircutId,
+      priceCents: 2200,
+      priceType: "fixed",
+      currency: "EUR",
+      validFrom: at(20),
+    },
+    {
+      serviceId: f.haircutId,
+      priceCents: 3000,
+      priceType: "fixed",
+      currency: "EUR",
+      validFrom: at(10),
+    },
+    // A price set after the offer started is not a reference.
+    {
+      serviceId: f.haircutId,
+      priceCents: 100,
+      priceType: "fixed",
+      currency: "EUR",
+      validFrom: new Date(startsAt.getTime() + 1000),
+    },
+  ]);
+  await offer({
+    showOnline: true,
+    serviceIds: [f.haircutId],
+    startsAt: startsAt.toISOString(),
+    endsAt: new Date(NOW.getTime() + day).toISOString(),
+  });
+  const response = await call(null, "/flash-offers");
+  const [listed] = publicFlashOffersSchema.parse(await response.json()).offers;
+  expect(listed?.referencePrices).toEqual([
+    expect.objectContaining({ serviceId: f.haircutId, lowestPriceCents: 2200 }),
+  ]);
+
+  // The window opens with the price then in force, even if it was set earlier.
+  await t.db.delete(servicePriceHistory).where(eq(servicePriceHistory.serviceId, f.haircutId));
+  await t.db.insert(servicePriceHistory).values([
+    {
+      serviceId: f.haircutId,
+      priceCents: 2500,
+      priceType: "fixed",
+      currency: "EUR",
+      validFrom: at(45),
+    },
+  ]);
+  const again = publicFlashOffersSchema.parse(await (await call(null, "/flash-offers")).json());
+  expect(again.offers[0]?.referencePrices[0]?.lowestPriceCents).toBe(2500);
+});
+
+test("a service edit records its new price in the history", async () => {
+  const before = await t.db
+    .select()
+    .from(servicePriceHistory)
+    .where(eq(servicePriceHistory.serviceId, f.haircutId));
+  await t.db.update(service).set({ priceCents: 4321 }).where(eq(service.id, f.haircutId));
+  await t.db.update(service).set({ name: "Renamed" }).where(eq(service.id, f.haircutId));
+  const after = await t.db
+    .select()
+    .from(servicePriceHistory)
+    .where(eq(servicePriceHistory.serviceId, f.haircutId));
+  expect(after.length).toBe(before.length + 1);
+  expect(after.at(-1)?.priceCents).toBe(4321);
+});
+
 test("public flash offers keep existing codes private and disappear after their last redemption", async () => {
   const window = {
     startsAt: new Date(NOW.getTime() - 86400000).toISOString(),

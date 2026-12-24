@@ -1,6 +1,7 @@
 import type { Service, Slot, Staff } from "@sob/contracts";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { CheckIcon, ClockIcon } from "~/components/ui/icons";
+import { Radio } from "~/components/ui/checkbox";
+import { CheckIcon, ClockIcon, PlusIcon } from "~/components/ui/icons";
 import { useI18n } from "~/i18n/react";
 import { cn } from "~/lib/cn";
 import {
@@ -34,6 +35,7 @@ export function ServiceChoice({
   label,
   disabled = false,
   disabledReason,
+  dense = false,
 }: {
   service: Service;
   selected: boolean;
@@ -43,6 +45,8 @@ export function ServiceChoice({
   label?: string;
   disabled?: boolean;
   disabledReason?: string;
+  /** One line per service (reception forms): no description, duration beside the name. */
+  dense?: boolean;
 }) {
   const { locale, t } = useI18n();
   const inputId = useId();
@@ -61,7 +65,12 @@ export function ServiceChoice({
       />
       <label
         htmlFor={inputId}
-        className={cn(choiceCard, disabled && "opacity-65 cursor-not-allowed")}
+        data-dense={dense || undefined}
+        className={cn(
+          choiceCard,
+          dense && "items-center px-3 py-2",
+          disabled && "cursor-not-allowed bg-sunken! opacity-65",
+        )}
       >
         <span
           aria-hidden="true"
@@ -70,18 +79,25 @@ export function ServiceChoice({
             selected ? "border-accent bg-accent text-accent-fg" : "border-line-strong bg-surface",
           )}
         >
-          {selected && <CheckIcon width={16} height={16} strokeWidth={2.5} />}
+          {selected ? (
+            <CheckIcon width={16} height={16} strokeWidth={2.5} />
+          ) : (
+            !dense && type === "checkbox" && <PlusIcon width={15} height={15} />
+          )}
         </span>
-        <span className="min-w-0 flex-1">
+        <span className={cn("min-w-0 flex-1", dense && "flex flex-wrap items-baseline gap-x-2")}>
           <span className="block font-medium text-fg wrap-anywhere">{label ?? service.name}</span>
-          {service.description && (
+          {service.description && !dense && (
             <span className="mt-0.5 block text-sm text-muted wrap-anywhere">
               {service.description}
             </span>
           )}
           <span
             id={`${inputId}-meta`}
-            className="mt-1.5 flex items-center gap-1.5 text-sm text-muted"
+            className={cn(
+              "flex items-center gap-1.5 text-sm text-muted",
+              dense ? "self-center" : "mt-1.5",
+            )}
           >
             <ClockIcon width={16} height={16} />
             {service.durationMinutes === 0
@@ -96,7 +112,12 @@ export function ServiceChoice({
             </span>
           )}
         </span>
-        <span className="max-w-[45%] shrink-0 text-right font-display text-lg font-semibold text-fg wrap-anywhere">
+        <span
+          className={cn(
+            "max-w-[45%] shrink-0 text-right font-display font-semibold text-fg wrap-anywhere",
+            dense ? "text-base" : "text-lg",
+          )}
+        >
           {priceLabel(t, locale, service)}
         </span>
       </label>
@@ -129,9 +150,8 @@ export function ProfessionalChoice({
   const [unavailable, setUnavailable] = useState<string>();
   return (
     <div className="relative">
-      <input
+      <Radio
         id={`staff-${value}`}
-        type="radio"
         name="professional"
         className={HIDDEN_INPUT}
         checked={selected}
@@ -265,17 +285,16 @@ export function DateStrip({
     <div
       role="radiogroup"
       aria-label={label}
-      className="-mx-4 flex gap-2 overflow-x-auto px-4 pt-3 pb-2 snap-x sm:mx-0 sm:px-0"
+      className="-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 pt-3 pb-2 [scrollbar-width:none] sm:mx-0 sm:scroll-px-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
     >
-      {dates.map((date, index) => {
+      {dates.map((date) => {
         const count = slotCounts[date];
         const unavailable = count === 0;
         const isSelected = date === selected;
         return (
           <div key={date} className="relative snap-start">
-            <input
+            <Radio
               id={`date-${date}`}
-              type="radio"
               name="date"
               className={HIDDEN_INPUT}
               checked={isSelected}
@@ -295,7 +314,7 @@ export function DateStrip({
               )}
             >
               <span className="sr-only">{formatDateLong(date, locale)}</span>
-              <span aria-hidden="true" className="sub text-xs font-medium uppercase tracking-wide">
+              <span aria-hidden="true" className="sub text-xs font-medium">
                 {weekdayShort(date, locale)}
               </span>
               <span aria-hidden="true" className="font-display text-2xl font-semibold leading-none">
@@ -307,15 +326,12 @@ export function DateStrip({
               {date === nextAvailable && !unavailable && (
                 <span
                   className={cn(
-                    "absolute -top-2.5 whitespace-nowrap rounded-full border border-accent/40 bg-accent-soft px-2 text-[0.65rem] font-semibold leading-4 text-accent-soft-fg",
-                    index === 0
-                      ? "left-0"
-                      : index === dates.length - 1
-                        ? "right-0"
-                        : "left-1/2 -translate-x-1/2",
+                    "absolute -top-2 whitespace-nowrap rounded-full border border-accent/40 bg-accent-soft px-2 text-[0.65rem] font-semibold leading-4 text-accent-soft-fg",
+                    "left-1/2 -translate-x-1/2",
                   )}
                 >
-                  {t("booking.date.nextAvailable")}
+                  <span className="sr-only">{t("booking.date.nextAvailable")}</span>
+                  <span aria-hidden="true">{t("booking.date.nextShort")}</span>
                 </span>
               )}
             </label>
@@ -342,7 +358,7 @@ export function TimeSlotGrid({
     <div className="space-y-6">
       {groups.map((group) => (
         <fieldset key={group.part} aria-label={t(`booking.part.${group.part}`)}>
-          <legend className="mb-2.5 text-sm font-semibold uppercase tracking-wide text-muted">
+          <legend className="mb-2.5 text-sm font-semibold text-muted">
             {t(`booking.part.${group.part}`)}
           </legend>
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-5">
@@ -350,9 +366,8 @@ export function TimeSlotGrid({
               const id = `slot-${slot.startsAt}`;
               return (
                 <div key={slot.startsAt} className="relative">
-                  <input
+                  <Radio
                     id={id}
-                    type="radio"
                     name="slot"
                     className={HIDDEN_INPUT}
                     checked={selected === slot.startsAt}

@@ -316,7 +316,7 @@ impl Root {
             .bg(surface)
             .border_1()
             .border_color(edge)
-            .rounded_lg()
+            .rounded(crate::theme::radius_lg())
             .p_3()
             .child(
                 div()

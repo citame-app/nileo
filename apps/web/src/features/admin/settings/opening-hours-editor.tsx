@@ -6,6 +6,7 @@ import {
 } from "@sob/contracts";
 import { useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { useI18n } from "~/i18n/react";
 import { WEEKDAY_ORDER } from "~/lib/format";
@@ -51,8 +52,7 @@ export function OpeningHoursEditor({
         </p>
       )}
       <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input
-          type="checkbox"
+        <Checkbox
           name="show-weekly-hours"
           checked={weekly !== null}
           onChange={(event) => {

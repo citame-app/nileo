@@ -64,6 +64,7 @@ enum Request {
     },
     Order(Uuid),
     Products(ProductQuery, u32),
+    LowStock,
     Product(Uuid),
     ReviewDelivery(DeliveryReviewRequest),
 }
@@ -77,6 +78,7 @@ enum Response {
     Orders(PurchaseOrderPage),
     Order(Uuid, Option<ReviewedDocument<PurchaseOrder>>),
     Products(ProductPage),
+    LowStock(ProductPage),
     Product(Box<Product>),
     Delivery(DeliveryReview),
 }
@@ -109,6 +111,9 @@ impl Request {
             Self::Products(query, page) => {
                 api.inventory_products(&query, page).map(Response::Products)
             }
+            Self::LowStock => api
+                .inventory_products(&Product::low_stock_query(), 1)
+                .map(Response::LowStock),
             Self::Product(id) => api
                 .inventory_product(id)
                 .map(Box::new)
@@ -204,7 +209,7 @@ impl ReceiptForm {
         {
             return self.draft_conflict.is_some()
                 || self.supplier_id.unwrap_or_default() != fields.supplier_id
-                || optional(&self.date, cx) != fields.expected_on
+                || optional_day(&self.date, cx) != fields.expected_on
                 || optional(&self.invoice, cx) != fields.supplier_reference
                 || optional(&self.notes, cx) != fields.notes
                 || self.lines.len() != fields.lines.len()
@@ -216,6 +221,9 @@ impl ReceiptForm {
                         line.id != original.product_id
                             || line.quantity.read(cx).text().trim().parse::<u32>().ok()
                                 != Some(original.quantity)
+                            || sob_core::inventory_documents::parse_cost(line.cost.read(cx).text())
+                                .ok()
+                                != Some(original.unit_cost_cents)
                     });
         }
         let line_changed = if self.link().is_some() {
@@ -228,7 +236,7 @@ impl ReceiptForm {
         self.conflict.is_some()
             || line_changed
             || self.warehouse_id.is_some()
-            || self.date.read(cx).text() != self.default_date
+            || sob_core::dates::iso(self.date.read(cx).text()) != self.default_date
             || optional(&self.invoice, cx).is_some()
             || optional(&self.notes, cx).is_some()
     }
@@ -238,6 +246,21 @@ struct LineEdit {
     id: Uuid,
     current: Option<Product>,
     quantity: Entity<TextField>,
+    /// Unit purchase price without tax; empty keeps the product's reference cost.
+    cost: Entity<TextField>,
+}
+
+impl Root {
+    fn cost_text(&self, cents: Option<i64>) -> String {
+        cents.map_or_else(String::new, |cents| {
+            sob_core::inventory_documents::cost_field_text(cents, self.locale == Locale::Es)
+        })
+    }
+}
+
+/// An optional date typed in either form, as the ISO text the documents store.
+fn optional_day(field: &Entity<TextField>, cx: &App) -> Option<String> {
+    optional(field, cx).map(|text| sob_core::dates::iso(&text))
 }
 
 fn optional(field: &Entity<TextField>, cx: &App) -> Option<String> {
@@ -269,14 +292,10 @@ impl Panel {
         }
         self.request = None;
         self.notice = None;
-        if self.editor.take().is_some()
+        !(self.editor.take().is_some()
             || self.detail.take().is_some()
             || self.order.take().is_some()
-            || self.order_conflict.take().is_some()
-        {
-            return false;
-        }
-        true
+            || self.order_conflict.take().is_some())
     }
 
     fn list_request(&self, cx: &App) -> Request {
@@ -718,6 +737,7 @@ impl Root {
                     form.product_page = Some(rows);
                 }
             }
+            Response::LowStock(rows) => self.add_low_stock_products(rows, cx),
             Response::Product(product)
                 if product.inventory_generation.as_deref() == generation.as_deref()
                     && product.can_manage
@@ -742,6 +762,7 @@ impl Root {
     }
 
     fn add_document_product(&mut self, product: Product, cx: &mut Context<Self>) {
+        let cost = self.cost_text(product.suggested_purchase_cost(None));
         let Some(panel) = self.document_panel() else {
             return;
         };
@@ -753,8 +774,52 @@ impl Root {
         }
         form.lines.push(LineEdit {
             id: product.id,
-            current: Some(product),
             quantity: cx.new(|cx| text_input("1", "", cx)),
+            cost: cx.new(|cx| text_input(&cost, "", cx)),
+            current: Some(product),
+        });
+        cx.notify();
+    }
+
+    /// Adds every low-stock product missing from the order, with the units to reach its target.
+    fn add_low_stock_products(&mut self, page: ProductPage, cx: &mut Context<Self>) {
+        let costs: Vec<String> = page
+            .products
+            .iter()
+            .map(|product| self.cost_text(product.suggested_purchase_cost(None)))
+            .collect();
+        let Some(panel) = self.document_panel() else {
+            return;
+        };
+        let Some(Editor::Receipt(form)) = &mut panel.editor else {
+            return;
+        };
+        let mut added = 0;
+        for (product, cost) in page
+            .products
+            .into_iter()
+            .zip(costs)
+            .filter(|(product, _)| product.active)
+        {
+            if form.lines.len() >= MAX_LINES {
+                break;
+            }
+            if form.lines.iter().any(|line| line.id == product.id) {
+                continue;
+            }
+            let quantity = product.reorder_quantity().to_string();
+            form.lines.push(LineEdit {
+                id: product.id,
+                current: Some(product),
+                quantity: cx.new(|cx| text_input(&quantity, "", cx)),
+                cost: cx.new(|cx| text_input(&cost, "", cx)),
+            });
+            added += 1;
+        }
+        panel.notice = Some(if added > 0 {
+            Key::InventoryLowStockAdded
+        } else {
+            Key::InventoryNoLowStock
         });
         cx.notify();
     }
@@ -822,14 +887,31 @@ impl Root {
             .then(|| self.svc.store.verified_reviewed_generation().ok())
             .flatten();
         let today = Utc::now().with_timezone(&self.tz).date_naive().to_string();
+        let locale = self.locale;
         let draft = conflict.as_ref().map(|(_, draft)| draft);
+        let costs: Vec<String> = draft.map_or_else(Vec::new, |draft| {
+            draft
+                .lines
+                .iter()
+                .map(|line| self.cost_text(line.unit_cost_cents))
+                .collect()
+        });
         let Some(panel) = self.document_panel() else {
             return;
         };
         panel.editor = Some(Editor::Receipt(Box::new(ReceiptForm {
             id: draft.map_or_else(Uuid::now_v7, |draft| draft.id),
             generation,
-            date: cx.new(|cx| text_input(draft.map_or(&today, |draft| &draft.received_on), "", cx)),
+            date: cx.new(|cx| {
+                text_input(
+                    &sob_core::dates::from_iso(
+                        locale,
+                        draft.map_or(&today, |draft| &draft.received_on),
+                    ),
+                    "",
+                    cx,
+                )
+            }),
             default_date: today,
             invoice: cx.new(|cx| {
                 text_input(
@@ -857,10 +939,12 @@ impl Root {
                 draft
                     .lines
                     .iter()
-                    .map(|line| LineEdit {
+                    .zip(&costs)
+                    .map(|(line, cost)| LineEdit {
                         id: line.product_id,
                         current: None,
                         quantity: cx.new(|cx| text_input(&line.quantity.to_string(), "", cx)),
+                        cost: cx.new(|cx| text_input(cost, "", cx)),
                     })
                     .collect()
             }),
@@ -1113,7 +1197,8 @@ impl Root {
                             line.quantity.read(cx).text(),
                             &generation,
                             link.is_some(),
-                        )
+                        )?
+                        .with_cost(line.cost.read(cx).text())
                     })
                     .collect::<Result<Vec<_>, _>>();
                 let Ok(lines) = lines else {
@@ -1123,7 +1208,7 @@ impl Root {
                 };
                 let row = Delivery {
                     id: form.id,
-                    received_on: form.date.read(cx).text().into(),
+                    received_on: sob_core::dates::iso(form.date.read(cx).text()),
                     supplier_id: form.supplier_id,
                     warehouse_id: form.warehouse_id,
                     invoice_reference: optional(&form.invoice, cx),
@@ -1360,6 +1445,9 @@ mod tests {
                 form.lines[0]
                     .quantity
                     .update(cx, |field, cx| field.set_text("7", cx));
+                form.lines[0]
+                    .cost
+                    .update(cx, |field, cx| field.set_text("6,50", cx));
                 assert!(form.dirty(cx));
                 root.save_inventory_document(false, cx);
                 let proposals = root.svc.store.pending_inventory_documents().unwrap();
@@ -1374,7 +1462,8 @@ mod tests {
                     fields.lines,
                     vec![RequestedProduct {
                         product_id: product.id,
-                        quantity: 7
+                        quantity: 7,
+                        unit_cost_cents: Some(650),
                     }]
                 );
                 assert_eq!(

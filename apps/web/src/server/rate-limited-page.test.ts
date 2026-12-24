@@ -10,11 +10,11 @@ describe("renderRateLimitedPage", () => {
     expect(html).toContain('<style nonce="n0nce">');
   });
 
-  test("es-AR copy, singular form", () => {
-    const html = renderRateLimitedPage({ locale: "es-AR", retryAfterSeconds: 1, nonce: "n0nce" });
-    expect(html).toContain('<html lang="es-AR"');
+  test("es-ES copy, singular form", () => {
+    const html = renderRateLimitedPage({ locale: "es-ES", retryAfterSeconds: 1, nonce: "n0nce" });
+    expect(html).toContain('<html lang="es-ES"');
     expect(html).toContain("Demasiados intentos");
-    expect(html).toContain("Espera 1 segundo e intenta nuevamente.");
+    expect(html).toContain("Espera 1 segundo e inténtalo de nuevo.");
   });
 
   test("honours an explicit theme and offers a retry link", () => {

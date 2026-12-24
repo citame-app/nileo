@@ -1,33 +1,242 @@
-//! Palette selected on the UI thread; all views and native input share the same tokens.
-use gpui::{Rgba, rgb};
-use std::cell::Cell;
-thread_local! { static DARK: Cell<bool> = const { Cell::new(false) }; }
+//! The themes shared with the web and the phone (`packages/contracts/themes`). The active one is chosen on the
+//! UI thread; views and native input read the same roles.
+use gpui::{Pixels, Rgba, SharedString, px, rgb};
+use serde_json::Value;
+use std::{borrow::Cow, cell::Cell, sync::LazyLock};
+
+include!(concat!(env!("OUT_DIR"), "/themes.rs"));
+
+pub const DEFAULT_ID: &str = "citame";
+
+pub struct Palette(Value);
+impl Palette {
+    fn color(&self, role: &str) -> Rgba {
+        let hex = self.0[role].as_str().and_then(|v| v.strip_prefix('#'));
+        rgb(hex
+            .and_then(|v| u32::from_str_radix(v, 16).ok())
+            .unwrap_or_else(|| panic!("theme colour {role}")))
+    }
+}
+
+pub struct Theme {
+    pub id: String,
+    name_es: String,
+    name_en: String,
+    light: Option<Palette>,
+    dark: Option<Palette>,
+    display_font: &'static str,
+    text_font: &'static str,
+    base_size: f32,
+    radius: [f32; 4],
+}
+
+fn family(id: &str) -> &'static str {
+    match id {
+        "inter" => "Inter",
+        "lora" => "Lora",
+        "playfair-display" => "Playfair Display",
+        "nunito-sans" => "Nunito Sans",
+        other => panic!("unknown theme font {other}"),
+    }
+}
+
+fn parse(value: &Value) -> Theme {
+    let text = |value: &Value| value.as_str().expect("a theme text").to_owned();
+    let number = |value: &Value| value.as_f64().expect("a theme number") as f32;
+    let palette = |mode: &str| value.get(mode).cloned().map(Palette);
+    Theme {
+        id: text(&value["id"]),
+        name_es: text(&value["name"]["es"]),
+        name_en: text(&value["name"]["en"]),
+        light: palette("light"),
+        dark: palette("dark"),
+        display_font: family(&text(&value["fonts"]["display"])),
+        text_font: family(&text(&value["fonts"]["text"])),
+        base_size: number(&value["fonts"]["baseSize"]),
+        radius: ["sm", "md", "lg", "xl"].map(|size| number(&value["radius"][size])),
+    }
+}
+
+static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
+    let catalogue: Value = serde_json::from_str(THEME_CATALOGUE).expect("the catalogue is JSON");
+    catalogue
+        .as_array()
+        .expect("the catalogue lists themes")
+        .iter()
+        .map(parse)
+        .collect()
+});
+
+/// The colours a theme tile paints its miniature with.
+pub struct Swatch {
+    pub bg: Rgba,
+    pub surface: Rgba,
+    pub border: Rgba,
+    pub fg: Rgba,
+    pub fg_muted: Rgba,
+    pub accent: Rgba,
+    pub accent_soft: Rgba,
+    pub rail: Rgba,
+    pub rail_fg: Rgba,
+    pub rail_active: Rgba,
+}
+
+impl Palette {
+    fn swatch(&self) -> Swatch {
+        Swatch {
+            bg: self.color("bg"),
+            surface: self.color("surface"),
+            border: self.color("border"),
+            fg: self.color("fg"),
+            fg_muted: self.color("fgMuted"),
+            accent: self.color("accent"),
+            accent_soft: self.color("accentSoft"),
+            rail: self.color("rail"),
+            rail_fg: self.color("railFg"),
+            rail_active: self.color("railActive"),
+        }
+    }
+}
+
+/// One theme as the picker shows it.
+pub struct Choice {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub display_font: &'static str,
+    pub swatches: Vec<Swatch>,
+}
+
+/// Every theme in catalogue order, named in `spanish` or English.
+pub fn choices(spanish: bool) -> Vec<Choice> {
+    THEMES
+        .iter()
+        .map(|theme| Choice {
+            id: &theme.id,
+            name: if spanish {
+                &theme.name_es
+            } else {
+                &theme.name_en
+            },
+            display_font: theme.display_font,
+            swatches: [&theme.light, &theme.dark]
+                .into_iter()
+                .flatten()
+                .map(Palette::swatch)
+                .collect(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+fn all() -> &'static [Theme] {
+    &THEMES
+}
+
+fn index_of(id: &str) -> usize {
+    let find = |id: &str| THEMES.iter().position(|theme| theme.id == id);
+    find(id)
+        .or_else(|| find(DEFAULT_ID))
+        .expect("the default theme ships")
+}
+
+thread_local! {
+    static ACTIVE: Cell<Option<usize>> = const { Cell::new(None) };
+    static DARK: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn active() -> &'static Theme {
+    &THEMES[ACTIVE.get().unwrap_or_else(|| index_of(DEFAULT_ID))]
+}
+/// An unknown id (a theme newer than this build) shows the default.
+pub fn set_theme(id: &str) {
+    ACTIVE.set(Some(index_of(id)));
+}
+/// Whether light or dark is the person's choice: only themes with both palettes allow it.
+pub fn can_toggle() -> bool {
+    active().light.is_some() && active().dark.is_some()
+}
 pub fn is_dark() -> bool {
-    DARK.get()
+    match (&active().light, &active().dark) {
+        (Some(_), Some(_)) => DARK.get(),
+        (None, _) => true,
+        _ => false,
+    }
 }
 pub fn set_dark(dark: bool) {
     DARK.set(dark);
 }
+fn palette() -> &'static Palette {
+    let theme = active();
+    let chosen = if is_dark() { &theme.dark } else { &theme.light };
+    chosen.as_ref().expect("is_dark follows the palettes")
+}
+
+pub fn text_font() -> SharedString {
+    active().text_font.into()
+}
+pub fn display_font() -> SharedString {
+    active().display_font.into()
+}
+pub fn base_size() -> Pixels {
+    px(active().base_size)
+}
+/// Corners never go below a soft floor on the desktop: a theme's sharpest values read as a
+/// dated, boxy window at desktop density, so its rounder values still win.
+fn corner(index: usize, floor: f32) -> Pixels {
+    px(active().radius[index].max(floor))
+}
+pub fn radius_sm() -> Pixels {
+    corner(0, 6.)
+}
+pub fn radius_md() -> Pixels {
+    corner(1, 8.)
+}
+pub fn radius_lg() -> Pixels {
+    corner(2, 12.)
+}
+pub fn radius_xl() -> Pixels {
+    corner(3, 16.)
+}
+
+/// The font files the themes name, in regular and bold (Latin; SIL Open Font License).
+pub fn fonts() -> Vec<Cow<'static, [u8]>> {
+    macro_rules! font {
+        ($name:literal) => {
+            Cow::Borrowed(include_bytes!(concat!("../assets/fonts/", $name, ".ttf")).as_slice())
+        };
+    }
+    vec![
+        font!("nunito-sans-400"),
+        font!("nunito-sans-700"),
+        font!("lora-400"),
+        font!("lora-700"),
+        font!("inter-400"),
+        font!("inter-700"),
+        font!("playfair-display-400"),
+        font!("playfair-display-700"),
+    ]
+}
+
 pub fn bg() -> Rgba {
-    rgb(if is_dark() { 0x1b161a } else { 0xfaf6f3 })
+    palette().color("bg")
 }
 pub fn panel() -> Rgba {
-    rgb(if is_dark() { 0x241e22 } else { 0xffffff })
+    palette().color("surface")
 }
 pub fn line() -> Rgba {
-    rgb(if is_dark() { 0x44373f } else { 0xe6dde0 })
+    palette().color("border")
 }
 pub fn line_soft() -> Rgba {
-    rgb(if is_dark() { 0x30262d } else { 0xf0e9eb })
+    palette().color("surfaceSunken")
 }
 pub fn text() -> Rgba {
-    rgb(if is_dark() { 0xf8edf2 } else { 0x2b2228 })
+    palette().color("fg")
 }
 pub fn muted() -> Rgba {
-    rgb(if is_dark() { 0xc1adb7 } else { 0x7b6f76 })
+    palette().color("fgMuted")
 }
 pub fn accent() -> Rgba {
-    rgb(if is_dark() { 0xd36a9b } else { 0xb4457a })
+    palette().color("accent")
 }
 pub fn service_color(configured: Option<&str>, name: &str) -> (Rgba, Rgba) {
     const FALLBACK: [u32; 8] = [
@@ -62,35 +271,59 @@ pub fn service_color(configured: Option<&str>, name: &str) -> (Rgba, Rgba) {
     )
 }
 
+pub fn accent_text() -> Rgba {
+    palette().color("accentText")
+}
+pub fn accent_soft_fg() -> Rgba {
+    palette().color("accentSoftFg")
+}
+pub fn success_bg() -> Rgba {
+    palette().color("successSoft")
+}
+/// The navigation rail, darker than the page in every theme.
+pub fn rail() -> Rgba {
+    palette().color("rail")
+}
+pub fn rail_fg() -> Rgba {
+    palette().color("railFg")
+}
+pub fn rail_active() -> Rgba {
+    palette().color("railActive")
+}
+/// A colour at a given opacity, for hovers and hairlines layered over any surface.
+pub fn alpha(color: Rgba, a: f32) -> Rgba {
+    Rgba { a, ..color }
+}
+
 pub fn accent_hover() -> Rgba {
-    rgb(if is_dark() { 0xe17faf } else { 0x9c3868 })
+    palette().color("accentHover")
 }
 pub fn accent_soft() -> Rgba {
-    rgb(if is_dark() { 0x452b39 } else { 0xf7e4ee })
+    palette().color("accentSoft")
 }
 pub fn on_accent() -> Rgba {
-    rgb(if is_dark() { 0x25151e } else { 0xffffff })
+    palette().color("accentFg")
 }
 pub fn pending_bg() -> Rgba {
-    rgb(if is_dark() { 0x342b1b } else { 0xfff3d6 })
+    palette().color("warningSoft")
 }
 pub fn pending_fg() -> Rgba {
-    rgb(if is_dark() { 0xf1cd81 } else { 0x8a5a00 })
+    palette().color("warningFg")
 }
 pub fn conflict_bg() -> Rgba {
-    rgb(if is_dark() { 0x382020 } else { 0xfde7e7 })
+    palette().color("dangerSoft")
 }
 pub fn conflict_fg() -> Rgba {
-    rgb(if is_dark() { 0xffb3b3 } else { 0xb42323 })
+    palette().color("dangerFg")
 }
 pub fn online() -> Rgba {
-    rgb(if is_dark() { 0x91e4b3 } else { 0x2e9e6b })
+    palette().color("successFg")
 }
 pub fn offline() -> Rgba {
-    rgb(if is_dark() { 0xc1adb7 } else { 0x8f858b })
+    palette().color("fgMuted")
 }
 pub fn warn() -> Rgba {
-    rgb(if is_dark() { 0xf1cd81 } else { 0xd98a00 })
+    palette().color("warningFg")
 }
 pub fn backdrop() -> Rgba {
     gpui::rgba(if is_dark() { 0x00000099 } else { 0x2b222866 })
@@ -110,11 +343,26 @@ mod tests {
         };
         0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
     }
+    fn contrast(a: Rgba, b: Rgba) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+    /// Runs a check in every theme and every mode it offers.
+    fn everywhere(mut check: impl FnMut(&str)) {
+        for theme in all() {
+            for dark in [false, true] {
+                set_theme(&theme.id);
+                set_dark(dark);
+                check(&format!("{} dark={}", theme.id, is_dark()));
+            }
+        }
+        set_theme(DEFAULT_ID);
+        set_dark(false);
+    }
+
     #[test]
     fn service_cards_keep_the_catalog_edge_and_readable_background() {
-        let original = is_dark();
-        for dark in [false, true] {
-            set_dark(dark);
+        everywhere(|theme| {
             let (red, edge) = service_color(Some("#bf3060"), "Example");
             let (blue, _) = service_color(Some("#2061a0"), "Example");
             assert_eq!(edge, rgb(0xbf3060));
@@ -123,32 +371,73 @@ mod tests {
                 service_color(None, " Manicure "),
                 service_color(None, "manicure")
             );
-            let (a, b) = (luminance(text()), luminance(red));
-            assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
-        }
-        set_dark(original);
+            assert!(contrast(text(), red) >= 4.5, "{theme}");
+        });
     }
 
     #[test]
-    fn both_palettes_keep_text_readable_and_dark_surfaces_are_distinct() {
-        let original = is_dark();
-        set_dark(false);
-        let light = luminance(bg());
-        for dark in [false, true] {
-            set_dark(dark);
+    fn every_theme_keeps_text_readable() {
+        everywhere(|theme| {
             for (fg, bg) in [
                 (text(), bg()),
+                (text(), panel()),
                 (muted(), panel()),
+                (muted(), line_soft()),
                 (on_accent(), accent()),
+                (on_accent(), accent_hover()),
                 (pending_fg(), pending_bg()),
                 (conflict_fg(), conflict_bg()),
+                (rail_fg(), rail()),
+                (rail_fg(), rail_active()),
             ] {
-                let a = luminance(fg);
-                let b = luminance(bg);
-                assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
+                assert!(contrast(fg, bg) >= 4.5, "{theme}: {fg:?} on {bg:?}");
             }
+        });
+    }
+
+    #[test]
+    fn a_single_palette_theme_ignores_the_light_or_dark_switch() {
+        set_theme("medianoche");
+        set_dark(false);
+        assert!(is_dark() && !can_toggle());
+        set_theme("salvia");
+        set_dark(true);
+        assert!(!is_dark() && !can_toggle());
+        set_theme("a-theme-from-the-future");
+        assert_eq!(active().id, DEFAULT_ID);
+        assert!(can_toggle() && is_dark());
+        set_dark(false);
+    }
+
+    #[test]
+    fn ten_themes_ship_with_their_own_fonts_and_corners() {
+        assert_eq!(all().len(), 10);
+        assert_eq!(choices(true)[0].id, DEFAULT_ID);
+        assert_eq!(
+            choices(true)
+                .iter()
+                .find(|c| c.id == "oceano")
+                .map(|c| (c.name, c.swatches.len())),
+            Some(("Océano", 2))
+        );
+        set_theme("arena");
+        assert_eq!(display_font().as_ref(), "Playfair Display");
+        assert_eq!(radius_lg(), px(16.));
+        assert_eq!(radius_xl(), px(24.));
+        set_theme(DEFAULT_ID);
+        assert_eq!(radius_md(), px(8.));
+        set_theme("medianoche");
+        assert_eq!(radius_sm(), px(6.), "boxy themes keep a soft floor");
+        set_theme(DEFAULT_ID);
+    }
+
+    #[test]
+    fn a_regular_and_a_bold_file_ship_for_every_font_family() {
+        // The test platform has no real text system; the screenshots cover the rendering.
+        let files = fonts();
+        assert_eq!(files.len(), 8);
+        for file in files {
+            assert!(matches!(&file[..4], [0, 1, 0, 0] | b"OTTO"));
         }
-        assert!(luminance(bg()) < light);
-        set_dark(original);
     }
 }

@@ -12,7 +12,9 @@ struct Scripted {
     fail_with: Mutex<Option<TransportError>>,
     push_attempts: Mutex<Vec<Instant>>,
     pulls: AtomicUsize,
+    appearance_reads: AtomicUsize,
     cursor_after: i64,
+    theme: Mutex<Option<String>>,
 }
 
 impl Scripted {
@@ -21,7 +23,9 @@ impl Scripted {
             fail_with: Mutex::new(None),
             push_attempts: Mutex::new(Vec::new()),
             pulls: 0.into(),
+            appearance_reads: 0.into(),
             cursor_after: 5,
+            theme: Mutex::new(None),
         })
     }
     fn failing(e: TransportError) -> Arc<Self> {
@@ -35,6 +39,10 @@ impl Scripted {
 }
 
 impl Transport for Scripted {
+    fn appearance(&self) -> Option<String> {
+        self.appearance_reads.fetch_add(1, Ordering::SeqCst);
+        self.theme.lock().unwrap().clone()
+    }
     fn push(&self, req: &PushRequest) -> Result<PushResponse, TransportError> {
         self.push_attempts.lock().unwrap().push(Instant::now());
         if let Some(e) = self.fail_with.lock().unwrap().clone() {
@@ -59,6 +67,7 @@ impl Transport for Scripted {
             return Err(e);
         }
         Ok(PullResponse {
+            viewer_theme_id: None,
             generation: None,
             changes: vec![],
             next_cursor: since.max(self.cursor_after),
@@ -69,7 +78,9 @@ impl Transport for Scripted {
             gift_cards_scope: None,
             client_groups: None,
             booked_resource_ids: None,
+            appointment_deposit_status: None,
             calendar_scope: None,
+            viewer_edit_calendar: None,
             viewer_role: None,
             viewer_edit_catalogue: None,
             peak_prices: None,
@@ -82,6 +93,8 @@ impl Transport for Scripted {
             viewer_write_inventory: None,
             portfolio_uploads: None,
             viewer_read_inventory: None,
+            care: None,
+            care_editable: None,
             head_seq: 5,
         })
     }
@@ -243,5 +256,71 @@ fn the_worker_syncs_on_start_on_wake_and_stops_cleanly() {
     wait_for(&status, "nudge pull", |_| {
         t.pulls.load(Ordering::SeqCst) > pulls_before
     });
+    runner.stop();
+}
+
+#[test]
+fn the_chosen_theme_is_kept_for_offline_use() {
+    let cloud = Scripted::healthy();
+    *cloud.theme.lock().unwrap() = Some("medianoche".into());
+    let (mut core, _status) = core_with(cloud.clone(), 0);
+    core.run_cycle();
+    let saved = |core: &RunnerCore| core.store.get_meta(sync::THEME_META).unwrap();
+    assert_eq!(saved(&core).as_deref(), Some("medianoche"));
+
+    // A server that cannot answer keeps the last choice.
+    *cloud.theme.lock().unwrap() = None;
+    core.run_cycle();
+    assert_eq!(saved(&core).as_deref(), Some("medianoche"));
+}
+
+#[test]
+fn healthy_stream_defers_idle_pull_but_disconnect_restores_polling() {
+    let cloud = Scripted::healthy();
+    let (mut core, status) = core_with(cloud.clone(), 0);
+    status.lock().unwrap().stream_live = true;
+    assert_eq!(core.run_cycle(), Duration::from_secs(900));
+    status.lock().unwrap().stream_live = false;
+    assert_eq!(core.run_cycle(), Duration::from_secs(60));
+    assert_eq!(cloud.pulls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn burst_wakes_do_not_refetch_appearance() {
+    let cloud = Scripted::healthy();
+    *cloud.theme.lock().unwrap() = Some("salvia".into());
+    let (mut core, _) = core_with(cloud.clone(), 0);
+    core.run_cycle();
+    core.run_cycle();
+    assert_eq!(cloud.appearance_reads.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn live_runner_reacts_to_edits_changes_and_reconnects_without_polling() {
+    let cloud = Scripted::healthy();
+    let (core, status) = core_with(cloud.clone(), 0);
+    let runner = SyncRunner::spawn(core);
+    wait_for(&status, "startup", |s| {
+        s.last_sync_at.is_some() && !s.syncing
+    });
+    for (index, wake) in [
+        Wake::Stream(true),
+        Wake::Local,
+        Wake::Nudge(6),
+        Wake::Stream(true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if index == 3 {
+            runner.wake(Wake::Stream(false));
+            wait_for(&status, "disconnect", |s| !s.stream_live);
+            assert_eq!(cloud.pulls.load(Ordering::SeqCst), 4);
+        }
+        runner.wake(wake);
+        wait_for(&status, "live pull", |s| {
+            s.stream_live && !s.syncing && cloud.pulls.load(Ordering::SeqCst) == index + 2
+        });
+    }
     runner.stop();
 }

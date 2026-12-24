@@ -1,3 +1,4 @@
+import { uuidv7 } from "../id";
 import { customType, timestamp, uuid } from "drizzle-orm/pg-core";
 
 /** Bun.SQL already encodes objects as JSON. PgJsonb's string encoder would store a JSON string. */
@@ -10,10 +11,7 @@ export const bunJsonb = <T extends object>() =>
   })();
 
 /** UUIDv7 primary key generated in application code so clients can pre-assign ids. */
-export const primaryId = () =>
-  uuid()
-    .primaryKey()
-    .$defaultFn(() => Bun.randomUUIDv7());
+export const primaryId = () => uuid().primaryKey().$defaultFn(uuidv7);
 
 const timestamptz = () => timestamp({ withTimezone: true });
 

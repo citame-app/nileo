@@ -1,6 +1,7 @@
 import {
   idSchema,
   reviewAdminQuerySchema,
+  reviewAutoRequestSchema,
   reviewCreateSchema,
   reviewEditSchema,
   reviewModerationSchema,
@@ -14,7 +15,12 @@ import { Hono } from "hono";
 import type { AppDeps } from "../../app";
 import type { AppEnv } from "../../auth/principal";
 import { parseOrThrow, readJson } from "../../http";
-import { queueReviewEmail, reviewEmailEnabled } from "./review-email";
+import {
+  getAutomaticReviewRequests,
+  queueReviewEmail,
+  reviewEmailEnabled,
+  setAutomaticReviewRequests,
+} from "./review-email";
 import {
   adminReviews,
   changeReview,
@@ -23,6 +29,7 @@ import {
   publicReviews,
   reviewForSocial,
   reviewRequests,
+  reviewSummary,
 } from "./reviews";
 
 const router = () =>
@@ -109,6 +116,20 @@ export function reviewAdminRoutes({ db, config, now = () => new Date() }: AppDep
         ),
       ),
     )
+    .get("/requests/automatic", async (c) =>
+      c.json(await getAutomaticReviewRequests(db, c.get("principal"), config.notifications)),
+    )
+    .put("/requests/automatic", async (c) =>
+      c.json(
+        await setAutomaticReviewRequests(
+          db,
+          c.get("principal"),
+          parseOrThrow(reviewAutoRequestSchema, await readJson(c)),
+          now(),
+          config.notifications,
+        ),
+      ),
+    )
     .post("/requests/:id/email", async (c) =>
       c.json(
         await queueReviewEmail(
@@ -120,6 +141,7 @@ export function reviewAdminRoutes({ db, config, now = () => new Date() }: AppDep
         ),
       ),
     )
+    .get("/summary", async (c) => c.json(await reviewSummary(db, c.get("principal"), now())))
     .get("/:id/social", async (c) =>
       c.json(
         await reviewForSocial(

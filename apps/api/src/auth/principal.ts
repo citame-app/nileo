@@ -1,4 +1,8 @@
 import {
+  APP_CLIENT_ID,
+  APP_DEVICE_TOKEN_PREFIX,
+  APP_SIGN_IN_SCOPE,
+  DESK_OPERATOR_HEADER,
   DESKTOP_CLIENT_ID,
   DESKTOP_PROXY_ROUTE,
   DESKTOP_SIGN_IN_SCOPE,
@@ -7,13 +11,27 @@ import {
 } from "@sob/contracts";
 import { clientProfile, type Database, staffProfile, user } from "@sob/db";
 import { and, eq, isNull } from "drizzle-orm";
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { McpAuditSource } from "../audit";
 import { clientIdentityIds } from "../client-identity";
 import { DomainError } from "../errors";
-import { BearerError, type TokenVerifier } from "../mcp/verify";
+import { BearerError, type LinkedDeviceAccess, type TokenVerifier } from "../mcp/verify";
+import { resolveOperator } from "../modules/desk/service";
 import type { Tx } from "../tx";
 import type { Auth } from "./auth";
+
+/** The replica and the account stay the device's; queued changes carry their own operator. */
+const DESK_DEVICE_PATHS = new Set([
+  "/me",
+  "/me/desktop-workspaces",
+  "/me/appearance",
+  "/sync/pull",
+  "/sync/push",
+  "/sync/stream",
+  "/admin/desk/operators",
+  "/admin/desk/settings",
+  "/admin/desk/unlock",
+]);
 
 /** The authenticated caller as the authorization layer sees it. */
 export interface Principal {
@@ -34,7 +52,15 @@ export const ownedClientIds = (principal: Pick<Principal, "clientId" | "clientId
   principal.clientIds ?? (principal.clientId ? [principal.clientId] : []);
 
 export type AppEnv = {
-  Variables: { principal: Principal; desktopRequest?: boolean; mcpAuditSource?: McpAuditSource };
+  Variables: {
+    principal: Principal;
+    desktopRequest?: boolean;
+    desktopDevice?: LinkedDeviceAccess;
+    browserSessionId?: string;
+    /** Authenticated with a Nileo app device token (ADR 0033). */
+    appRequest?: boolean;
+    mcpAuditSource?: McpAuditSource;
+  };
 };
 
 /**
@@ -90,14 +116,58 @@ export async function loadPrincipal(db: Database | Tx, userId: string): Promise<
   };
 }
 
-/** Requires a valid session cookie and exposes the principal as `c.get("principal")`. */
+const appBearer = new RegExp(`^Bearer\\s+${APP_DEVICE_TOKEN_PREFIX.replace(".", "\\.")}`, "i");
+
+/**
+ * Front-desk mode: the professional who unlocked the app or the page acts, within the rights of
+ * the signed-in account.
+ */
+async function actingPrincipal(db: Database, c: Context<AppEnv>, signedIn: Principal) {
+  const operatorId = c.req.header(DESK_OPERATOR_HEADER);
+  if (!operatorId || DESK_DEVICE_PATHS.has(c.req.path)) return signedIn;
+  const operator = await resolveOperator(db, signedIn, operatorId);
+  if (!operator) throw new DomainError("forbidden", "Unlock the front desk again");
+  return operator;
+}
+
+/**
+ * Requires a valid session cookie and exposes the principal as `c.get("principal")`.
+ *
+ * Bearer tokens: a Nileo app device token (`ca1.`) is accepted for owner and staff accounts on
+ * every route a session is accepted on except `/sync`, because the routes enforce role and
+ * permissions themselves. Any other bearer goes through the Nileo Desktop rules: an allowlist
+ * of routes and methods.
+ */
 export function requireAuth(
   auth: Auth,
   db: Database,
   desktop?: TokenVerifier,
+  app?: TokenVerifier,
 ): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const authorization = c.req.header("authorization");
+    if (app && authorization && appBearer.test(authorization)) {
+      const { path } = c.req;
+      // The app works online; offline replicas and their sync protocol are Nileo Desktop's.
+      if (path === "/sync" || path.startsWith("/sync/"))
+        throw new DomainError("forbidden", "This route is outside app access");
+      try {
+        const identity = await app.verify(authorization);
+        if (
+          identity.clientId !== APP_CLIENT_ID ||
+          !identity.scopes.includes(APP_SIGN_IN_SCOPE) ||
+          identity.principal.role === "client"
+        )
+          throw new DomainError("forbidden", "A centre account is required");
+        c.set("principal", identity.principal);
+        c.set("appRequest", true);
+      } catch (error) {
+        if (!(error instanceof BearerError)) throw error;
+        throw new DomainError("unauthorized", "Invalid app authorization");
+      }
+      await next();
+      return;
+    }
     if (desktop && authorization) {
       const { path, method } = c.req;
       const inventoryAllowed =
@@ -108,7 +178,9 @@ export function requireAuth(
             : method === "GET" ||
               (method === "POST" &&
                 path.startsWith("/admin/inventory/products/") &&
-                path.endsWith("/movements"));
+                path.endsWith("/movements")) ||
+              (method === "POST" && path === "/admin/inventory/products/bulk") ||
+              (method === "POST" && path === "/admin/inventory/internal-use");
       const dateShiftAllowed = path.endsWith("/preview")
         ? method === "POST"
         : method === "GET" || method === "POST";
@@ -129,17 +201,25 @@ export function requireAuth(
       const clientDetailAllowed =
         method === "GET" ||
         (path.endsWith("/intake") && method === "POST") ||
-        (path.endsWith("/controls") && method === "PATCH");
-      const accountingAllowed = path.endsWith("/policy/reviewed")
-        ? method === "GET" || method === "PUT"
-        : path.endsWith("/payouts/reviewed")
-          ? method === "POST"
-          : method === "GET" ||
-            (method === "PUT" &&
-              /^\/admin\/accounting\/appointment-profitability\/[\da-f-]+\/costs$/.test(path));
+        (path.endsWith("/controls") && method === "PATCH") ||
+        (path.endsWith("/booking-invitation") && method === "POST") ||
+        ((path === "/admin/clients/import" ||
+          path === "/admin/clients/import/preview" ||
+          path.endsWith("/photos")) &&
+          method === "POST") ||
+        (/^\/admin\/clients\/[\da-f-]+\/photos\/[\da-f-]+$/.test(path) &&
+          (method === "PATCH" || method === "DELETE"));
+      const accountingAllowed =
+        path.endsWith("/policy/reviewed") || path === "/admin/accounting/commission-defaults"
+          ? method === "GET" || method === "PUT"
+          : path.endsWith("/payouts/reviewed")
+            ? method === "POST"
+            : method === "GET" ||
+              (method === "PUT" &&
+                /^\/admin\/accounting\/appointment-profitability\/[\da-f-]+\/costs$/.test(path));
       const campaignMutation =
         (method === "POST" &&
-          /^\/admin\/marketing\/campaigns(?:\/[\da-f-]+\/(?:queue|cancel|test-email))?$/.test(
+          /^\/admin\/marketing\/campaigns(?:\/[\da-f-]+\/(?:queue|cancel|test-(?:email|sms)))?$/.test(
             path,
           )) ||
         (method === "PATCH" && /^\/admin\/marketing\/campaigns\/[\da-f-]+$/.test(path));
@@ -175,7 +255,9 @@ export function requireAuth(
         (/^\/admin\/commerce\/checkouts\/[\da-f-]+\/reward(?:\/|$)/.test(path) &&
           method !== "POST") ||
         (path.startsWith("/admin/marketing/") &&
-          (method === "GET" ? /\/(?:queue|cancel|test-email)$/.test(path) : !campaignMutation)) ||
+          (method === "GET"
+            ? /\/(?:queue|cancel|test-(?:email|sms))$/.test(path)
+            : !campaignMutation)) ||
         ((path === "/admin/gift-cards" || path.startsWith("/admin/gift-cards/")) &&
           !giftCardMethod) ||
         (method !== "POST" &&
@@ -187,6 +269,8 @@ export function requireAuth(
             "/appointments/desktop-visits/preview",
           ].includes(path)) ||
         (path === "/admin/staff-accounts" && method !== "POST") ||
+        (path === "/appointments/group" && method !== "POST") ||
+        (/^\/admin\/staff\/[\da-f-]+$/.test(path) && method !== "PATCH") ||
         (path === "/admin/accounts/lookup" && method !== "POST") ||
         (path === "/admin/accounts/role/reviewed" && method !== "PUT") ||
         (path.endsWith("/account-role/reviewed") && method !== "PUT") ||
@@ -207,6 +291,7 @@ export function requireAuth(
         ([
           "/me",
           "/me/desktop-workspaces",
+          "/appointments/calendar",
           "/appointments/peak-price",
           "/appointments/combination-availability",
           "/admin/reports/staff-work",
@@ -215,11 +300,30 @@ export function requireAuth(
           "/admin/commerce/unpaid",
           "/admin/commerce/capabilities",
           "/admin/commerce/catalog-price",
+          "/admin/passes",
           "/admin/passes/eligible",
+          "/admin/chain/overview",
+          "/admin/chain/settlement",
+          "/admin/chain/centres",
+          "/admin/time-clock",
+          "/admin/time-clock/entries",
+          "/admin/time-clock/entries/export",
+          "/admin/messages",
+          "/admin/reports/client-ranking",
+          "/admin/reports/client-ranking/export",
         ].includes(path) &&
           method !== "GET") ||
+        // Corrections of the working-time record stay on the web, with their audited reason.
+        (path.startsWith("/admin/time-clock/clock-") && method !== "POST") ||
+        (/^\/admin\/messages\/[\da-f-]+$/.test(path) && method !== "GET" && method !== "POST") ||
+        (/^\/admin\/messages\/[\da-f-]+\/read$/.test(path) && method !== "POST") ||
+        (path.startsWith("/admin/commerce/visits/") && method !== "POST") ||
+        (path.endsWith("/imported-unpaid") && method !== "PUT") ||
         (path.startsWith("/admin/inventory/") && !inventoryAllowed) ||
         (path === "/admin/passes/refund-quote" && method !== "POST") ||
+        (path === "/admin/benefit-plans" && method !== "GET" && method !== "POST") ||
+        (path.startsWith("/admin/benefit-plans/") && method !== "PATCH") ||
+        (path === "/admin/reviews/requests/automatic" && method !== "GET" && method !== "PUT") ||
         (path.startsWith("/admin/commerce/checkouts/") &&
           path.endsWith("/prices") &&
           method !== "PUT") ||
@@ -229,7 +333,9 @@ export function requireAuth(
           method !== "POST") ||
         (path.startsWith("/admin/staff/") && path.includes("/date-shifts") && !dateShiftAllowed) ||
         (path.startsWith("/admin/staff/") &&
-          (path.endsWith("/working-hours") || path.endsWith("/access/reviewed")) &&
+          (path.endsWith("/working-hours") ||
+            path.endsWith("/capacity") ||
+            path.endsWith("/access/reviewed")) &&
           method !== "GET" &&
           method !== "PUT")
       )
@@ -242,8 +348,9 @@ export function requireAuth(
           identity.principal.role === "client"
         )
           throw new DomainError("forbidden", "A centre account is required");
-        c.set("principal", identity.principal);
+        c.set("principal", await actingPrincipal(db, c, identity.principal));
         c.set("desktopRequest", true);
+        c.set("desktopDevice", identity.device);
       } catch (error) {
         if (!(error instanceof BearerError)) throw error;
         throw new DomainError("unauthorized", "Invalid desktop authorization");
@@ -254,7 +361,8 @@ export function requireAuth(
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     const principal = session ? await loadPrincipal(db, session.user.id) : null;
     if (!principal) throw new DomainError("unauthorized", "Authentication required");
-    c.set("principal", principal);
+    c.set("browserSessionId", session?.session.id);
+    c.set("principal", await actingPrincipal(db, c, principal));
     await next();
   };
 }

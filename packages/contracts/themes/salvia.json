@@ -1,0 +1,45 @@
+{
+  "id": "salvia",
+  "name": {
+    "es": "Salvia",
+    "en": "Sage"
+  },
+  "fonts": {
+    "display": "inter",
+    "text": "inter",
+    "baseSize": 16,
+    "displayWeight": 600
+  },
+  "radius": {
+    "sm": 2,
+    "md": 4,
+    "lg": 6,
+    "xl": 8
+  },
+  "light": {
+    "bg": "#f5f7f4",
+    "surface": "#ffffff",
+    "surfaceSunken": "#e9eee7",
+    "border": "#d9e0d6",
+    "borderStrong": "#6f7d6c",
+    "fg": "#1f2a21",
+    "fgMuted": "#4d5b4f",
+    "accent": "#2f6b47",
+    "accentHover": "#255639",
+    "accentFg": "#ffffff",
+    "accentText": "#2a6241",
+    "accentSoft": "#e1efe4",
+    "accentSoftFg": "#1f4a31",
+    "ring": "#2f6b47",
+    "dangerSoft": "#fce8e6",
+    "dangerFg": "#8c1d18",
+    "successSoft": "#e5f3ea",
+    "successFg": "#1d5c36",
+    "warningSoft": "#fdf0d5",
+    "warningFg": "#6b4800",
+    "rail": "#1f2a21",
+    "railFg": "#e4ebe2",
+    "railMuted": "#b5c1b3",
+    "railActive": "#324235"
+  }
+}

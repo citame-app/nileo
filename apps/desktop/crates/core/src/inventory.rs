@@ -1,4 +1,4 @@
-//! Inventory catalog and product metadata served by Citame's inventory API.
+//! Inventory catalog and product metadata served by Nileo's inventory API.
 
 use crate::sync::TransportError;
 use serde::{Deserialize, Serialize};
@@ -232,6 +232,7 @@ pub struct LedgerQuery {
     search: String,
     pub kind: Option<LedgerKind>,
     pub warehouse: Option<crate::warehouses::WarehouseLocation>,
+    pub reason_code: Option<ReasonCode>,
     pub anchor: Option<String>,
 }
 
@@ -242,6 +243,7 @@ impl LedgerQuery {
             search: search.to_owned(),
             kind,
             warehouse: None,
+            reason_code: None,
             anchor: None,
         })
     }
@@ -251,6 +253,9 @@ impl LedgerQuery {
             && self
                 .warehouse
                 .is_none_or(|warehouse| movement.warehouse_id == warehouse.0)
+            && self
+                .reason_code
+                .is_none_or(|code| movement.reason_code == Some(code))
     }
 
     fn filters(&self) -> String {
@@ -261,6 +266,9 @@ impl LedgerQuery {
         }
         if let Some(warehouse) = self.warehouse {
             query.append_pair("warehouseId", &String::from(warehouse));
+        }
+        if let Some(code) = self.reason_code {
+            query.append_pair("reasonCode", code.as_str());
         }
         if let Some(anchor) = &self.anchor {
             query.append_pair("anchor", anchor);
@@ -354,6 +362,9 @@ pub struct Product {
     pub package_content: Option<PackageContent>,
     pub price_cents: i64,
     pub cost_cents: Option<i64>,
+    /// Purchase costs; only sent to people who can read costs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub costing: Option<ProductCosting>,
     #[serde(default)]
     pub tax_basis_points: u32,
     #[serde(default)]
@@ -369,6 +380,71 @@ pub struct Product {
     pub inventory_generation: Option<String>,
     #[serde(default)]
     pub can_manage: bool,
+}
+
+/// Purchase prices of a product: the latest delivery price, the weighted average, the value of
+/// the units on hand and the margin per unit against the sale price without tax.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductCosting {
+    pub last_cost_cents: Option<i64>,
+    pub last_cost_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub average_cost_cents: Option<i64>,
+    /// Exact cents as decimal digits; it can exceed what a JavaScript number holds.
+    pub stock_value_cents: Option<String>,
+    pub unit_margin_cents: Option<i64>,
+}
+
+impl ProductCosting {
+    /// The stock value in cents, when it fits the formatter.
+    pub fn stock_value(&self) -> Option<i64> {
+        self.stock_value_cents.as_deref()?.parse().ok()
+    }
+}
+
+impl Product {
+    /// Clears every cost field, for people who lost permission to read costs.
+    pub fn redact_costs(&mut self) {
+        self.cost_cents = None;
+        self.costing = None;
+    }
+
+    /// Main-location balance as the warehouse queue reviews it: units outside other warehouses.
+    pub fn main_balance(&self) -> crate::warehouses::WarehouseBalance {
+        crate::warehouses::WarehouseBalance {
+            product_id: self.id,
+            sku: self.sku.clone(),
+            name: self.name.clone(),
+            photo_version: self.photo_version,
+            version: self.version,
+            on_hand: self.stock_on_hand.saturating_sub(self.stock_allocated),
+            reserved: self.stock_reserved,
+        }
+    }
+
+    /// Unit purchase price to suggest on a delivery line: the price agreed on the supplier
+    /// order when there is one, otherwise the latest purchase price.
+    pub fn suggested_purchase_cost(&self, ordered: Option<i64>) -> Option<i64> {
+        ordered.or_else(|| self.costing.as_ref().and_then(|cost| cost.last_cost_cents))
+    }
+
+    /// Units to order for a low-stock product: up to its target stock, or one above the
+    /// minimum when it has no target. Never less than one; mirrors the web suggestion.
+    pub fn reorder_quantity(&self) -> u32 {
+        let goal = self
+            .target_stock
+            .unwrap_or_else(|| self.low_stock_threshold.saturating_add(1));
+        goal.saturating_sub(self.available).max(1)
+    }
+
+    /// Active products at or below their minimum, the whole first page for a suggested order.
+    pub fn low_stock_query() -> ProductQuery {
+        ProductQuery {
+            low_stock: true,
+            page_size: ProductPageSize::Hundred,
+            ..ProductQuery::new("", false).expect("an empty search is valid")
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -403,6 +479,43 @@ impl StockKind {
     }
 }
 
+/// Typed reason of a manual stock adjustment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasonCode {
+    Receipt,
+    InternalUse,
+    Breakage,
+    Expired,
+    Gift,
+    CountCorrection,
+    Other,
+}
+
+impl ReasonCode {
+    pub const ALL: [Self; 7] = [
+        Self::Receipt,
+        Self::InternalUse,
+        Self::Breakage,
+        Self::Expired,
+        Self::Gift,
+        Self::CountCorrection,
+        Self::Other,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Receipt => "receipt",
+            Self::InternalUse => "internal_use",
+            Self::Breakage => "breakage",
+            Self::Expired => "expired",
+            Self::Gift => "gift",
+            Self::CountCorrection => "count_correction",
+            Self::Other => "other",
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StockMovement {
@@ -411,11 +524,30 @@ pub struct StockMovement {
     pub kind: StockKind,
     pub quantity_delta: i64,
     pub reason: String,
+    #[serde(default)]
+    pub reason_code: Option<ReasonCode>,
+    #[serde(default)]
+    pub client_id: Option<Uuid>,
+    #[serde(default)]
+    pub client_name: Option<String>,
+    #[serde(default)]
+    pub staff_id: Option<Uuid>,
+    #[serde(default)]
+    pub staff_name: Option<String>,
     pub receipt_id: Option<Uuid>,
     pub warehouse_id: Option<Uuid>,
     pub warehouse_name: Option<String>,
     pub transfer_id: Option<Uuid>,
     pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl StockMovement {
+    /// The free-text note of a movement, without repeating its typed reason.
+    pub fn note(&self) -> Option<&str> {
+        let reason = self.reason.trim();
+        (!reason.is_empty() && self.reason_code.is_none_or(|code| code.as_str() != reason))
+            .then_some(reason)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -456,6 +588,11 @@ pub struct StockCommand {
     pub idempotency_key: StockRequestId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warehouse_id: Option<String>,
+    /// Client and staff member of a salon use; only sent with `consume`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staff_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -504,9 +641,75 @@ impl PendingStock {
                 idempotency_key: Uuid::now_v7(),
                 warehouse_id: (kind == StockKind::Count && product.stock_allocated > 0)
                     .then(|| "main".to_owned()),
+                client_id: None,
+                staff_id: None,
             },
         })
     }
+
+    /// Records who a salon use was for and who used it; other movements ignore them.
+    pub fn for_usage(mut self, client_id: Option<Uuid>, staff_id: Option<Uuid>) -> Self {
+        if self.command.kind == StockKind::Consume {
+            self.command.client_id = client_id;
+            self.command.staff_id = staff_id;
+        }
+        self
+    }
+}
+
+/// One field of a product change, with its values before and after when they were kept.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ProductChange {
+    pub field: String,
+    #[serde(default, deserialize_with = "present")]
+    pub before: Option<ChangeValue>,
+    #[serde(default, deserialize_with = "present")]
+    pub after: Option<ChangeValue>,
+}
+
+/// A recorded value; the change keeps `None` instead for older entries that only named the field.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum ChangeValue {
+    Null,
+    Bool(bool),
+    Number(i64),
+    Text(String),
+}
+
+/// Distinguishes an explicit JSON `null` (a cleared value) from an absent key (not recorded).
+fn present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ChangeValue>, D::Error> {
+    let value = Option::<ChangeValue>::deserialize(deserializer)?;
+    Ok(Some(value.unwrap_or(ChangeValue::Null)))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProductHistoryAction {
+    Created,
+    Updated,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductHistoryEntry {
+    pub id: Uuid,
+    pub action: ProductHistoryAction,
+    pub at: chrono::DateTime<chrono::Utc>,
+    pub actor_name: Option<String>,
+    pub changes: Vec<ProductChange>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ProductHistory {
+    pub entries: Vec<ProductHistoryEntry>,
+    pub pagination: Pagination,
+}
+
+pub(crate) fn history_path(id: ProductId, page: u32) -> String {
+    format!("{PRODUCTS_PATH}/{id}/history?page={page}")
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -536,6 +739,35 @@ impl Pagination {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggested_orders_fill_up_to_the_target_or_just_above_the_minimum() {
+        let mut product: Product = serde_json::from_value(serde_json::json!({
+            "id": "0198f5a0-7b1c-7000-8000-000000000a01",
+            "name": "Repair shampoo",
+            "sku": "SHAMPOO",
+            "stockOnHand": 1,
+            "stockReserved": 0,
+            "available": 1,
+            "unitLabel": "unit",
+            "priceCents": 1500,
+            "targetStock": 10,
+            "lowStockThreshold": 2,
+            "lowStock": true,
+            "currency": "EUR",
+            "active": true,
+            "version": 1
+        }))
+        .unwrap();
+        assert_eq!(product.reorder_quantity(), 9);
+        product.target_stock = None;
+        assert_eq!(product.reorder_quantity(), 2);
+        product.target_stock = Some(0);
+        assert_eq!(product.reorder_quantity(), 1);
+        let query = Product::low_stock_query();
+        assert!(query.path(1).contains("lowStock=true"));
+        assert!(query.path(1).ends_with("pageSize=100"));
+    }
 
     #[test]
     fn product_export_shares_filters_and_order_without_page_limits() {
@@ -632,5 +864,139 @@ mod tests {
             format!("/admin/inventory/movements/export?{expected}")
         );
         assert!(LedgerQuery::new(&"🧴".repeat(51), None).is_none());
+    }
+
+    fn costed_product() -> Product {
+        serde_json::from_value(serde_json::json!({
+            "id": "0198f5a0-7b1c-7000-8000-000000000a01",
+            "name": "Repair shampoo",
+            "sku": "SHAMPOO",
+            "stockOnHand": 20,
+            "stockReserved": 2,
+            "stockAllocated": 5,
+            "available": 18,
+            "unitLabel": "unit",
+            "priceCents": 2420,
+            "costCents": 700,
+            "costing": {
+                "lastCostCents": 900,
+                "lastCostAt": "2026-12-01T10:00:00.000Z",
+                "averageCostCents": 800,
+                "stockValueCents": "16000",
+                "unitMarginCents": -150
+            },
+            "currency": "EUR",
+            "active": true,
+            "version": 3,
+            "canManage": true
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn purchase_costs_read_and_redact_with_the_reference_cost() {
+        let mut product = costed_product();
+        let costing = product.costing.clone().unwrap();
+        assert_eq!(costing.stock_value(), Some(16_000));
+        assert_eq!(costing.unit_margin_cents, Some(-150));
+        assert_eq!(product.suggested_purchase_cost(Some(650)), Some(650));
+        assert_eq!(product.suggested_purchase_cost(None), Some(900));
+        let balance = product.main_balance();
+        assert_eq!(
+            (balance.on_hand, balance.reserved, balance.version),
+            (15, 2, 3)
+        );
+        product.redact_costs();
+        assert_eq!((product.cost_cents, product.costing.clone()), (None, None));
+        assert_eq!(product.suggested_purchase_cost(None), None);
+        assert!(
+            !serde_json::to_value(&product)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .contains_key("costing")
+        );
+    }
+
+    #[test]
+    fn ledger_filters_by_typed_reason_and_movements_keep_their_note() {
+        let mut filter = LedgerQuery::new("", None).unwrap();
+        filter.reason_code = Some(ReasonCode::CountCorrection);
+        assert_eq!(
+            filter.list_path(1),
+            "/admin/inventory/movements?search=&reasonCode=count_correction&page=1"
+        );
+        let movement = |reason: &str, code: Option<&str>| -> StockMovement {
+            serde_json::from_value(serde_json::json!({
+                "id": "0198f5a0-7b1c-7000-8000-000000000b01",
+                "productId": "0198f5a0-7b1c-7000-8000-000000000a01",
+                "kind": "consume",
+                "quantityDelta": -1,
+                "reason": reason,
+                "reasonCode": code,
+                "staffId": "0198f5a0-7b1c-7000-8000-000000000c01",
+                "staffName": "Ana",
+                "createdAt": "2026-12-01T10:00:00.000Z"
+            }))
+            .unwrap()
+        };
+        let typed = movement("breakage", Some("breakage"));
+        assert_eq!(typed.note(), None);
+        assert!(!filter.includes(&typed));
+        let noted = movement("Dropped bottle", Some("count_correction"));
+        assert_eq!(noted.note(), Some("Dropped bottle"));
+        assert_eq!(noted.staff_name.as_deref(), Some("Ana"));
+        assert!(filter.includes(&noted));
+        assert_eq!(movement("Old reason", None).note(), Some("Old reason"));
+    }
+
+    #[test]
+    fn product_history_tells_cleared_values_from_unrecorded_ones() {
+        let history: ProductHistory = serde_json::from_value(serde_json::json!({
+            "entries": [{
+                "id": "0198f5a0-7b1c-7000-8000-000000000d01",
+                "action": "updated",
+                "at": "2026-12-01T10:00:00.000Z",
+                "actorName": "Owner",
+                "changes": [
+                    {"field": "priceCents", "before": 2420, "after": 2600},
+                    {"field": "barcode", "before": "123", "after": null},
+                    {"field": "resellable", "before": true, "after": false},
+                    {"field": "classification"}
+                ]
+            }],
+            "pagination": {"page": 1, "pageSize": 20, "total": 1}
+        }))
+        .unwrap();
+        let changes = &history.entries[0].changes;
+        assert_eq!(changes[0].after, Some(ChangeValue::Number(2600)));
+        assert_eq!(changes[1].after, Some(ChangeValue::Null));
+        assert_eq!(changes[2].before, Some(ChangeValue::Bool(true)));
+        assert_eq!(
+            (changes[3].before.clone(), changes[3].after.clone()),
+            (None, None)
+        );
+        assert_eq!(
+            history_path(history.entries[0].id, 2),
+            "/admin/inventory/products/0198f5a0-7b1c-7000-8000-000000000d01/history?page=2"
+        );
+    }
+
+    #[test]
+    fn salon_use_sends_client_and_staff_only_with_consumption() {
+        let mut product = costed_product();
+        product.inventory_generation = Some("generation".into());
+        let staff = Uuid::now_v7();
+        let used = PendingStock::prepare(&product, StockKind::Consume, "1", "Mask")
+            .unwrap()
+            .for_usage(None, Some(staff));
+        let body = serde_json::to_value(&used.command).unwrap();
+        assert_eq!(body["staffId"], staff.to_string());
+        assert!(body.get("clientId").is_none());
+        let received = PendingStock::prepare(&product, StockKind::Receive, "1", "Delivery")
+            .unwrap()
+            .for_usage(Some(staff), Some(staff));
+        let body = serde_json::to_value(&received.command).unwrap();
+        assert!(body.get("staffId").is_none() && body.get("clientId").is_none());
     }
 }

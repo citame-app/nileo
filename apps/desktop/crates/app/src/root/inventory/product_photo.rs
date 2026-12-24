@@ -657,7 +657,7 @@ impl Root {
                 .child(
                     gpui::img(image.read(cx).clone())
                         .size(px(160.))
-                        .rounded_md()
+                        .rounded(crate::theme::radius_md())
                         .object_fit(gpui::ObjectFit::Contain),
                 )
         };

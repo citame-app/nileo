@@ -361,6 +361,9 @@ impl Root {
     }
 
     fn confirm_booking_intake(&mut self, cx: &mut Context<Self>) {
+        if self.calendar_read_failed {
+            return;
+        }
         let Some(transport) = self
             .svc
             .transport()
@@ -391,7 +394,10 @@ impl Root {
             }
         });
         let Some(packet) = packet else {
-            if form.recurrence.is_some() && review.submitted.is_none() {
+            if self.calendar_edits_allowed
+                && form.recurrence.is_some()
+                && review.submitted.is_none()
+            {
                 self.preview_booking_series(cx);
             }
             return;
@@ -402,6 +408,8 @@ impl Root {
                 review.restored = true;
                 form.error = Some(Key::BookingIntakeRestore);
                 self.svc.wake(Wake::Manual);
+            } else if matches!(error, CoreError::AppointmentScopeDenied) {
+                form.error = Some(Key::BookingIntakeAccessChanged);
             } else {
                 form.error = Some(Key::ErrGeneric);
             }
@@ -637,6 +645,7 @@ impl Root {
         }
         let online = self.status.connectivity == Connectivity::Online;
         let awaiting = review.submitted.is_some();
+        let can_edit = self.can_edit_staff_calendar(review.terms.staff_id());
         let mut body = div()
             .id("booking-intake-scroll")
             .min_h_0()
@@ -734,7 +743,7 @@ impl Root {
                     .justify_between()
                     .gap_2()
                     .p_2()
-                    .rounded_md()
+                    .rounded(crate::theme::radius_md())
                     .bg(theme::bg())
                     .child(format!(
                         "{date} · {}–{}",
@@ -799,7 +808,7 @@ impl Root {
                 .focus(|style| style.border_color(theme::text())),
             );
         }
-        if online && !review.busy && !review.restored {
+        if online && can_edit && !review.busy && !review.restored {
             if !awaiting && (review.review_hash.is_none() || !review.forms.is_empty()) {
                 actions = actions.child(
                     self.button(
@@ -875,6 +884,7 @@ impl Root {
                     div()
                         .flex_none()
                         .text_xl()
+                        .font_family(crate::theme::display_font())
                         .font_weight(FontWeight::BOLD)
                         .child(self.t(if form.recurrence.is_some() {
                             Key::SeriesReview
@@ -883,15 +893,18 @@ impl Root {
                         })),
                 )
                 .child(body)
-                .when_some(form.error, |panel, error| {
-                    panel.child(
-                        div()
-                            .flex_none()
-                            .text_sm()
-                            .text_color(theme::conflict_fg())
-                            .child(self.t(error)),
-                    )
-                })
+                .when_some(
+                    self.booking_form_error(form.error, can_edit),
+                    |panel, error| {
+                        panel.child(
+                            div()
+                                .flex_none()
+                                .text_sm()
+                                .text_color(theme::conflict_fg())
+                                .child(self.t(error)),
+                        )
+                    },
+                )
                 .when(!online, |panel| {
                     panel.child(self.t(Key::BookingIntakeOffline))
                 })
@@ -945,8 +958,9 @@ mod tests {
             let staff_id = root.staff[0].id.clone();
             let service_id = ops::performed_services(&root.svc.store, &staff_id).unwrap().remove(0);
             let terms = BookingTerms::prepare(&root.svc.store, NewAppointment {
+                overbook: false,
                 staff_id, service_ids: vec![service_id], client_id: root.clients[0].0.clone(),
-                starts_at: "2026-03-09T13:00:00Z".parse().unwrap(), notes: None, override_notice: false,
+                starts_at: "2026-03-09T13:00:00Z".parse().unwrap(), notes: None, override_notice: false, client_message: None,
             }, None).unwrap();
             root.start_booking_intake(terms, cx);
             let Overlay::New(form) = &mut root.overlay else { panic!("missing booking editor"); };

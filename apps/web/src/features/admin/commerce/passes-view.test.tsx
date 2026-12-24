@@ -5,6 +5,7 @@ import { PassesView } from "./passes-view";
 
 const realFetch = globalThis.fetch;
 const id = "0198f5a0-7b1c-7000-8000-000000000100";
+const colour = "0198f5a0-7b1c-7000-8000-000000000101";
 const period = {
   id,
   contractId: id,
@@ -45,17 +46,39 @@ const pass = {
   createdAt: "2026-11-01T12:00:00.000Z",
 };
 let posts: Record<string, unknown>[];
+let perLine = false;
 let membership = false;
 let awaitingPayment = false;
 beforeEach(() => {
   posts = [];
+  perLine = false;
   membership = false;
   awaitingPayment = false;
   globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
     const path = new URL(String(input), "http://localhost").pathname;
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     if (init?.method === "POST") posts.push(body);
-    const current = membership ? { ...pass, kind: "membership", periodMonths: 1 } : pass;
+    const current = membership
+      ? { ...pass, kind: "membership", periodMonths: 1 }
+      : perLine
+        ? {
+            ...pass,
+            serviceIds: [id, colour],
+            lines: [
+              { serviceIds: [id], uses: 2 },
+              { serviceIds: [colour], uses: 1 },
+            ],
+            periods: [
+              {
+                ...period,
+                lines: [
+                  { serviceIds: [id], uses: 2, availableUses: 2, usedUses: 0, heldUses: 0 },
+                  { serviceIds: [colour], uses: 1, availableUses: 0, usedUses: 1, heldUses: 0 },
+                ],
+              },
+            ],
+          }
+        : pass;
     if (path.endsWith("/capabilities"))
       return Response.json({
         provider: "none",
@@ -64,6 +87,35 @@ beforeEach(() => {
         bizum: false,
         giftCards: true,
         currency: "EUR",
+      });
+    if (path === "/api/admin/services")
+      return Response.json({
+        services: [
+          {
+            id,
+            name: "Haircut",
+            description: null,
+            durationMinutes: 45,
+            bufferMinutes: 15,
+            priceCents: 2000,
+            currency: "EUR",
+            active: true,
+            staffIds: [],
+            version: 1,
+          },
+          {
+            id: colour,
+            name: "Colour",
+            description: null,
+            durationMinutes: 60,
+            bufferMinutes: 0,
+            priceCents: 4000,
+            currency: "EUR",
+            active: true,
+            staffIds: [],
+            version: 1,
+          },
+        ],
       });
     if (path.endsWith("/benefit-plans")) return Response.json({ plans: [] });
     if (path.endsWith(`/passes/${id}`)) return Response.json(current);
@@ -116,4 +168,61 @@ test("unpaid periods explain activation instead of promising no expiry", async (
   fireEvent.click(screen.getByRole("button", { name: "View pass" }));
   expect(await screen.findByText("Validity begins after payment.")).toBeInTheDocument();
   expect(screen.queryByText("No expiry date")).toBeNull();
+});
+test("an unlimited membership plan is saved as a full discount on the included services", async () => {
+  renderApp(<PassesView mode="admin" role="owner" kind="membership" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Manage plans" }));
+  fireEvent.click(await screen.findByRole("button", { name: "New plan" }));
+  fireEvent.change(screen.getByLabelText("Plan name"), { target: { value: "Barba libre" } });
+  fireEvent.change(screen.getByLabelText("Price (EUR)"), { target: { value: "30" } });
+  fireEvent.change(screen.getByLabelText("Included visits"), { target: { value: "0" } });
+  expect(screen.getByLabelText("Member discount (%)")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Unlimited visits/ }));
+  expect(screen.queryByLabelText("Member discount (%)")).toBeNull();
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Haircut" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save plan" }));
+  await waitFor(() =>
+    expect(posts).toContainEqual(
+      expect.objectContaining({
+        kind: "membership",
+        includedUses: 0,
+        discountBasisPoints: 10000,
+        serviceIds: [id],
+      }),
+    ),
+  );
+});
+test("a package with visits per service saves one line per service and a private note", async () => {
+  renderApp(<PassesView mode="admin" role="owner" kind="package" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Manage plans" }));
+  fireEvent.click(await screen.findByRole("button", { name: "New plan" }));
+  fireEvent.change(screen.getByLabelText("Plan name"), { target: { value: "Corte y color" } });
+  fireEvent.change(screen.getByLabelText("Price (EUR)"), { target: { value: "120" } });
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Haircut" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Colour" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /Visits per service/ }));
+  expect(screen.queryByLabelText("Included visits")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Visits of Haircut"), { target: { value: "5" } });
+  fireEvent.change(screen.getByLabelText("Visits of Colour"), { target: { value: "2" } });
+  fireEvent.change(screen.getByLabelText("Internal note"), { target: { value: "Solo en tienda" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save plan" }));
+  await waitFor(() =>
+    expect(posts).toContainEqual(
+      expect.objectContaining({
+        includedUses: 7,
+        serviceIds: [id, colour],
+        lines: [
+          { serviceIds: [id], uses: 5 },
+          { serviceIds: [colour], uses: 2 },
+        ],
+        internalNote: "Solo en tienda",
+      }),
+    ),
+  );
+});
+test("staff see the visits left for each service of a package", async () => {
+  perLine = true;
+  renderApp(<PassesView mode="admin" role="owner" />);
+  expect(await screen.findByText("Haircut: 2 of 2 left")).toBeInTheDocument();
+  expect(screen.getByText("Colour: 0 of 1 left")).toBeInTheDocument();
 });

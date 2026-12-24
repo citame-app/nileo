@@ -227,12 +227,15 @@ pub struct BrowserSignIn {
 }
 
 impl BetterAuthSession {
-    pub fn begin_browser_sign_in(&self) -> Result<BrowserSignIn, AuthError> {
+    pub fn begin_browser_sign_in(
+        &self,
+        locale: crate::i18n::Locale,
+    ) -> Result<BrowserSignIn, AuthError> {
         use crate::pkce::{
             LoopbackReceiver, authorization_url, challenge_s256, new_verifier, pct_encode,
         };
-        let listener =
-            LoopbackReceiver::bind().map_err(|error| AuthError::Network(error.to_string()))?;
+        let listener = LoopbackReceiver::bind(locale)
+            .map_err(|error| AuthError::Network(error.to_string()))?;
         let redirect = listener.redirect_uri();
         let verifier = new_verifier();
         let state = new_verifier();

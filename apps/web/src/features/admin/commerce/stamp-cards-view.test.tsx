@@ -108,7 +108,7 @@ test("issuing a reward requires explicit confirmation and the reviewed card vers
   }) as unknown as typeof fetch;
   renderApp(<StampCardsView mode="admin" role="owner" clientId={clientId} />);
   fireEvent.click(await screen.findByRole("button", { name: "Issue reward" }));
-  fireEvent.click(screen.getByRole("button", { name: "Review" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(sent).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
   await waitFor(() =>
@@ -135,11 +135,11 @@ test("invalidating prior cards shows the consequences before saving the programm
   fireEvent.change(await screen.findByLabelText("Previously issued cards"), {
     target: { value: "void" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Review" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(
     await screen.findByText("Any unredeemed card from a previous version will become void."),
   ).toBeVisible();
   expect(sent).toEqual([]);
-  fireEvent.click(screen.getByRole("button", { name: "Save programme" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and save" }));
   await waitFor(() => expect(sent[0]).toMatchObject({ version: 2, existingCards: "void" }));
 });

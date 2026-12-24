@@ -1,5 +1,6 @@
 use super::*;
-use sob_core::inventory_classifications::ClassificationKind;
+use sob_core::inventory_classifications::{Classification, ClassificationKind};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 #[derive(Default)]
@@ -41,6 +42,9 @@ impl Facet {
         };
         match self {
             Self::Category => {
+                if query.category_id != id || query.category != label {
+                    query.subcategory_id = None;
+                }
                 query.category_id = id;
                 query.category = label;
             }
@@ -50,6 +54,34 @@ impl Facet {
             }
         }
     }
+}
+
+fn without_filters(query: &ProductQuery) -> ProductQuery {
+    ProductQuery {
+        search: query.search.clone(),
+        sort: query.sort,
+        page_size: query.page_size,
+        ..ProductQuery::default()
+    }
+}
+
+fn subcategory_options(query: &ProductQuery, entries: &[Classification]) -> Vec<(Uuid, String)> {
+    let parents: HashMap<_, _> = entries
+        .iter()
+        .filter(|entry| entry.kind == ClassificationKind::Category && entry.parent_id.is_none())
+        .filter(|entry| match query.category_id {
+            Some(id) => entry.id == id,
+            None => query.category.is_none(),
+        })
+        .map(|entry| (entry.id, &entry.name))
+        .collect();
+    entries
+        .iter()
+        .filter_map(|row| {
+            let parent = parents.get(&row.parent_id?)?;
+            Some((row.id, format!("{parent} / {}", row.name)))
+        })
+        .collect()
 }
 
 impl Root {
@@ -94,7 +126,7 @@ impl Root {
         desk.catalogue_tools.export_notice = None;
         cx.notify();
         prompt_csv_export(
-            "citame-products.csv",
+            "nileo-products.csv",
             |_| true,
             move |output| {
                 transport
@@ -125,6 +157,7 @@ impl Root {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let tools = &desk.catalogue_tools;
+        let filtered = desk.query != without_filters(&desk.query);
         div()
             .flex()
             .flex_col()
@@ -137,7 +170,7 @@ impl Root {
                     .child(self.button(
                         "catalogue-filters-toggle",
                         self.t(Key::InventoryFilters),
-                        if tools.filters_open {
+                        if tools.filters_open || filtered {
                             Kind::Primary
                         } else {
                             Kind::Ghost
@@ -150,6 +183,19 @@ impl Root {
                             }
                         }),
                     ))
+                    .when(ready && filtered, |row| {
+                        row.child(self.button(
+                            "catalogue-clear-filters",
+                            self.t(Key::CalendarFiltersClear),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| {
+                                root.filter_inventory_catalogue(
+                                    |query| *query = without_filters(query),
+                                    cx,
+                                )
+                            }),
+                        ))
+                    })
                     .when(
                         ready && desk.catalog.is_some() && tools.export.is_none(),
                         |row| {
@@ -173,24 +219,13 @@ impl Root {
             })
     }
 
-    fn render_subcategory_filter(&self, query: &ProductQuery, cx: &mut Context<Self>) -> gpui::Div {
-        let entries = self
-            .svc
-            .store
-            .displayed_inventory_classifications()
-            .ok()
-            .flatten()
-            .map(|list| list.entries)
-            .unwrap_or_default();
-        let children = entries
-            .iter()
-            .filter_map(|row| {
-                let parent = entries
-                    .iter()
-                    .find(|entry| Some(entry.id) == row.parent_id)?;
-                Some((Some(row.id), format!("{} / {}", parent.name, row.name)))
-            })
-            .collect::<Vec<_>>();
+    fn render_subcategory_filter(
+        &self,
+        query: &ProductQuery,
+        entries: &[Classification],
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let children = subcategory_options(query, entries);
         if children.is_empty() && query.subcategory_id.is_none() {
             return div();
         }
@@ -203,7 +238,7 @@ impl Root {
                         self.t(Key::InventoryClassificationEverySubcategory)
                             .to_owned(),
                     ))
-                    .chain(children)
+                    .chain(children.into_iter().map(|(id, label)| (Some(id), label)))
                     .enumerate()
                     .map(|(index, (id, label))| {
                         self.button(
@@ -226,6 +261,14 @@ impl Root {
 
     fn render_catalogue_filters(&self, desk: &Desk, cx: &mut Context<Self>) -> gpui::Div {
         let query = &desk.query;
+        let entries = self
+            .svc
+            .store
+            .displayed_inventory_classifications()
+            .ok()
+            .flatten()
+            .map(|catalogue| catalogue.entries)
+            .unwrap_or_default();
         const ACTIVITY: [(ProductActivity, Key); 3] = [
             (ProductActivity::Active, Key::InventoryActive),
             (ProductActivity::Archived, Key::InventoryOnlyArchived),
@@ -251,7 +294,7 @@ impl Root {
             .flex()
             .flex_col()
             .gap_2()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .p_2()
@@ -310,9 +353,9 @@ impl Root {
                         }),
                     )),
             )
-            .child(self.render_inventory_facet(query, Facet::Category, cx))
-            .child(self.render_inventory_facet(query, Facet::Brand, cx))
-            .child(self.render_subcategory_filter(query, cx))
+            .child(self.render_inventory_facet(query, Facet::Category, &entries, cx))
+            .child(self.render_inventory_facet(query, Facet::Brand, &entries, cx))
+            .child(self.render_subcategory_filter(query, &entries, cx))
             .child(self.label(Key::InventorySort))
             .child(
                 div()
@@ -353,6 +396,7 @@ impl Root {
         &self,
         query: &ProductQuery,
         facet: Facet,
+        entries: &[Classification],
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let (id, heading, any) = match facet {
@@ -379,15 +423,8 @@ impl Root {
             Facet::Category => ClassificationKind::Category,
             Facet::Brand => ClassificationKind::Brand,
         };
-        let roots = self
-            .svc
-            .store
-            .displayed_inventory_classifications()
-            .ok()
-            .flatten()
-            .map(|catalogue| catalogue.entries)
-            .unwrap_or_default()
-            .into_iter()
+        let roots = entries
+            .iter()
             .filter(|entry| entry.kind == kind && entry.parent_id.is_none())
             .collect::<Vec<_>>();
         let managed = roots
@@ -457,7 +494,7 @@ impl Root {
             .flex()
             .flex_wrap()
             .gap_3()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .p_2()
@@ -499,7 +536,7 @@ fn format_valuation(
     if let Ok(value) = i64::try_from(value) {
         return Some(i18n::amount_label(locale, value, &valuation.currency));
     }
-    let decimal = if locale == Locale::EsAr { ',' } else { '.' };
+    let decimal = if locale == Locale::Es { ',' } else { '.' };
     Some(format!(
         "{}{}{:02} {}",
         value / 100,
@@ -507,4 +544,70 @@ fn format_valuation(
         value % 100,
         valuation.currency
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn category(id: u128, parent: Option<u128>, name: &str) -> Classification {
+        Classification {
+            id: Uuid::from_u128(id),
+            parent_id: parent.map(Uuid::from_u128),
+            kind: ClassificationKind::Category,
+            name: name.into(),
+            position: 0,
+            active: true,
+            version: 1,
+            logo: None,
+        }
+    }
+
+    #[test]
+    fn switching_categories_removes_incompatible_subcategories() {
+        let entries = [
+            category(1, None, "Hair"),
+            category(2, Some(1), "Shampoo"),
+            category(3, None, "Skin"),
+            category(4, Some(3), "Serum"),
+        ];
+        let mut query = ProductQuery::default();
+        assert_eq!(subcategory_options(&query, &entries).len(), 2);
+        Facet::Category.set(&mut query, Some(FilterValue::Managed(entries[0].id)));
+        query.subcategory_id = Some(entries[1].id);
+        Facet::Brand.set(&mut query, Some(FilterValue::Label("Local".into())));
+        assert_eq!(query.subcategory_id, Some(entries[1].id));
+        Facet::Category.set(&mut query, Some(FilterValue::Managed(entries[2].id)));
+        assert_eq!(query.subcategory_id, None);
+        assert_eq!(
+            subcategory_options(&query, &entries),
+            vec![(entries[3].id, "Skin / Serum".into())]
+        );
+        query.subcategory_id = Some(entries[3].id);
+        Facet::Category.set(&mut query, Some(FilterValue::Label("Legacy".into())));
+        assert_eq!(query.subcategory_id, None);
+        assert!(subcategory_options(&query, &entries).is_empty());
+        Facet::Category.set(&mut query, None);
+        assert_eq!(subcategory_options(&query, &entries).len(), 2);
+    }
+
+    #[test]
+    fn clearing_filters_preserves_search_and_display_preferences() {
+        let base = ProductQuery {
+            search: "Serum".into(),
+            sort: ProductSort::Stock,
+            page_size: ProductPageSize::Fifty,
+            ..ProductQuery::default()
+        };
+        let filtered = ProductQuery {
+            activity: ProductActivity::Archived,
+            low_stock: true,
+            brand: Some("Local".into()),
+            category_id: Some(Uuid::from_u128(1)),
+            subcategory_id: Some(Uuid::from_u128(2)),
+            resellable: Some(true),
+            ..base.clone()
+        };
+        assert_eq!(without_filters(&filtered), base);
+    }
 }

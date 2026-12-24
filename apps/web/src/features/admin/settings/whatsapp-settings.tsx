@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import {
   type WhatsAppRule,
   type WhatsAppSettingsResponse,
@@ -8,10 +9,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { ConfirmDialog } from "~/components/ui/dialog";
+import { Input } from "~/components/ui/input";
 import { SelectField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { UnsavedGuard } from "../unsaved-guard";
 import { loadFacebookSdk, startMetaSignup } from "./meta-signup";
@@ -27,7 +28,7 @@ type Variable = WhatsAppRule["variables"][number];
 const words = {
   en: {
     connect: "Connect WhatsApp Business",
-    disconnect: "Disconnect from Citame",
+    disconnect: "Disconnect from Nileo",
     renew: "Renew connection",
     confirmDisconnect: "Confirm disconnect",
     cancel: "Cancel",
@@ -39,6 +40,7 @@ const words = {
     sdkError: "Meta sign-in could not load. Try again or check your browser settings.",
     signupError:
       "The connection has not been completed. Try again and select a single business number.",
+    signupCancelled: "Meta sign-in ended before the connection was completed. You can try again.",
     connecting: "Connecting",
     pin: "Two-step verification PIN for a new number (optional)",
     pinHelp:
@@ -91,7 +93,7 @@ const words = {
   },
   es: {
     connect: "Conectar WhatsApp Business",
-    disconnect: "Desconectar de Citame",
+    disconnect: "Desconectar de Nileo",
     renew: "Renovar conexión",
     confirmDisconnect: "Confirmar desconexión",
     cancel: "Cancelar",
@@ -100,9 +102,12 @@ const words = {
     missing:
       "Configura la app de Meta y Embedded Signup en el servidor para poder conectar un número.",
     prepare: "Cargar inicio de sesión de Meta",
-    sdkError: "No se pudo cargar Meta. Vuelve a intentarlo o revisa los ajustes del navegador.",
+    sdkError:
+      "No se ha podido cargar Meta. Vuelve a intentarlo o revisa los ajustes del navegador.",
     signupError:
-      "La conexión quedó sin completar. Vuelve a intentarlo y selecciona un único número del centro.",
+      "La conexión no se ha completado. Vuelve a intentarlo y selecciona un único número del centro.",
+    signupCancelled:
+      "El inicio de sesión de Meta ha terminado antes de completar la conexión. Puedes volver a intentarlo.",
     connecting: "Conectando",
     pin: "PIN de verificación para un número nuevo (opcional)",
     pinHelp:
@@ -145,7 +150,7 @@ const words = {
       "Cancelación de cita",
     ],
     fields: [
-      "Nombre del cliente",
+      "Nombre de cliente",
       "Nombre del centro",
       "Fecha de la cita",
       "Hora de la cita",
@@ -157,12 +162,12 @@ const words = {
 };
 const sample: Record<Variable, string> = {
   client: "Lucía",
-  salon: "Citame",
+  salon: "Nileo",
   date: "18/11/2026",
   time: "16:00",
   staff: "Natalia",
   services: "Manicura",
-  preferences: "https://citame.example/notifications",
+  preferences: "https://nileo.example/notifications",
 };
 type Draft = Partial<Record<WhatsAppRule["kind"], { templateId: string; variables: string[] }>>;
 type ReviewedDraft = { revision: string; baseline: WhatsAppRule[]; selections: Draft };
@@ -211,7 +216,7 @@ export function WhatsAppSettings() {
   const [pin, setPin] = useState("");
   const [sdk, setSdk] = useState<"idle" | "loading" | "ready" | "failed">("idle");
   const [popup, setPopup] = useState(false);
-  const [signupError, setSignupError] = useState(false);
+  const [signupError, setSignupError] = useState<"cancel" | "invalid" | null>(null);
   const [renewing, setRenewing] = useState(false);
   const [review, setReview] = useState<{ phone: string; revision: string } | null>(null);
   const cleanup = useRef<(() => void) | undefined>(undefined);
@@ -310,16 +315,16 @@ export function WhatsAppSettings() {
     const revision = signupRevision;
     if (!setup || !revision) return;
     setPopup(true);
-    setSignupError(false);
+    setSignupError(null);
     connect.reset();
     cleanup.current?.();
     cleanup.current = startMetaSignup(
       setup.configId,
       pin,
       (input) => connect.mutate({ ...input, revision }),
-      () => {
+      (reason) => {
         setPopup(false);
-        setSignupError(true);
+        setSignupError(reason);
       },
     );
   }
@@ -360,7 +365,7 @@ export function WhatsAppSettings() {
                   disabled={!connection.revision || dirty || save.isPending}
                   onClick={() => {
                     setRenewing(true);
-                    setSignupError(false);
+                    setSignupError(null);
                     connect.reset();
                   }}
                 >
@@ -389,12 +394,12 @@ export function WhatsAppSettings() {
                   <>
                     <label className="block space-y-2 text-sm">
                       <span>{copy.pin}</span>
-                      <input
+                      <Input
                         type="password"
                         inputMode="numeric"
                         maxLength={6}
                         autoComplete="off"
-                        className="block min-h-11 w-36 rounded-md border border-line bg-surface px-3"
+                        className="w-36"
                         value={pin}
                         onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))}
                         aria-describedby="whatsapp-pin-help"
@@ -421,7 +426,11 @@ export function WhatsAppSettings() {
             )}
             {(sdk === "failed" || signupError) && (
               <p role="alert" className="text-danger-fg">
-                {sdk === "failed" ? copy.sdkError : copy.signupError}
+                {sdk === "failed"
+                  ? copy.sdkError
+                  : signupError === "cancel"
+                    ? copy.signupCancelled
+                    : copy.signupError}
               </p>
             )}
           </>

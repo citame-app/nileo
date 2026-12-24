@@ -9,7 +9,7 @@
  */
 
 import { type DatedWorkingHours, hoursForDate } from "./dated-hours";
-import { createStaffCapacityCalendar, type WorkWindow } from "./work-windows";
+import { createStaffCapacityCalendar, type WorkWindow, withTravel } from "./work-windows";
 
 const MS_PER_MINUTE = 60_000;
 
@@ -48,6 +48,13 @@ export interface AvailabilityInput {
   /** Total minutes to block, see `totalBlockMinutes`. */
   blockMinutes: number;
   workWindows?: WorkWindow[];
+  /** Home visits: travel blocked before and after; slots still start at the arrival time. */
+  travelMinutes?: number;
+  /**
+   * "Evitar huecos entre citas": only offer slots that touch another appointment, time off or
+   * the start or end of a working range, so online bookings do not leave short gaps.
+   */
+  avoidGaps?: boolean;
   staff: StaffAvailabilityInput[];
 }
 
@@ -89,6 +96,16 @@ export function resolveWorkingRange(
   };
 }
 
+/** Instants a gap-free slot may start or end at: the range edges and every busy edge inside it. */
+export function gapEdges(rangeStart: number, rangeEnd: number, busy: TimeRange[]): Set<number> {
+  const edges = new Set([rangeStart, rangeEnd]);
+  for (const range of busy) {
+    for (const edge of [range.start.getTime(), range.end.getTime()])
+      if (edge >= rangeStart && edge <= rangeEnd) edges.add(edge);
+  }
+  return edges;
+}
+
 export function computeAvailability(input: AvailabilityInput): ComputedSlot[] {
   const { timeZone, granularityMinutes, blockMinutes } = input;
   const date = Temporal.PlainDate.from(input.date);
@@ -103,6 +120,7 @@ export function computeAvailability(input: AvailabilityInput): ComputedSlot[] {
   const earliestMs = input.now.getTime() + input.minNoticeMinutes * MS_PER_MINUTE;
   const stepMs = granularityMinutes * MS_PER_MINUTE;
   const blockMs = blockMinutes * MS_PER_MINUTE;
+  const travelMs = (input.travelMinutes ?? 0) * MS_PER_MINUTE;
 
   const slots: ComputedSlot[] = [];
   for (const member of input.staff) {
@@ -110,16 +128,31 @@ export function computeAvailability(input: AvailabilityInput): ComputedSlot[] {
       member.capacity ?? 1,
       member.appointments.map((r) => ({ start: r.start.getTime(), end: r.end.getTime() })),
     );
-    const work = input.workWindows ?? [{ offsetMinutes: 0, endOffsetMinutes: blockMinutes }];
+    const work = withTravel(
+      input.workWindows ?? [{ offsetMinutes: 0, endOffsetMinutes: blockMinutes }],
+      input.travelMinutes ?? 0,
+    );
     for (const hours of hoursForDate(date, member.workingHours, member.datedWorkingHours)) {
       if (hours.weekday !== weekday) continue;
       const { startMs: rangeStart, endMs: rangeEnd } = resolveWorkingRange(date, timeZone, hours);
 
-      for (let start = rangeStart; start + blockMs <= rangeEnd; start += stepMs) {
+      const starts: number[] = [];
+      for (let start = rangeStart; start + blockMs + travelMs <= rangeEnd; start += stepMs)
+        starts.push(start);
+      const edges = input.avoidGaps
+        ? gapEdges(rangeStart, rangeEnd, [...member.appointments, ...member.timeOff])
+        : null;
+      if (edges) {
+        // Off-grid edges (an appointment ending at 10:25) still get their adjacent slot.
+        for (const edge of edges) starts.push(edge + travelMs, edge - blockMs - travelMs);
+      }
+      for (const start of new Set(starts)) {
         const end = start + blockMs;
-        if (start < earliestMs) continue;
+        if (start - travelMs < earliestMs || start - travelMs < rangeStart) continue;
+        if (end + travelMs > rangeEnd) continue;
+        if (edges && !edges.has(start - travelMs) && !edges.has(end + travelMs)) continue;
         if (
-          overlaps(start, end, member.timeOff) ||
+          overlaps(start - travelMs, end + travelMs, member.timeOff) ||
           !calendar(
             work.map((w) => ({
               start: start + w.offsetMinutes * 60000,
@@ -138,7 +171,8 @@ export function computeAvailability(input: AvailabilityInput): ComputedSlot[] {
     }
   }
 
-  return slots.sort(
+  const unique = new Map(slots.map((slot) => [`${slot.staffId}@${slot.startsAt.getTime()}`, slot]));
+  return [...unique.values()].sort(
     (a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.staffId.localeCompare(b.staffId),
   );
 }

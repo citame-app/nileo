@@ -1,6 +1,7 @@
 import {
   canPublishFlashOffer,
   needsFinalPrice,
+  normalizePromotionTiming,
   type PromotionInput,
   type PublicFlashOffer,
 } from "@sob/contracts";
@@ -10,12 +11,14 @@ import {
   type PromotionTerms,
   pgErrorCode,
   promotion,
+  servicePriceHistory,
 } from "@sob/db";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { requirePermission } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
+import type { Tx } from "../../tx";
 import { getServicesByIds, listServices } from "../services/service";
 import { getSalonSettings } from "../settings/service";
 import { rewardHash } from "./accounts";
@@ -76,6 +79,42 @@ export async function listPromotions(
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
 }
+const PRICE_REFERENCE_DAYS = 30;
+/**
+ * Lowest price each service had in the 30 days before an offer started: the price in force
+ * when the window opened plus every change inside it (Spanish retail law art. 20).
+ */
+export async function lowestPrices(
+  tx: Tx,
+  services: { id: string; name: string; priceCents: number }[],
+  offerStart: Date,
+) {
+  if (!services.length) return [];
+  const from = new Date(offerStart.getTime() - PRICE_REFERENCE_DAYS * 86_400_000).toISOString();
+  const to = offerStart.toISOString();
+  const rows = await tx.execute<{ service_id: string; lowest: number | null }>(sql`
+    select service_id, min(price_cents)::int as lowest from (
+      select service_id, price_cents, price_type, valid_from,
+        lead(valid_from) over (partition by service_id order by valid_from, id) as valid_to
+      from ${servicePriceHistory}
+      where service_id in (${sql.join(
+        services.map(({ id }) => sql`${id}::uuid`),
+        sql`, `,
+      )}) and currency = 'EUR'
+    ) h
+    where valid_from < ${to}::timestamptz
+      and (valid_to is null or valid_to > ${from}::timestamptz)
+      and price_type in ('fixed', 'from', 'free')
+    group by service_id`);
+  const lowest = new Map(rows.map((row) => [row.service_id, row.lowest]));
+  return services.map(({ id, name, priceCents }) => ({
+    serviceId: id,
+    name,
+    priceCents,
+    lowestPriceCents: lowest.get(id) ?? null,
+  }));
+}
+
 /** Only explicit, current service offers may be disclosed outside the admin desk. */
 export async function publicFlashOffers(db: Database, now: Date) {
   return db.transaction(
@@ -139,6 +178,7 @@ export async function publicFlashOffers(db: Database, now: Date) {
           endsAt: terms.endsAt,
           allServices: terms.serviceIds.length === 0,
           services: terms.serviceIds.length ? services.map(({ id, name }) => ({ id, name })) : [],
+          referencePrices: await lowestPrices(tx, services, new Date(terms.startsAt ?? time)),
         });
       }
       return { offers };
@@ -158,6 +198,7 @@ export async function savePromotion(
   const { version, code, name, showOnline, ...raw } = input;
   const normalized = {
     ...raw,
+    ...(raw.timing ? { timing: normalizePromotionTiming(raw.timing) } : {}),
     startsAt: raw.startsAt ? new Date(raw.startsAt).toISOString() : null,
     endsAt: raw.endsAt ? new Date(raw.endsAt).toISOString() : null,
   };

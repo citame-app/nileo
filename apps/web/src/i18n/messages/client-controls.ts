@@ -20,9 +20,9 @@ export const clientControlsEn = {
     "This profile changed elsewhere. Your draft is preserved; reload the current controls before saving.",
   "crm.reload": "Reload client controls",
 } as const;
-export const clientControlsEsAR: Record<keyof typeof clientControlsEn, string> = {
+export const clientControlsEsES: Record<keyof typeof clientControlsEn, string> = {
   "crm.controls": "Etiquetas y acceso a reservas",
-  "crm.tags": "Etiquetas del cliente",
+  "crm.tags": "Etiquetas de cliente",
   "crm.tagsError": "Usa hasta 20 etiquetas distintas de 1 a 40 caracteres, separadas por comas.",
   "crm.tagsHelp":
     "Hasta 20 etiquetas separadas por comas. Puedes buscarlas en el directorio de clientes.",
@@ -33,12 +33,12 @@ export const clientControlsEsAR: Record<keyof typeof clientControlsEn, string> =
   "crm.accessHelp":
     "Los perfiles bloqueados no pueden crear ni mover citas desde ningún canal conectado. Las citas existentes se conservan y se pueden cancelar. El estado de confianza mantiene las reglas de disponibilidad.",
   "crm.reason": "Motivo del cambio de acceso",
-  "crm.private": "Información interna. Este motivo no se muestra al cliente.",
-  "crm.save": "Guardar controles del cliente",
-  "crm.saved": "Controles del cliente guardados",
+  "crm.private": "Información interna. Este motivo no se muestra a quien reserva.",
+  "crm.save": "Guardar controles de cliente",
+  "crm.saved": "Controles de cliente guardados",
   "crm.error":
-    "No pudimos guardar. Revisa las etiquetas y el motivo, o recarga si otra persona ha cambiado el perfil.",
+    "No hemos podido guardar. Revisa las etiquetas y el motivo, o recarga si otra persona ha cambiado el perfil.",
   "crm.stale":
     "Este perfil ha cambiado en otro lugar. Conservamos tu borrador; recarga los controles actuales antes de guardar.",
-  "crm.reload": "Recargar controles del cliente",
+  "crm.reload": "Recargar controles de cliente",
 };

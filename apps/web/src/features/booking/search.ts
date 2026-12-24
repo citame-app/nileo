@@ -1,4 +1,4 @@
-import { idSchema, instantSchema, localDateSchema } from "@sob/contracts";
+import { idSchema, instantSchema, localDateSchema, postcodeSchema } from "@sob/contracts";
 
 /**
  * The whole booking selection lives in the URL, so every step is deep-linkable, back/forward
@@ -17,6 +17,8 @@ export interface BookingSearch {
   slot?: string;
   /** The concrete professional behind the chosen slot (resolved when `staff` is `any`). */
   slotStaff?: string;
+  /** Home visit to this postcode; absent for a visit at the salon. */
+  postcode?: string;
 }
 
 export type BookingStep = "services" | "professional" | "time" | "review";
@@ -65,6 +67,8 @@ export function parseBookingSearch(raw: Record<string, unknown>): BookingSearch 
   if (slot) search.slot = slot;
   const slotStaff = valid<string>(idSchema, raw.slotStaff);
   if (slotStaff) search.slotStaff = slotStaff;
+  const postcode = valid<string>(postcodeSchema, raw.postcode);
+  if (postcode && !combinationId && staff !== "multiple") search.postcode = postcode;
   return search;
 }
 
@@ -80,6 +84,7 @@ export function serializeBookingSearch(search: BookingSearch): Record<string, st
   if (search.date) out.date = search.date;
   if (search.slot) out.slot = search.slot;
   if (search.slotStaff) out.slotStaff = search.slotStaff;
+  if (search.postcode) out.postcode = search.postcode;
   return out;
 }
 

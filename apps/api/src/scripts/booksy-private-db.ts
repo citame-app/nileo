@@ -46,7 +46,7 @@ export async function refreshPrivateBooksyConnection(file: string) {
   return { container, database, host: url.hostname, port: Number(port), connectionFile, changed };
 }
 
-/** Starts only a new, private rehearsal server. Existing Citame/Postgres services stay untouched. */
+/** Starts only a new, private rehearsal server. Existing Nileo/Postgres services stay untouched. */
 export async function preparePrivateBooksyDatabase(root: string, date: string) {
   if (!/^\d{8}$/.test(date)) throw new Error("Expected rehearsal date YYYYMMDD");
   root = resolve(root);

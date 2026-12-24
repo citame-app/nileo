@@ -43,3 +43,19 @@ describe("Button", () => {
     expect(buttonClasses({ variant: "ghost" })).not.toContain("bg-accent ");
   });
 });
+
+describe("Button with shadcn names", () => {
+  test("shadcn's variants render Nileo's buttons", () => {
+    expect(buttonClasses({ variant: "default" })).toBe(buttonClasses({ variant: "primary" }));
+    expect(buttonClasses({ variant: "outline" })).toBe(buttonClasses({ variant: "secondary" }));
+    expect(buttonClasses({ variant: "destructive" })).toBe(buttonClasses({ variant: "danger" }));
+  });
+
+  test("a class passed by the caller replaces the default of the same kind", () => {
+    renderApp(<Button className="px-2">Tight</Button>);
+    const button = screen.getByRole("button", { name: "Tight" });
+    expect(button.className).toContain("px-2");
+    expect(button.className).not.toContain("px-5");
+    expect(button).toHaveAttribute("data-slot", "button");
+  });
+});

@@ -7,6 +7,7 @@ import {
   assertCatalogSelection,
   catalogMetadata,
   publicService,
+  staffPriceMap,
 } from "./options";
 
 export async function listServices(
@@ -29,6 +30,10 @@ export async function listServices(
   );
   const visible = includeInternal ? rows : await onlineCatalogRows(db, rows);
   const metadata = await catalogMetadata(db, visible);
+  const prices = await staffPriceMap(
+    db,
+    visible.map((row) => row.id),
+  );
   const activeBaseIds = new Set(
     visible.filter((row) => row.catalogKind !== "addon").map((row) => row.id),
   );
@@ -36,7 +41,7 @@ export async function listServices(
     const catalog = metadata.get(row.id);
     if (catalog?.kind === "addon" && !catalog.allowedServiceIds.some((id) => activeBaseIds.has(id)))
       return [];
-    return [publicService(row, catalog)];
+    return [publicService(row, catalog, "terms", prices.get(row.id))];
   });
 }
 
@@ -45,7 +50,10 @@ export async function onlineServicesByIds(db: Pick<Database, "select">, ids: str
   const active = await loadActiveCatalogRows(db, ids);
   const visible = await onlineCatalogRows(db, active);
   const metadata = await catalogMetadata(db, visible);
-  return visible.map((row) => publicService(row, metadata.get(row.id)));
+  const prices = await staffPriceMap(db, ids);
+  return visible.map((row) =>
+    publicService(row, metadata.get(row.id), "terms", prices.get(row.id)),
+  );
 }
 
 async function onlineCatalogRows(
@@ -91,7 +99,9 @@ export async function getServicesByIds(
   db: Pick<Database, "select">,
   ids: string[],
 ): Promise<ServiceRow[]> {
-  return (await readServiceTerms(db, ids)).map(({ row, catalog }) => publicService(row, catalog));
+  return (await readServiceTerms(db, ids)).map(({ row, catalog, staffPrices }) =>
+    publicService(row, catalog, "terms", staffPrices),
+  );
 }
 
 async function loadActiveCatalogRows(db: Pick<Database, "select">, ids: string[]) {
@@ -108,11 +118,12 @@ async function readServiceTerms(db: Pick<Database, "select">, ids: string[]) {
   const unique = [...new Set(ids)];
   const rows = await loadActiveCatalogRows(db, unique);
   const metadata = await catalogMetadata(db, rows);
+  const prices = await staffPriceMap(db, unique);
   const byId = new Map(rows.map((row) => [row.id, row]));
   const result = unique.map((id) => {
     const row = byId.get(id);
     if (!row) throw new DomainError("not_found", `Service ${id} not found`);
-    return { row, catalog: metadata.get(id) };
+    return { row, catalog: metadata.get(id), staffPrices: prices.get(id) };
   });
   return result;
 }
@@ -124,7 +135,9 @@ export async function getBookableServices(
   expectedQuotes?: Record<string, string>,
 ) {
   const terms = await readServiceTerms(db, ids);
-  const rows = terms.map(({ row, catalog }) => publicService(row, catalog));
+  const rows = terms.map(({ row, catalog, staffPrices }) =>
+    publicService(row, catalog, "terms", staffPrices),
+  );
   if (
     expectedQuotes &&
     (Object.keys(expectedQuotes).length !== rows.length ||
@@ -133,7 +146,8 @@ export async function getBookableServices(
         const option = terms[index];
         return (
           !option?.catalog ||
-          expectedQuotes[s.id] !== publicService(option.row, option.catalog, "legacy").quoteHash
+          expectedQuotes[s.id] !==
+            publicService(option.row, option.catalog, "legacy", option.staffPrices).quoteHash
         );
       }))
   )

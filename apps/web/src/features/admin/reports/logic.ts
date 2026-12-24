@@ -54,7 +54,7 @@ export function presetRange(preset: ReportPreset, today: string): { from: string
 }
 
 export function formatRate(rate: number | null, locale: string): string {
-  if (rate === null) return "-";
+  if (rate === null) return "—";
   return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(rate);
 }
 

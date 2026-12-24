@@ -13,6 +13,8 @@ import {
 import { user } from "./auth";
 import { clientProfile } from "./client";
 import { createdAt, primaryId, timestamptz, updatedAt } from "./helpers";
+/** One pool of visits shared by its services; a single line over every service is a shared pool. */
+export type BenefitPlanLine = { serviceIds: string[]; uses: number };
 export const benefitPlan = pgTable(
   "benefit_plan",
   {
@@ -25,6 +27,9 @@ export const benefitPlan = pgTable(
     includedUses: integer().notNull(),
     discountBasisPoints: integer().notNull().default(0),
     serviceIds: uuid().array().notNull(),
+    lines: jsonb().$type<BenefitPlanLine[]>().notNull().default([]),
+    /** Staff-only note; never shown to clients. */
+    internalNote: text(),
     validityDays: integer(),
     periodMonths: integer(),
     active: boolean().notNull().default(true),
@@ -37,6 +42,10 @@ export const benefitPlan = pgTable(
   },
   (t) => [
     unique("benefit_plan_actor_key_unique").on(t.createdBy, t.idempotencyKey),
+    check(
+      "benefit_plan_internal_note_valid",
+      sql`${t.internalNote} is null or length(${t.internalNote}) between 1 and 1000`,
+    ),
     check(
       "benefit_plan_valid",
       sql`${t.priceCents} between 1 and 999999999 and ${t.includedUses} between 0 and 1000 and ${t.priceCents} >= ${t.includedUses} and ${t.taxBasisPoints} between 0 and 10000 and ${t.discountBasisPoints} between 0 and 10000 and cardinality(${t.serviceIds}) between 1 and 100 and ${t.version}>0 and ((${t.kind}='package' and ${t.includedUses}>0 and ${t.periodMonths} is null and ${t.discountBasisPoints}=0 and (${t.validityDays} is null or ${t.validityDays} between 1 and 3650)) or (${t.kind}='membership' and ${t.periodMonths} between 1 and 12 and ${t.validityDays} is null and (${t.includedUses}>0 or ${t.discountBasisPoints}>0)))`,
@@ -60,6 +69,7 @@ export const passContract = pgTable(
     includedUses: integer().notNull(),
     discountBasisPoints: integer().notNull(),
     serviceIds: uuid().array().notNull(),
+    lines: jsonb().$type<BenefitPlanLine[]>().notNull().default([]),
     validityDays: integer(),
     periodMonths: integer(),
     timezone: text().notNull(),

@@ -12,7 +12,7 @@ const I18nContext = createContext<I18nValue | null>(null);
 
 export function I18nProvider({
   locale,
-  timeZone = "America/Argentina/Buenos_Aires",
+  timeZone = "Europe/Madrid",
   children,
 }: {
   locale: Locale;

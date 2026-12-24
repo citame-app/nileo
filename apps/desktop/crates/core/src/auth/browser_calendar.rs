@@ -230,9 +230,9 @@ impl BrowserHandoff {
             let nonce = crate::pkce::new_verifier();
             let cloud = &self.cloud_origin;
             let body = format!(
-                r#"<!doctype html><html lang="es"><meta charset="utf-8"><title>Citame</title>
+                r#"<!doctype html><html lang="es"><meta charset="utf-8"><title>Nileo</title>
 <form id="handoff" method="post" action="{cloud}/api/auth/desktop/browser">
-<input type="hidden" name="ticket" value="{}"><button type="submit">Continuar a Citame</button>
+<input type="hidden" name="ticket" value="{}"><button type="submit">Continuar a Nileo</button>
 </form><script nonce="{nonce}">document.getElementById('handoff').requestSubmit();</script></html>"#,
                 self.ticket,
             );

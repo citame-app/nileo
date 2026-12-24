@@ -43,7 +43,7 @@ test("a requested initial card mandate uses Redsys COF fields and cannot silentl
     method: "card" as const,
     createMandate: true,
   };
-  const form = gateway.checkout(input);
+  const form = gateway.form(input);
   expect(
     JSON.parse(Buffer.from(form.fields.Ds_MerchantParameters, "base64url").toString()),
   ).toMatchObject({
@@ -51,8 +51,8 @@ test("a requested initial card mandate uses Redsys COF fields and cannot silentl
     DS_MERCHANT_COF_INI: "S",
     DS_MERCHANT_COF_TYPE: "R",
   });
-  expect(() => gateway.checkout({ ...input, method: "bizum" })).toThrow();
-  expect(() => new RedsysGateway({ ...config, recurringEnabled: false }).checkout(input)).toThrow();
+  expect(() => gateway.form({ ...input, method: "bizum" })).toThrow();
+  expect(() => new RedsysGateway({ ...config, recurringEnabled: false }).form(input)).toThrow();
 });
 test("verified capture metadata returns only bounded opaque reference fields, never PAN or arbitrary bank data", () => {
   const gateway = new RedsysGateway(config);

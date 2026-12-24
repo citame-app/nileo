@@ -5,8 +5,10 @@ import { PageHeading } from "~/components/pages";
 import { AccountingView } from "~/features/admin/commerce/accounting-view";
 import { ResourcesPanel } from "~/features/admin/resources/resources-panel";
 import { adminHead } from "~/features/admin/route-head";
+import { DeskMode } from "~/features/admin/staff/desk-mode";
 import { StaffView, validateStaffSearch } from "~/features/admin/staff/staff-view";
 import { TeamShifts } from "~/features/admin/staff/team-shifts";
+import { TimeClock } from "~/features/admin/staff/time-clock";
 import { useI18n } from "~/i18n/react";
 import { adminServicesQuery } from "~/lib/admin-queries";
 
@@ -25,7 +27,9 @@ function StaffPage() {
   const section =
     (search.section === "resources" && permissions.editCatalog) ||
     (search.section === "commissions" && permissions.commerce) ||
-    search.section === "shifts"
+    search.section === "shifts" ||
+    search.section === "time" ||
+    (search.section === "desk" && permissions.editSchedules)
       ? search.section
       : "employees";
   const services = useQuery({
@@ -45,6 +49,8 @@ function StaffPage() {
           [
             "employees",
             "shifts",
+            "time",
+            ...(permissions.editSchedules ? ["desk"] : []),
             ...(permissions.editCatalog ? ["resources"] : []),
             ...(permissions.commerce ? ["commissions"] : []),
           ] as const
@@ -66,12 +72,16 @@ function StaffPage() {
           >
             {t(
               value === "employees"
-                ? "pos.employees"
+                ? "staffUx.section.members"
                 : value === "shifts"
                   ? "shifts.title"
-                  : value === "resources"
-                    ? "pos.resources"
-                    : "accounting.commissions",
+                  : value === "time"
+                    ? "timeClock.title"
+                    : value === "desk"
+                      ? "desk.title"
+                      : value === "resources"
+                        ? "pos.resources"
+                        : "accounting.commissions",
             )}
           </button>
         ))}
@@ -81,6 +91,7 @@ function StaffPage() {
           week={search.week}
           onWeekChange={(week) => void navigate({ search: { ...search, week } })}
           onOpenMember={(member, week) => void navigate({ search: { member, week, tab: "dates" } })}
+          onAddAbsence={(member) => void navigate({ search: { member, tab: "timeoff" } })}
         />
       )}
       {(section === "employees" || (section === "shifts" && own)) && (
@@ -93,10 +104,20 @@ function StaffPage() {
           accessPreset={session.accessPreset}
           ownStaffId={session.staffId}
           actorUserId={session.user.id}
+          actorEmail={session.user.email}
+          onOpenCommissions={
+            permissions.commerce
+              ? () => void navigate({ search: { section: "commissions", tab: "hours" } })
+              : undefined
+          }
         />
       )}
+      {section === "time" && <TimeClock />}
+      {section === "desk" && permissions.editSchedules && (
+        <DeskMode owner={session.user.role === "owner"} />
+      )}
       {section === "resources" && permissions.editCatalog && (
-        <ResourcesPanel services={services.data ?? []} />
+        <ResourcesPanel inline services={services.data ?? []} />
       )}
       {section === "commissions" && permissions.commerce && (
         <AccountingView

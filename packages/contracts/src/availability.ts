@@ -1,11 +1,14 @@
 import { z } from "zod";
 import { idSchema, instantSchema, localDateSchema } from "./common";
+import { postcodeSchema } from "./home-visits";
 
 export const availabilityInputSchema = z.object({
   serviceIds: z.array(idSchema).min(1).max(24),
   staffId: idSchema.optional(),
   combinationId: idSchema.optional(),
   date: localDateSchema,
+  /** Slots for a home visit to this postcode, with travel before and after. */
+  postcode: postcodeSchema.optional(),
 });
 
 export const availabilityQuerySchema = availabilityInputSchema.extend({

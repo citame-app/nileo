@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { CalendarAppointment } from "@sob/contracts";
+import type { AppointmentContextRow, CalendarAppointment } from "@sob/contracts";
+import { useQueryClient } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { renderApp } from "../../../../test/render";
@@ -38,17 +39,35 @@ const appointment: CalendarAppointment = {
 };
 
 let patches: unknown[];
+let pendingPatch: Promise<void> | undefined;
+let serviceContext: { rows: AppointmentContextRow[]; appointmentVersion: number };
+let rejectServiceSave: boolean;
 let patchReply: { status: number; body: unknown };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 beforeEach(() => {
   patches = [];
+  serviceContext = { rows: [], appointmentVersion: appointment.version };
+  rejectServiceSave = false;
+  pendingPatch = undefined;
   patchReply = { status: 200, body: { ...appointment, version: 4 } };
   globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
-    if (url.pathname === `/api/appointments/${appointment.id}/context`)
-      return json({ rows: [], customerComment: null });
+    if (url.pathname === `/api/appointments/${appointment.id}/context`) {
+      if (init?.method === "PATCH") {
+        const input = JSON.parse(String(init.body));
+        patches.push(input);
+        if (rejectServiceSave)
+          return json({ error: { code: "version_conflict", message: "stale" } }, 409);
+        return json({
+          rows: [],
+          customerComment: null,
+          appointmentVersion: input.appointmentVersion + 1,
+        });
+      }
+      return json(serviceContext);
+    }
     if (url.pathname === `/api/admin/clients/${CLIENT}`) {
       return json({
         client: {
@@ -88,6 +107,7 @@ beforeEach(() => {
     }
     if (init?.method === "PATCH") {
       patches.push(JSON.parse(String(init.body)));
+      if (pendingPatch) await pendingPatch;
       return json(patchReply.body, patchReply.status);
     }
     return json({}, 404);
@@ -110,19 +130,40 @@ const open = (props: Partial<Parameters<typeof AppointmentDrawer>[0]> = {}) =>
     />,
   );
 
-function LiveUpdateHarness() {
+function LiveUpdateHarness({
+  remoteNotes = appointment.notes,
+  remoteStaff = appointment.staffId,
+}: {
+  remoteNotes?: string | null;
+  remoteStaff?: string;
+}) {
   const [version, setVersion] = useState(appointment.version);
+  const queries = useQueryClient();
   return (
     <>
       <AppointmentDrawer
-        appointment={{ ...appointment, version }}
-        staffName="Ana"
+        appointment={{
+          ...appointment,
+          version,
+          staffId: version === 4 ? remoteStaff : appointment.staffId,
+          notes: version === 4 ? remoteNotes : appointment.notes,
+        }}
+        staffName={version === 4 && remoteStaff !== appointment.staffId ? "Bea" : "Ana"}
         onClose={() => {}}
         role="owner"
         ownStaffId={null}
         now={NOW}
       />
-      <button type="button" onClick={() => setVersion(4)}>
+      <button
+        type="button"
+        onClick={() => {
+          setVersion(4);
+          queries.setQueryData(["admin", "appointment-context", appointment.id], {
+            ...serviceContext,
+            appointmentVersion: 4,
+          });
+        }}
+      >
         Receive remote calendar update
       </button>
     </>
@@ -137,6 +178,49 @@ describe("AppointmentDrawer", () => {
     expect(within(dialog).getAllByText("Haircut").length).toBeGreaterThan(0);
     expect(within(dialog).getByText("Booked")).toBeInTheDocument();
     expect(within(dialog).getByText(/11:00 AM/)).toBeInTheDocument();
+  });
+
+  test("a cancelled appointment shows the reason and the message sent to the client", async () => {
+    open({
+      appointment: {
+        ...appointment,
+        status: "cancelled",
+        cancellation: { reason: "staff_unavailable", note: "Ana is ill" },
+        clientMessage: "Come early",
+      },
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Lucia Perez" });
+    expect(within(dialog).getByText("Reason: Professional not available")).toBeInTheDocument();
+    expect(within(dialog).getByText("Message sent to the client: Ana is ill")).toBeInTheDocument();
+    expect(within(dialog).getByText("Message to the client: Come early")).toBeInTheDocument();
+  });
+
+  test("book again hands the appointment to the new-appointment form", async () => {
+    const onRebook = mock();
+    open({ onRebook });
+    const dialog = await screen.findByRole("dialog", { name: "Lucia Perez" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Book again" }));
+    expect(onRebook).toHaveBeenCalledWith(expect.objectContaining({ id: appointment.id }));
+  });
+
+  test("a changed Booksy balance offers payment review without offering unpaid confirmation", async () => {
+    open({
+      appointment: {
+        ...appointment,
+        importedFromBooksy: true,
+        billingReviewReasons: ["booksy_balance_changed"],
+        services: appointment.services.map((service) => ({ ...service, currency: "EUR" })),
+      },
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Booksy balance needs review")).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("form", { name: "Reconcile Booksy payment" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("form", { name: "Reconcile partial Booksy payment" }),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText("Verify no payment was taken")).not.toBeInTheDocument();
   });
 
   test("lets an owner review an unknown amount while retaining Booksy payment review", async () => {
@@ -185,6 +269,142 @@ describe("AppointmentDrawer", () => {
     );
   });
 
+  test("rescheduling and service annotation saves wait for the pending note save", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    pendingPatch = promise;
+    try {
+      open();
+      fireEvent.change(await screen.findByLabelText("Appointment notes"), {
+        target: { value: "Prefers fragrance-free products" },
+      });
+      fireEvent.change(await screen.findByLabelText("Internal notes"), {
+        target: { value: "Confirm preferred styling" },
+      });
+      const serviceSave = () =>
+        screen.getByRole<HTMLButtonElement>("button", { name: "Save service details" });
+      expect(serviceSave().disabled).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Save notes" }));
+      const move = () => screen.getByRole<HTMLButtonElement>("button", { name: "Reschedule" });
+      await waitFor(() => {
+        expect(move().disabled).toBe(true);
+        expect(serviceSave().disabled).toBe(true);
+      });
+      expect(patches).toEqual([{ version: 3, notes: "Prefers fragrance-free products" }]);
+      resolve();
+      await waitFor(() => {
+        expect(move().disabled).toBe(false);
+        expect(serviceSave().disabled).toBe(false);
+      });
+      expect(screen.getByLabelText("Internal notes")).toHaveValue("Confirm preferred styling");
+    } finally {
+      resolve();
+    }
+  });
+
+  test("an unchanged service draft can use the newer appointment revision", async () => {
+    renderApp(<LiveUpdateHarness />);
+    const note = await screen.findByLabelText("Internal notes");
+    fireEvent.change(note, { target: { value: "Confirm preferred styling" } });
+    fireEvent.click(screen.getByText("Receive remote calendar update"));
+    expect(note).toHaveValue("Confirm preferred styling");
+    fireEvent.click(screen.getByRole("button", { name: "Save service details" }));
+    await waitFor(() =>
+      expect(patches).toEqual([
+        {
+          appointmentVersion: 4,
+          servicePosition: 0,
+          version: 0,
+          internalNote: "Confirm preferred styling",
+        },
+      ]),
+    );
+  });
+
+  test("a stale service save keeps the draft and requires explicit review before retrying", async () => {
+    rejectServiceSave = true;
+    open();
+    const note = await screen.findByLabelText("Internal notes");
+    const save = () =>
+      screen.getByRole<HTMLButtonElement>("button", { name: "Save service details" });
+    fireEvent.change(note, { target: { value: "Keep my colour notes" } });
+    fireEvent.click(save());
+    await screen.findByText(
+      "This appointment changed. Load the saved details to review your draft.",
+    );
+    expect(note).toHaveValue("Keep my colour notes");
+    expect(save().disabled).toBe(true);
+    const latest: AppointmentContextRow = {
+      servicePosition: 0,
+      version: 1,
+      requestedStaffId: STAFF,
+      internalNote: "Latest note from Desktop",
+      customerComment: null,
+      paid: null,
+      invoiced: null,
+      source: "citame",
+      sourceRef: null,
+    };
+    serviceContext = { appointmentVersion: 3, rows: [latest] };
+    fireEvent.click(screen.getByRole("button", { name: "Reload latest" }));
+    await screen.findByText("Latest note from Desktop");
+    expect(note).toHaveValue("Keep my colour notes");
+    expect(
+      screen.getByRole("checkbox", { name: "Client requested a specific professional" }),
+    ).toBeChecked();
+    expect(save().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Keep my draft" }));
+    expect(patches).toHaveLength(1);
+    rejectServiceSave = false;
+    fireEvent.click(save());
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[1]).toEqual({
+      appointmentVersion: 3,
+      servicePosition: 0,
+      version: 1,
+      internalNote: "Keep my colour notes",
+    });
+  });
+
+  test("a new request must be confirmed again after reassignment", async () => {
+    renderApp(<LiveUpdateHarness remoteStaff="0198f5a0-7b1c-7000-8000-000000000202" />);
+    const requested = await screen.findByRole("checkbox", {
+      name: "Client requested a specific professional",
+    });
+    fireEvent.click(requested);
+    serviceContext.rows = [
+      {
+        servicePosition: 0,
+        version: 1,
+        requestedStaffId: STAFF,
+        internalNote: null,
+        customerComment: null,
+        paid: null,
+        invoiced: null,
+        source: "citame",
+        sourceRef: null,
+      },
+    ];
+    fireEvent.click(screen.getByText("Receive remote calendar update"));
+    expect(
+      screen.getByText("The assigned professional changed. Confirm whom this request applies to."),
+    ).toBeVisible();
+    const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save service details" });
+    expect(save.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Keep my draft" }));
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(patches).toEqual([
+        {
+          appointmentVersion: 4,
+          servicePosition: 0,
+          version: 1,
+          requested: true,
+          internalNote: "",
+        },
+      ]),
+    );
+  });
+
   test("a version conflict explains itself and offers to reload", async () => {
     patchReply = { status: 409, body: { error: { code: "version_conflict", message: "stale" } } };
     const onReload = mock();
@@ -197,12 +417,42 @@ describe("AppointmentDrawer", () => {
     expect(onReload).toHaveBeenCalledTimes(1);
   });
 
+  test("a fresh revision clears the reload prompt while preserving notes", async () => {
+    patchReply = { status: 409, body: { error: { code: "version_conflict", message: "stale" } } };
+    renderApp(<LiveUpdateHarness />);
+    const notes = await screen.findByLabelText("Appointment notes");
+    fireEvent.change(notes, { target: { value: "Draft after conflict" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save notes" }));
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByRole("button", { name: "Reload latest" })).toBeVisible();
+    fireEvent.click(screen.getByText("Receive remote calendar update"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(notes).toHaveValue("Draft after conflict");
+    expect(screen.getByRole("button", { name: "Save notes" })).toBeEnabled();
+  });
+
   test("an unrelated live update keeps the draft and allows it to save on the latest revision", async () => {
     renderApp(<LiveUpdateHarness />);
     const notes = await screen.findByLabelText("Appointment notes");
     fireEvent.change(notes, { target: { value: "My appointment draft" } });
     fireEvent.click(screen.getByText("Receive remote calendar update"));
     expect(notes).toHaveValue("My appointment draft");
+    fireEvent.click(screen.getByRole("button", { name: "Save notes" }));
+    await waitFor(() => expect(patches).toEqual([{ version: 4, notes: "My appointment draft" }]));
+  });
+
+  test("a newer note stays visible while the operator reviews a preserved draft", async () => {
+    renderApp(<LiveUpdateHarness remoteNotes="Note saved in Desktop" />);
+    const notes = await screen.findByLabelText("Appointment notes");
+    fireEvent.change(notes, { target: { value: "My appointment draft" } });
+    fireEvent.click(screen.getByText("Receive remote calendar update"));
+    expect(notes).toHaveValue("My appointment draft");
+    expect(screen.getByText("Note saved in Desktop")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save notes" })).toBeDisabled();
+    expect(patches).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Keep my draft" }));
+    expect(notes).toHaveValue("My appointment draft");
+    expect(patches).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Save notes" }));
     await waitFor(() => expect(patches).toEqual([{ version: 4, notes: "My appointment draft" }]));
   });
@@ -214,7 +464,8 @@ describe("AppointmentDrawer", () => {
     };
     open();
     const reschedule = await screen.findByRole("button", { name: "Reschedule" });
-    expect(reschedule.closest("section")).not.toHaveAttribute("aria-labelledby");
+    // The action lives in the footer pinned below the scroll area, not inside the move region.
+    expect(reschedule.closest('[data-slot="drawer-footer"]')).toBeTruthy();
     fireEvent.click(reschedule);
     const region = screen.getByRole("region", { name: "Move appointment" });
     const heading = within(region).getByRole("heading", { name: "Move appointment" });

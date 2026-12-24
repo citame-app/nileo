@@ -19,7 +19,7 @@ export const reputationEn = {
   "reviews.ownEmpty": "Complete a visit to share your experience",
   "reviews.request.title": "Request reviews",
   "reviews.request.lead":
-    "Copy a link to share with the client. The link opens their completed visit after they sign in.",
+    "Copy a link to share with your clients. The link opens their completed visit after they sign in.",
   "reviews.request.search": "Client name",
   "reviews.request.find": "Search",
   "reviews.request.empty": "No completed visits awaiting a review in this list",
@@ -30,6 +30,13 @@ export const reputationEn = {
   "reviews.request.email": "Send by email",
   "reviews.request.emailTitle": "Email a review request?",
   "reviews.request.emailConfirm": "We’ll send one invitation to {client} for this visit.",
+  "reviews.request.auto.label": "Ask by email automatically",
+  "reviews.request.auto.off": "Off",
+  "reviews.request.auto.hours": "{hours} h after the visit",
+  "reviews.request.auto.hint":
+    "Only visits completed after switching it on are asked, once each, to clients who can receive the email.",
+  "reviews.request.auto.saved": "Saved",
+  "reviews.request.auto.error": "Could not save. Try again.",
   "reviews.request.emailEligibility":
     "Email is available for clients with a verified address and permission to receive emails.",
   "reviews.request.emailSaving": "Queueing email…",
@@ -98,7 +105,7 @@ export const reputationEn = {
     "The response was not received. Fields are locked so you can safely retry the same submission, or discard and reload to check whether it was saved.",
   "reviews.saved": "Review saved",
 } as const;
-export const reputationEsAR: Record<keyof typeof reputationEn, string> = {
+export const reputationEsES: Record<keyof typeof reputationEn, string> = {
   "reviews.social":
     "Permito que el salón reutilice esta reseña y mi nombre público en sus propias publicaciones en redes (opcional).",
   "reviews.socialHelp":
@@ -119,8 +126,8 @@ export const reputationEsAR: Record<keyof typeof reputationEn, string> = {
   "reviews.ownEmpty": "Completa una visita para compartir tu experiencia",
   "reviews.request.title": "Solicitar reseñas",
   "reviews.request.lead":
-    "Copia un enlace para compartirlo con el cliente. El enlace abre su cita realizada cuando inicia sesión.",
-  "reviews.request.search": "Nombre del cliente",
+    "Copia un enlace para compartirlo con tu clientela. El enlace abre la cita realizada cuando la persona inicia sesión.",
+  "reviews.request.search": "Nombre de la persona",
   "reviews.request.find": "Buscar",
   "reviews.request.empty": "No hay citas realizadas pendientes de reseña en esta lista",
   "reviews.request.copy": "Copiar enlace de reseña",
@@ -130,17 +137,25 @@ export const reputationEsAR: Record<keyof typeof reputationEn, string> = {
   "reviews.request.email": "Enviar por correo",
   "reviews.request.emailTitle": "¿Enviar una solicitud de reseña?",
   "reviews.request.emailConfirm": "Enviaremos a {client} una invitación para valorar esta cita.",
+  "reviews.request.auto.label": "Pedir por correo automáticamente",
+  "reviews.request.auto.off": "Desactivado",
+  "reviews.request.auto.hours": "{hours} h después de la visita",
+  "reviews.request.auto.hint":
+    "Solo se pide en las visitas completadas después de activarlo, una vez cada una y a quien pueda recibir el correo.",
+  "reviews.request.auto.saved": "Guardado",
+  "reviews.request.auto.error": "No se ha podido guardar. Inténtalo de nuevo.",
   "reviews.request.emailEligibility":
-    "El envío está disponible para clientes con correo verificado y permiso para recibir mensajes comerciales.",
+    "El envío está disponible para la clientela con correo verificado y permiso para recibir mensajes comerciales.",
   "reviews.request.emailSaving": "Poniendo el correo en cola…",
   "reviews.request.emailError":
-    "No se pudo poner el correo en cola. Comprueba los requisitos o inténtalo de nuevo.",
+    "No se ha podido poner el correo en cola. Comprueba los requisitos o inténtalo de nuevo.",
   "reviews.request.emailStatus.pending": "Correo en cola",
   "reviews.request.emailStatus.processing": "Enviando correo…",
   "reviews.request.emailStatus.sent": "Correo enviado",
-  "reviews.request.emailStatus.skipped": "El correo no se envió porque cambiaron los requisitos",
-  "reviews.request.emailStatus.failed": "El proveedor rechazó el correo",
-  "reviews.request.emailStatus.unknown": "No se pudo confirmar la entrega",
+  "reviews.request.emailStatus.skipped":
+    "El correo no se ha enviado porque han cambiado los requisitos",
+  "reviews.request.emailStatus.failed": "El proveedor ha rechazado el correo",
+  "reviews.request.emailStatus.unknown": "No se ha podido confirmar la entrega",
   "reviews.request.emailStatus.cancelled": "Correo cancelado",
   "reviews.request.previous": "Anterior",
   "reviews.request.next": "Siguiente",
@@ -180,7 +195,7 @@ export const reputationEsAR: Record<keyof typeof reputationEn, string> = {
   "reviews.manage": "Revisar y moderar",
   "reviews.reply": "Respuesta pública del salón",
   "reviews.replyHint":
-    "No reveles datos privados de la clienta ni de la cita. Déjala vacía para borrar tu respuesta.",
+    "No reveles datos privados de la persona ni de la cita. Déjala vacía para borrar tu respuesta.",
   "reviews.replySave": "Guardar respuesta pública",
   "reviews.replyBy": "Respuesta del salón",
   "reviews.filter": "Estado de la reseña",
@@ -195,6 +210,6 @@ export const reputationEsAR: Record<keyof typeof reputationEn, string> = {
   "reviews.changed":
     "La reseña ha cambiado o ya existe. Cierra y recarga la lista antes de hacer otro cambio.",
   "reviews.uncertain":
-    "No se ha recibido la respuesta. Los campos quedan bloqueados para repetir el mismo envío con seguridad, o descartar y recargar para comprobar si se guardó.",
+    "No se ha recibido la respuesta. Los campos quedan bloqueados para repetir el mismo envío con seguridad, o descarta y recarga para comprobar si se ha guardado.",
   "reviews.saved": "Reseña guardada",
 };

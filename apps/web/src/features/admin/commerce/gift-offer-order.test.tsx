@@ -63,3 +63,19 @@ test("an uncertain public order reuses the server-priced request after reopening
   await screen.findByRole("alert");
   expect(JSON.parse(sessionStorage.getItem(key) ?? "null")).toEqual(posted[0]);
 });
+
+test("a gift for someone sends who it is for with the order", async () => {
+  renderApp(<GiftOfferOrderForm offerId={id} actorId="client-one" onOrder={mock()} />);
+  fireEvent.click(await screen.findByLabelText("It is a gift for someone"));
+  fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));
+  expect(posted).toHaveLength(0);
+  fireEvent.change(screen.getByLabelText("For"), { target: { value: "Marta" } });
+  fireEvent.change(screen.getByLabelText("Their email (optional)"), {
+    target: { value: "marta@example.com" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Continue to payment" }));
+  await waitFor(() => expect(posted).toHaveLength(1));
+  expect(posted[0]).toMatchObject({
+    dedication: { recipientName: "Marta", recipientEmail: "marta@example.com" },
+  });
+});

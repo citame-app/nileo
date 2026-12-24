@@ -1,5 +1,6 @@
 import { permissionsFor } from "@sob/contracts";
 import { createFileRoute, Link, Outlet, redirect, useRouterState } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { PageContainer, PageHeading } from "~/components/pages";
 import { Button } from "~/components/ui/button";
 import { LogOutIcon } from "~/components/ui/icons";
@@ -33,8 +34,7 @@ export const Route = createFileRoute("/account")({
   component: AccountLayout,
 });
 
-const tabClass =
-  "inline-flex min-h-11 items-center rounded-md px-4 text-[0.95rem] font-medium text-muted transition-colors hover:text-fg [&.active]:bg-accent-soft [&.active]:text-accent-soft-fg";
+const tabClass = "account-tab";
 
 function AccountLayout() {
   const { t } = useI18n();
@@ -44,13 +44,23 @@ function AccountLayout() {
     ? t("reviews.title")
     : pathname.endsWith("/waitlist")
       ? t("waitlist.title")
-      : pathname.endsWith("/rewards")
-        ? t("rewards.title")
-        : pathname.endsWith("/profile")
-          ? t("account.profile.title")
-          : pathname.endsWith("/notifications")
-            ? t("notify.title")
-            : t("account.title");
+      : pathname.endsWith("/messages")
+        ? t("messages.title")
+        : pathname.endsWith("/rewards")
+          ? t("rewards.title")
+          : pathname.endsWith("/profile")
+            ? t("account.profile.title")
+            : pathname.endsWith("/notifications")
+              ? t("notify.title")
+              : t("account.title");
+  // Phones show the sections as one scrolling row: bring the current one into view.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const row = nav.current;
+    const current = row?.querySelector<HTMLElement>(".active");
+    if (!row || !current || row.scrollWidth <= row.clientWidth) return;
+    row.scrollLeft = current.offsetLeft - (row.clientWidth - current.offsetWidth) / 2;
+  }, [pathname]);
   const { session } = Route.useRouteContext();
   const notices = useStampNoticeCount(
     "client",
@@ -59,19 +69,28 @@ function AccountLayout() {
   );
   return (
     <PageContainer width="max-w-6xl">
-      <div className="account-layout py-8 sm:py-12">
+      <div className="account-layout">
         <PageHeading
           title={title}
-          lead={session ? t("common.greeting", { name: session.user.name }) : undefined}
+          lead={
+            session && /\/account\/?$/.test(pathname)
+              ? t("common.greeting", { name: session.user.name })
+              : undefined
+          }
         />
-        <div className="account-navigation mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
-          <nav aria-label={t("account.nav.label")} className="-ml-4 flex flex-wrap gap-1">
+        <div className="account-navigation">
+          <nav ref={nav} aria-label={t("account.nav.label")}>
             <Link to="/account" activeOptions={{ exact: true }} className={tabClass}>
               {t("account.nav.appointments")}
             </Link>
             {session?.user.role === "client" && (
               <Link to="/account/waitlist" className={tabClass}>
                 {t("waitlist.title")}
+              </Link>
+            )}
+            {session?.user.role === "client" && (
+              <Link to="/account/messages" className={tabClass}>
+                {t("messages.title")}
               </Link>
             )}
             <Link to="/account/profile" className={tabClass}>
@@ -85,12 +104,9 @@ function AccountLayout() {
             {session?.clientId && (
               <Link to="/account/notifications" className={tabClass}>
                 {t("account.nav.notifications")}
-                <span
-                  className="ml-2 min-w-6 rounded-full bg-accent-soft px-1 text-center text-xs text-accent-soft-fg tabular-nums"
-                  style={{ visibility: notices ? "visible" : "hidden" }}
-                >
-                  {notices > 99 ? "99+" : notices}
-                </span>
+                {notices > 0 && (
+                  <span className="account-tab-count">{notices > 99 ? "99+" : notices}</span>
+                )}
               </Link>
             )}
             {session &&
@@ -103,7 +119,7 @@ function AccountLayout() {
           </nav>
           <Button variant="ghost" onClick={() => void auth.signOut()}>
             <LogOutIcon />
-            {t("account.signOut")}
+            <span className="max-lg:sr-only">{t("account.signOut")}</span>
           </Button>
         </div>
         <div className="account-content min-w-0">

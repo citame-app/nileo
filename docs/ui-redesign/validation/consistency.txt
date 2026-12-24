@@ -37,19 +37,19 @@ consistency  http://localhost:4281/
   WARN action-repeat   header.nav.site-header > div.wrap.header-bar > nav.flex.items-center:nth-of-type(2) > a.btn.inline-flex:nth-of-type(2)  "reservar cita"
        "reservar cita" shows 2 times on the first screen at 1440px (nav, hero): the nav's button and the hero's; nothing else on the screen may repeat it  [1440-10-action-repeat.jpg]
        fix: show the action once a screen besides the nav's button: the hero's, the close's or the phone bar's, never all at once
-  FAIL section-height  footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL section-height  footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the section is 314px tall (0.3 screens), 586px short of one screen (900px): every section after the hero is one screen or two, 2px either way (SR-2)  [1440-rhythm-01-section-height.jpg]
        fix: set the section to one screen or two (height: calc(var(--h,1) * 100vh), --h 1 or 2) and cut or split its content to fit
-  FAIL section-height  main#main > section.hero.hero--place  "Sisters of BeautyTu salón de belleza.Eli"
+  FAIL section-height  main#main > section.hero.hero--place  "CitameTu salón de belleza.Eli"
        the section starts at 65px, 65px below the screen grid (0 x 900px): sections start on whole screens (SR-2)  [1440-rhythm-02-section-height.jpg]
        fix: make every section above it exactly one or two screens tall, so this one starts on a whole screen
-  FAIL section-height  footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL section-height  footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the section's content does not fit it: its lowest content ends 294px below its top, past 242px (the section less 72px of bottom padding) (SR-2)  [1440-rhythm-03-section-height.jpg]
        fix: fit the content above the section's bottom padding (--padb), or make it two screens (.g2) in two groups
   FAIL section-height  main#main > section.salon-close.editorial-section  "Tu cita, paso a paso01Elige los servicio"
        the section's content does not fit it: its lowest content ends 840px below its top, past 828px (the section less 72px of bottom padding) (SR-2)  [1440-rhythm-04-section-height.jpg]
        fix: fit the content above the section's bottom padding (--padb), or make it two screens (.g2) in two groups
-  FAIL one-section     footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL one-section     footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the screen at scroll 2114px (the top of section 4) shows 314px of section 4 and the content of 2 sections, over 24px each beside section 3: a screen shows one section (another may peek 8px, 24px WARN) (SR-4)  [1440-rhythm-05-one-section.jpg]
        fix: make each section exactly one screen or two, so a screen shows one section and no neighbour peeks
   WARN one-section     section#services  "Tratamientos de bellezaElige uno o combi"
@@ -86,7 +86,7 @@ consistency  http://localhost:4281/
   WARN nav-family      header.nav.site-header
        the nav's links come in 2 sizes (14, 16px)  [820-01-nav-family.jpg]
        fix: keep one nav on every screen: the same bar, fill, links and type
-  FAIL section-height  footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL section-height  footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the section is 314px tall (0.3 screens), 866px short of one screen (1180px): every section after the hero is one screen or two, 2px either way (SR-2)  [820-rhythm-01-section-height.jpg]
        fix: set the section to one screen or two (height: calc(var(--h,1) * 100vh), --h 1 or 2) and cut or split its content to fit
   FAIL section-height  section#services  "Tratamientos de bellezaElige uno o combi"
@@ -98,13 +98,13 @@ consistency  http://localhost:4281/
   FAIL section-height  main#main > section.salon-close.editorial-section  "Tu cita, paso a paso01Elige los servicio"
        the section starts at 2831px, 471px below the screen grid (2 x 1180px): sections start on whole screens (SR-2)  [820-rhythm-04-section-height.jpg]
        fix: make every section above it exactly one or two screens tall, so this one starts on a whole screen
-  FAIL section-height  footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL section-height  footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the section starts at 3651px, 111px below the screen grid (3 x 1180px): sections start on whole screens (SR-2)  [820-rhythm-05-section-height.jpg]
        fix: make every section above it exactly one or two screens tall, so this one starts on a whole screen
-  FAIL section-height  main#main > section.hero.hero--place  "Sisters of BeautyTu salón de belleza.Eli"
+  FAIL section-height  main#main > section.hero.hero--place  "CitameTu salón de belleza.Eli"
        the section starts at 110px, 110px below the screen grid (0 x 1180px): sections start on whole screens (SR-2)  [820-rhythm-06-section-height.jpg]
        fix: make every section above it exactly one or two screens tall, so this one starts on a whole screen
-  FAIL section-height  footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL section-height  footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the section's content does not fit it: its lowest content ends 294px below its top, past 242px (the section less 72px of bottom padding) (SR-2)  [820-rhythm-07-section-height.jpg]
        fix: fit the content above the section's bottom padding (--padb), or make it two screens (.g2) in two groups
   FAIL section-height  main#main > section.salon-close.editorial-section  "Tu cita, paso a paso01Elige los servicio"
@@ -113,7 +113,7 @@ consistency  http://localhost:4281/
   FAIL section-air     section#services > div.wrap.editorial-wrap > div.salon-offer-grid > ul.service-menu  "Coloración (demo)1h 30minEUR 65ReservarC"
        a top border across 100% of the container, between the section's content: sections and their parts are told apart by air and ground, not lines (SR-3)  [820-rhythm-09-section-air.jpg]
        fix: take the rule out: sections and their parts are parted by their ground and the air between them
-  FAIL one-section     footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL one-section     footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the screen at scroll 2785px (the top of section 3) shows 314px of section 4 and the content of 2 sections, over 24px each beside section 3: a screen shows one section (another may peek 8px, 24px WARN) (SR-4)  [820-rhythm-10-one-section.jpg]
        fix: make each section exactly one screen or two, so a screen shows one section and no neighbour peeks
   FAIL one-section     h2#services-title  "Tratamientos de belleza"
@@ -125,11 +125,11 @@ consistency  http://localhost:4281/
   FAIL container-edges header.nav.site-header  "Saltar al contenido principalSisters of "
        the nav's content runs 24px from the left and 24px from the right: the margin is 64-120px at 820px (one container, equal margins, 2px either way) (SR-6)  [820-rhythm-12-container-edges.jpg]
        fix: use one container on every section and the nav (.wrap): one margin left and right, 64-120px on a desktop, 16-24px on a phone
-  FAIL container-edges main#main > section.hero.hero--place  "Sisters of BeautyTu salón de belleza.Eli"
+  FAIL container-edges main#main > section.hero.hero--place  "CitameTu salón de belleza.Eli"
        the content of section 1 runs 24px from the left and 24px from the right: the margin is 64-120px at 820px (one container, equal margins, 2px either way) (SR-6)  [820-rhythm-13-container-edges.jpg]
        fix: use one container on every section and the nav (.wrap): one margin left and right, 64-120px on a desktop, 16-24px on a phone
   FAIL container-edges section#services  "Tratamientos de bellezaElige uno o combi"
-       the content of section 2 runs 24px from the left and 24px from the right: the margin is 64-120px at 820px (one container, equal margins, 2px either way) (and 2 more like it: "Tu cita, paso a paso01El", "Sisters of BeautyPeluque") (SR-6)  [820-rhythm-14-container-edges.jpg]
+       the content of section 2 runs 24px from the left and 24px from the right: the margin is 64-120px at 820px (one container, equal margins, 2px either way) (and 2 more like it: "Tu cita, paso a paso01El", "CitamePeluque") (SR-6)  [820-rhythm-14-container-edges.jpg]
        fix: use one container on every section and the nav (.wrap): one margin left and right, 64-120px on a desktop, 16-24px on a phone
 
 768x1024  5 screens  17 FAIL  3 WARN
@@ -148,7 +148,7 @@ consistency  http://localhost:4281/
   WARN empty-area      main#main > section.salon-close.editorial-section  "Tu cita, paso a paso"
        37% of the section is empty: 192px of empty rows between its content, 10% beside content that covers under half the container, in its 700px of rows (WARN over 35%, FAIL over 50%)  [768-04-empty-area.jpg]
        fix: fill the section: a picture or a second column beside the words, or more of its own content; the section stays one or two screens tall (T-height)
-  FAIL section-height  footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL section-height  footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the section is 314px tall (0.3 screens), 710px short of one screen (1024px): every section after the hero is one screen or two, 2px either way (SR-2)  [768-rhythm-01-section-height.jpg]
        fix: set the section to one screen or two (height: calc(var(--h,1) * 100vh), --h 1 or 2) and cut or split its content to fit
   FAIL section-height  section#services  "Tratamientos de bellezaElige uno o combi"
@@ -160,13 +160,13 @@ consistency  http://localhost:4281/
   FAIL section-height  main#main > section.salon-close.editorial-section  "Tu cita, paso a paso01Elige los servicio"
        the section starts at 2622px, 450px above the screen grid (3 x 1024px): sections start on whole screens (SR-2)  [768-rhythm-04-section-height.jpg]
        fix: make every section above it exactly one or two screens tall, so this one starts on a whole screen
-  FAIL section-height  footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL section-height  footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the section starts at 3442px, 370px below the screen grid (3 x 1024px): sections start on whole screens (SR-2)  [768-rhythm-05-section-height.jpg]
        fix: make every section above it exactly one or two screens tall, so this one starts on a whole screen
-  FAIL section-height  main#main > section.hero.hero--place  "Sisters of BeautyTu salón de belleza.Eli"
+  FAIL section-height  main#main > section.hero.hero--place  "CitameTu salón de belleza.Eli"
        the section starts at 110px, 110px below the screen grid (0 x 1024px): sections start on whole screens (SR-2)  [768-rhythm-06-section-height.jpg]
        fix: make every section above it exactly one or two screens tall, so this one starts on a whole screen
-  FAIL section-height  footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL section-height  footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the section's content does not fit it: its lowest content ends 294px below its top, past 242px (the section less 72px of bottom padding) (SR-2)  [768-rhythm-07-section-height.jpg]
        fix: fit the content above the section's bottom padding (--padb), or make it two screens (.g2) in two groups
   FAIL section-height  main#main > section.salon-close.editorial-section  "Tu cita, paso a paso01Elige los servicio"
@@ -178,7 +178,7 @@ consistency  http://localhost:4281/
   FAIL one-section     h2#how-title  "Tu cita, paso a paso"
        the screen at scroll 2048px (stride 2) shows 450px of section 3 and the heading of section 3 whole and the content of 2 sections, over 24px each beside section 2: a screen shows one section (another may peek 8px, 24px WARN) (SR-4)  [768-rhythm-10-one-section.jpg]
        fix: make each section exactly one screen or two, so a screen shows one section and no neighbour peeks
-  FAIL one-section     footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL one-section     footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the screen at scroll 2622px (the top of section 3) shows 204px of section 4 and the content of 2 sections, over 24px each beside section 3: a screen shows one section (another may peek 8px, 24px WARN) (SR-4)  [768-rhythm-11-one-section.jpg]
        fix: make each section exactly one screen or two, so a screen shows one section and no neighbour peeks
   FAIL one-section     h2#services-title  "Tratamientos de belleza"
@@ -187,11 +187,11 @@ consistency  http://localhost:4281/
   FAIL container-edges header.nav.site-header  "Saltar al contenido principalSisters of "
        the nav's content runs 24px from the left and 24px from the right: the margin is 64-120px at 768px (one container, equal margins, 2px either way) (SR-6)  [768-rhythm-13-container-edges.jpg]
        fix: use one container on every section and the nav (.wrap): one margin left and right, 64-120px on a desktop, 16-24px on a phone
-  FAIL container-edges main#main > section.hero.hero--place  "Sisters of BeautyTu salón de belleza.Eli"
+  FAIL container-edges main#main > section.hero.hero--place  "CitameTu salón de belleza.Eli"
        the content of section 1 runs 24px from the left and 24px from the right: the margin is 64-120px at 768px (one container, equal margins, 2px either way) (SR-6)  [768-rhythm-14-container-edges.jpg]
        fix: use one container on every section and the nav (.wrap): one margin left and right, 64-120px on a desktop, 16-24px on a phone
   FAIL container-edges section#services  "Tratamientos de bellezaElige uno o combi"
-       the content of section 2 runs 24px from the left and 24px from the right: the margin is 64-120px at 768px (one container, equal margins, 2px either way) (and 2 more like it: "Tu cita, paso a paso01El", "Sisters of BeautyPeluque") (SR-6)  [768-rhythm-15-container-edges.jpg]
+       the content of section 2 runs 24px from the left and 24px from the right: the margin is 64-120px at 768px (one container, equal margins, 2px either way) (and 2 more like it: "Tu cita, paso a paso01El", "CitamePeluque") (SR-6)  [768-rhythm-15-container-edges.jpg]
        fix: use one container on every section and the nav (.wrap): one margin left and right, 64-120px on a desktop, 16-24px on a phone
 
 390x844  5 screens  15 FAIL  4 WARN
@@ -213,7 +213,7 @@ consistency  http://localhost:4281/
   FAIL hero-screen     div.hero-text > div.salon-hero-copy > div.salon-hero-action > p.hero-fact  "Puedes reservar hasta 60 días de anticip"
        "Puedes reservar hasta 60 días de" ends at 805px, below the hero's content line at 788px (the 844px screen less 24px and the 32px action bar) (SR-1)  [390-rhythm-01-hero-screen.jpg]
        fix: keep the hero's content between the nav and 24px above the fold (and the action bar): shorten the picture or the text; a docked strip 96px at most
-  FAIL section-height  footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL section-height  footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the section is 450px tall (0.5 screens), 394px short of one screen (844px): every section after the hero is one screen or two, 2px either way (SR-2)  [390-rhythm-02-section-height.jpg]
        fix: set the section to one screen or two (height: calc(var(--h,1) * 100vh), --h 1 or 2) and cut or split its content to fit
   FAIL section-height  section#services  "Tratamientos de bellezaElige uno o combi"
@@ -225,13 +225,13 @@ consistency  http://localhost:4281/
   FAIL section-height  main#main > section.salon-close.editorial-section  "Tu cita, paso a paso01Elige los servicio"
        the section starts at 2072px, 384px below the screen grid (2 x 844px): sections start on whole screens (SR-2)  [390-rhythm-05-section-height.jpg]
        fix: make every section above it exactly one or two screens tall, so this one starts on a whole screen
-  FAIL section-height  footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL section-height  footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the section starts at 3016px, 360px above the screen grid (4 x 844px): sections start on whole screens (SR-2)  [390-rhythm-06-section-height.jpg]
        fix: make every section above it exactly one or two screens tall, so this one starts on a whole screen
-  FAIL section-height  main#main > section.hero.hero--place  "Sisters of BeautyTu salón de belleza.Eli"
+  FAIL section-height  main#main > section.hero.hero--place  "CitameTu salón de belleza.Eli"
        the section starts at 110px, 110px below the screen grid (0 x 844px): sections start on whole screens (SR-2)  [390-rhythm-07-section-height.jpg]
        fix: make every section above it exactly one or two screens tall, so this one starts on a whole screen
-  FAIL section-height  footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL section-height  footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the section's content does not fit it: its lowest content ends 430px below its top, past 370px (the section less 48px of bottom padding and the 32px action bar) (SR-2)  [390-rhythm-08-section-height.jpg]
        fix: fit the content above the section's bottom padding (--padb), or make it two screens (.g2) in two groups
   FAIL section-height  main#main > section.salon-close.editorial-section  "Tu cita, paso a paso01Elige los servicio"
@@ -240,7 +240,7 @@ consistency  http://localhost:4281/
   FAIL section-air     section#services > div.wrap.editorial-wrap > div.salon-offer-grid > ul.service-menu  "Coloración (demo)1h 30minEUR 65ReservarC"
        a top border across 100% of the container, between the section's content: sections and their parts are told apart by air and ground, not lines (SR-3)  [390-rhythm-10-section-air.jpg]
        fix: take the rule out: sections and their parts are parted by their ground and the air between them
-  FAIL one-section     footer.closing.site-footer  "Sisters of BeautyPeluquería, uñas y ceja"
+  FAIL one-section     footer.closing.site-footer  "CitamePeluquería, uñas y ceja"
        the screen at scroll 2532px (stride 3) shows 328px of section 4 and the content of 2 sections, over 24px each beside section 3: a screen shows one section (another may peek 8px, 24px WARN) (SR-4)  [390-rhythm-11-one-section.jpg]
        fix: make each section exactly one screen or two, so a screen shows one section and no neighbour peeks
   FAIL one-section     main#main > section.salon-close.editorial-section  "Tu cita, paso a paso01Elige los servicio"
@@ -259,7 +259,7 @@ the page at 320x640, walked for what runs past the screen's edge  0 FAIL
   WARN fold-cut        [320] div.hero-text > div.salon-hero-copy > div.salon-hero-action > a.btn.inline-flex  "Reservar cita"
        the hero's button "Reservar cita" is cut by the bottom of the first screen (13px of its 50px below the fold)  [narrow-320-01-fold-cut.jpg]
        fix: size the hero so the heading ends above the fold, or starts below it
-  WARN tap-size        [320] header.nav.site-header > div.wrap.header-bar > a.brand-wordmark.flex  "Sisters of Beauty"
+  WARN tap-size        [320] header.nav.site-header > div.wrap.header-bar > a.brand-wordmark.flex  "Nileo"
        a 288x36px tap target: under the 44px a phone needs  [narrow-320-02-tap-size.jpg]
        fix: make every link and control outside running text 44px tall on a phone: display: inline-flex; align-items: center; min-height: 44px (a footer list then needs no gap), a 44px small button, or a transparent ::before laid past the box
 

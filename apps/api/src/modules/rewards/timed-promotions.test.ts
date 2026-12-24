@@ -221,3 +221,34 @@ test("timed offers cannot be applied without reviewing their version", async () 
   });
   expect(r.status).toBe(409);
 });
+
+test("a weekly happy hour applies the discount of the window the appointment falls in", async () => {
+  const windows = [
+    // Monday 09:00-10:00 local: 10 %. Monday 10:00-12:00 local: 25 %. Tuesday: 5 %.
+    { weekdays: [1], startMinute: 540, endMinute: 600, value: 1000 },
+    { weekdays: [1], startMinute: 600, endMinute: 720, value: 2500 },
+    { weekdays: [2], startMinute: 540, endMinute: 1080, value: 500 },
+  ];
+  const r = await call("/admin/rewards/promotions", "POST", {
+    ...offer,
+    timing: { ...timing, lastMinuteHours: null, windows },
+  });
+  expect(r.status, await r.clone().text()).toBe(201);
+  expect(((await r.json()) as { timing: { windows: unknown[] } }).timing.windows).toHaveLength(3);
+  const discount = async (startsAt: string) => {
+    const { bill } = await visit("2026-03-01T12:00:00Z", startsAt);
+    const q = await quote(bill.id);
+    return q.status === 200 ? ((await q.json()) as { discountCents: number }).discountCents : null;
+  };
+  expect(await discount("2026-03-09T12:00:00Z")).toBe(1000);
+  expect(await discount("2026-03-09T14:00:00Z")).toBe(2500);
+  expect(await discount("2026-03-10T18:00:00Z")).toBe(500);
+  // Monday 12:00 local is outside every window.
+  expect(await discount("2026-03-09T15:30:00Z")).toBeNull();
+  const percent = await call("/admin/rewards/promotions", "POST", {
+    ...offer,
+    code: "TOOMUCH",
+    timing: { ...timing, windows: [{ ...windows[0], value: 10001 }] },
+  });
+  expect(percent.status).toBe(400);
+});

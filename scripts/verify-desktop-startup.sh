@@ -2,14 +2,14 @@
 # Launch the packaged executable on the current display with a disposable profile.
 set -euo pipefail
 
-binary="${1:?Pass the packaged Citame executable}"
+binary="${1:?Pass the packaged Nileo executable}"
 [[ "$binary" == /* ]] || binary="$PWD/$binary"
 if [ ! -f "$binary" ] || [ ! -x "$binary" ]; then
   echo "Desktop executable is missing or not executable: $binary" >&2
   exit 1
 fi
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/citame-desktop-frame.XXXXXX")"
+work="$(mktemp -d "${TMPDIR:-/tmp}/nileo-desktop-frame.XXXXXX")"
 app_pid=""
 probe_running() {
   # Match one PID in the job table. A signal can interrupt a foreground sleep.
@@ -56,7 +56,7 @@ SOB_DATA_DIR="$work/data" SOB_API_URL="http://127.0.0.1:1" SOB_STARTUP_TIMINGS=1
 app_pid=$!
 for ((elapsed=0; elapsed<=30; elapsed++)); do
   if probe_running &&
-      grep -m 1 '^citame startup first frame callback: [0-9][0-9]* ms$' "$work/startup.log"; then
+      grep -m 1 '^nileo startup first frame callback: [0-9][0-9]* ms$' "$work/startup.log"; then
     exit 0
   fi
   if ((elapsed == 30)) || ! probe_running; then break; fi

@@ -146,7 +146,8 @@ beforeAll(async () => {
     provider: "redsys",
     environment: "test",
     checkout: (i) => bank.checkout(i),
-    verify: (f, t) => bank.verify(f, t),
+    supportsBizum: false,
+    receive: (request) => bank.receive(request),
     refund: async (i) => {
       bankDispatches++;
       if (bankOutcome === "unknown") throw new Error("Lost bank response");
@@ -386,7 +387,7 @@ test("purchase refunds reserve whole unused visits and cannot refund consumed al
 test("Desktop can quote and reserve the exact unused visits and cannot submit a stale quote", async () => {
   const bought = await paid();
   await t.db.execute(
-    sql`update checkout_payment set method='redsys_card', bank_order='1234abcdefff' where id=${bought.payment.id}`,
+    sql`update checkout_payment set method='online_card', provider='redsys', bank_order='1234abcdefff' where id=${bought.payment.id}`,
   );
   const { tokens } = await obtainTokens(t.app, {
     clientId: DESKTOP_CLIENT_ID,
@@ -525,6 +526,27 @@ test("membership discounts apply only to eligible services and never change exis
   const existing = await call(owner, `/admin/commerce/checkouts/${s.id}`);
   expect(((await existing.json()) as { totalCents: number }).totalCents).toBe(1600);
 });
+test("an unlimited membership covers every eligible visit of the period at no charge", async () => {
+  await paid({
+    kind: "membership",
+    periodMonths: 1,
+    includedUses: 0,
+    discountBasisPoints: 10000,
+  });
+  for (const day of [1, 2, 3, 4]) {
+    const visit = await sale(
+      must(client.clientId),
+      f.haircutId,
+      new Date(Date.now() + day * 86400000),
+    );
+    expect(visit.totalCents).toBe(0);
+    const stored = await call(owner, `/admin/commerce/checkouts/${visit.id}`);
+    expect(((await stored.json()) as { status: string }).status).toBe("paid");
+  }
+  // Services outside the plan are still charged.
+  const other = await sale(must(client.clientId), f.colorId, new Date(Date.now() + 5 * 86400000));
+  expect(other.totalCents).toBe(2000);
+});
 test("pass commission uses allocated money rather than the higher catalog face value", async () => {
   await call(owner, `/admin/accounting/staff/${f.anaId}/policy`, "PUT", {
     serviceBasisPoints: 5000,
@@ -549,7 +571,7 @@ test("pass commission uses allocated money rather than the higher catalog face v
 test("unknown bank refunds hold unused visits, dispatch once and release only after explicit reconciliation", async () => {
   const bought = await paid();
   await t.db.execute(
-    sql`update checkout_payment set method='redsys_card', bank_order='1234abcdefff' where id=${bought.payment.id}`,
+    sql`update checkout_payment set method='online_card', provider='redsys', bank_order='1234abcdefff' where id=${bought.payment.id}`,
   );
   const r = await refund(bought.payment.id, 334);
   expect(r.status).toBe(201);
@@ -586,7 +608,7 @@ test("unknown bank refunds hold unused visits, dispatch once and release only af
 test("cancelling an unsent bank refund releases its held pass visits", async () => {
   const bought = await paid();
   await t.db.execute(
-    sql`update checkout_payment set method='redsys_card', bank_order='1234abcdefff' where id=${bought.payment.id}`,
+    sql`update checkout_payment set method='online_card', provider='redsys', bank_order='1234abcdefff' where id=${bought.payment.id}`,
   );
   const response = await refund(bought.payment.id, 334);
   expect(response.status).toBe(201);
@@ -693,7 +715,7 @@ test("pending return of an access-only membership suspends new discount quotes",
     discountBasisPoints: 2000,
   });
   await t.db.execute(
-    sql`update checkout_payment set method='redsys_card',bank_order='1234aaaaeeee' where id=${bought.payment.id}`,
+    sql`update checkout_payment set method='online_card',provider='redsys',bank_order='1234aaaaeeee' where id=${bought.payment.id}`,
   );
   expect((await refund(bought.payment.id, 1000)).status).toBe(201);
   expect((await sale()).totalCents).toBe(2000);
@@ -896,7 +918,7 @@ test("access-fee return quotes allocate excess first without exceeding a split p
     discountBasisPoints: 2000,
   });
   await t.db.execute(
-    sql`insert into checkout_payment(id,checkout_id,method,status,amount_cents,currency,idempotency_key,request_hash) values (${key()},${bought.checkout.id},'redsys_card','reconciliation',500,'EUR',${key()},'fixture-late-capture')`,
+    sql`insert into checkout_payment(id,checkout_id,method,provider,status,amount_cents,currency,idempotency_key,request_hash) values (${key()},${bought.checkout.id},'online_card','redsys','reconciliation',500,'EUR',${key()},'fixture-late-capture')`,
   );
   const response = await call(owner, "/admin/passes/refund-quote", "POST", {
     periodId: bought.period.id,
@@ -957,4 +979,88 @@ test("package and membership lists filter before pagination and keep client isol
     pagination: { total: 0 },
   });
   expect((await call(owner, "/admin/passes?kind=invalid")).status).toBe(400);
+});
+test("package lines keep their own visits per service and the internal note stays private", async () => {
+  await t.db.execute(sql`update service set currency = 'EUR'`);
+  const p = await plan({
+    name: "Corte y color",
+    priceCents: 3000,
+    includedUses: 3,
+    serviceIds: [f.haircutId, f.colorId],
+    lines: [
+      { serviceIds: [f.haircutId], uses: 2 },
+      { serviceIds: [f.colorId], uses: 1 },
+    ],
+    internalNote: "Revisar con dirección antes de renovar",
+  });
+  expect(p.internalNote).toBe("Revisar con dirección antes de renovar");
+  const catalogue = (await (await t.app.request("/benefit-plans")).json()) as {
+    plans: Record<string, unknown>[];
+  };
+  expect(catalogue.plans.find((row) => row.id === p.id)).not.toHaveProperty("internalNote");
+  const bought = await purchase(p.id);
+  expect((await pay(bought.checkout.id, 3000)).status).toBe(201);
+  const day = (n: number) => new Date(Date.now() + n * 86400000);
+  const redeem = async (serviceId: string, n: number) => {
+    const s = await sale(must(client.clientId), serviceId, day(n));
+    return pay(s.id, 2000, {
+      method: "package",
+      passPeriodId: bought.period.id,
+      checkoutLineId: must(s.lines[0]).id,
+    });
+  };
+  expect((await redeem(f.colorId, 1)).status).toBe(201);
+  // The colour line is spent: the remaining haircut visits cannot pay for another colour.
+  const color = await sale(must(client.clientId), f.colorId, day(2));
+  const eligible = (await (
+    await call(owner, `/admin/passes/eligible?checkoutId=${color.id}`)
+  ).json()) as { eligible: unknown[] };
+  expect(eligible.eligible).toEqual([]);
+  expect(
+    (
+      await pay(color.id, 2000, {
+        method: "package",
+        passPeriodId: bought.period.id,
+        checkoutLineId: must(color.lines[0]).id,
+      })
+    ).status,
+  ).toBe(409);
+  expect((await redeem(f.haircutId, 3)).status).toBe(201);
+  const mine = await get(bought.pass.id, client);
+  expect(mine.lines).toEqual([
+    { serviceIds: [f.haircutId], uses: 2 },
+    { serviceIds: [f.colorId], uses: 1 },
+  ]);
+  expect(mine.periods[0]?.lines).toEqual([
+    { serviceIds: [f.haircutId], uses: 2, availableUses: 1, usedUses: 1, heldUses: 0 },
+    { serviceIds: [f.colorId], uses: 1, availableUses: 0, usedUses: 1, heldUses: 0 },
+  ]);
+  expect(mine).not.toHaveProperty("internalNote");
+});
+test("a plan without lines keeps one shared pool for every service", async () => {
+  await t.db.execute(sql`update service set currency = 'EUR'`);
+  const p = await plan({ includedUses: 2, serviceIds: [f.haircutId, f.colorId] });
+  expect(p.lines).toEqual([{ serviceIds: [f.haircutId, f.colorId], uses: 2 }]);
+  const edited = await call(owner, `/admin/benefit-plans/${p.id}`, "PATCH", {
+    includedUses: 3,
+    version: p.version,
+  });
+  expect(edited.status, await edited.clone().text()).toBe(200);
+  expect(benefitPlanSchema.parse(await edited.json()).lines).toEqual([
+    { serviceIds: [f.haircutId, f.colorId], uses: 3 },
+  ]);
+});
+
+test("pass search matches the plan name or the holder's name", async () => {
+  await call(owner, `/admin/clients/${client.clientId}`, "PATCH", { name: "Lucía Searchable" });
+  const bought = await purchase((await plan({ name: "Bono manicura" })).id);
+  const find = async (term: string) =>
+    (
+      (await (await call(owner, `/admin/passes?search=${encodeURIComponent(term)}`)).json()) as {
+        passes: { id: string }[];
+      }
+    ).passes.map((row) => row.id);
+  expect(await find("manicura")).toEqual([bought.pass.id]);
+  expect(await find("searchable")).toEqual([bought.pass.id]);
+  expect(await find("100%")).toEqual([]);
 });

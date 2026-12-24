@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
+  appBrandSchema,
   availabilityResponseSchema,
   desktopSalonSettingsSchema,
   errorResponseSchema,
@@ -7,7 +8,7 @@ import {
   publicBusinessProfileSchema,
   salonResponseSchema,
 } from "@sob/contracts";
-import { auditLog } from "@sob/db";
+import { auditLog, bookingPolicy, bookingProtection, salonSettings, service } from "@sob/db";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import {
@@ -20,6 +21,7 @@ import {
   seedFixtures,
   setupApiTest,
 } from "../../../test/helpers";
+import { DEFAULT_BOOKING_POLICY } from "../booking-protection/policy";
 
 let t: Awaited<ReturnType<typeof setupApiTest>>;
 let f: Fixtures;
@@ -132,6 +134,47 @@ test("profile images stay private until both the image and profile are published
     await (await save(replaced, { mode: "remove", id: cover.id })).json(),
   );
   expect(removed.images).toEqual([]);
+});
+
+test("the whole team sees the salon logo in the app, even as a draft", async () => {
+  const get = (who: Actor | null, path: string) => json(t.app, path, "GET", undefined, who?.cookie);
+  const brand = async (who: Actor) =>
+    appBrandSchema.parse(await (await get(who, "/admin/settings/brand")).json());
+  expect(await brand(ana)).toEqual({ logo: null });
+  expect((await get(client, "/admin/settings/brand")).status).toBe(403);
+  expect((await get(null, "/admin/settings/brand")).status).toBe(401);
+
+  const media = "/admin/settings/profile/images";
+  const snapshot = profileMediaSnapshotSchema.parse(await (await get(owner, media)).json());
+  const imageBase64 = (
+    await sharp({ create: { width: 20, height: 20, channels: 3, background: "#112233" } })
+      .png()
+      .toBuffer()
+  ).toString("base64");
+  const saved = await json(
+    t.app,
+    media,
+    "PUT",
+    {
+      generation: snapshot.generation,
+      expectedRevision: snapshot.revision,
+      action: { mode: "upload", kind: "logo", alt: "Logo", imageBase64 },
+    },
+    owner.cookie,
+  );
+  expect(saved.status).toBe(200);
+  const [logo] = profileMediaSnapshotSchema.parse(await saved.json()).images;
+  if (!logo) throw new Error("Missing logo");
+  expect(logo.published).toBe(false);
+  expect(await brand(ana)).toEqual({
+    logo: { id: logo.id, version: logo.version, width: 20, height: 20 },
+  });
+  const image = await get(ana, `/admin/settings/brand/logo/${logo.version}`);
+  expect(image.status).toBe(200);
+  expect(image.headers.get("Content-Type")).toBe("image/jpeg");
+  expect(image.headers.get("Cache-Control")).toContain("immutable");
+  expect((await get(client, `/admin/settings/brand/logo/${logo.version}`)).status).toBe(403);
+  expect((await get(ana, `/admin/settings/brand/logo/${f.anaId}`)).status).toBe(404);
 });
 
 test("split opening hours and dated closures are published without changing bookable slots", async () => {
@@ -253,10 +296,23 @@ test("keeps the public profile draft private and publishes only reviewed owner c
   ]) {
     expect((await write(owner, { ...fence, changes: { website } })).status).toBe(400);
   }
-  const description = "Synthetic salon profile";
+  const firstLine = "Synthetic salon profile";
+  const description = [firstLine, "Treatment and opening details. ".repeat(39).trim()].join("\n\n");
+  for (const invalid of [
+    "x".repeat(2001),
+    "x\u0000y",
+    "x\uD800y",
+    "x\n".repeat(64) + "last line",
+  ]) {
+    expect((await write(owner, { ...fence, changes: { description: invalid } })).status).toBe(400);
+  }
   const draft = await write(owner, {
     ...fence,
-    changes: { description, amenities: ["wifi", "wifi"], website: "https://example.test" },
+    changes: {
+      description: description.replaceAll("\n", "\r\n"),
+      amenities: ["wifi", "wifi"],
+      website: "https://example.test",
+    },
   });
   expect(draft.status, await draft.clone().text()).toBe(200);
   expect(await draft.json()).toMatchObject({
@@ -265,7 +321,7 @@ test("keeps the public profile draft private and publishes only reviewed owner c
   expect(await publicProfile()).toBeNull();
   const staffSync = await json(t.app, "/sync/pull?since=0&limit=200", "GET", undefined, ana.cookie);
   expect(staffSync.status).toBe(200);
-  expect(await staffSync.text()).not.toContain(description);
+  expect(await staffSync.text()).not.toContain(firstLine);
   expect((await write(owner, { ...fence, changes: { published: true } })).status).toBe(409);
   const latest = desktopSalonSettingsSchema.parse(await (await read(owner)).json());
   expect(
@@ -400,9 +456,144 @@ describe("PATCH /admin/settings", () => {
     expect(rows[0]?.metadata).toEqual({ fields: ["name"] });
   });
 
+  test("the owner sets the default VAT for services and new products", async () => {
+    // The fixture salon starts without VAT; a new database starts at 21 %.
+    expect(await (await call(owner, "GET")).json()).toMatchObject({
+      defaultServiceTaxBasisPoints: 0,
+      defaultProductTaxBasisPoints: 0,
+    });
+    for (const bad of [
+      { defaultServiceTaxBasisPoints: 10001 },
+      { defaultProductTaxBasisPoints: -1 },
+    ])
+      expect((await call(owner, "PATCH", bad)).status).toBe(400);
+    const res = await call(owner, "PATCH", {
+      defaultServiceTaxBasisPoints: 1000,
+      defaultProductTaxBasisPoints: 400,
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      defaultServiceTaxBasisPoints: 1000,
+      defaultProductTaxBasisPoints: 400,
+    });
+    const product = async (extra: Record<string, unknown>) => {
+      const created = await json(
+        t.app,
+        "/admin/inventory/products",
+        "POST",
+        { name: "Champú", priceCents: 1500, idempotencyKey: crypto.randomUUID(), ...extra },
+        owner.cookie,
+      );
+      expect(created.status).toBe(201);
+      return ((await created.json()) as { taxBasisPoints: number }).taxBasisPoints;
+    };
+    expect(await product({})).toBe(400);
+    expect(await product({ taxBasisPoints: 0 })).toBe(0);
+  });
+
   test("the owner can read the settings", async () => {
     const res = await call(owner, "GET");
     expect(res.status).toBe(200);
     expect(salonResponseSchema.parse(await res.json()).name).toBe("Test Salon");
+  });
+});
+
+test("Cloud pairing requires an owner and exchanges each proof only once", async () => {
+  const path = "/admin/settings/cloud";
+  for (const who of [ana, client])
+    expect((await json(t.app, path, "GET", undefined, who.cookie)).status).toBe(403);
+  const { proof } = (await (await json(t.app, path, "GET", undefined, owner.cookie)).json()) as {
+    proof: string;
+  };
+  const pair = (value: string) =>
+    t.app.request("/salon/cloud/pair", { method: "POST", headers: { "X-Citame-Proof": value } });
+  expect((await pair("invalid")).status).toBe(403);
+  const response = await pair(proof);
+  expect(response.status).toBe(201);
+  expect((await pair(proof)).ok).toBe(false);
+  const { secret } = (await response.json()) as { secret: string };
+  const headers = { authorization: "Bearer " + secret };
+  expect((await t.app.request("/integrations/v1/services", { headers })).status).toBe(200);
+  expect((await t.app.request("/integrations/v1/appointments", { headers })).status).toBe(403);
+
+  expect((await t.app.request("/salon/cloud")).status).toBe(401);
+  await t.db.update(service).set({ currency: "EUR" });
+  await t.db
+    .update(salonSettings)
+    .set({ businessProfile: { published: true, address: "Madrid", category: "Peluquería" } });
+  const snapshot = await t.app.request("/salon/cloud", { headers });
+  expect(await snapshot.json()).toMatchObject({
+    version: 1,
+    listing: {
+      address: "Madrid",
+      category: "Peluquería",
+      services: expect.arrayContaining([expect.objectContaining({ id: f.haircutId })]),
+    },
+  });
+  const request = {
+    name: "Marta",
+    phone: "+34600112233",
+    serviceIds: [f.haircutId],
+    staffId: f.anaId,
+    startsAt: MONDAY_0900,
+    requestId: crypto.randomUUID(),
+  };
+  const post = (path: string) =>
+    t.app.request("/integrations/v1/" + path, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify(request),
+    });
+  const available = await t.app.request(
+    "/integrations/v1/availability?date=" + MONDAY + "&serviceIds=" + f.haircutId,
+    { headers },
+  );
+  expect(available.status).toBe(200);
+  expect((await post("quote")).status).toBe(200);
+  expect((await post("appointments")).status).toBe(403);
+  const cloud = (data: object) =>
+    t.app.request("/integrations/v1/cloud/visits", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  const subject = "a".repeat(64);
+  const input = { ...request, action: "create", subject };
+  const { version, ...terms } = DEFAULT_BOOKING_POLICY;
+  await t.db.insert(bookingPolicy).values({ id: 1, version, terms: { ...terms, enabled: true } });
+  expect((await cloud({ ...input, cash: true })).ok).toBe(false);
+  await t.db
+    .update(bookingPolicy)
+    .set({ terms: { ...terms, enabled: true, cloudCashAllowed: true } });
+  expect((await cloud(input)).ok).toBe(false);
+  expect(
+    (await cloud({ ...input, cash: true, expiresAt: "2001-01-01T00:00:00Z", expectedCents: 1000 }))
+      .status,
+  ).toBe(409);
+  expect(
+    (await cloud({ ...input, cash: true, expiresAt: "2099-01-01T00:00:00Z", expectedCents: 1 }))
+      .status,
+  ).toBe(409);
+  const created = await cloud({ ...input, cash: true });
+  expect(created.status, await created.clone().text()).toBe(200);
+  expect(await t.db.select().from(bookingProtection)).toMatchObject([
+    { state: "waived", depositCents: 0 },
+  ]);
+  expect(await (await cloud(input)).json()).toMatchObject({ replayed: true });
+  const read = { id: request.requestId, action: "read", subject };
+  expect((await cloud({ ...read, subject: "b".repeat(64) })).status).toBe(404);
+  expect((await cloud(read)).status).toBe(200);
+  const move = {
+    ...read,
+    action: "move",
+    version: 1,
+    staffId: f.anaId,
+    startsAt: new Date(Date.parse(MONDAY_0900) + 3600000).toISOString(),
+  };
+  const moved = await cloud(move);
+  expect(moved.status, await moved.clone().text()).toBe(200);
+  expect((await cloud({ ...read, action: "cancel", version: 1 })).status).toBe(409);
+  expect(await (await cloud({ ...read, action: "cancel", version: 2 })).json()).toMatchObject({
+    appointment: { status: "cancelled" },
   });
 });

@@ -462,7 +462,7 @@ mod tests {
                 id: Some(location), active: true, name: Some("Synthetic warehouse".into()), version: 1,
             };
             let product = WarehouseBalance {
-                product_id: Uuid::now_v7(), sku: "TEST".into(), name: "Synthetic product".into(),
+                product_id: Uuid::now_v7(), sku: "TEST".into(), name: "Synthetic product".into(), photo_version: None,
                 on_hand: 10, reserved: 2, version: 3,
             };
             root.svc.store.cache_warehouses(

@@ -276,25 +276,7 @@ export async function syncCheckoutRewards(
   now = new Date(),
 ) {
   const [sale] = await tx.select().from(checkout).where(eq(checkout.id, checkoutId));
-  if (!sale?.clientId) return;
-  if (!sale.fulfilledAt) {
-    if (sale.status !== "refunded") return;
-    const [reward] = await tx
-      .select()
-      .from(checkoutReward)
-      .where(eq(checkoutReward.checkoutId, checkoutId));
-    if (reward?.state !== "held") return;
-    const unresolved = await tx
-      .select({ id: checkoutPayment.id })
-      .from(checkoutPayment)
-      .where(and(eq(checkoutPayment.checkoutId, checkoutId), eq(checkoutPayment.status, "pending")))
-      .limit(1);
-    if (unresolved.length) return;
-    await releaseCheckoutInventory(tx, checkoutId);
-    await releaseCheckoutReward(tx, checkoutId, now);
-    await tx.update(checkout).set({ status: "void" }).where(eq(checkout.id, checkoutId));
-    return;
-  }
+  if (!sale?.clientId || !sale.fulfilledAt) return;
   const client = await lockRewardClient(tx, sale.clientId, true);
   const value = await retainedValue(tx, sale);
   await syncCheckoutStamp(

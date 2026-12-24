@@ -13,6 +13,9 @@ export interface AuthMailRequest {
   locale: Locale;
   expiresInMinutes: number;
   idempotencyKey: string;
+  details?: string[];
+  /** One-time code for `sign_in_code`; stored only inside the encrypted rendered message. */
+  code?: string;
 }
 
 export interface AuthMailer {
@@ -27,6 +30,7 @@ export interface AuthMailer {
 
 export function createAuthMailer(deps: {
   provider: EmailProvider | null;
+  externalDelivery?: boolean;
   db: Database;
   secret: string;
   config: NotificationConfig;
@@ -37,6 +41,7 @@ export function createAuthMailer(deps: {
   let again = false;
   let delivery: Promise<void> | undefined;
   const kick = () => {
+    if (deps.externalDelivery) return;
     again = true;
     delivery ??= (async () => {
       while (again) {
@@ -75,12 +80,12 @@ export function createAuthMailer(deps: {
     },
     flush,
     start() {
-      if (deps.provider && !stopped) worker.start();
+      if (!deps.externalDelivery && deps.provider && !stopped) worker.start();
     },
     async stop() {
       stopped = true;
       await worker.stop();
-      await flush();
+      if (!deps.externalDelivery) await flush();
       await deps.provider?.close?.();
     },
   };

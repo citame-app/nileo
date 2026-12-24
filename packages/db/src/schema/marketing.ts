@@ -47,21 +47,29 @@ export const marketingCampaign = pgTable(
     channel: text().$type<"email" | "sms" | "optimized">().notNull(),
     subject: text().notNull().default(""),
     emailBody: text().notNull().default(""),
+    emailLayout: bunJsonb<Record<string, unknown>>(),
     smsBody: text().notNull().default(""),
     audience: bunJsonb<{
       tags: string[];
       inactiveDays: number | null;
       noFutureAppointments: boolean;
       selectedClientIds?: string[];
+      filter?: Record<string, string | number | undefined>;
+      clientIds?: string[];
     }>()
       .notNull()
       .default(sql`'{"tags":[],"inactiveDays":null,"noFutureAppointments":false}'::jsonb`),
     trigger: text()
-      .$type<"manual" | "first_visit" | "inactive" | "birthday">()
+      .$type<"manual" | "first_visit" | "inactive" | "birthday" | "annual">()
       .notNull()
       .default("manual"),
     delayMinutes: integer().notNull().default(120),
     birthdayLeadDays: integer().notNull().default(7),
+    annualRule: bunJsonb<
+      | { kind: "date"; month: number; day: number }
+      | { kind: "weekday"; month: number; weekday: number; nth: number }
+    >(),
+    sendWindow: text().$type<"morning" | "afternoon" | "evening">(),
     status: text()
       .$type<"draft" | "scheduled" | "active" | "completed" | "cancelled">()
       .notNull()
@@ -88,8 +96,16 @@ export const marketingCampaign = pgTable(
         end`,
     ),
     check(
+      "marketing_campaign_email_layout_valid",
+      sql`${t.emailLayout} is null or (${t.channel} <> 'sms' and jsonb_typeof(${t.emailLayout}) = 'object')`,
+    ),
+    check(
+      "marketing_campaign_annual_valid",
+      sql`(${t.trigger} = 'annual') = (${t.annualRule} is not null) and (${t.annualRule} is null or jsonb_typeof(${t.annualRule}) = 'object') and (${t.sendWindow} is null or ${t.sendWindow} in ('morning','afternoon','evening'))`,
+    ),
+    check(
       "marketing_campaign_valid",
-      sql`${t.channel} in ('email','sms','optimized') and ${t.trigger} in ('manual','first_visit','inactive','birthday') and ${t.status} in ('draft','scheduled','active','completed','cancelled') and ${t.version}>0 and ${t.delayMinutes} between 0 and 525600 and ${t.birthdayLeadDays} between 0 and 30`,
+      sql`${t.channel} in ('email','sms','optimized') and ${t.trigger} in ('manual','first_visit','inactive','birthday','annual') and ${t.status} in ('draft','scheduled','active','completed','cancelled') and ${t.version}>0 and ${t.delayMinutes} between 0 and 525600 and ${t.birthdayLeadDays} between 0 and 30`,
     ),
   ],
 );
@@ -126,6 +142,9 @@ export const marketingDelivery = pgTable(
     unique("marketing_delivery_review_appointment_unique").on(t.reviewAppointmentId),
     index("marketing_delivery_due_idx").on(t.status, t.scheduledFor),
     index("marketing_delivery_campaign_idx").on(t.campaignId, t.createdAt, t.id),
+    index("marketing_delivery_attribution_idx")
+      .on(t.clientId, t.sentAt)
+      .where(sql`${t.status} = 'sent'`),
     check(
       "marketing_delivery_valid",
       sql`${t.channel} in ('email','sms') and ${t.status} in ('pending','processing','sent','skipped','failed','unknown','cancelled')`,

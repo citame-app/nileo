@@ -22,11 +22,14 @@ import {
   booksyPaymentReviews,
   externallySettledAppointments,
   importedPartialPayments,
+  reopenImportedPartialPayments,
 } from "../commerce/appointment-billing";
 import { repackResourceUnits } from "../resources/plan";
 import { IMPORTED_RESOURCE_UNIT_START } from "../resources/reservations";
+import { collectImportedBillingReview, verifyImportedPriceReviews } from "./billing-review";
 import { booksyLocalDayBounds } from "./local-day";
 import { readBooksyPaymentEvidence, reviewBooksyPaymentEvidence } from "./payment-evidence";
+import { type BooksyPaymentFlags, verifyBooksyPaymentCorrections } from "./payment-review-audit";
 import { planBooksyTransfer, sourceUuid, stableJson, summarizeTransferIssues } from "./plan";
 import { reviewBooksyCombinations, verifyBookedBooksyCombinations } from "./source-combinations";
 import {
@@ -514,7 +517,7 @@ async function verifyNativeProjection(
     importedResourceUnits,
     resourceLimits,
   }: Awaited<ReturnType<typeof expectedNativeCapacity>>,
-  preparedCopy = false,
+  { preparedCopy = false, acceptBillingReviews = false } = {},
 ) {
   const bookedServiceRows = plan.visits.reduce((total, v) => total + v.services.length, 0);
   const occupiedResources = plan.visits.filter((v) => v.resource).length;
@@ -539,6 +542,7 @@ async function verifyNativeProjection(
     })
     .from(appointment);
   const services = await tx.select(archivedServiceColumns).from(appointmentService);
+  if (acceptBillingReviews) await verifyImportedPriceReviews(tx, services);
   const servicePositions = new Map(
     services.map((row) => [`${row.appointmentId}/${row.position}`, row.id]),
   );
@@ -604,7 +608,7 @@ async function verifyNativeProjection(
         row.processingStartMinutes !== null ||
         row.processingMinutes !== null ||
         row.priceCents !== expected.priceCents ||
-        row.reviewedPriceCents !== null ||
+        (!acceptBillingReviews && row.reviewedPriceCents !== null) ||
         (preparedCopy && (row.priceType !== "fixed" || row.peakSurchargeCents !== null)) ||
         row.sourceUnpriced !== (expected.sourceUnpriced === true) ||
         row.currency !== expected.currency
@@ -620,8 +624,8 @@ async function verifyNativeProjection(
         row.internalNote !== expected.internalNote ||
         row.customerComment !== expected.customerComment ||
         row.requestedStaffId !== expected.requestedStaffId ||
-        row.paid !== expected.paid ||
-        row.invoiced !== expected.invoiced
+        (!acceptBillingReviews &&
+          (row.paid !== expected.paid || row.invoiced !== expected.invoiced))
       );
     }) ||
     staffWork.length !== plan.visits.length ||
@@ -740,20 +744,31 @@ async function summarizeLocalPaymentReviews(tx: Tx, plan: NativePlan) {
   };
 }
 
-async function assertReconciliationSettings(tx: Tx, timezone: string, preparedCopy: boolean) {
+async function readValidatedReconciliationSettings(
+  tx: Tx,
+  timezone: string,
+  preparedCopy: boolean,
+) {
   const [settings] = await tx
     .select({
       timezone: salonSettings.timezone,
-      firstReminder: salonSettings.reminderFirstLeadMinutes,
-      secondReminder: salonSettings.reminderSecondLeadMinutes,
+      onlineBookingEnabled: salonSettings.onlineBookingEnabled,
+      reminderFirstLeadMinutes: salonSettings.reminderFirstLeadMinutes,
+      reminderSecondLeadMinutes: salonSettings.reminderSecondLeadMinutes,
     })
     .from(salonSettings);
   if (
     !settings ||
     settings.timezone !== timezone ||
-    (!preparedCopy && (settings.firstReminder !== null || settings.secondReminder !== null))
+    (!preparedCopy &&
+      (settings.reminderFirstLeadMinutes !== null || settings.reminderSecondLeadMinutes !== null))
   )
     throw new Error("The candidate must use the source timezone and pause appointment reminders");
+  return {
+    onlineBookingEnabled: settings.onlineBookingEnabled,
+    reminderFirstLeadMinutes: settings.reminderFirstLeadMinutes,
+    reminderSecondLeadMinutes: settings.reminderSecondLeadMinutes,
+  };
 }
 
 async function verifyNativePaymentEvidence(tx: Tx, plan: NativePlan) {
@@ -766,6 +781,34 @@ async function verifyNativePaymentEvidence(tx: Tx, plan: NativePlan) {
     .from(appointmentContext);
   if (flags.some((row) => expected.get(row.id) !== row.unverified))
     throw new Error("Native payment holds differ from the archived reservation evidence");
+}
+
+async function verifyReviewedPaymentEvidence(tx: Tx, plan: NativePlan) {
+  const visits = new Map(plan.visits.map((visit) => [visit.item.id, visit]));
+  const contexts = await tx
+    .select({
+      id: appointmentContext.id,
+      appointmentId: appointmentContext.appointmentId,
+      servicePosition: appointmentContext.servicePosition,
+      sourceRef: appointmentContext.sourceRef,
+      version: appointmentContext.version,
+      paid: appointmentContext.paid,
+      invoiced: appointmentContext.invoiced,
+      sourcePaymentUnverified: appointmentContext.sourcePaymentUnverified,
+    })
+    .from(appointmentContext);
+  const archived = new Map<string, BooksyPaymentFlags>();
+  for (const row of contexts) {
+    const visit = visits.get(row.appointmentId);
+    const flags = visit?.context.rows[row.servicePosition];
+    if (!visit || !flags) throw new Error("A verified payment context is missing from the archive");
+    archived.set(row.id, {
+      paid: flags.paid,
+      invoiced: flags.invoiced,
+      sourcePaymentUnverified: visit.sourcePaymentUnverified,
+    });
+  }
+  await verifyBooksyPaymentCorrections(tx, contexts, archived);
 }
 
 /** Fill missing payment provenance from archived evidence on the isolated local copies. */
@@ -795,6 +838,7 @@ export async function restoreLegacyBooksyPaymentEvidence(db: Database, snapshotH
         .returning({ id: appointmentContext.appointmentId });
       const changed = [...new Set(updated.map(({ id }) => id))];
       if (changed.length) {
+        await reopenImportedPartialPayments(tx, changed, null, { legacyOnly: true });
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('sob.sync_change', 0))`);
         await tx.execute(sql`
           insert into sync_change (entity, row_id, op)
@@ -821,25 +865,33 @@ export async function inspectNativeBooksy(
     priceHolds?: "day" | "all";
     paymentEvidence?: boolean;
     preparedCopy?: boolean;
+    billingReview?: boolean;
   } = {},
 ) {
   return db.transaction(
     async (tx) => {
-      const model = await loadBooksySourceModel(tx, snapshotHash, { exclusiveExtensions: true });
+      const model = await loadBooksySourceModel(tx, snapshotHash, {
+        exclusiveExtensions: true,
+        preparedCopy: options.preparedCopy,
+      });
       const { start, end } = booksyLocalDayBounds(date, model.base.timezone);
       if (date < model.fromDate || date > model.throughDate)
         throw new Error("The requested day is outside the captured calendar");
-      await assertReconciliationSettings(tx, model.base.timezone, options.preparedCopy === true);
+      const bookingPolicy = await readValidatedReconciliationSettings(
+        tx,
+        model.base.timezone,
+        options.preparedCopy === true,
+      );
       const base = await verifyBooksyProjection(tx, model.base, { candidate: true });
       const plan = planNativeRehearsal(model);
       const capacity = await expectedNativeCapacity(tx, plan);
-      const servicePositions = await verifyNativeProjection(
-        tx,
-        plan,
-        capacity,
-        options.preparedCopy,
-      );
-      if (options.paymentEvidence || options.preparedCopy)
+      const acceptBillingReviews = options.preparedCopy && options.billingReview;
+      const servicePositions = await verifyNativeProjection(tx, plan, capacity, {
+        preparedCopy: options.preparedCopy,
+        acceptBillingReviews,
+      });
+      if (acceptBillingReviews) await verifyReviewedPaymentEvidence(tx, plan);
+      else if (options.paymentEvidence || options.preparedCopy || options.billingReview)
         await verifyNativePaymentEvidence(tx, plan);
       const waitlist = await planBooksyWaitlist(tx, model);
       const waitlistRows = await tx.select().from(waitlistSourceEntry);
@@ -923,6 +975,7 @@ export async function inspectNativeBooksy(
         .map(({ kind }) => ({ code: "unprojected_record", kind }));
       return {
         snapshotHash,
+        bookingPolicy,
         ...(options.preparedCopy
           ? {
               inspectionMode: "prepared-copy" as const,
@@ -958,6 +1011,19 @@ export async function inspectNativeBooksy(
           : {}),
         ...(options.bookingLinks
           ? { bookingLinks: verifiedBookingLinks(plan.visits, servicePositions) }
+          : {}),
+        ...(options.billingReview
+          ? {
+              billingReview: await collectImportedBillingReview(
+                tx,
+                plan.visits.map(({ item, sourceBookingRef, sourceLineRef }) => ({
+                  appointmentId: item.id,
+                  sourceBookingRef,
+                  sourceLineRef,
+                })),
+                model.base.timezone,
+              ),
+            }
           : {}),
         ...(options.priceHolds
           ? {
@@ -1090,7 +1156,7 @@ export async function rehearseNativeBooksy(
             reminderSecondLeadMinutes: null,
           })
           .onConflictDoNothing();
-        await assertReconciliationSettings(tx, model.base.timezone, false);
+        await readValidatedReconciliationSettings(tx, model.base.timezone, false);
       }
       if (plan.resourceRules.length) {
         const [prior] = await tx

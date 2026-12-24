@@ -1,3 +1,4 @@
+import type { CommerceMode } from "@sob/api-client";
 import { giftCardCodeSchema } from "@sob/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
@@ -5,7 +6,6 @@ import { Button } from "~/components/ui/button";
 import { TextField } from "~/components/ui/field";
 import { useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import type { CommerceMode } from "~/lib/api/commerce-endpoints";
 import { api } from "~/lib/api/instance";
 import { formatMoney } from "~/lib/format";
 export function GiftBalanceChecker({ mode }: { mode: CommerceMode }) {

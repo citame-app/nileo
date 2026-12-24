@@ -445,7 +445,7 @@ impl Root {
             )
         };
         div()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .p_3()

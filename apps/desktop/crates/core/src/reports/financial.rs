@@ -201,6 +201,9 @@ impl SalesFamily {
 #[serde(rename_all = "camelCase")]
 pub struct FinancialMethod {
     pub method: String,
+    /// The salon's name for a counter method; rows are grouped by it.
+    #[serde(default)]
+    pub label: Option<String>,
     pub collected_cents: i64,
     pub refunded_cents: i64,
 }
@@ -315,7 +318,7 @@ impl FinancialReport {
             let _ = write!(
                 csv,
                 "{},\"{}\",\"{}\",\"{CURRENCY}\"\r\n",
-                csv_text(&entry.method),
+                csv_text(entry.label.as_deref().unwrap_or(&entry.method)),
                 entry.collected_cents,
                 entry.refunded_cents
             );

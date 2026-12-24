@@ -1,3 +1,4 @@
+import { ApiError, inventoryExportHref, stockLedgerExportHref } from "@sob/api-client";
 import {
   type InventoryClassificationAssignment,
   type PackageContent,
@@ -8,6 +9,8 @@ import {
   productSortSchema,
   type StaffAccessPreset,
   type StockLedgerQuery,
+  stockMovementReasonCodeSchema,
+  TAX_EXEMPTIONS,
   type UserRole,
 } from "@sob/contracts";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -17,17 +20,17 @@ import {
   type SetStateAction,
   Suspense,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
 import { Button, buttonClasses } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
-import { inventoryExportHref, stockLedgerExportHref } from "~/lib/api/inventory-endpoints";
 import { formatMoney } from "~/lib/format";
 import { useInventoryLiveRevision } from "../calendar/live-provider";
 import { UnsavedGuard } from "../unsaved-guard";
@@ -37,12 +40,33 @@ import {
   ProductClassificationFields,
   useInventoryClassifications,
 } from "./inventory-classifications";
-import { type InventoryNavigation, inventoryTabs } from "./inventory-navigation";
+import { InventoryCount } from "./inventory-count";
+import { InventoryExpiry } from "./inventory-expiry";
+import {
+  type InventoryNavigation,
+  type InventoryTab,
+  inventoryGroupOf,
+  inventoryGroups,
+} from "./inventory-navigation";
 import { InventoryOrders } from "./inventory-orders";
 import { InventoryReceipts } from "./inventory-receipts";
+import { InventoryShipments, useChainShipments } from "./inventory-shipments";
 import { InventorySuppliers } from "./inventory-suppliers";
-import { centsInput, inputCents } from "./money";
+import { InventoryUsage } from "./inventory-usage";
+import { centsInput, inputCents, stockValue } from "./money";
+import { ProductBulkActions, ProductTable, shortSku } from "./product-bulk";
+import {
+  MovementReason,
+  ProductChangeHistory,
+  ProductCosting,
+  SellProductButton,
+  StockDot,
+  stockLevel,
+  unitName,
+} from "./product-insights";
 import { ProductPhoto, ProductPhotoEditor } from "./product-photo";
+import { QuickStockAdjust } from "./quick-stock-adjust";
+import { reorderQuantity } from "./reorder";
 import { StockAdjustment } from "./stock-adjustment";
 
 const InventoryWarehouses = lazy(async () => {
@@ -53,6 +77,7 @@ const InventoryWarehouses = lazy(async () => {
 type LedgerView = {
   search: string;
   kind: StockLedgerQuery["kind"];
+  reasonCode?: StockLedgerQuery["reasonCode"];
   warehouseId?: StockLedgerQuery["warehouseId"];
   page: number;
   anchor: StockLedgerQuery["anchor"];
@@ -68,15 +93,19 @@ export function InventoryView({
   userId,
   navigation,
   onNavigation,
+  onSell,
 }: {
   role: UserRole;
   userId?: string;
   accessPreset?: StaffAccessPreset | null;
   navigation?: InventoryNavigation;
   onNavigation?: (navigation: InventoryNavigation, replace?: boolean) => void;
+  /** Opens the point of sale with the product in the basket. */
+  onSell?: (product: Product) => void;
 }) {
   const { t, locale } = useI18n();
   const { readInventory, writeInventory, readCosts } = permissionsFor(role, accessPreset);
+  const queries = useQueryClient();
   const [search, setSearch] = useState("");
   const term = useDebounced(search.trim(), 200);
   const [category, setCategory] = useState("");
@@ -99,11 +128,24 @@ export function InventoryView({
   const section = activeNavigation.inventoryTab ?? "products";
   const [inventoryEditor, setInventoryEditor] = useState(false);
   const receiptId = activeNavigation.receipt ?? null;
-  const currentSection = section === "suppliers" && !writeInventory ? "products" : section;
+  const currentSection =
+    (section === "suppliers" || section === "count") && !writeInventory ? "products" : section;
   const [stockFilter, setStockFilter] = useState<{ section: string; lowOnly: boolean }>();
   const lowStock =
     stockFilter?.section === currentSection ? stockFilter.lowOnly : currentSection === "stock";
   const catalogueVisible = currentSection === "products" || currentSection === "stock";
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [kpisOpen, setKpisOpen] = useState(false);
+  const filtersId = useId();
+  const kpisId = useId();
+  const activeFilterCount = [
+    category,
+    subcategory,
+    brand,
+    resellable,
+    active !== "active",
+    lowStock !== (currentSection === "stock"),
+  ].filter(Boolean).length;
   const [ledgerView, setLedgerView] = useState<LedgerView>({
     search: "",
     kind: undefined,
@@ -111,6 +153,24 @@ export function InventoryView({
     anchor: undefined,
     revision: 0,
   });
+  const [layout, setLayout] = useState<"grid" | "table">("grid");
+  const [picked, setPicked] = useState<ReadonlyMap<string, Product>>(new Map());
+  const [orderPrefill, setOrderPrefill] = useState<Product[] | null>(null);
+  const togglePicked = (product: Product) =>
+    setPicked((current) => {
+      const next = new Map(current);
+      if (!next.delete(product.id)) next.set(product.id, product);
+      return next;
+    });
+  const togglePage = (page: Product[], select: boolean) =>
+    setPicked((current) => {
+      const next = new Map(current);
+      for (const product of page) {
+        if (select) next.set(product.id, product);
+        else next.delete(product.id);
+      }
+      return next;
+    });
   const [selected, setSelected] = useState<Product | "new" | null>(null);
   const selectedProduct = selected === "new" ? null : selected;
   const selectedId = selectedProduct?.id;
@@ -141,6 +201,18 @@ export function InventoryView({
       },
     });
   }
+  // A link to one product (the global search) opens it once, then leaves a plain list URL behind.
+  const linkedProduct = activeNavigation.product;
+  const openLinked = open.mutate;
+  // Only a new link should reopen; the navigation object changes identity on every render.
+  // run once per linked product
+  useEffect(() => {
+    if (!linkedProduct || !readInventory) return;
+    openLinked(linkedProduct, { onSuccess: (product) => setSelected(product) });
+    const { product: _opened, ...rest } = activeNavigation;
+    if (onNavigation) onNavigation(rest, true);
+    else setLocalNavigation(rest);
+  }, [linkedProduct, readInventory]);
   useEffect(() => {
     if (showDetail) return;
     trigger.current?.focus();
@@ -148,6 +220,10 @@ export function InventoryView({
   }, [showDetail]);
   const entries = classifications.data?.entries ?? [];
   const roots = entries.filter((entry) => !entry.parentId);
+  const rootNames = new Map(roots.map((entry) => [entry.id, entry.name]));
+  const subcategories = entries.filter(
+    (entry) => entry.parentId && (!category || category === `id:${entry.parentId}`),
+  );
   const classificationOptions = (kind: "category" | "brand", labels: string[]) => [
     ...roots
       .filter((entry) => entry.kind === kind)
@@ -187,6 +263,8 @@ export function InventoryView({
   });
   const pagination = products.data?.pagination;
   const totalPages = pagination ? Math.max(1, Math.ceil(pagination.total / pageSize)) : 1;
+  const shipments = useChainShipments(readInventory);
+  const inChain = Boolean(shipments.data?.centres.length || shipments.data?.shipments.length);
   if (!readInventory) return null;
   if (
     selectedId &&
@@ -216,6 +294,7 @@ export function InventoryView({
           product={selected === "new" ? null : selected}
           latest={currentProduct.data}
           userId={userId}
+          onSell={onSell}
           onSaved={(product) =>
             setSelected((current) => (current === selected ? product : current))
           }
@@ -239,43 +318,59 @@ export function InventoryView({
           </Button>
         )}
       </div>
-      <nav className="commerce-section-nav" aria-label={t("inventory.title")}>
-        {inventoryTabs
-          .filter((value) => value !== "suppliers" || writeInventory)
-          .map((value) => (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={currentSection === value}
-              disabled={open.isPending || (inventoryEditor && writeInventory)}
-              onClick={() => {
-                go({ inventoryTab: value });
-                setInventoryEditor(false);
-                open.reset();
-                setPage(1);
-                setStockFilter(undefined);
-              }}
-            >
-              {t(
-                value === "products"
-                  ? "pos.inventoryOverview"
-                  : value === "movements"
-                    ? "pos.stockLedger"
-                    : value === "stock"
-                      ? "pos.stockCount"
-                      : value === "receipts"
-                        ? "inventory.receipts.title"
-                        : value === "orders"
-                          ? "inventory.orders.title"
-                          : value === "warehouses"
-                            ? "inventory.warehouse.title"
-                            : value === "classifications"
-                              ? "inventory.classification.title"
-                              : "inventory.suppliers.title",
-              )}
-            </button>
-          ))}
-      </nav>
+      {(() => {
+        const visibleTab = (value: InventoryTab) =>
+          ((value !== "suppliers" && value !== "count") || writeInventory) &&
+          (value !== "shipments" || inChain || currentSection === "shipments");
+        const navigateTo = (value: InventoryTab) => {
+          go({ inventoryTab: value });
+          setInventoryEditor(false);
+          open.reset();
+          setPage(1);
+          setStockFilter(undefined);
+        };
+        const locked = open.isPending || (inventoryEditor && writeInventory);
+        const activeGroup = inventoryGroupOf(currentSection);
+        const groups = inventoryGroups
+          .map((group) => ({ ...group, visible: group.tabs.filter(visibleTab) }))
+          .filter((group) => group.visible.length > 0);
+        const subTabs = groups.find((group) => group.id === activeGroup)?.visible ?? [];
+        return (
+          <>
+            <nav className="commerce-section-nav" aria-label={t("inventory.title")}>
+              {groups.map((group) => (
+                <button
+                  type="button"
+                  key={group.id}
+                  aria-pressed={activeGroup === group.id}
+                  disabled={locked}
+                  onClick={() => {
+                    const first = group.visible[0];
+                    if (first) navigateTo(first);
+                  }}
+                >
+                  {t(`inventory.group.${group.id}`)}
+                </button>
+              ))}
+            </nav>
+            {subTabs.length > 1 && (
+              <nav className="inventory-subnav" aria-label={t(`inventory.group.${activeGroup}`)}>
+                {subTabs.map((value) => (
+                  <button
+                    type="button"
+                    key={value}
+                    aria-pressed={currentSection === value}
+                    disabled={locked}
+                    onClick={() => navigateTo(value)}
+                  >
+                    {t(inventoryTabLabel(value))}
+                  </button>
+                ))}
+              </nav>
+            )}
+          </>
+        );
+      })()}
       {open.isError && <ErrorState error={open.error} />}
       {currentSection === "receipts" ? (
         <InventoryReceipts
@@ -296,6 +391,8 @@ export function InventoryView({
           navigation={activeNavigation}
           onNavigation={go}
           onEditingChange={setInventoryEditor}
+          prefill={orderPrefill}
+          onPrefillUsed={() => setOrderPrefill(null)}
         />
       ) : currentSection === "warehouses" ? (
         <Suspense fallback={<Skeleton className="h-40" />}>
@@ -307,6 +404,14 @@ export function InventoryView({
             onEditingChange={setInventoryEditor}
           />
         </Suspense>
+      ) : currentSection === "count" && writeInventory ? (
+        <InventoryCount readCosts={readCosts} onEditingChange={setInventoryEditor} />
+      ) : currentSection === "expiry" ? (
+        <InventoryExpiry canWrite={writeInventory} />
+      ) : currentSection === "shipments" ? (
+        <InventoryShipments canWrite={writeInventory} onEditingChange={setInventoryEditor} />
+      ) : currentSection === "usage" ? (
+        <InventoryUsage canWrite={writeInventory} onEditingChange={setInventoryEditor} />
       ) : currentSection === "classifications" ? (
         <InventoryClassifications canWrite={writeInventory} onEditingChange={setInventoryEditor} />
       ) : currentSection === "suppliers" && writeInventory ? (
@@ -327,15 +432,32 @@ export function InventoryView({
         />
       ) : (
         <>
-          <div className="flex flex-wrap items-end gap-3">
-            <TextField
-              label={t("inventory.search")}
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-            />
+          <div
+            id={filtersId}
+            className="inventory-filter-row flex flex-wrap items-end gap-3"
+            data-open={filtersOpen || undefined}
+          >
+            <div className="inventory-filter-keep min-w-0 flex-1 sm:flex-none">
+              <TextField
+                label={t("inventory.search")}
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </div>
+            <Button
+              variant="secondary"
+              className="inventory-filter-keep sm:hidden"
+              aria-expanded={filtersOpen}
+              aria-controls={filtersId}
+              onClick={() => setFiltersOpen((open) => !open)}
+            >
+              {activeFilterCount
+                ? t("inventory.filters.count", { count: activeFilterCount })
+                : t("inventory.filters.toggle")}
+            </Button>
             <SelectField
               label={t("pos.category")}
               value={category}
@@ -345,22 +467,21 @@ export function InventoryView({
               ]}
               onChange={(value) => {
                 setCategory(value);
+                setSubcategory("");
                 setPage(1);
               }}
             />
-            {classifications.data?.entries.some((entry) => entry.parentId) && (
+            {subcategories.length > 0 && (
               <SelectField
                 name="subcategoryId"
                 label={t("inventory.classification.subcategory")}
                 value={subcategory}
                 options={[
                   { value: "", label: t("inventory.classification.allSubcategories") },
-                  ...classifications.data.entries
-                    .filter((entry) => entry.parentId)
-                    .map((entry) => ({
-                      value: entry.id,
-                      label: `${classifications.data.entries.find((parent) => parent.id === entry.parentId)?.name ?? ""} / ${entry.name}`,
-                    })),
+                  ...subcategories.map((entry) => ({
+                    value: entry.id,
+                    label: `${rootNames.get(entry.parentId ?? "") ?? ""} / ${entry.name}`,
+                  })),
                 ]}
                 onChange={(value) => {
                   setSubcategory(value);
@@ -407,8 +528,7 @@ export function InventoryView({
               }}
             />
             <label className="flex min-h-11 items-center gap-2">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={lowStock}
                 onChange={(e) => {
                   setStockFilter({ section: currentSection, lowOnly: e.target.checked });
@@ -417,6 +537,23 @@ export function InventoryView({
               />
               {t("inventory.onlyLow")}
             </label>
+            {activeFilterCount > 0 && (
+              <Button
+                variant="secondary"
+                className="inventory-filter-keep"
+                onClick={() => {
+                  setCategory("");
+                  setSubcategory("");
+                  setBrand("");
+                  setResellable("");
+                  setActive("active");
+                  setStockFilter(undefined);
+                  setPage(1);
+                }}
+              >
+                {t("inventory.filters.clear")}
+              </Button>
+            )}
           </div>
           <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-line bg-surface p-4">
             <div className="min-w-0">
@@ -429,7 +566,33 @@ export function InventoryView({
                 <ErrorState error={report.error} onRetry={() => void report.refetch()} />
               ) : (
                 <>
-                  <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-3 text-sm">
+                  <button
+                    type="button"
+                    className="mt-1 flex min-h-11 w-full items-center text-left text-sm text-muted underline-offset-2 hover:underline sm:hidden"
+                    aria-expanded={kpisOpen}
+                    aria-controls={kpisId}
+                    onClick={() => setKpisOpen((open) => !open)}
+                  >
+                    {t("inventory.report.oneLine", {
+                      products: t("inventory.report.oneLine.products", {
+                        count: report.data.products,
+                        value: report.data.products.toLocaleString(locale),
+                      }),
+                      available: t("inventory.report.oneLine.available", {
+                        count: report.data.onHand - report.data.reserved,
+                        value: (report.data.onHand - report.data.reserved).toLocaleString(locale),
+                      }),
+                      low: t("inventory.report.oneLine.low", {
+                        count: report.data.lowStockProducts,
+                        value: report.data.lowStockProducts.toLocaleString(locale),
+                      }),
+                    })}
+                  </button>
+                  <dl
+                    id={kpisId}
+                    data-open={kpisOpen || undefined}
+                    className="inventory-kpis mt-3 flex flex-wrap gap-x-6 gap-y-3 text-sm"
+                  >
                     {[
                       { label: t("inventory.report.products"), value: report.data.products },
                       { label: t("inventory.report.onHand"), value: report.data.onHand },
@@ -499,7 +662,36 @@ export function InventoryView({
                 setPage(1);
               }}
             />
+            <fieldset className="flex items-end gap-1">
+              <legend className="sr-only">{t("inventory.view.label")}</legend>
+              {(["grid", "table"] as const).map((value) => (
+                <Button
+                  key={value}
+                  variant={layout === value ? "primary" : "secondary"}
+                  size="sm"
+                  aria-pressed={layout === value}
+                  onClick={() => setLayout(value)}
+                >
+                  {t(value === "grid" ? "inventory.view.grid" : "inventory.view.table")}
+                </Button>
+              ))}
+            </fieldset>
           </div>
+          {writeInventory && layout === "table" && (
+            <ProductBulkActions
+              selected={picked}
+              categories={roots
+                .filter((entry) => entry.kind === "category" && entry.active)
+                .map((entry) => ({ id: entry.id, name: entry.name }))}
+              onClear={() => setPicked(new Map())}
+              onOrder={(products) => {
+                setOrderPrefill(products);
+                setPicked(new Map());
+                go({ inventoryTab: "orders" });
+                setPage(1);
+              }}
+            />
+          )}
           <p role="status" className="sr-only">
             {pagination &&
               !products.isPlaceholderData &&
@@ -515,6 +707,23 @@ export function InventoryView({
               <ErrorState error={products.error} onRetry={() => void products.refetch()} />
             ) : products.data.products.length === 0 ? (
               <EmptyState title={t("inventory.empty")} description={t("inventory.emptyHelp")} />
+            ) : layout === "table" ? (
+              <ProductTable
+                products={products.data.products}
+                selected={picked}
+                onToggle={togglePicked}
+                onToggleAll={togglePage}
+                canSelect={writeInventory}
+                opening={open.isPending}
+                manageLabel={t(writeInventory ? "inventory.manage" : "inventory.view")}
+                onOpen={openProduct}
+                userId={userId}
+                onAdjusted={
+                  writeInventory
+                    ? () => void queries.invalidateQueries({ queryKey: ["inventory"] })
+                    : undefined
+                }
+              />
             ) : (
               <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {products.data.products.map((p) => (
@@ -526,7 +735,9 @@ export function InventoryView({
                     <p className="text-sm text-muted">
                       {[p.brand, p.category].filter(Boolean).join(" · ")}
                     </p>
-                    <p className="break-all text-sm text-muted">{p.sku}</p>
+                    <p className="text-sm text-muted" title={p.sku}>
+                      {shortSku(p.sku)}
+                    </p>
                     {p.resellable === false && (
                       <p className="text-sm text-muted">{t("pos.internalUse")}</p>
                     )}
@@ -537,18 +748,33 @@ export function InventoryView({
                       <p>{t("inventory.reserved", { count: p.stockReserved })}</p>
                     </div>
                     {p.lowStock && (
-                      <p className="font-medium text-danger-fg">{t("inventory.low")}</p>
+                      <p className="font-medium text-danger-fg">
+                        {t("inventory.low")} ·{" "}
+                        {t("inventory.reorder", { count: reorderQuantity(p) })}
+                      </p>
                     )}
-                    <Button
-                      variant="secondary"
-                      disabled={open.isPending}
-                      aria-label={
-                        writeInventory ? undefined : t("inventory.viewNamed", { name: p.name })
-                      }
-                      onClick={(event) => openProduct(p.id, event.currentTarget)}
-                    >
-                      {t(writeInventory ? "inventory.manage" : "inventory.view")}
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="secondary"
+                        className="flex-1"
+                        disabled={open.isPending}
+                        aria-label={
+                          writeInventory ? undefined : t("inventory.viewNamed", { name: p.name })
+                        }
+                        onClick={(event) => openProduct(p.id, event.currentTarget)}
+                      >
+                        {t(writeInventory ? "inventory.manage" : "inventory.view")}
+                      </Button>
+                      {writeInventory && (
+                        <QuickStockAdjust
+                          product={p}
+                          userId={userId}
+                          onSaved={() =>
+                            void queries.invalidateQueries({ queryKey: ["inventory"] })
+                          }
+                        />
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -585,6 +811,7 @@ export function InventoryView({
         <ProductOverview
           product={viewedProduct}
           readCosts={readCosts}
+          onSell={onSell}
           onBack={() => setSelected(null)}
         />
       )}
@@ -596,10 +823,12 @@ export function InventoryView({
 function ProductOverview({
   product,
   readCosts,
+  onSell,
   onBack,
 }: {
   product: Product;
   readCosts: boolean;
+  onSell?: (product: Product) => void;
   onBack: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -614,7 +843,7 @@ function ProductOverview({
     { label: t("pos.category"), value: product.category },
     { label: t("pos.brand"), value: product.brand },
     { label: t("inventory.location"), value: product.storageLocation },
-    { label: t("inventory.unit"), value: product.unitLabel },
+    { label: t("inventory.unit"), value: unitName(t, product.unitLabel) },
     {
       label: t("inventory.packageContent"),
       value: product.packageContent
@@ -667,22 +896,93 @@ function ProductOverview({
               </div>
             ))}
         </dl>
+        {onSell && <SellProductButton product={product} onSell={onSell} />}
       </div>
+      <ProductCosting product={product} />
       <StockHistory key={product.id} product={product} />
+      <ProductChangeHistory productId={product.id} />
     </section>
   );
 }
 
-function stockValue(cents: string, locale: string) {
-  const value = BigInt(cents);
-  const fraction = new Intl.NumberFormat(locale, {
-    minimumIntegerDigits: 2,
-    useGrouping: false,
-  }).format(Number(value % 100n));
-  return new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" })
-    .formatToParts(value / 100n)
-    .map((part) => (part.type === "fraction" ? fraction : part.value))
-    .join("");
+type FieldErrors = Partial<Record<string, Parameters<ReturnType<typeof useI18n>["t"]>[0]>>;
+
+/** Read first: stock, price, margin and value, with the actions reception needs most. */
+function ProductSummary({
+  product,
+  onSell,
+  onAdjust,
+  onEdit,
+}: {
+  product: Product;
+  onSell?: (product: Product) => void;
+  onAdjust: () => void;
+  onEdit: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const money = (cents: number) => formatMoney(cents, product.currency, locale);
+  const net = Math.round((product.priceCents * 10000) / (10000 + product.taxBasisPoints));
+  const margin =
+    product.costCents != null && net > 0
+      ? Math.round(((net - product.costCents) / net) * 100)
+      : null;
+  const level = stockLevel(product);
+  const facts = [
+    {
+      label: t("inventory.report.available"),
+      value: (
+        <span className="inline-flex items-center gap-2">
+          <StockDot level={level} />
+          {product.available.toLocaleString(locale)} {unitName(t, product.unitLabel)}
+        </span>
+      ),
+    },
+    ...(product.resellable === false
+      ? []
+      : [{ label: t("inventory.price"), value: money(product.priceCents) }]),
+    ...(margin !== null ? [{ label: t("inventory.summary.margin"), value: `${margin} %` }] : []),
+    ...(product.costCents != null
+      ? [
+          {
+            label: t("inventory.summary.value"),
+            value: money(product.costCents * Math.max(0, product.stockOnHand)),
+          },
+        ]
+      : []),
+  ];
+  return (
+    <section
+      aria-label={t("inventory.summary.title")}
+      className="space-y-4 rounded-xl border border-line bg-surface p-4"
+    >
+      <div className="flex items-start gap-4">
+        <ProductPhoto product={product} compact />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-heading break-words">{product.name}</h2>
+          <p className="text-sm text-muted">
+            {[product.brand, product.category].filter(Boolean).join(" · ") || product.sku}
+          </p>
+        </div>
+      </div>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {facts.map((fact) => (
+          <div key={fact.label} className="rounded-lg bg-sunken p-3">
+            <dt className="text-sm text-muted">{fact.label}</dt>
+            <dd className="font-semibold tabular-nums">{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex flex-wrap items-start gap-2">
+        <Button variant="secondary" onClick={onAdjust}>
+          {t("inventory.summary.adjust")}
+        </Button>
+        {onSell && <SellProductButton product={product} onSell={onSell} />}
+        <Button variant="ghost" onClick={onEdit}>
+          {t("inventory.summary.edit")}
+        </Button>
+      </div>
+    </section>
+  );
 }
 
 const packageFields = {
@@ -702,11 +1002,13 @@ function ProductEditor({
   product,
   latest,
   userId,
+  onSell,
   onSaved,
 }: {
   product: Product | null;
   latest?: Product;
   userId?: string;
+  onSell?: (product: Product) => void;
   onSaved: (product: Product) => void;
 }) {
   const { t, locale } = useI18n();
@@ -720,10 +1022,13 @@ function ProductEditor({
     brand: product?.brand ?? "",
     description: product?.description ?? "",
     target: product?.targetStock == null ? "" : String(product.targetStock),
-    price: product ? centsInput(product.priceCents) : "",
-    cost: product?.costCents == null ? "" : centsInput(product.costCents),
-    tax: String((product?.taxBasisPoints ?? 0) / 100),
-    unit: product?.unitLabel ?? "unit",
+    price: product ? centsInput(product.priceCents, locale) : "",
+    cost: product?.costCents == null ? "" : centsInput(product.costCents, locale),
+    // A new product left without a rate takes the salon's default product VAT.
+    tax: product
+      ? (product.taxBasisPoints / 100).toLocaleString(locale, { useGrouping: false })
+      : "",
+    unit: unitName(t, product?.unitLabel ?? "unit"),
     packageQuantity: product?.packageContent
       ? Number(product.packageContent.quantity).toLocaleString(locale, { useGrouping: false })
       : "",
@@ -734,10 +1039,16 @@ function ProductEditor({
   });
   const [netPrice, setNetPrice] = useState(
     product
-      ? centsInput(Math.round((product.priceCents * 10000) / (10000 + product.taxBasisPoints)))
+      ? centsInput(
+          Math.round((product.priceCents * 10000) / (10000 + product.taxBasisPoints)),
+          locale,
+        )
       : "",
   );
   const [resellable, setResellable] = useState(product?.resellable ?? true);
+  /** E1–E6 for an exempt 0 % rate; empty reports it as not subject (N1). */
+  const [exemption, setExemption] = useState<string>(product?.taxExemption ?? "");
+  const exemptable = inputCents(values.tax) === 0 && values.tax.trim() !== "";
   const catalogue = useInventoryClassifications();
   const [catalogueMode, setCatalogueMode] = useState(
     Boolean(product?.classification?.subcategoryId),
@@ -753,6 +1064,38 @@ function ProductEditor({
   };
   const [stockProduct, setStockProduct] = useState(product);
   const [packageError, setPackageError] = useState<"packageQuantity" | "packageUnit">();
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const formRef = useRef<HTMLFormElement>(null);
+  const focusField = (field: string) => {
+    const input = formRef.current?.elements.namedItem(field);
+    if (input instanceof HTMLElement) {
+      input.closest("details")?.setAttribute("open", "");
+      input.focus();
+    }
+  };
+  /** Field-level checks, so a mistake is marked where it is instead of one generic error. */
+  const validate = (): FieldErrors => {
+    const found: FieldErrors = {};
+    const whole = (value: string, optional = false) => {
+      if (optional && !value.trim()) return true;
+      const number = Number(value);
+      return value.trim() !== "" && Number.isInteger(number) && number >= 0 && number <= 999999999;
+    };
+    if (!values.name.trim()) found.name = "inventory.fieldError.name";
+    if (inputCents(values.price) === null) found.price = "inventory.fieldError.price";
+    if (values.cost.trim() && inputCents(values.cost) === null)
+      found.cost = "inventory.fieldError.price";
+    if (product || values.tax.trim()) {
+      const tax = inputCents(values.tax);
+      if (tax === null || tax > 10000) found.tax = "inventory.fieldError.tax";
+    }
+    if (!values.unit.trim()) found.unit = "inventory.fieldError.unit";
+    if (!whole(values.threshold)) found.threshold = "inventory.fieldError.whole";
+    if (!product && !whole(values.opening)) found.opening = "inventory.fieldError.whole";
+    if (!whole(values.target, true)) found.target = "inventory.fieldError.whole";
+    return found;
+  };
+
   const [key, setKey] = useState(() => crypto.randomUUID());
   const changed = async (p: Product) => {
     await queries.invalidateQueries({ queryKey: ["inventory"] });
@@ -767,7 +1110,7 @@ function ProductEditor({
     mutationFn: (packageContent: PackageContent | null) => {
       const priceCents = inputCents(values.price);
       const costCents = values.cost.trim() ? inputCents(values.cost) : null;
-      const taxBasisPoints = inputCents(values.tax);
+      const taxBasisPoints = product || values.tax.trim() ? inputCents(values.tax) : undefined;
       const lowStockThreshold = Number(values.threshold);
       const openingStock = Number(values.opening);
       const targetStock = values.target.trim() ? Number(values.target) : null;
@@ -777,7 +1120,7 @@ function ProductEditor({
         priceCents === null ||
         (values.cost.trim() && costCents === null) ||
         taxBasisPoints === null ||
-        taxBasisPoints > 10000 ||
+        (taxBasisPoints ?? 0) > 10000 ||
         !Number.isInteger(lowStockThreshold) ||
         lowStockThreshold < 0 ||
         !Number.isInteger(openingStock) ||
@@ -803,8 +1146,14 @@ function ProductEditor({
         barcode: values.barcode.trim() || null,
         priceCents,
         costCents,
-        taxBasisPoints,
-        unitLabel: values.unit.trim(),
+        ...(taxBasisPoints === undefined ? {} : { taxBasisPoints }),
+        ...(exemption || product?.taxExemption
+          ? {
+              taxExemption:
+                exemptable && exemption ? (exemption as (typeof TAX_EXEMPTIONS)[number]) : null,
+            }
+          : {}),
+        unitLabel: values.unit.trim() === t("inventory.unitDefault") ? "unit" : values.unit.trim(),
         ...(packageContent || product?.packageContent ? { packageContent } : {}),
         storageLocation: values.location.trim() || null,
         lowStockThreshold,
@@ -832,6 +1181,18 @@ function ProductEditor({
       ? latest
       : null;
   const saving = save.isPending || archive.isPending;
+  const serverSkuTaken =
+    save.isError &&
+    save.error instanceof ApiError &&
+    save.error.code === "invalid_state" &&
+    /SKU|barcode/i.test(save.error.message);
+  const errorFor = (field: keyof typeof values) =>
+    fieldErrors[field]
+      ? t(fieldErrors[field])
+      : serverSkuTaken && (field === "sku" || field === "barcode")
+        ? t("inventory.fieldError.skuTaken")
+        : undefined;
+  const errorCount = Object.keys(fieldErrors).length;
   const fields = [
     ["name", "inventory.name"],
     ["sku", product ? "inventory.sku" : "pos.skuOptional"],
@@ -849,9 +1210,92 @@ function ProductEditor({
     ["threshold", "inventory.threshold"],
     ...(!product ? [["opening", "inventory.opening"]] : []),
   ] as [keyof typeof values, Parameters<typeof t>[0]][];
+  const sections: {
+    id: string;
+    title: Parameters<typeof t>[0];
+    fields: (keyof typeof values)[];
+  }[] = [
+    {
+      id: "basic",
+      title: "inventory.section.basic",
+      fields: ["name", "sku", "barcode", "category", "brand"],
+    },
+    { id: "prices", title: "inventory.section.prices", fields: ["price", "tax", "cost"] },
+    {
+      id: "stock",
+      title: "inventory.section.stock",
+      fields: ["unit", "threshold", "target", "opening", "location"],
+    },
+    {
+      id: "advanced",
+      title: "inventory.section.advanced",
+      fields: ["packageQuantity", "packageUnit"],
+    },
+  ];
+  const renderField = ([field, label]: [keyof typeof values, Parameters<typeof t>[0]]) => {
+    if (catalogueMode && (field === "category" || field === "brand")) return null;
+    const packField =
+      field === "packageQuantity" || field === "packageUnit" ? packageFields[field] : undefined;
+    return (
+      <TextField
+        key={field}
+        label={t(label)}
+        name={field}
+        value={values[field]}
+        hint={
+          packField
+            ? t(packField.hint)
+            : field === "tax" && !product
+              ? t("inventory.tax.defaultHint")
+              : undefined
+        }
+        error={packField && field === packageError ? t(packField.error) : errorFor(field)}
+        inputMode={
+          packField?.inputMode ??
+          (["price", "cost", "tax"].includes(field)
+            ? "decimal"
+            : ["threshold", "opening", "target"].includes(field)
+              ? "numeric"
+              : "text")
+        }
+        onChange={(e) => {
+          markCatalogDirty();
+          if (packField) setPackageError(undefined);
+          if (fieldErrors[field]) setFieldErrors(({ [field]: _fixed, ...rest }) => rest);
+          const next = { ...values, [field]: e.target.value };
+          if (field === "price" || field === "tax") {
+            const gross = inputCents(next.price);
+            const tax = inputCents(next.tax);
+            setNetPrice(
+              gross === null || tax === null
+                ? ""
+                : centsInput(Math.round((gross * 10000) / (10000 + tax)), locale),
+            );
+          }
+          setValues(next);
+          setKey(crypto.randomUUID());
+          save.reset();
+        }}
+      />
+    );
+  };
+  const sectionHasError = (names: (keyof typeof values)[]) =>
+    names.some((name) => fieldErrors[name] || (packageError && name === packageError));
   return (
     <div className="space-y-6">
       <UnsavedGuard dirty={dirty} />
+      {product && stockProduct && (
+        <ProductSummary
+          product={stockProduct}
+          onSell={onSell}
+          onAdjust={() => {
+            const target = document.getElementById(`stock-adjust-${product.id}`);
+            target?.scrollIntoView({ behavior: "smooth", block: "start" });
+            target?.querySelector<HTMLElement>("input, select, button")?.focus();
+          }}
+          onEdit={() => focusField("name")}
+        />
+      )}
       {newerProduct && (
         <div className="flex flex-wrap items-center gap-2">
           <p role="status" className="text-sm text-muted">
@@ -868,10 +1312,19 @@ function ProductEditor({
         </div>
       )}
       <form
+        ref={formRef}
+        noValidate
         className="grid gap-4 rounded-xl border border-line bg-surface p-4 sm:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault();
           if (saving || newerProduct || !online) return;
+          const found = validate();
+          setFieldErrors(found);
+          const first = fields.find(([field]) => found[field])?.[0];
+          if (first) {
+            focusField(first);
+            return;
+          }
           if (!values.packageQuantity.trim() && !values.packageUnit.trim()) {
             save.mutate(null);
             return;
@@ -884,8 +1337,7 @@ function ProductEditor({
             const field =
               result.error.issues[0]?.path[0] === "unit" ? "packageUnit" : "packageQuantity";
             setPackageError(field);
-            const input = e.currentTarget.elements.namedItem(field);
-            if (input instanceof HTMLInputElement) input.focus();
+            focusField(field);
             return;
           }
           save.mutate(result.data);
@@ -894,6 +1346,31 @@ function ProductEditor({
         <h3 className="font-semibold sm:col-span-2">
           {t(product ? "inventory.edit" : "inventory.new")}
         </h3>
+        {errorCount > 0 && (
+          <div
+            role="alert"
+            className="space-y-2 rounded-lg border border-danger-fg/40 bg-danger-soft p-3 text-danger-fg sm:col-span-2"
+          >
+            <p className="font-medium">
+              {t("inventory.fieldError.summary", { count: errorCount })}
+            </p>
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {fields
+                .filter(([field]) => fieldErrors[field])
+                .map(([field, label]) => (
+                  <li key={field}>
+                    <button
+                      type="button"
+                      className="underline underline-offset-2"
+                      onClick={() => focusField(field)}
+                    >
+                      {t(label)}: {t(fieldErrors[field] ?? "inventory.error")}
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        )}
         {catalogue.data && (
           <div className="sm:col-span-2">
             <Button
@@ -922,48 +1399,22 @@ function ProductEditor({
             }}
           />
         )}
-        {fields.map(([field, label]) => {
-          if (catalogueMode && (field === "category" || field === "brand")) return null;
-          const packField =
-            field === "packageQuantity" || field === "packageUnit"
-              ? packageFields[field]
-              : undefined;
-          return (
-            <TextField
-              key={field}
-              label={t(label)}
-              name={field}
-              value={values[field]}
-              hint={packField && t(packField.hint)}
-              error={packField && field === packageError ? t(packField.error) : undefined}
-              inputMode={
-                packField?.inputMode ??
-                (["price", "cost", "tax"].includes(field)
-                  ? "decimal"
-                  : ["threshold", "opening", "target"].includes(field)
-                    ? "numeric"
-                    : "text")
-              }
-              onChange={(e) => {
-                markCatalogDirty();
-                if (packField) setPackageError(undefined);
-                const next = { ...values, [field]: e.target.value };
-                if (field === "price" || field === "tax") {
-                  const gross = inputCents(next.price);
-                  const tax = inputCents(next.tax);
-                  setNetPrice(
-                    gross === null || tax === null
-                      ? ""
-                      : centsInput(Math.round((gross * 10000) / (10000 + tax))),
-                  );
-                }
-                setValues(next);
-                setKey(crypto.randomUUID());
-                save.reset();
-              }}
-            />
-          );
-        })}
+        {sections.map((section) => (
+          <details
+            key={section.id}
+            className="product-form-section sm:col-span-2"
+            open={
+              section.id !== "advanced" ||
+              Boolean(values.packageQuantity || values.packageUnit) ||
+              sectionHasError(section.fields)
+            }
+          >
+            <summary>{t(section.title)}</summary>
+            <div className="grid gap-4 pt-3 sm:grid-cols-2">
+              {fields.filter(([field]) => section.fields.includes(field)).map(renderField)}
+            </div>
+          </details>
+        ))}
         <TextField
           label={t("pos.netPrice")}
           inputMode="decimal"
@@ -975,7 +1426,7 @@ function ProductEditor({
             if (net !== null && tax !== null) {
               setValues({
                 ...values,
-                price: centsInput(Math.round((net * (10000 + tax)) / 10000)),
+                price: centsInput(Math.round((net * (10000 + tax)) / 10000), locale),
               });
               markCatalogDirty();
               setKey(crypto.randomUUID());
@@ -983,6 +1434,26 @@ function ProductEditor({
             }
           }}
         />
+        {exemptable && (
+          <SelectField
+            label={t("tax.exemption")}
+            hint={t("tax.exemption.help")}
+            value={exemption}
+            onChange={(value) => {
+              setExemption(value);
+              markCatalogDirty();
+              setKey(crypto.randomUUID());
+              save.reset();
+            }}
+            options={[
+              { value: "", label: t("tax.exemption.N1") },
+              ...TAX_EXEMPTIONS.map((code) => ({
+                value: code,
+                label: t(`tax.exemption.${code}`),
+              })),
+            ]}
+          />
+        )}
         <TextAreaField
           label={t("pos.description")}
           maxLength={1000}
@@ -995,8 +1466,7 @@ function ProductEditor({
           }}
         />
         <label className="flex min-h-11 items-center gap-3">
-          <input
-            type="checkbox"
+          <Checkbox
             checked={resellable}
             onChange={(e) => {
               setResellable(e.target.checked);
@@ -1008,8 +1478,8 @@ function ProductEditor({
           {t("pos.resellable")}
         </label>
         <p className="text-sm text-muted sm:col-span-2">{t("inventory.optionalCost")}</p>
-        {(save.isError || archive.isError) && (
-          <p role="alert" className="text-danger-fg">
+        {((save.isError && !serverSkuTaken) || archive.isError) && (
+          <p role="alert" className="text-danger-fg sm:col-span-2">
             {t("inventory.error")}
           </p>
         )}
@@ -1028,9 +1498,13 @@ function ProductEditor({
       </form>
       {product && stockProduct && (
         <>
+          <ProductCosting product={stockProduct} />
           <ProductPhotoEditor product={product} />
-          <StockAdjustment product={stockProduct} userId={userId} onSaved={stockChanged} />
+          <div id={`stock-adjust-${product.id}`} className="scroll-mt-24">
+            <StockAdjustment product={stockProduct} userId={userId} onSaved={stockChanged} />
+          </div>
           <StockHistory product={stockProduct} />
+          <ProductChangeHistory productId={product.id} />
         </>
       )}
     </div>
@@ -1071,7 +1545,7 @@ function StockHistory({ product }: { product: Product }) {
                 <div>
                   <p>
                     {move.transferId && <>{t("inventory.warehouse.transfer")} · </>}
-                    {move.reason}
+                    <MovementReason movement={move} />
                   </p>
                   {move.warehouseName && <p className="text-muted text-sm">{move.warehouseName}</p>}
                   <p className="text-sm text-muted">
@@ -1127,12 +1601,15 @@ function StockLedger({
   const { t, locale, timeZone } = useI18n();
   const cache = useQueryClient();
   const liveRevision = useInventoryLiveRevision();
-  const { page, search, kind, warehouseId, anchor, revision } = view;
+  const { page, search, kind, reasonCode, warehouseId, anchor, revision } = view;
   const term = useDebounced(search.trim(), 200);
-  const filters = { search: term, kind, warehouseId, anchor };
+  const filters = { search: term, kind, reasonCode, warehouseId, anchor };
   const settled = term === search.trim();
   const ledger = useQuery({
-    queryKey: ledgerPageKey({ page, term, kind, warehouseId, anchor, revision }, liveRevision),
+    queryKey: ledgerPageKey(
+      { page, term, kind, reasonCode, warehouseId, anchor, revision },
+      liveRevision,
+    ),
     queryFn: ({ signal }) => api().inventory.ledger({ page, ...filters }, signal),
     enabled: settled,
     placeholderData: (previous, previousQuery) => {
@@ -1140,6 +1617,7 @@ function StockLedger({
       return from?.page === page &&
         from.term === term &&
         from.kind === kind &&
+        from.reasonCode === reasonCode &&
         from.warehouseId === warehouseId &&
         from.anchor === anchor &&
         from.revision === revision
@@ -1153,7 +1631,10 @@ function StockLedger({
   useEffect(() => {
     if (!settled || anchor || !data?.anchor || ledger.isPlaceholderData) return;
     cache.setQueryData(
-      ledgerPageKey({ page, term, kind, warehouseId, anchor: data.anchor, revision }, liveRevision),
+      ledgerPageKey(
+        { page, term, kind, reasonCode, warehouseId, anchor: data.anchor, revision },
+        liveRevision,
+      ),
       data,
     );
     setView((current) => (current === view ? { ...current, anchor: data.anchor } : current));
@@ -1165,6 +1646,7 @@ function StockLedger({
     ledger.isPlaceholderData,
     liveRevision,
     page,
+    reasonCode,
     revision,
     setView,
     settled,
@@ -1176,7 +1658,9 @@ function StockLedger({
     queryKey: ["inventory", "warehouses"],
     queryFn: () => api().inventory.warehouses(),
   });
-  const showLatest = (updated: Partial<Pick<LedgerView, "search" | "kind" | "warehouseId">> = {}) =>
+  const showLatest = (
+    updated: Partial<Pick<LedgerView, "search" | "kind" | "reasonCode" | "warehouseId">> = {},
+  ) =>
     setView((current) => ({
       ...current,
       ...updated,
@@ -1214,6 +1698,23 @@ function StockLedger({
               ),
             })),
           ]}
+        />
+        <SelectField
+          name="reasonCode"
+          label={t("inventory.movementReasonCode")}
+          value={reasonCode ?? ""}
+          options={[
+            { value: "", label: t("inventory.reasonCode.all") },
+            ...stockMovementReasonCodeSchema.options.map((value) => ({
+              value,
+              label: t(`inventory.reasonCode.${value}`),
+            })),
+          ]}
+          onChange={(value) =>
+            showLatest({
+              reasonCode: value ? stockMovementReasonCodeSchema.parse(value) : undefined,
+            })
+          }
         />
         <SelectField
           name="warehouse"
@@ -1275,7 +1776,9 @@ function StockLedger({
                     )}
                     {row.warehouseName && <> · {row.warehouseName}</>}
                   </p>
-                  <p className="break-words text-sm">{row.reason}</p>
+                  <p className="break-words text-sm">
+                    <MovementReason movement={row} />
+                  </p>
                 </div>
                 <strong className="tabular-nums">
                   {row.quantityDelta > 0 ? "+" : ""}
@@ -1334,4 +1837,30 @@ function StockLedger({
       )}
     </section>
   );
+}
+
+function inventoryTabLabel(value: InventoryTab) {
+  return value === "products"
+    ? "pos.inventoryOverview"
+    : value === "movements"
+      ? "pos.stockLedger"
+      : value === "stock"
+        ? "pos.stockCount"
+        : value === "count"
+          ? "inventory.count.tab"
+          : value === "receipts"
+            ? "inventory.receipts.title"
+            : value === "orders"
+              ? "inventory.orders.title"
+              : value === "warehouses"
+                ? "inventory.warehouse.title"
+                : value === "usage"
+                  ? "inventory.usage.tab"
+                  : value === "expiry"
+                    ? "inventory.expiry.tab"
+                    : value === "shipments"
+                      ? "chain.shipments.tab"
+                      : value === "classifications"
+                        ? "inventory.classification.title"
+                        : "inventory.suppliers.title";
 }

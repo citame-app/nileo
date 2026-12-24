@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-Sisters of Beauty needs a self-hostable booking platform with a web app, an API and an offline-capable desktop client for one salon. We want one TypeScript toolchain for server and web, strict end-to-end types, and minimal infrastructure.
+Nileo needs a self-hostable booking platform with a web app, an API and an offline-capable desktop client for one salon. We want one TypeScript toolchain for server and web, strict end-to-end types, and minimal infrastructure.
 
 ## Decisions
 

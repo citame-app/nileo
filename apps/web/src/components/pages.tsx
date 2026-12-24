@@ -1,6 +1,8 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { useI18n } from "~/i18n/react";
+import { useEffect } from "react";
 import { buttonClasses } from "./ui/button";
+import { SearchIcon } from "./ui/icons";
 import { EmptyState, ErrorState } from "./ui/states";
 
 export function PageContainer({
@@ -15,10 +17,19 @@ export function PageContainer({
 
 export function NotFoundPage() {
   const { t } = useI18n();
+  const title = t("notFound.title");
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
   return (
     <PageContainer width="max-w-xl">
       <div className="py-16">
-        <EmptyState title={t("notFound.title")} description={t("notFound.body")}>
+        <EmptyState
+          as="h1"
+          title={t("notFound.title")}
+          description={t("notFound.body")}
+          icon={<SearchIcon width={24} height={24} />}
+        >
           <Link to="/" className={buttonClasses({ variant: "primary" })}>
             {t("notFound.home")}
           </Link>
@@ -57,12 +68,12 @@ export function PageHeading({
 }) {
   return (
     <header className="page-heading mb-8">
+      <h1 className="text-title">{title}</h1>
       {eyebrow && (
-        <p className="mb-2 text-sm font-semibold uppercase tracking-[0.14em] text-accent-text">
+        <p className="page-heading-context mt-2 text-sm font-semibold text-accent-text">
           {eyebrow}
         </p>
       )}
-      <h1 className="text-title">{title}</h1>
       {lead && <p className="mt-2 max-w-prose text-lg text-muted">{lead}</p>}
     </header>
   );

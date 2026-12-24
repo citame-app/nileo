@@ -1,5 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { redact } from "@tanstack/redact/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { DESKTOP_PROXY_ROUTE } from "./src/server/proxy";
@@ -17,5 +18,8 @@ export default defineConfig({
     },
   },
   resolve: { tsconfigPaths: true },
-  plugins: [tailwindcss(), tanstackStart(), viteReact()],
+  // Redact (docs/adr/0029) replaces the React runtime; server dependencies are bundled so their
+  // React imports are redirected too.
+  ssr: { noExternal: true },
+  plugins: [tailwindcss(), tanstackStart(), viteReact(), redact()],
 });

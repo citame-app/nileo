@@ -17,6 +17,7 @@ type BookingUrlSearch = {
   slotStaff?: string;
   professionals?: string;
   visitStaff?: string;
+  postcode?: string;
 };
 
 export const Route = createFileRoute("/book")({

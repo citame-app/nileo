@@ -3,7 +3,7 @@ import { RECURRING_FIXTURE as fixture } from "../../api/test/recurring-values";
 import { expectNoHorizontalScroll, STYLIST_A } from "./admin-helpers";
 import { expectNoSeriousA11yViolations, signInThroughUi } from "./helpers";
 
-const timezone = "America/Argentina/Buenos_Aires";
+const timezone = "Europe/Madrid";
 const nextMonday = () => {
   let date = Temporal.Now.plainDateISO(timezone).add({ days: 7 });
   while (date.dayOfWeek !== 1) date = date.add({ days: 1 });
@@ -61,7 +61,7 @@ for (const scheme of ["light", "dark"] as const) {
           .fill(fixture.clientEmail);
         await dialog.getByRole("radio", { name: /Recurring fixture client/ }).check();
         await dialog.getByLabel("Team member", { exact: true }).selectOption(STYLIST_A);
-        await dialog.getByRole("checkbox", { name: /Haircut/ }).check();
+        await dialog.getByRole("checkbox", { name: /Corte de pelo/ }).check();
         await dialog.getByLabel("Start time", { exact: true }).fill("09:00");
         await dialog.getByLabel("Repeat appointment", { exact: true }).selectOption("weekly");
         await dialog.getByLabel("Number of visits", { exact: true }).fill("3");
@@ -102,7 +102,9 @@ for (const scheme of ["light", "dark"] as const) {
         created.push(...series.appointments.map((a: { id: string }) => a.id));
         await expect(page.getByText("3 appointments created", { exact: true })).toBeVisible();
         await expect(dialog).toBeHidden();
-        await page.getByRole("button", { name: /Recurring fixture client Haircut Booked/ }).click();
+        await page
+          .getByRole("button", { name: /Recurring fixture client Corte de pelo Booked/ })
+          .click();
         const drawer = page.getByRole("dialog", { name: "Recurring fixture client", exact: true });
         await expect(drawer.getByText("Recurring visit 1 of 3", { exact: true })).toBeVisible();
         await drawer.getByRole("button", { name: "View recurring visits", exact: true }).click();

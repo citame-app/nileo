@@ -236,7 +236,7 @@ fn answer_line(
                         );
                         form.confirmed = false;
                     }
-                    FieldEvent::PasteTooLong => {
+                    FieldEvent::PasteTooLong | FieldEvent::InvalidPaste => {
                         root.set_intake_editor_error(Key::IntakeInvalidAnswer)
                     }
                     FieldEvent::Submit => (),
@@ -313,7 +313,7 @@ impl Root {
                         };
                         multiline.remaining_lines.set(remaining);
                         let line = answer_line("", "", Some(multiline), cx);
-                        line.text.read(cx).focus(window);
+                        line.text.read(cx).handle().focus(window, cx);
                         field.lines.push(line);
                     }
                     FieldChange::RemoveLine(index) => {
@@ -338,15 +338,10 @@ impl Root {
         active: bool,
         action: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Stateful<gpui::Div> {
-        self.button(
-            SharedString::from(id.clone()),
-            label,
-            if active { Kind::Primary } else { Kind::Ghost },
-            action,
-        )
-        .tab_index(0)
-        .focus(|style| style.border_color(theme::text()))
-        .debug_selector(move || id.clone())
+        self.chip(SharedString::from(id.clone()), label, active, action)
+            .tab_index(0)
+            .focus(|style| style.border_color(theme::text()))
+            .debug_selector(move || id.clone())
     }
 
     pub(super) fn render_intake_form(
@@ -364,7 +359,7 @@ impl Root {
             .p_3()
             .border_1()
             .border_color(theme::line())
-            .rounded_lg()
+            .rounded(crate::theme::radius_lg())
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)

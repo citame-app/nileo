@@ -71,6 +71,7 @@ export function BookingPromotionReview({
 }) {
   const { t, locale } = useI18n();
   const online = useOnline();
+  const [open, setOpen] = useState(false);
   const offerServiceIds = services.every(({ currency }) => currency === "EUR")
     ? services.filter(({ priceCents }) => priceCents > 0).map(({ id }) => id)
     : [];
@@ -88,6 +89,20 @@ export function BookingPromotionReview({
             offer.allServices || offer.services.some(({ id }) => offerServiceIds.includes(id)),
         )
       : [];
+  if (!open && !state.code && !state.quote && !offers.length) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        className="-ml-3"
+        disabled={disabled}
+        aria-expanded={false}
+        onClick={() => setOpen(true)}
+      >
+        {t("bookingUx.promo.toggle")}
+      </Button>
+    );
+  }
   return (
     <section
       aria-label={t("bookingPromotion.title")}

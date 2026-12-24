@@ -123,17 +123,17 @@ test.describe("OAuth sign-in and consent", () => {
     const clientId = await registerClient(request, "Host de prueba");
     const { email } = await createClient(request, baseURL ?? "");
     await context.addCookies([
-      { name: "sob_locale", value: "es-AR", url: baseURL ?? "http://localhost:4173" },
+      { name: "sob_locale", value: "es-ES", url: baseURL ?? "http://localhost:4173" },
     ]);
     await page.goto(await authorizeUrl(clientId, baseURL ?? ""));
     await page.getByLabel("Correo electrónico").fill(email);
     await page.getByLabel("Contraseña", { exact: true }).fill(PASSWORD);
-    await page.getByRole("button", { name: "Ingresar", exact: true }).click();
+    await page.getByRole("button", { name: "Iniciar sesión", exact: true }).click();
     await expect(
       page.getByRole("heading", { level: 1, name: "¿Conectar Host de prueba?" }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Permitir acceso" })).toBeVisible();
-    await expectNoSeriousA11yViolations(page, "consent screen (es-AR)");
+    await expectNoSeriousA11yViolations(page, "consent screen (es-ES)");
   });
 
   test("a hand-made /consent link is not a valid request", async ({ page, request, baseURL }) => {

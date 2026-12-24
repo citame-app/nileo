@@ -1,12 +1,15 @@
+import type { CommerceMode } from "@sob/api-client";
 import type { StaffAccessPreset, UserRole } from "@sob/contracts";
 import { useState } from "react";
-import { Button } from "~/components/ui/button";
+import { SelectField } from "~/components/ui/select-field";
 import { useI18n } from "~/i18n/react";
-import type { CommerceMode } from "~/lib/api/commerce-endpoints";
 import { GiftCardsView, type GiftNavigation } from "./gift-cards-view";
 import { LoyaltyView } from "./loyalty-view";
 import { PassesView } from "./passes-view";
 import { StampCardsView } from "./stamp-cards-view";
+
+type RewardsTab = "gift" | "packages" | "memberships" | "loyalty" | "stamps";
+
 export function RewardsView(props: {
   mode: CommerceMode;
   role: UserRole;
@@ -14,59 +17,55 @@ export function RewardsView(props: {
   clientId?: string | null;
   giftNavigation?: GiftNavigation;
   stampClientId?: string;
-  initialTab?: "gift" | "packages" | "memberships" | "loyalty" | "stamps";
+  initialTab?: RewardsTab;
 }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"gift" | "packages" | "memberships" | "loyalty" | "stamps">(
-    props.initialTab ?? "gift",
-  );
+  const [tab, setTab] = useState<RewardsTab>(props.initialTab ?? "gift");
   const [openedStamps, setOpenedStamps] = useState(tab === "stamps");
+  const tabs: { value: RewardsTab; label: string }[] = [
+    { value: "gift", label: t("gift.title") },
+    { value: "packages", label: t("pos.packages") },
+    { value: "memberships", label: t("pos.memberships") },
+    { value: "loyalty", label: t("loyalty.title") },
+    { value: "stamps", label: t("stamps.title") },
+  ];
+  const choose = (value: RewardsTab) => {
+    if (value === "stamps") setOpenedStamps(true);
+    setTab(value);
+  };
   return (
     <div className="space-y-5">
-      <fieldset aria-label={t("rewards.title")} className="flex flex-wrap gap-3">
-        <Button
-          variant={tab === "gift" ? "primary" : "secondary"}
-          aria-pressed={tab === "gift"}
-          onClick={() => setTab("gift")}
-        >
-          {t("gift.title")}
-        </Button>
-        {(["packages", "memberships"] as const).map((value) => (
-          <Button
-            key={value}
-            variant={tab === value ? "primary" : "secondary"}
-            aria-pressed={tab === value}
-            onClick={() => setTab(value)}
-          >
-            {t(`pos.${value}`)}
-          </Button>
-        ))}
-        <Button
-          variant={tab === "loyalty" ? "primary" : "secondary"}
-          aria-pressed={tab === "loyalty"}
-          onClick={() => setTab("loyalty")}
-        >
-          {t("loyalty.title")}
-        </Button>
-        <Button
-          variant={tab === "stamps" ? "primary" : "secondary"}
-          aria-pressed={tab === "stamps"}
-          onClick={() => {
-            setOpenedStamps(true);
-            setTab("stamps");
-          }}
-        >
-          {t("stamps.title")}
-        </Button>
-      </fieldset>
+      {/* One compact switcher: a segmented control on wide screens, a select on phones. */}
+      <div className="rewards-switcher">
+        <fieldset aria-label={t("rewards.title")} className="rewards-tabs">
+          {tabs.map((item) => (
+            <button
+              type="button"
+              key={item.value}
+              aria-pressed={tab === item.value}
+              onClick={() => choose(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </fieldset>
+        <SelectField
+          className="rewards-select"
+          label={t("rewards.section")}
+          value={tab}
+          options={tabs}
+          onChange={(value) => choose(value as RewardsTab)}
+        />
+      </div>
       {tab === "gift" ? (
-        <GiftCardsView {...props} />
+        <GiftCardsView {...props} embedded />
       ) : tab === "packages" || tab === "memberships" ? (
         <PassesView
           key={tab}
           {...props}
           clientId={props.clientId ?? undefined}
           kind={tab === "packages" ? "package" : "membership"}
+          embedded
         />
       ) : tab === "loyalty" ? (
         <LoyaltyView {...props} />

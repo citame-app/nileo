@@ -1,3 +1,4 @@
+import { intakeHistoryQueryKey } from "@sob/api-client";
 import { intakeBookingIdentity } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -9,7 +10,6 @@ import { useToast } from "~/components/ui/toast";
 import { CatalogChoices } from "~/features/booking/catalog-choices";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
-import { intakeHistoryQueryKey } from "~/lib/api/intake-endpoints";
 import { servicesQuery } from "~/lib/queries";
 import { BookingForms, useBookingForms } from "./booking-forms";
 import { IntakeQuestions } from "./questions";

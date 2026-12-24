@@ -1,5 +1,5 @@
+import type { AvailabilityParams } from "@sob/api-client";
 import { queryOptions } from "@tanstack/react-query";
-import type { AvailabilityParams } from "./api/endpoints";
 import { api } from "./api/instance";
 
 export const salonQuery = queryOptions({
@@ -36,6 +36,7 @@ export const availabilityQuery = (params: AvailabilityParams) =>
       params.appointmentId ?? "new",
       params.combinationId ?? null,
       params.team ?? false,
+      params.postcode ?? null,
     ],
     enabled: params.serviceIds.length > 0,
     queryFn: ({ signal }) => api().availability(params, signal),

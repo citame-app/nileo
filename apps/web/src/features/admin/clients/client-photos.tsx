@@ -1,14 +1,15 @@
+import { ApiError } from "@sob/api-client";
 import { type ClientPhoto, clientPhotoUpdateSchema, clientPhotoUploadSchema } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { Sheet } from "~/components/ui/sheet";
 import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { describeProblem } from "../problems";
 import { UnsavedGuard } from "../unsaved-guard";
@@ -225,14 +226,14 @@ function PhotoForm({
       }).success && dirty
     : Boolean(
         base64 &&
-          permission &&
-          clientPhotoUploadSchema.safeParse({
-            caption,
-            capturedOn: capturedOn || undefined,
-            imageBase64: base64,
-            permissionConfirmed: permission,
-            idempotencyKey: "00000000-0000-4000-8000-000000000000",
-          }).success,
+        permission &&
+        clientPhotoUploadSchema.safeParse({
+          caption,
+          capturedOn: capturedOn || undefined,
+          imageBase64: base64,
+          permissionConfirmed: permission,
+          idempotencyKey: "00000000-0000-4000-8000-000000000000",
+        }).success,
       );
   async function chooseFile(file: File) {
     setReading(true);
@@ -350,8 +351,7 @@ function PhotoForm({
             />
             {!photo && (
               <label className="flex items-start gap-3 text-sm">
-                <input
-                  type="checkbox"
+                <Checkbox
                   className="mt-0.5 size-5 shrink-0 accent-accent"
                   checked={permission}
                   onChange={(event) => setPermission(event.target.checked)}

@@ -1,4 +1,27 @@
 import { createHash } from "node:crypto";
+export type PlanLine = { serviceIds: string[]; uses: number };
+/** Stored lines, or the classic shared pool of every service when a plan has none. */
+export function planLines(plan: {
+  lines: PlanLine[];
+  includedUses: number;
+  serviceIds: string[];
+}): PlanLine[] {
+  if (plan.lines.length) return plan.lines;
+  return plan.includedUses > 0 ? [{ serviceIds: plan.serviceIds, uses: plan.includedUses }] : [];
+}
+/** Lines whose visits this service may use, in the plan's order. */
+export function lineIndexesFor(
+  plan: { lines: PlanLine[]; includedUses: number; serviceIds: string[] },
+  serviceId: string,
+) {
+  return planLines(plan).flatMap((line, index) =>
+    line.serviceIds.includes(serviceId) ? [index] : [],
+  );
+}
+/** The line of each funded visit, in ordinal order. */
+export function unitLineIndexes(lines: PlanLine[]) {
+  return lines.flatMap((line, index) => Array.from({ length: line.uses }, () => index));
+}
 /** Immutable allocation per visit; the first remainder visits receive one extra cent. */
 export function allocatedUnits(amountCents: number, includedUses: number): number[] {
   if (

@@ -1,8 +1,9 @@
-import { type Database, staffProfile, staffReservation, waitlistOffer } from "@sob/db";
+import { appointment, type Database, staffProfile, staffReservation, waitlistOffer } from "@sob/db";
 import { and, asc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { DomainError } from "../../errors";
 import type { Tx } from "../../tx";
 import { hasMixedCapacityConflict, repackResourceUnits } from "../resources/plan";
+import { applyUnitPlan } from "../resources/reservations";
 
 type Connection = Database | Tx;
 /** 0–5 are public booking units. The separate units are for frozen imported visits only. */
@@ -34,10 +35,19 @@ export async function staffOccupied(
     .select({ row: staffReservation })
     .from(staffReservation)
     .leftJoin(waitlistOffer, eq(waitlistOffer.id, staffReservation.offerId))
+    .leftJoin(appointment, eq(appointment.id, staffReservation.appointmentId))
     .where(
       and(
         inArray(staffReservation.staffId, ids),
-        eq(staffReservation.active, true),
+        // An overbooked appointment holds no capacity unit, but its time is still taken.
+        or(
+          eq(staffReservation.active, true),
+          and(
+            eq(appointment.overbooked, true),
+            ne(appointment.status, "cancelled"),
+            isNull(appointment.deletedAt),
+          ),
+        ),
         lt(staffReservation.startsAt, to),
         gt(staffReservation.endsAt, from),
         or(isNull(staffReservation.offerId), gt(waitlistOffer.expiresAt, now)),
@@ -108,20 +118,5 @@ export async function repackStaff(
   const changed = plan.filter(
     (item) => rows.find((row) => row.id === item.id)?.unitIndex !== item.unitIndex,
   );
-  if (!changed.length) return;
-  const clauses = sql.join(
-    changed.map((item) => sql`when ${item.id}::uuid then ${item.unitIndex}::int`),
-    sql` `,
-  );
-  await tx
-    .update(staffReservation)
-    .set({
-      unitIndex: sql`case ${staffReservation.id} ${clauses} else ${staffReservation.unitIndex} end`,
-    })
-    .where(
-      inArray(
-        staffReservation.id,
-        changed.map((item) => item.id),
-      ),
-    );
+  await applyUnitPlan(tx, changed, staffReservation);
 }

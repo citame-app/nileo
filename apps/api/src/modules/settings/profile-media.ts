@@ -46,6 +46,37 @@ export function reviewProfileMedia(db: Database, generation: string) {
   });
 }
 
+/** The logo the team sees in the web admin and on Desktop, published or not. */
+export async function readAppBrand(db: Database) {
+  const [logo] = await db
+    .select({
+      id: salonProfileMedia.id,
+      version: salonProfileMedia.version,
+      width: salonProfileMedia.width,
+      height: salonProfileMedia.height,
+    })
+    .from(salonProfileMedia)
+    .where(eq(salonProfileMedia.kind, "logo"))
+    .limit(1);
+  return { logo: logo ?? null };
+}
+
+export async function readAppLogo(db: Database, version: string) {
+  const [row] = await db
+    .select({ image: salonProfileMedia.image })
+    .from(salonProfileMedia)
+    .where(and(eq(salonProfileMedia.kind, "logo"), eq(salonProfileMedia.version, version)));
+  if (!row) throw new DomainError("not_found", "Logo not found");
+  return new Response(new Uint8Array(row.image), {
+    headers: {
+      "Content-Type": "image/jpeg",
+      // The version is in the URL: a new logo gets a new address.
+      "Cache-Control": "private, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
 export async function readProfileImage(
   db: Database,
   id: string,

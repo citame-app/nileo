@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import {
   type DateShiftInput,
   type DateShiftPreview,
@@ -19,7 +20,6 @@ import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
 import { teamShiftWeekKey } from "~/lib/admin-queries";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { formatDateLong, localDateOf } from "~/lib/format";
 import { UnsavedGuard } from "../unsaved-guard";
@@ -254,7 +254,7 @@ export function DateShiftEditor({
                   ) : (
                     <div className="space-y-3">
                       {ranges.map((range, index) => (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: controlled positional ranges have no independent child state
+                        // controlled positional ranges have no independent child state
                         <div key={index}>
                           <div className="flex flex-wrap items-end gap-3">
                             <TextField

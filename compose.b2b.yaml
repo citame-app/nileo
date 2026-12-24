@@ -1,0 +1,6 @@
+services:
+  api:
+    environment:
+      NILEO_B2B_URL: ${NILEO_B2B_URL:?HTTPS delivery endpoint}
+      NILEO_B2B_INBOX: ${NILEO_B2B_INBOX:?HTTPS inbox endpoint}
+      NILEO_B2B_TOKEN: ${NILEO_B2B_TOKEN:?B2B access token}

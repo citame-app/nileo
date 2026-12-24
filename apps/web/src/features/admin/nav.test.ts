@@ -22,6 +22,7 @@ describe("adminNavFor", () => {
       "waitlist",
       "commerce",
       "clients",
+      "messages",
       "services",
       "staff",
       "reports",
@@ -37,6 +38,7 @@ describe("adminNavFor", () => {
       "waitlist",
       "commerce",
       "clients",
+      "messages",
       "staff",
       "reports",
     ]);

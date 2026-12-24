@@ -6,16 +6,21 @@ import {
   serviceCatalogUpdateSchema,
   servicePriceTypeSchema,
   serviceProcessingInputSchema,
+  TAX_EXEMPTIONS,
+  taxRatesFor,
 } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { createColumnHelper, type SortingState } from "@tanstack/react-table";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { DataTable, type DataTableFeatures } from "~/components/ui/data-table";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { PlusIcon, ScissorsIcon } from "~/components/ui/icons";
+import { NativeSelect } from "~/components/ui/native-select";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
 import { EmptyState, ErrorState } from "~/components/ui/states";
@@ -24,11 +29,10 @@ import { catalogText } from "~/features/booking/catalog-browser";
 import { priceLabel } from "~/features/booking/service-price";
 import { PortfolioAdmin } from "~/features/reputation/portfolio";
 import { useI18n } from "~/i18n/react";
-import { adminServicesQuery, adminStaffQuery } from "~/lib/admin-queries";
+import { adminServicesQuery, adminSettingsQuery, adminStaffQuery } from "~/lib/admin-queries";
 import { api } from "~/lib/api/instance";
-import { formatDuration } from "~/lib/format";
+import { formatDuration, formatTaxRate } from "~/lib/format";
 import { describeProblem } from "../problems";
-import { ResourcesPanel } from "../resources/resources-panel";
 import { UnsavedGuard } from "../unsaved-guard";
 import {
   centsToInput,
@@ -50,12 +54,12 @@ const emptyForm = (currency: string): ServiceFormValues => ({
   currency,
 });
 
-const toForm = (service: AdminService): ServiceFormValues => ({
+const toForm = (service: AdminService, locale: string): ServiceFormValues => ({
   name: service.name,
   description: service.description ?? "",
   durationMinutes: String(service.durationMinutes),
   bufferMinutes: String(service.bufferMinutes),
-  price: centsToInput(service.priceCents),
+  price: centsToInput(service.priceCents, locale),
   currency: service.currency,
 });
 
@@ -149,11 +153,15 @@ export function ServicesView({ initialServiceId }: { initialServiceId?: string }
           header: t("services.col.duration"),
           cell: (c) => formatDuration(c.getValue(), locale),
         }),
-        helper.accessor("bufferMinutes", {
+        helper.accessor((row) => row.bufferMinutes || null, {
           id: "buffer",
           header: t("services.col.buffer"),
           enableSorting: false,
-          cell: (c) => formatDuration(c.getValue(), locale),
+          meta: { cardSkipEmpty: true },
+          cell: (c) => {
+            const minutes = c.getValue();
+            return minutes ? formatDuration(minutes, locale) : "—";
+          },
         }),
         helper.accessor("priceCents", {
           id: "price",
@@ -212,7 +220,16 @@ export function ServicesView({ initialServiceId }: { initialServiceId?: string }
 
   return (
     <div className="space-y-4">
-      <ResourcesPanel services={services.data ?? []} />
+      <p className="text-sm text-muted">
+        {t("staffUx.resources.movedLead")}{" "}
+        <Link
+          to="/admin/staff"
+          search={{ section: "resources", tab: "hours" }}
+          className="font-medium text-accent-text underline underline-offset-4"
+        >
+          {t("staffUx.resources.open")}
+        </Link>
+      </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField
           type="search"
@@ -222,10 +239,10 @@ export function ServicesView({ initialServiceId }: { initialServiceId?: string }
         />
         <label className="block text-sm font-medium">
           {t("services.category")}
-          <select
+          <NativeSelect
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="mt-1.5 min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-base"
+            wrapperClassName="mt-1.5"
           >
             <option value="">{t("services.allCategories")}</option>
             {[
@@ -237,7 +254,7 @@ export function ServicesView({ initialServiceId }: { initialServiceId?: string }
               .map((name) => (
                 <option key={name}>{name}</option>
               ))}
-          </select>
+          </NativeSelect>
         </label>
       </div>
       <DataTable
@@ -377,10 +394,10 @@ export function ServiceSheet({
   const initial = useMemo(
     () =>
       service
-        ? toForm(service)
+        ? toForm(service, locale)
         : draft
           ? {
-              ...toForm(draft.parent),
+              ...toForm(draft.parent, locale),
               name: draft.kind === "variant" ? `${draft.parent.name} · ` : "",
               description: "",
               ...(draft.kind === "addon"
@@ -388,7 +405,7 @@ export function ServiceSheet({
                 : {}),
             }
           : emptyForm(catalog[0]?.currency ?? "EUR"),
-    [service, draft, catalog],
+    [service, draft, catalog, locale],
   );
   const initialStaff = useMemo(
     () => [...(service?.staffIds ?? draft?.parent.staffIds ?? [])].sort(),
@@ -396,6 +413,12 @@ export function ServiceSheet({
   );
   const [values, setValues] = useState<ServiceFormValues>(initial);
   const [staffIds, setStaffIds] = useState<string[]>(initialStaff);
+  // Typed text per professional; empty means the normal price.
+  const initialPrices: Record<string, string> = Object.fromEntries(
+    (service?.staffPrices ?? []).map((p) => [p.staffId, centsToInput(p.priceCents, locale)]),
+  );
+  const [ownPrices, setOwnPrices] = useState(initialPrices);
+  const [ownPriceError, setOwnPriceError] = useState(false);
   const [reviewedTeam, setReviewedTeam] = useState(() => ({
     version: service ? serviceVersion(service) : 1,
     ids: initialStaff,
@@ -429,10 +452,28 @@ export function ServiceSheet({
     color: service?.color ?? draft?.parent.color ?? "",
     sortOrder: String(service?.sortOrder ?? 0),
     onlineBooking: service?.onlineBooking ?? draft?.parent.onlineBooking ?? true,
+    homeVisit: service?.homeVisit ?? draft?.parent.homeVisit ?? false,
     clientInstructions:
       service?.clientInstructions ??
       (draft?.kind === "variant" ? (draft.parent.clientInstructions ?? "") : ""),
+    /** Basis points; empty follows the salon default. */
+    taxBasisPoints: String(
+      (service
+        ? service.taxBasisPoints
+        : draft?.kind === "variant"
+          ? draft.parent.taxBasisPoints
+          : null) ?? "",
+    ),
+    /** E1–E6 for an exempt 0 % rate; empty reports it as not subject (N1). */
+    taxExemption:
+      (service
+        ? service.taxExemption
+        : draft?.kind === "variant"
+          ? draft.parent.taxExemption
+          : null) ?? "",
   };
+  const salonSettings = useQuery(adminSettingsQuery).data;
+  const regime = salonSettings?.taxRegime ?? "iva";
   const [priceType, setPriceType] = useState<ServicePriceType>(
     service?.priceType ?? draft?.parent.priceType ?? "fixed",
   );
@@ -475,7 +516,14 @@ export function ServiceSheet({
     processingDirty ||
     JSON.stringify(presentation) !== JSON.stringify(defaults) ||
     JSON.stringify(values) !== JSON.stringify(initial) ||
+    JSON.stringify(ownPrices) !== JSON.stringify(initialPrices) ||
     staffDirty;
+  const priced = priceType !== "variable" && priceType !== "free";
+  const staffPrices = () =>
+    staffIds.flatMap((staffId) => {
+      const typed = priced ? ownPrices[staffId]?.trim() : undefined;
+      return typed ? [{ staffId, priceCents: parsePrice(typed) }] : [];
+    });
 
   useEffect(() => {
     if (!open) onClose();
@@ -520,15 +568,38 @@ export function ServiceSheet({
         ...(!presentation.onlineBooking || service?.onlineBooking === false
           ? { onlineBooking: presentation.onlineBooking }
           : {}),
+        ...(presentation.homeVisit || service?.homeVisit
+          ? { homeVisit: presentation.homeVisit }
+          : {}),
         ...(presentation.clientInstructions || service?.clientInstructions
           ? { clientInstructions: presentation.clientInstructions.trim() || null }
           : {}),
+        ...(presentation.taxBasisPoints || service?.taxBasisPoints != null
+          ? {
+              taxBasisPoints: presentation.taxBasisPoints
+                ? Number(presentation.taxBasisPoints)
+                : null,
+            }
+          : {}),
+        ...(presentation.taxExemption || service?.taxExemption
+          ? {
+              taxExemption:
+                presentation.taxBasisPoints === "0" && presentation.taxExemption
+                  ? (presentation.taxExemption as (typeof TAX_EXEMPTIONS)[number])
+                  : null,
+            }
+          : {}),
       };
       const draft = catalogDraft();
+      const own = staffPrices().flatMap(({ staffId, priceCents }) =>
+        priceCents === null ? [] : [{ staffId, priceCents }],
+      );
+      const prices = own.length || service?.staffPrices?.length ? { staffPrices: own } : {};
       if (!service)
         return api().admin.services.create({
           ...request,
           staffIds,
+          ...prices,
           ...(draft ? { catalog: serviceCatalogCreateSchema.parse(draft) } : {}),
         });
       const revision = reviewedTeam.version;
@@ -544,6 +615,7 @@ export function ServiceSheet({
         version: revision,
         service: request,
         staffIds,
+        ...prices,
         ...(options ? { catalog: options } : {}),
       });
     },
@@ -605,6 +677,8 @@ export function ServiceSheet({
       }).success &&
         Number(processing.before) + Number(processing.minutes) < Number(values.durationMinutes));
     setProcessingError(!processingValid);
+    const pricesValid = staffPrices().every((p) => p.priceCents !== null);
+    setOwnPriceError(!pricesValid);
     const presentationValid =
       (!presentation.bookingIntervalMinutes ||
         (/^\d+$/.test(presentation.bookingIntervalMinutes) &&
@@ -622,6 +696,7 @@ export function ServiceSheet({
       valid &&
       presentationValid &&
       processingValid &&
+      pricesValid &&
       !save.isPending &&
       !reload.isPending
     )
@@ -773,10 +848,9 @@ export function ServiceSheet({
               <label htmlFor={kindId} className="mb-1.5 block text-sm font-medium">
                 {t("services.options.kind")}
               </label>
-              <select
+              <NativeSelect
                 id={kindId}
                 disabled={Boolean(service)}
-                className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-base"
                 value={catalogKind}
                 onChange={(e) => {
                   const kind = e.target.value as typeof catalogKind;
@@ -792,7 +866,7 @@ export function ServiceSheet({
                 <option value="service">{t("services.options.service")}</option>
                 <option value="variant">{t("services.options.variant")}</option>
                 <option value="addon">{t("services.options.addon")}</option>
-              </select>
+              </NativeSelect>
             </div>
             {catalogKind === "variant" && (
               <>
@@ -800,17 +874,16 @@ export function ServiceSheet({
                   <label htmlFor={parentSelectId} className="mb-1.5 block text-sm font-medium">
                     {t("services.options.parent")}
                   </label>
-                  <select
+                  <NativeSelect
                     id={parentSelectId}
                     disabled={Boolean(service)}
                     value={parentId}
-                    className="min-h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-base"
                     onChange={(e) => {
                       setParentId(e.target.value);
                       const parent = catalog.find((s) => s.id === e.target.value);
                       if (parent) {
                         setValues({
-                          ...toForm(parent),
+                          ...toForm(parent, locale),
                           name: optionLabel ? `${parent.name} · ${optionLabel}` : parent.name,
                         });
                         setStaffIds(parent.staffIds);
@@ -833,7 +906,7 @@ export function ServiceSheet({
                           {s.name}
                         </option>
                       ))}
-                  </select>
+                  </NativeSelect>
                 </div>
                 <TextField
                   label={t("services.options.label")}
@@ -867,8 +940,7 @@ export function ServiceSheet({
                         key={s.id}
                         className="flex min-h-11 items-center gap-3 rounded-md border border-line p-3"
                       >
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           className="size-5 accent-accent"
                           checked={allowedIds.includes(s.id)}
                           onChange={(e) => {
@@ -970,14 +1042,27 @@ export function ServiceSheet({
               </div>
             </fieldset>
             <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={presentation.onlineBooking}
                 onChange={(e) =>
                   setPresentation((p) => ({ ...p, onlineBooking: e.target.checked }))
                 }
               />
               {t("services.onlineBooking")}
+            </label>
+            <label className="flex min-h-11 items-start gap-3 text-sm">
+              <Checkbox
+                className="mt-1"
+                checked={presentation.homeVisit}
+                aria-describedby={`${kindId}-home-hint`}
+                onChange={(e) => setPresentation((p) => ({ ...p, homeVisit: e.target.checked }))}
+              />
+              <span>
+                <span className="block font-medium">{t("homeVisit.service")}</span>
+                <span id={`${kindId}-home-hint`} className="block text-muted">
+                  {t("homeVisit.serviceHint")}
+                </span>
+              </span>
             </label>
             <TextAreaField
               label={t("services.instructions")}
@@ -1003,6 +1088,41 @@ export function ServiceSheet({
               }))}
             />
             <p className="text-sm text-muted">{t("services.price.help")}</p>
+            <SelectField
+              label={t(`services.tax.${regime}`)}
+              hint={t("services.tax.help")}
+              value={presentation.taxBasisPoints}
+              onChange={(value) => setPresentation((p) => ({ ...p, taxBasisPoints: value }))}
+              options={[
+                ...taxRatesFor(
+                  regime,
+                  defaults.taxBasisPoints ? Number(defaults.taxBasisPoints) : null,
+                ).map((rate) => ({ value: String(rate), label: formatTaxRate(rate, locale) })),
+                {
+                  value: "",
+                  label: t("services.tax.default", {
+                    rate: salonSettings
+                      ? formatTaxRate(salonSettings.defaultServiceTaxBasisPoints, locale)
+                      : "…",
+                  }),
+                },
+              ]}
+            />
+            {presentation.taxBasisPoints === "0" && (
+              <SelectField
+                label={t("tax.exemption")}
+                hint={t("tax.exemption.help")}
+                value={presentation.taxExemption}
+                onChange={(value) => setPresentation((p) => ({ ...p, taxExemption: value }))}
+                options={[
+                  { value: "", label: t("tax.exemption.N1") },
+                  ...TAX_EXEMPTIONS.map((code) => ({
+                    value: code,
+                    label: t(`tax.exemption.${code}`),
+                  })),
+                ]}
+              />
+            )}
             <TextField
               label={t("services.bookingInterval")}
               hint={t("services.bookingIntervalHelp")}
@@ -1049,8 +1169,7 @@ export function ServiceSheet({
             <fieldset className="space-y-3 rounded-lg border border-line p-4">
               <legend className="px-1 text-sm font-medium">{t("timing.processingTitle")}</legend>
               <label className="flex min-h-11 items-center gap-3 text-sm">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={processing.enabled}
                   onChange={(e) => setProcessing((p) => ({ ...p, enabled: e.target.checked }))}
                 />
@@ -1114,25 +1233,46 @@ export function ServiceSheet({
               {activeStaff.length === 0 && (
                 <p className="text-sm text-muted">{t("services.field.staff.none")}</p>
               )}
+              {priced && staffIds.length > 0 && (
+                <p className="text-sm text-muted">{t("services.field.staff.priceHelp")}</p>
+              )}
               {activeStaff.map((member) => (
-                <label
-                  key={member.id}
-                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-line px-3 hover:bg-sunken has-[:checked]:border-accent has-[:checked]:bg-accent-soft"
-                >
-                  <input
-                    type="checkbox"
-                    className="size-5 accent-[var(--accent)]"
-                    checked={staffIds.includes(member.id)}
-                    onChange={(e) =>
-                      setStaffIds(
-                        e.target.checked
-                          ? [...staffIds, member.id]
-                          : staffIds.filter((id) => id !== member.id),
-                      )
-                    }
-                  />
-                  {member.displayName}
-                </label>
+                <div key={member.id} className="flex flex-wrap items-center gap-2">
+                  <label className="flex min-h-11 flex-1 cursor-pointer items-center gap-3 rounded-md border border-line px-3 hover:bg-sunken has-[:checked]:border-accent has-[:checked]:bg-accent-soft">
+                    <Checkbox
+                      className="size-5 accent-[var(--accent)]"
+                      checked={staffIds.includes(member.id)}
+                      onChange={(e) =>
+                        setStaffIds(
+                          e.target.checked
+                            ? [...staffIds, member.id]
+                            : staffIds.filter((id) => id !== member.id),
+                        )
+                      }
+                    />
+                    {member.displayName}
+                  </label>
+                  {priced && staffIds.includes(member.id) && (
+                    <TextField
+                      className="w-40"
+                      label={t("services.field.staff.price", { name: member.displayName })}
+                      inputMode="decimal"
+                      placeholder={values.price}
+                      value={ownPrices[member.id] ?? ""}
+                      onChange={(e) => {
+                        setOwnPrices({ ...ownPrices, [member.id]: e.target.value });
+                        setOwnPriceError(false);
+                      }}
+                      error={
+                        ownPriceError &&
+                        ownPrices[member.id]?.trim() &&
+                        parsePrice(ownPrices[member.id] ?? "") === null
+                          ? t("services.field.staff.priceError")
+                          : undefined
+                      }
+                    />
+                  )}
+                </div>
               ))}
             </fieldset>
           </fieldset>

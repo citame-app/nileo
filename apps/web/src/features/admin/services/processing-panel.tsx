@@ -2,6 +2,7 @@ import { type AdminService, serviceProcessingInputSchema } from "@sob/contracts"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
@@ -174,8 +175,7 @@ export function ProcessingEditor({
           {initial.name} · {formatDuration(initial.durationMinutes, locale)}
         </p>
         <label className="flex min-h-11 items-start gap-3">
-          <input
-            type="checkbox"
+          <Checkbox
             className="mt-1.5"
             checked={enabled}
             disabled={disabled}

@@ -1,19 +1,23 @@
+import type { CommerceMode } from "@sob/api-client";
 import type { Appointment, WaitlistEntry, WaitlistSourceEntry } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, buttonClasses } from "~/components/ui/button";
 import { ConfirmDialog } from "~/components/ui/dialog";
+import { ClockIcon } from "~/components/ui/icons";
 import { SelectField } from "~/components/ui/select-field";
-import { Sheet } from "~/components/ui/sheet";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useNow } from "~/features/admin/use-now";
+import { useAuth } from "~/features/auth/use-auth";
 import { BookingProtectionNotice } from "~/features/booking/protection";
+import { totalPriceLabel } from "~/features/booking/service-price";
 import { useI18n } from "~/i18n/react";
-import type { CommerceMode } from "~/lib/api/commerce-endpoints";
+import { calendarScope } from "~/lib/admin-queries";
 import { api } from "~/lib/api/instance";
-import { formatDateLong, formatMoney, formatTime, localDateOf } from "~/lib/format";
+import { formatDateLong, formatTime, localDateOf } from "~/lib/format";
+import { waitlistQuery, waitlistUserKey } from "~/lib/waitlist-queries";
 import { type JoinFormProps, WaitlistJoinForm } from "./join-form";
 import { WaitlistOfferReview } from "./offer-review";
 import { WaitlistPolicyForm } from "./policy-form";
@@ -24,7 +28,7 @@ export function WaitlistView({
   role,
   accessPreset,
   ownStaffId,
-  clientId,
+  viewer,
   initialServices,
   initialStaff,
   initialDate,
@@ -32,12 +36,12 @@ export function WaitlistView({
   calendarRange,
   onNavigate,
 }: Omit<JoinFormProps, "onJoined"> & {
-  clientId?: string | null;
   onlineBookingEnabled?: boolean;
   calendarRange?: { fromDate: string; toDate: string };
   onNavigate?: () => void;
 }) {
   const { t, locale, timeZone } = useI18n();
+  const { refreshSession } = useAuth();
   const canBookOnline = mode === "admin" || onlineBookingEnabled;
   const online = useOnline();
   const queries = useQueryClient();
@@ -56,18 +60,16 @@ export function WaitlistView({
   const [cancelling, setCancelling] = useState<WaitlistEntry | null>(null);
   const [booked, setBooked] = useState<Appointment | null>(null);
   const query = useQuery({
-    queryKey: ["waitlist", mode, clientId ?? ownStaffId ?? "operator", page, state, calendarRange],
-    queryFn: () =>
-      api().waitlist.list(mode, {
-        page,
-        pageSize: 10,
-        ...(state ? { state } : {}),
-        ...(calendarRange ? { ...calendarRange, active: "true" as const } : {}),
-      }),
+    ...waitlistQuery(mode, viewer, {
+      page,
+      pageSize: 10,
+      ...(state ? { state } : {}),
+      ...(calendarRange ? { ...calendarRange, active: "true" as const } : {}),
+    }),
     refetchInterval: online ? 15000 : false,
   });
   const invalidate = () => {
-    void queries.invalidateQueries({ queryKey: ["waitlist"] });
+    void queries.invalidateQueries({ queryKey: waitlistUserKey(mode, viewer.userId) });
     void queries.invalidateQueries({ queryKey: ["availability"] });
   };
   const cancel = useMutation({
@@ -92,17 +94,88 @@ export function WaitlistView({
       invalidate();
     },
   });
-  if (query.isPending) return <Skeleton className="h-52" />;
-  if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
+  const lostAccess = query.data === null;
+  useEffect(() => {
+    if (!lostAccess) return;
+    setReview(null);
+    setBooked(null);
+    setCancelling(null);
+    setExpanded(null);
+    setImported(null);
+    setJoining(false);
+  }, [lostAccess]);
+  async function retry() {
+    if (lostAccess) {
+      // Another tab may have changed the cookie used by this still-open view.
+      const current = await refreshSession();
+      if (
+        !current ||
+        current.user.id !== viewer.userId ||
+        calendarScope(current) !== viewer.accessScope
+      )
+        return;
+    }
+    await query.refetch();
+  }
+  const reviewPanel = review && !lostAccess && (
+    <WaitlistOfferReview
+      key={`${review.id}:${review.version}`}
+      entry={review}
+      mode={mode}
+      role={role}
+      accessPreset={accessPreset}
+      bookingEnabled={canBookOnline}
+      onClose={() => setReview(null)}
+      onBooked={(a) => {
+        setBooked(a);
+        setReview(null);
+      }}
+    />
+  );
+  const bookedResult = booked && (
+    <div role="status" className="space-y-3 rounded-xl border border-line bg-surface p-4">
+      <p className="font-medium text-success-fg">{t("waitlist.accepted")}</p>
+      {booked.protection && (
+        <BookingProtectionNotice protection={booked.protection} role={role} mode={mode} />
+      )}
+      <BookingLink
+        onNavigate={onNavigate}
+        mode={mode}
+        appointmentId={booked.id}
+        startsAt={booked.startsAt}
+        staffId={booked.staffId}
+      />
+    </div>
+  );
+  if (query.isPending || query.isError || query.data === null) {
+    return (
+      <>
+        <div className="space-y-3">
+          {query.isPending ? (
+            <Skeleton className="h-52" />
+          ) : (
+            <ErrorState error={query.error} onRetry={() => void retry()} />
+          )}
+          {!lostAccess && bookedResult}
+        </div>
+        {reviewPanel}
+      </>
+    );
+  }
   const today = localDateOf(now.toISOString(), timeZone);
   const hasImportToReview = query.data.imported?.some((item) => item.requestedDate >= today);
-  return (
+  // Nothing to filter yet: the list itself says so.
+  const isEmpty = query.data.total === 0 && !state;
+  const list = (
     <section aria-label={t("waitlist.title")} className="min-w-0 space-y-6">
-      {mode === "admin" && role === "owner" && !calendarRange && (
-        <WaitlistPolicyForm initial={query.data.policy} />
-      )}
       <p className="text-sm text-muted">
-        {t(calendarRange ? "calendar.waitlist.help" : "waitlist.help")}
+        {t(
+          calendarRange
+            ? "calendar.waitlist.help"
+            : mode === "admin"
+              ? "waitlist.staffHelp"
+              : "waitlist.help",
+        )}
       </p>
       {mode === "admin" && Boolean(query.data.imported?.length) && !joining && (
         <section className="space-y-3 rounded-xl border border-line bg-surface p-4">
@@ -142,21 +215,7 @@ export function WaitlistView({
           </ul>
         </section>
       )}
-      {booked && (
-        <div role="status" className="space-y-3 rounded-xl border border-line bg-surface p-4">
-          <p className="font-medium text-success-fg">{t("waitlist.accepted")}</p>
-          {booked.protection && (
-            <BookingProtectionNotice protection={booked.protection} role={role} mode={mode} />
-          )}
-          <BookingLink
-            onNavigate={onNavigate}
-            mode={mode}
-            appointmentId={booked.id}
-            startsAt={booked.startsAt}
-            staffId={booked.staffId}
-          />
-        </div>
-      )}
+      {bookedResult}
       {!canBookOnline && (
         <p className="rounded-lg bg-sunken p-4 text-sm">{t("booking.paused.title")}</p>
       )}
@@ -165,12 +224,14 @@ export function WaitlistView({
           {t(
             (imported && imported.requestedDate >= today) || (mode === "admin" && hasImportToReview)
               ? "waitlist.importedPaused"
-              : "waitlist.paused",
+              : mode === "admin"
+                ? "waitlist.staffPaused"
+                : "waitlist.paused",
           )}
         </p>
       )}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        {!calendarRange && (
+        {!calendarRange && !isEmpty && (
           <SelectField
             className="min-w-0 w-full sm:w-80"
             label={t("waitlist.filter")}
@@ -186,17 +247,19 @@ export function WaitlistView({
           />
         )}
         <div className="flex flex-wrap gap-3">
-          <Button
-            variant="secondary"
-            loading={query.isFetching}
-            disabled={!online}
-            onClick={() => void query.refetch()}
-          >
-            {t("waitlist.refresh")}
-          </Button>
+          {!isEmpty && (
+            <Button
+              variant="ghost"
+              loading={query.isFetching}
+              disabled={!online}
+              onClick={() => void query.refetch()}
+            >
+              {t("waitlist.refresh")}
+            </Button>
+          )}
           {canBookOnline && query.data.policy.enabled && !joining && (
             <Button onClick={() => setJoining(true)} className="max-w-full whitespace-normal!">
-              {t("waitlist.join")}
+              {t(mode === "admin" ? "waitlist.staffJoin" : "waitlist.join")}
             </Button>
           )}
         </div>
@@ -205,6 +268,7 @@ export function WaitlistView({
         <div className="space-y-3">
           <WaitlistJoinForm
             mode={mode}
+            viewer={viewer}
             role={role}
             accessPreset={accessPreset}
             ownStaffId={ownStaffId}
@@ -223,7 +287,10 @@ export function WaitlistView({
       {cancel.isError && <ErrorState error={cancel.error} />}{" "}
       {decline.isError && <ErrorState error={decline.error} />}
       {query.data.entries.length === 0 ? (
-        <EmptyState title={t("waitlist.empty")} />
+        <EmptyState
+          title={t(state ? "waitlist.noMatch" : "waitlist.empty")}
+          icon={<ClockIcon width={24} height={24} />}
+        />
       ) : (
         <ul className="grid min-w-0 grid-cols-1 gap-4">
           {query.data.entries.map((entry) => {
@@ -302,7 +369,14 @@ export function WaitlistView({
                       </p>
                       <p>
                         {t("waitlist.price", {
-                          price: formatMoney(entry.offer.priceCents, entry.offer.currency, locale),
+                          price: totalPriceLabel(
+                            t,
+                            locale,
+                            entry.offer.services,
+                            entry.offer.priceCents,
+                            entry.offer.currency,
+                            true,
+                          ),
                         })}
                       </p>
                       <p className="text-sm">
@@ -374,7 +448,7 @@ export function WaitlistView({
           })}
         </ul>
       )}
-      {(!calendarRange || query.data.total > query.data.pageSize) && (
+      {(page > 1 || query.data.total > query.data.pageSize) && (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted">
             {t("waitlist.page", { page, count: query.data.total })}
@@ -393,26 +467,9 @@ export function WaitlistView({
           </div>
         </div>
       )}
-      <Sheet
-        open={Boolean(review) && canBookOnline}
-        onOpenChange={(open) => !open && setReview(null)}
-        title={t("waitlist.offerTitle")}
-        size="lg"
-      >
-        {review && canBookOnline && (
-          <WaitlistOfferReview
-            key={`${review.id}:${review.version}`}
-            entry={review}
-            mode={mode}
-            role={role}
-            accessPreset={accessPreset}
-            onBooked={(a) => {
-              setBooked(a);
-              setReview(null);
-            }}
-          />
-        )}
-      </Sheet>
+      {mode === "admin" && role === "owner" && !calendarRange && (
+        <WaitlistPolicyForm initial={query.data.policy} />
+      )}
       <ConfirmDialog
         open={Boolean(cancelling)}
         onOpenChange={(open) => !open && setCancelling(null)}
@@ -425,6 +482,12 @@ export function WaitlistView({
         onConfirm={() => cancelling && cancel.mutate(cancelling)}
       />
     </section>
+  );
+  return (
+    <>
+      {list}
+      {reviewPanel}
+    </>
   );
 }
 function BookingLink({

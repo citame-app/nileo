@@ -42,7 +42,7 @@ test("a changed price after preview blocks export and keeps the operator's choic
   HTMLAnchorElement.prototype.click = click;
   renderApp(
     <SocialCreative
-      salonName="Sisters of Beauty"
+      salonName="Nileo"
       origin="https://booking.example"
       renderer={async () => ({
         dataUrl: "data:image/png;base64,cG9zdGVy",

@@ -8,11 +8,16 @@ import {
   needsFinalPrice,
   permissionsFor,
   type RefundRequest,
+  type ReviseCheckout,
+  type VisitPaymentInput,
   type StartPaymentInput,
 } from "@sob/contracts";
 import {
+  uuidv7,
+  activeAppointmentCheckout,
   appointment,
   appointmentService,
+  bookingProtection,
   cashMovement,
   cashSession,
   checkout,
@@ -21,16 +26,19 @@ import {
   checkoutRefund,
   clientProfile,
   type Database,
+  salonSettings,
   staffProfile,
+  terminalCharge,
+  user,
 } from "@sob/db";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { requirePermission } from "../../auth/policy";
 import { ownsClient, type Principal } from "../../auth/principal";
 import { clientIdentityIds, lockClientRoot } from "../../client-identity";
 import { DomainError } from "../../errors";
-import type { BankNotification } from "../../payments/redsys";
 import type { PaymentGateway, RecurringPaymentSettings } from "../../payments/types";
+import { type BankNotification, isPaymentProvider } from "../../payments/types";
 import { lockScheduling, type Tx } from "../../tx";
 import { accrueCommissions } from "../accounting/service";
 import {
@@ -41,6 +49,7 @@ import {
   protectionView,
   syncProtectionPayment,
 } from "../booking-protection/value";
+import { queueChainReversal } from "../chain/reversal-queue";
 import { assertGiftServiceCoverage } from "../gift-cards/eligibility";
 import {
   activateCheckoutGifts,
@@ -49,9 +58,11 @@ import {
   syncCheckoutGiftRefunds,
   voidCheckoutGifts,
 } from "../gift-cards/value";
+import { travelFeeLine } from "../home-visits/service";
 import {
   consumeReservedInventory,
   loadCheckoutProducts,
+  lockVisitCheckoutProducts,
   releaseCheckoutInventory,
   reserveCheckoutProducts,
 } from "../inventory/reservations";
@@ -71,15 +82,21 @@ import {
   syncCheckoutRewards,
   syncStampsAfterSpecialRefund,
 } from "../rewards/value";
+import { serviceTaxRates } from "../services/tax";
 import { getSalonSettings } from "../settings/service";
-import { assertAppointmentBillable, importedPartialPayments } from "./appointment-billing";
+import {
+  assertAppointmentBillable,
+  historicalImportedBalance,
+  importedPartialPayments,
+} from "./appointment-billing";
 import { checkoutServices, reviewedCatalogPrice } from "./catalog";
+import { resolveCounterTender } from "./counter-methods";
 import { checkoutGroupTotals } from "./history-totals";
 import { allocateDiscount, completedRefundStatus, recordedPaymentStatuses } from "./money";
 
 type Connection = Database | Tx;
 const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
-const idemHash = ({ idempotencyKey: _, ...body }: Record<string, unknown>) => hash(body);
+export const idemHash = ({ idempotencyKey: _, ...body }: Record<string, unknown>) => hash(body);
 export function requireOperator(principal: Principal, refundAccess = false) {
   requirePermission(principal, refundAccess ? "refunds" : "commerce");
 }
@@ -133,12 +150,12 @@ export async function saleRow(db: Connection, id: string, principal: Principal, 
   return row;
 }
 
+/** Card or Bizum taken by an online provider (Redsys, Stripe, Addon Payments...). */
+export const isOnlineMethod = (method: string): method is "online_card" | "online_bizum" =>
+  method === "online_card" || method === "online_bizum";
+
 function bankPaymentReconcileAfter(payment: typeof checkoutPayment.$inferSelect) {
-  if (
-    payment.status === "pending" &&
-    payment.bankOrder &&
-    (payment.method === "redsys_card" || payment.method === "redsys_bizum")
-  )
+  if (payment.status === "pending" && payment.bankOrder && isOnlineMethod(payment.method))
     return new Date(payment.updatedAt.getTime() + 60_000);
 }
 
@@ -147,7 +164,10 @@ function bankRefundReconcileAfter(refund: typeof checkoutRefund.$inferSelect) {
   if (refund.status === "dispatched") return new Date(refund.updatedAt.getTime() + 60_000);
 }
 
-function refundView(refund: typeof checkoutRefund.$inferSelect): Checkout["refunds"][number] {
+function refundView(
+  refund: typeof checkoutRefund.$inferSelect,
+  chain = false,
+): Checkout["refunds"][number] {
   return {
     id: refund.id,
     paymentId: refund.paymentId,
@@ -157,10 +177,10 @@ function refundView(refund: typeof checkoutRefund.$inferSelect): Checkout["refun
     reason: refund.reason,
     createdAt: refund.createdAt.toISOString(),
     updatedAt: refund.updatedAt.toISOString(),
-    reconcileAfter: bankRefundReconcileAfter(refund)?.toISOString(),
+    reconcileAfter: chain ? undefined : bankRefundReconcileAfter(refund)?.toISOString(),
   };
 }
-async function lockReceipt(tx: Tx, id: string) {
+export async function lockReceipt(tx: Tx, id: string) {
   const [row] = await tx.select().from(checkout).where(eq(checkout.id, id)).for("update");
   if (row?.appointmentId) await lockScheduling(tx);
   return row;
@@ -201,9 +221,10 @@ async function snapshot(
     .reduce((a, b) => a + b.amountCents, 0);
   const balanceCents = row.status === "void" ? 0 : Math.max(0, row.totalCents - paidCents);
   const protection = row.appointmentId ? await protectionView(db, row.appointmentId) : null;
+  const balanceLine = lines.find((line) => line.kind === "external_balance");
   const externalBalance =
-    row.appointmentId && lines.some((line) => line.kind === "external_balance")
-      ? (await importedPartialPayments(db, [row.appointmentId])).get(row.appointmentId)
+    row.appointmentId && balanceLine
+      ? await historicalImportedBalance(db, row.appointmentId, balanceLine.unitAmountCents)
       : undefined;
   const reward = await checkoutRewardView(db, row.id);
   return {
@@ -217,6 +238,7 @@ async function snapshot(
     pricingVersion: row.pricingVersion,
     subtotalCents: row.subtotalCents,
     discountCents: row.discountCents,
+    manualDiscountCents: row.manualDiscountCents,
     tipCents: row.tipCents,
     taxCents: row.taxCents,
     totalCents: row.totalCents,
@@ -248,22 +270,33 @@ async function snapshot(
       unitAmountCents: line.unitAmountCents,
       pricePending: line.pricePending,
       minimumUnitAmountCents: line.minimumUnitAmountCents,
+      adjustedFromCents: line.adjustedFromCents,
       taxBasisPoints: line.taxBasisPoints,
       passPeriodId: line.passPeriodId,
       discountCents: line.discountCents,
+      extra: line.extra,
+      staffId: line.staffId ?? row.staffId,
     })),
     payments: payments.map((payment) => ({
       id: payment.id,
       method: payment.method,
+      counterMethodId: payment.counterMethodId,
+      methodLabel: payment.methodLabel,
       merchantInitiated: payment.merchantInitiated,
       status: payment.status,
       amountCents: payment.amountCents,
       order: payment.bankOrder,
+      provider: isPaymentProvider(payment.provider) ? payment.provider : null,
       createdAt: payment.createdAt.toISOString(),
       updatedAt: payment.updatedAt.toISOString(),
       reconcileAfter: bankPaymentReconcileAfter(payment)?.toISOString(),
     })),
-    refunds: refunds.map(refundView),
+    refunds: refunds.map((refund) =>
+      refundView(
+        refund,
+        payments.some((payment) => payment.id === refund.paymentId && payment.method === "chain"),
+      ),
+    ),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -364,6 +397,19 @@ export async function refreshStatus(tx: Tx, id: string, now = new Date()) {
       : view.paidCents >= view.totalCents
         ? "paid"
         : "open";
+  if (
+    status === "refunded" &&
+    !row.fulfilledAt &&
+    (view.reward?.state === "held" || view.lines.some((line) => line.kind === "product")) &&
+    !view.payments.some(
+      (payment) => payment.status === "pending" || payment.status === "reconciliation",
+    )
+  ) {
+    await releaseCheckoutInventory(tx, id);
+    await releaseCheckoutReward(tx, id, now);
+    await tx.update(checkout).set({ status: "void" }).where(eq(checkout.id, id));
+    return;
+  }
   if (status === "paid" && !row.fulfilledAt && (await canFulfillProtected(tx, row)))
     await fulfillCheckout(tx, id);
   await tx.update(checkout).set({ status }).where(eq(checkout.id, id));
@@ -383,41 +429,113 @@ export async function refreshAppointmentCheckout(tx: Tx, appointmentId: string, 
   const rows = await tx
     .select()
     .from(checkout)
-    .where(and(eq(checkout.appointmentId, appointmentId), sql`${checkout.status} <> 'void'`));
+    .where(and(eq(checkout.appointmentId, appointmentId), activeAppointmentCheckout));
   for (const row of rows) await refreshStatus(tx, row.id, now);
 }
 export async function voidCheckout(db: Database, id: string, principal: Principal) {
+  return db.transaction((tx) => voidCheckoutInTransaction(tx, id, principal));
+}
+async function voidCheckoutInTransaction(tx: Tx, id: string, principal: Principal) {
+  const row = await saleRow(tx, id, principal, true);
+  if (row.status === "void") return snapshot(tx, row);
+  await assertNoTerminalCharge(tx, id);
+  if (row.appointmentId && (await protectionView(tx, row.appointmentId)))
+    throw new DomainError("invalid_state", "Cancel the appointment to release its deposit hold");
+  const payments = await tx
+    .select()
+    .from(checkoutPayment)
+    .where(eq(checkoutPayment.checkoutId, id));
+  if (row.status !== "open" || row.fulfilledAt || payments.some((p) => p.status !== "failed"))
+    throw new DomainError(
+      "invalid_state",
+      "Only unpaid checkouts without unresolved payment attempts can be voided",
+    );
+  await releaseCheckoutInventory(tx, id);
+  await voidCheckoutGifts(tx, id);
+  await voidCheckoutPasses(tx, id, principal.userId);
+  await releaseCheckoutReward(tx, id);
+  const [updated] = await tx
+    .update(checkout)
+    .set({ status: "void" })
+    .where(eq(checkout.id, id))
+    .returning();
+  if (!updated) throw new Error("Checkout void failed");
+  await recordAudit(tx, {
+    actorUserId: principal.userId,
+    action: "commerce.checkout_voided",
+    entity: "checkout",
+    entityId: id,
+  });
+  return snapshot(tx, updated);
+}
+/**
+ * Changes what an unpaid appointment receipt charges: prices of the booked services, extra lines,
+ * discount and tip. The receipt is replaced in one transaction, so stock reservations and taxes
+ * come from the same code as a new one. Prices already agreed and who did each service are kept.
+ */
+export async function reviseCheckout(
+  db: Database,
+  id: string,
+  input: ReviseCheckout,
+  principal: Principal,
+) {
+  requireOperator(principal);
   return db.transaction(async (tx) => {
     const row = await saleRow(tx, id, principal, true);
-    if (row.status === "void") return snapshot(tx, row);
-    if (row.appointmentId && (await protectionView(tx, row.appointmentId)))
-      throw new DomainError("invalid_state", "Cancel the appointment to release its deposit hold");
-    const payments = await tx
-      .select()
-      .from(checkoutPayment)
-      .where(eq(checkoutPayment.checkoutId, id));
-    if (row.status !== "open" || row.fulfilledAt || payments.some((p) => p.status !== "failed"))
+    if (!row.appointmentId)
+      throw new DomainError("invalid_state", "Only appointment receipts can be revised");
+    const view = await snapshot(tx, row);
+    if (row.status !== "void" && (view.externalBalance || view.reward))
+      throw new DomainError("invalid_state", "This receipt cannot be revised");
+    if (row.status !== "void") await voidCheckoutInTransaction(tx, id, principal);
+    const booked = view.lines.filter((line) => line.kind === "service" && !line.extra);
+    const changes = new Map(input.booked?.map((line) => [line.id, line.unitAmountCents]));
+    for (const id of changes.keys())
+      if (!booked.some((line) => line.id === id))
+        throw new DomainError("validation_error", "Only booked services can change their price");
+    const revised = await createCheckoutInTransaction(
+      tx,
+      { ...input, appointmentId: row.appointmentId, currency: "EUR" },
+      principal,
+      {
+        // A repeated request finds its receipt by key; a stale one must not replace a newer one.
+        replayOnly: row.status === "void",
+        agreedLines: booked.map((line) => ({
+          serviceId: line.serviceId ?? null,
+          staffId: line.staffId ?? null,
+          changedCents: changes.get(line.id),
+          agreedCents: line.pricePending ? undefined : line.unitAmountCents,
+          adjusted: typeof line.adjustedFromCents === "number",
+        })),
+      },
+    );
+    if (row.status !== "void" && changes.size)
+      await recordAudit(tx, {
+        actorUserId: principal.userId,
+        action: "commerce.booked_prices_changed",
+        entity: "checkout",
+        entityId: revised.id,
+        metadata: {
+          replaces: id,
+          lines: booked.flatMap((line) =>
+            changes.has(line.id)
+              ? [
+                  {
+                    description: line.description,
+                    fromCents: line.unitAmountCents,
+                    toCents: changes.get(line.id),
+                  },
+                ]
+              : [],
+          ),
+        },
+      });
+    if (input.discountCents > 0 && revised.lines.some((line) => line.pricePending))
       throw new DomainError(
-        "invalid_state",
-        "Only unpaid checkouts without unresolved payment attempts can be voided",
+        "validation_error",
+        "Set the final service amounts before applying a manual discount",
       );
-    await releaseCheckoutInventory(tx, id);
-    await voidCheckoutGifts(tx, id);
-    await voidCheckoutPasses(tx, id, principal.userId);
-    await releaseCheckoutReward(tx, id);
-    const [updated] = await tx
-      .update(checkout)
-      .set({ status: "void" })
-      .where(eq(checkout.id, id))
-      .returning();
-    if (!updated) throw new Error("Checkout void failed");
-    await recordAudit(tx, {
-      actorUserId: principal.userId,
-      action: "commerce.checkout_voided",
-      entity: "checkout",
-      entityId: id,
-    });
-    return snapshot(tx, updated);
+    return revised;
   });
 }
 export async function createCheckout(
@@ -430,11 +548,83 @@ export async function createCheckout(
 export async function getCheckoutInTransaction(tx: Tx, id: string, principal: Principal) {
   return snapshot(tx, await saleRow(tx, id, principal));
 }
+
+async function linkedAppointmentCheckout(db: Connection, appointmentId: string) {
+  // A protected booking retains its original receipt after settlement or void.
+  const [linked] = await db
+    .select({ receipt: checkout })
+    .from(checkout)
+    .leftJoin(bookingProtection, eq(bookingProtection.checkoutId, checkout.id))
+    .where(
+      and(
+        eq(checkout.appointmentId, appointmentId),
+        or(activeAppointmentCheckout, isNotNull(bookingProtection.checkoutId)),
+      ),
+    )
+    .orderBy(desc(sql`${bookingProtection.checkoutId} IS NOT NULL`))
+    .limit(1);
+  return linked?.receipt;
+}
+
+export async function readAppointmentCheckout(
+  tx: Tx,
+  id: string,
+  principal: Principal,
+  now?: Date,
+) {
+  requireOperator(principal);
+  const receipt = await linkedAppointmentCheckout(tx, id);
+  if (!receipt) return null;
+  assertSaleAccess(principal, receipt);
+  return snapshot(tx, receipt, now);
+}
+
+/** Line professionals must be active; staff without all-sales access can only credit themselves. */
+async function assertLineStaff(tx: Tx, input: CreateCheckoutInput, principal: Principal) {
+  const ids = [...new Set(input.lines.flatMap((line) => (line.staffId ? [line.staffId] : [])))];
+  if (!ids.length) return;
+  if (principal.role === "client")
+    throw new DomainError("forbidden", "Clients cannot attribute sales");
+  if (
+    !permissionsFor(principal.role, principal.accessPreset).allSales &&
+    ids.some((id) => id !== principal.staffId)
+  )
+    throw new DomainError("forbidden", "Staff can only attribute sales to themselves");
+  await assertActiveStaff(tx, ids);
+}
+
+export async function assertActiveStaff(tx: Connection, ids: string[]) {
+  const found = await tx
+    .select({ id: staffProfile.id })
+    .from(staffProfile)
+    .where(
+      and(
+        inArray(staffProfile.id, ids),
+        eq(staffProfile.active, true),
+        isNull(staffProfile.deletedAt),
+      ),
+    );
+  if (found.length !== ids.length)
+    throw new DomainError("not_found", "Active staff member not found");
+}
+
 export async function createCheckoutInTransaction(
   tx: Tx,
   input: CreateCheckoutInput,
   principal: Principal,
-  options: { giftPurchase?: { priceCents: number } } = {},
+  options: {
+    giftPurchase?: { priceCents: number };
+    now?: Date;
+    replayOnly?: boolean;
+    /** What the receipt being replaced already says about each booked service. */
+    agreedLines?: {
+      serviceId: string | null;
+      staffId: string | null;
+      changedCents?: number;
+      agreedCents?: number;
+      adjusted: boolean;
+    }[];
+  } = {},
 ) {
   const giftPurchase =
     options.giftPurchase !== undefined &&
@@ -483,8 +673,10 @@ export async function createCheckoutInTransaction(
   if (existing) {
     assertSaleAccess(principal, existing);
     checkReplay(existing, requestHash);
-    return snapshot(tx, existing);
+    return snapshot(tx, existing, options.now);
   }
+  if (options.replayOnly)
+    throw new DomainError("invalid_state", "The receipt was already replaced; reload it");
   let clientId = input.clientId ?? null;
   let staffId = input.staffId ?? (principal.role === "staff" ? principal.staffId : null);
   if (
@@ -494,6 +686,9 @@ export async function createCheckoutInTransaction(
     input.staffId !== principal.staffId
   )
     throw new DomainError("forbidden", "Staff can only attribute sales to themselves");
+  if (input.tipCents > 0 && !(await getSalonSettings(tx)).tipsEnabled)
+    throw new DomainError("validation_error", "Tips are turned off for this salon");
+  await assertLineStaff(tx, input, principal);
   if (staffId && !input.appointmentId) {
     const [seller] = await tx
       .select()
@@ -510,6 +705,7 @@ export async function createCheckoutInTransaction(
   const lines: {
     id?: string;
     kind: string;
+    staffId?: string | null;
     productId?: string;
     giftCardId?: string;
     unitCostCents?: number | null;
@@ -521,6 +717,8 @@ export async function createCheckoutInTransaction(
     pricePending?: boolean;
     minimumUnitAmountCents?: number;
     taxBasisPoints: number;
+    extra?: boolean;
+    adjustedFromCents?: number | null;
     discountCents?: number;
     taxCents?: number;
   }[] = [];
@@ -550,17 +748,12 @@ export async function createCheckoutInTransaction(
         "Appointment seller must match the booked professional",
       );
     staffId = booking.staffId;
-    const [previous] = await tx
-      .select()
-      .from(checkout)
-      .where(
-        and(eq(checkout.appointmentId, input.appointmentId), sql`${checkout.status} <> 'void'`),
-      );
+    const previous = await linkedAppointmentCheckout(tx, booking.id);
     if (previous) {
       assertSaleAccess(principal, previous);
       if (input.lines.length || input.discountCents || input.tipCents || input.clientId)
         checkReplay(previous, requestHash);
-      return snapshot(tx, previous);
+      return snapshot(tx, previous, options.now);
     }
     await assertAppointmentBillable(tx, booking.id);
     const booked = await tx
@@ -593,22 +786,54 @@ export async function createCheckoutInTransaction(
         unitAmountCents: partial.dueInCitameCents,
         taxBasisPoints: 0,
       });
-    } else
-      lines.push(
-        ...booked.map((s) => ({
-          kind: "service",
-          serviceId: s.serviceId,
-          description: s.name,
-          quantity: 1,
-          unitAmountCents: s.reviewedPriceCents ?? s.priceCents,
-          pricePending: s.reviewedPriceCents === null && needsFinalPrice(s.priceType),
-          minimumUnitAmountCents: s.priceType === "from" ? s.priceCents : 0,
-          taxBasisPoints: 0,
-        })),
+    } else {
+      const rates = await serviceTaxRates(
+        tx,
+        booked.map((s) => s.serviceId),
       );
+      const agreed = [...(options.agreedLines ?? [])];
+      const agreedLine = (serviceId: string | null) => {
+        const index = agreed.findIndex((line) => line.serviceId === serviceId);
+        return index < 0 ? undefined : agreed.splice(index, 1)[0];
+      };
+      lines.push(
+        ...booked.map((s) => {
+          const open = s.reviewedPriceCents === null && needsFinalPrice(s.priceType);
+          const line = agreedLine(s.serviceId);
+          const price = s.reviewedPriceCents ?? s.priceCents;
+          const final =
+            line?.changedCents ?? (open || line?.adjusted ? line?.agreedCents : undefined);
+          if (final !== undefined && s.priceType === "from" && final < s.priceCents)
+            throw new DomainError(
+              "validation_error",
+              "The final price cannot be below the advertised minimum",
+            );
+          return {
+            kind: "service",
+            staffId: line?.staffId ?? booking.staffId,
+            serviceId: s.serviceId,
+            description: s.name,
+            quantity: 1,
+            unitAmountCents: final ?? price,
+            adjustedFromCents: !open && final !== undefined && final !== price ? price : null,
+            pricePending: open && final === undefined,
+            minimumUnitAmountCents: s.priceType === "from" ? s.priceCents : 0,
+            taxBasisPoints: rates.of(s.serviceId),
+          };
+        }),
+      );
+      const travel = travelFeeLine(booking, rates.fallback);
+      if (travel) lines.push({ ...travel, staffId: booking.staffId });
+    }
   }
+  const bookedLines = lines.length;
   const products = await loadCheckoutProducts(tx, input.lines);
-  const services = await checkoutServices(tx, input);
+  const services = await checkoutServices(
+    tx,
+    input,
+    lines.flatMap((line) => (line.kind === "service" && line.serviceId ? [line.serviceId] : [])),
+  );
+  const serviceRates = await serviceTaxRates(tx, [...services.keys()]);
   if (clientId && !input.appointmentId) {
     const root = await lockClientRoot(tx, clientId);
     if (root.id !== clientId)
@@ -617,7 +842,7 @@ export async function createCheckoutInTransaction(
   const catalogPriceReviews = [];
   for (const line of input.lines) {
     const review = line.catalogPriceReview;
-    const id = review && Bun.randomUUIDv7();
+    const id = review && uuidv7();
     if (review && id) catalogPriceReviews.push({ checkoutLineId: id, ...review });
     if (line.kind === "service") {
       const item = services.get(line.serviceId ?? "");
@@ -627,13 +852,14 @@ export async function createCheckoutInTransaction(
       lines.push({
         id,
         kind: "service",
+        staffId: line.staffId ?? staffId,
         serviceId: item.id,
         description: item.name,
         quantity: line.quantity,
         unitAmountCents: reviewedCatalogPrice(item.priceCents, line.catalogPriceReview),
         pricePending: needsFinalPrice(item.priceType),
         minimumUnitAmountCents: item.priceType === "from" ? item.priceCents : 0,
-        taxBasisPoints: 0,
+        taxBasisPoints: serviceRates.of(item.id),
       });
       continue;
     }
@@ -655,6 +881,7 @@ export async function createCheckoutInTransaction(
       lines.push({
         id,
         kind: "product",
+        staffId: line.staffId ?? staffId,
         productId: product.id,
         description: product.name,
         quantity: line.quantity,
@@ -668,6 +895,7 @@ export async function createCheckoutInTransaction(
       throw new DomainError("validation_error", "Custom items need a description and amount");
     lines.push({
       kind: "custom",
+      staffId: line.staffId ?? staffId,
       description: line.description,
       quantity: line.quantity,
       unitAmountCents: line.unitAmountCents,
@@ -739,6 +967,7 @@ export async function createCheckoutInTransaction(
       staffId,
       subtotalCents,
       discountCents,
+      manualDiscountCents: Math.min(reviewedDiscount, subtotalCents),
       tipCents: input.tipCents,
       taxCents,
       totalCents,
@@ -751,7 +980,13 @@ export async function createCheckoutInTransaction(
   if (!row) throw new Error("Checkout insert failed");
   const insertedLines = await tx
     .insert(checkoutLine)
-    .values(lines.map((line) => ({ ...line, checkoutId: row.id })))
+    .values(
+      lines.map((line, index) => ({
+        ...line,
+        extra: Boolean(input.appointmentId) && index >= bookedLines,
+        checkoutId: row.id,
+      })),
+    )
     .returning();
   await reserveCheckoutProducts(tx, row.id, insertedLines);
   if (totalCents === 0 && !lines.some((l) => l.pricePending))
@@ -767,18 +1002,58 @@ export async function createCheckoutInTransaction(
       ...(catalogPriceReviews.length > 0 && { catalogPriceReviews }),
     },
   });
-  return snapshot(tx, row);
+  return snapshot(tx, row, options.now);
+}
+/** Terminal charges of a receipt, alone or as part of a visit. */
+export const chargesReceipt = (checkoutId: string) =>
+  or(
+    eq(terminalCharge.checkoutId, checkoutId),
+    sql`${checkoutId}::uuid = any(${terminalCharge.visitCheckoutIds})`,
+  );
+/** The amount is already on a terminal: nothing else may touch the receipt until it answers. */
+export async function assertNoTerminalCharge(tx: Tx, checkoutId: string) {
+  const [waiting] = await tx
+    .select({ id: terminalCharge.id })
+    .from(terminalCharge)
+    .where(
+      and(
+        chargesReceipt(checkoutId),
+        eq(terminalCharge.status, "waiting"),
+        sql`${terminalCharge.expiresAt} > now()`,
+      ),
+    );
+  if (waiting)
+    throw new DomainError("invalid_state", "Wait for the terminal or cancel its charge first");
 }
 async function lockCashRegister(tx: Tx) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('sob.cash-session', 0))`);
 }
-async function openSession(tx: Tx) {
+type CashSessionRow = typeof cashSession.$inferSelect;
+/**
+ * The drawer a payment or movement uses when several are open: the caller's own drawer as a
+ * professional, then one they opened, then a shared one, then the most recent.
+ */
+export function pickCashDrawer<T extends Pick<CashSessionRow, "staffId" | "openedBy">>(
+  open: readonly T[],
+  principal?: Pick<Principal, "userId" | "staffId">,
+): T | undefined {
+  if (!principal) return open[0];
+  return (
+    (principal.staffId ? open.find((s) => s.staffId === principal.staffId) : undefined) ??
+    open.find((s) => !s.staffId && s.openedBy === principal.userId) ??
+    open.find((s) => !s.staffId) ??
+    open[0]
+  );
+}
+async function openSession(tx: Tx, principal?: Pick<Principal, "userId" | "staffId">) {
   await lockCashRegister(tx);
-  const [session] = await tx
+  const open = await tx
     .select()
     .from(cashSession)
     .where(isNull(cashSession.closedAt))
+    .orderBy(desc(cashSession.openedAt), desc(cashSession.id))
     .for("update");
+  const session = pickCashDrawer(open, principal);
   if (!session)
     throw new DomainError(
       "invalid_state",
@@ -786,8 +1061,12 @@ async function openSession(tx: Tx) {
     );
   return session;
 }
-async function cashSessionForMovement(tx: Tx, id: string | undefined) {
-  if (!id) return openSession(tx);
+async function cashSessionForMovement(
+  tx: Tx,
+  id: string | undefined,
+  principal?: Pick<Principal, "userId" | "staffId">,
+) {
+  if (!id) return openSession(tx, principal);
   await lockCashRegister(tx);
   const [session] = await tx.select().from(cashSession).where(eq(cashSession.id, id)).for("update");
   if (!session) throw new DomainError("not_found", "Cash session not found");
@@ -805,164 +1084,209 @@ export async function startPayment(
 ) {
   if (
     principal.role === "client" &&
-    !["redsys_card", "redsys_bizum", "gift_card", "package", "membership"].includes(input.method)
+    !["online_card", "online_bizum", "gift_card", "package", "membership"].includes(input.method)
   )
     throw new DomainError("forbidden", "Clients cannot record manual payments");
-  const bank = input.method === "redsys_card" || input.method === "redsys_bizum";
-  if (bank && (!gateway || (input.method === "redsys_bizum" && !bizumEnabled)))
+  const bank = isOnlineMethod(input.method);
+  if (bank && (!gateway || (input.method === "online_bizum" && !bizumEnabled)))
     throw new DomainError("payment_unavailable", "This online payment method is not configured");
-  return db.transaction(async (tx) => {
-    const sale = await saleRow(tx, id, principal, true);
-    const requestHash = idemHash(input);
-    const [previous] = await tx
-      .select()
-      .from(checkoutPayment)
-      .where(
-        and(
-          eq(checkoutPayment.checkoutId, id),
-          eq(checkoutPayment.idempotencyKey, input.idempotencyKey),
-        ),
-      );
-    if (sale.appointmentId && !previous) await assertAppointmentBillable(tx, sale.appointmentId);
-    let payment = previous;
-    if (previous) checkReplay(previous, requestHash);
-    else {
-      const view = await snapshot(tx, sale);
-      if (
-        view.externalBalance &&
-        (!["cash", "external_card", "redsys_card", "redsys_bizum"].includes(input.method) ||
-          view.totalCents !== view.externalBalance.dueInCitameCents)
-      )
-        throw new DomainError("invalid_state", "Collect only the verified Booksy balance in money");
-      if (view.lines.some((line) => line.pricePending) && view.protection?.state !== "pending")
-        throw new DomainError(
-          "invalid_state",
-          "The salon must set the final service price before payment",
-        );
-      await assertRewardPayment(tx, sale, input.method);
-      await assertProtectedPayment(
-        tx,
-        sale,
-        input.amountCents,
+  const started = await db.transaction(async (tx) =>
+    startPaymentInTransaction(tx, await saleRow(tx, id, principal, true), input, principal, {
+      now,
+      gateway,
+      bizumEnabled,
+      recurring,
+    }),
+  );
+  // Providers such as Stripe create the hosted page over the network: never inside a lock.
+  return { payment: started.payment, form: await hostedForm(started.hosted, gateway) };
+}
+
+export async function lockVisitPaymentPrerequisites(
+  tx: Tx,
+  method: VisitPaymentInput["method"],
+  receiptIds: string[],
+) {
+  // Match a single cash payment: register before fulfillment. Lock the grouped stock
+  // before the first receipt can take any CRM or loyalty locks.
+  if (method === "cash") await openSession(tx);
+  await lockVisitCheckoutProducts(tx, receiptIds);
+}
+
+/** The caller has authorized and locked the receipt before taking the scheduling lock. */
+export async function startPaymentInTransaction(
+  tx: Tx,
+  sale: typeof checkout.$inferSelect,
+  input: StartPaymentInput,
+  principal: Principal,
+  {
+    now,
+    gateway = null,
+    bizumEnabled = false,
+    recurring = null,
+    visitPaymentId,
+  }: {
+    now: Date;
+    gateway?: PaymentGateway | null;
+    bizumEnabled?: boolean;
+    recurring?: RecurringPaymentSettings | null;
+    visitPaymentId?: string;
+  },
+) {
+  const id = sale.id;
+  const bank = isOnlineMethod(input.method);
+  const requestHash = idemHash(input);
+  const [previous] = await tx
+    .select()
+    .from(checkoutPayment)
+    .where(
+      and(
+        eq(checkoutPayment.checkoutId, id),
+        eq(checkoutPayment.idempotencyKey, input.idempotencyKey),
+      ),
+    );
+  if (sale.appointmentId && !previous) await assertAppointmentBillable(tx, sale.appointmentId);
+  let payment = previous;
+  if (previous) checkReplay(previous, requestHash);
+  else {
+    await assertNoTerminalCharge(tx, id);
+    const view = await snapshot(tx, sale);
+    if (
+      view.externalBalance &&
+      (!["cash", "external_card", "external_other", "online_card", "online_bizum"].includes(
         input.method,
-        view.balanceCents,
-        now,
+      ) ||
+        view.totalCents !== view.externalBalance.dueInCitameCents)
+    )
+      throw new DomainError("invalid_state", "Collect only the verified Booksy balance in money");
+    if (view.lines.some((line) => line.pricePending) && view.protection?.state !== "pending")
+      throw new DomainError(
+        "invalid_state",
+        "The salon must set the final service price before payment",
       );
-      if (
-        sale.status !== "open" ||
-        input.amountCents > view.balanceCents ||
-        view.payments.some((p) => p.status === "pending" || p.status === "reconciliation")
-      )
-        throw new DomainError(
-          "invalid_state",
-          "Payment exceeds the balance or another payment is unresolved",
-        );
-      const session = input.method === "cash" ? await openSession(tx) : null;
-      if (session && (await cashView(tx, session)).expectedCents + input.amountCents > 999999999)
-        throw new DomainError(
-          "invalid_state",
-          "The register balance exceeds its supported cash limit",
-        );
-      const mandateRequested = Boolean(
-        recurring &&
-          input.method === "redsys_card" &&
-          (await needsCardMandate(tx, sale, input.amountCents, principal)),
+    await assertRewardPayment(tx, sale, input.method);
+    await assertProtectedPayment(tx, sale, input.amountCents, input.method, view.balanceCents, now);
+    if (
+      sale.status !== "open" ||
+      input.amountCents > view.balanceCents ||
+      view.payments.some((p) => p.status === "pending" || p.status === "reconciliation")
+    )
+      throw new DomainError(
+        "invalid_state",
+        "Payment exceeds the balance or another payment is unresolved",
       );
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const order = bank ? `${randomInt(1000, 10000)}${randomBytes(4).toString("hex")}` : null;
-        [payment] = await tx
-          .insert(checkoutPayment)
-          .values({
-            checkoutId: id,
-            method: input.method,
-            mandateRequested,
-            amountCents: input.amountCents,
-            status: bank ? "pending" : "succeeded",
-            bankOrder: order,
-            idempotencyKey: input.idempotencyKey,
-            requestHash,
-            createdBy: principal.userId,
-            cashSessionId: session?.id,
-          })
-          .onConflictDoNothing()
-          .returning();
-        if (payment) break;
-      }
-      if (!payment)
-        throw new DomainError("invalid_state", "Could not allocate a unique payment order");
-      if (input.method === "package" || input.method === "membership") {
-        await redeemPass(tx, input, payment.id, id, principal);
-        await assertGiftServiceCoverage(tx, id);
-      }
-      if (input.method === "gift_card")
-        await redeemGift(
-          tx,
-          input.giftCardCode ?? "",
-          input.amountCents,
-          payment.id,
-          id,
-          principal,
-        );
-      if (session)
-        await tx.insert(cashMovement).values({
-          sessionId: session.id,
-          paymentId: payment.id,
-          amountCents: payment.amountCents,
-          kind: "sale",
-          reason: "Checkout payment",
-          idempotencyKey: `payment-${payment.id}`,
+    const tender = await resolveCounterTender(tx, input.method, input.counterMethodId);
+    const session = input.method === "cash" ? await openSession(tx, principal) : null;
+    if (session && (await cashView(tx, session)).expectedCents + input.amountCents > 999999999)
+      throw new DomainError(
+        "invalid_state",
+        "The register balance exceeds its supported cash limit",
+      );
+    const mandateRequested = Boolean(
+      recurring &&
+      input.method === "online_card" &&
+      (await needsCardMandate(tx, sale, input.amountCents, principal)),
+    );
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const order = bank ? `${randomInt(1000, 10000)}${randomBytes(4).toString("hex")}` : null;
+      [payment] = await tx
+        .insert(checkoutPayment)
+        .values({
+          checkoutId: id,
+          visitPaymentId,
+          method: input.method,
+          ...tender,
+          mandateRequested,
+          amountCents: input.amountCents,
+          status: bank ? "pending" : "succeeded",
+          bankOrder: order,
+          provider: bank ? (gateway?.provider ?? null) : null,
+          idempotencyKey: input.idempotencyKey,
           requestHash,
           createdBy: principal.userId,
-        });
-      await refreshStatus(tx, id, now);
-      await recordAudit(tx, {
-        actorUserId: principal.userId,
-        action: "commerce.payment_started",
-        entity: "checkout_payment",
-        entityId: payment.id,
-        metadata: {
-          amountCents: payment.amountCents,
-          method: payment.method,
-          status: payment.status,
-        },
-      });
+          cashSessionId: session?.id,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (payment) break;
     }
-    if (!payment) throw new Error("Missing payment after transaction");
-    const form = hostedForm(payment, gateway, bizumEnabled);
-    if (previous && form) await assertHostedBalance(tx, sale, payment, now);
-    return {
-      payment: {
-        id: payment.id,
-        order: payment.bankOrder,
+    if (!payment)
+      throw new DomainError("invalid_state", "Could not allocate a unique payment order");
+    if (input.method === "package" || input.method === "membership") {
+      await redeemPass(tx, input, payment.id, id, principal);
+      await assertGiftServiceCoverage(tx, id);
+    }
+    if (input.method === "gift_card")
+      await redeemGift(tx, input.giftCardCode ?? "", input.amountCents, payment.id, id, principal);
+    if (session)
+      await tx.insert(cashMovement).values({
+        sessionId: session.id,
+        paymentId: payment.id,
+        amountCents: payment.amountCents,
+        kind: "sale",
+        reason: "Checkout payment",
+        idempotencyKey: `payment-${payment.id}`,
+        requestHash,
+        createdBy: principal.userId,
+      });
+    await refreshStatus(tx, id, now);
+    await recordAudit(tx, {
+      actorUserId: principal.userId,
+      action: "commerce.payment_started",
+      entity: "checkout_payment",
+      entityId: payment.id,
+      metadata: {
         amountCents: payment.amountCents,
         method: payment.method,
         status: payment.status,
       },
-      form,
-    };
-  });
+    });
+  }
+  if (!payment) throw new Error("Missing payment after transaction");
+  const hosted = hostedRequest(payment, gateway, bizumEnabled);
+  if (previous && hosted) await assertHostedBalance(tx, sale, payment, now);
+  return {
+    payment: {
+      id: payment.id,
+      order: payment.bankOrder,
+      amountCents: payment.amountCents,
+      method: payment.method,
+      status: payment.status,
+    },
+    hosted,
+  };
 }
-function hostedForm(
+type HostedRequest = Parameters<PaymentGateway["checkout"]>[0];
+/** Card/Bizum page the customer can still open: same provider that holds the order. */
+function hostedRequest(
   payment: typeof checkoutPayment.$inferSelect,
   gateway: PaymentGateway | null,
   bizumEnabled: boolean,
-) {
+): HostedRequest | null {
   if (
     !gateway ||
     payment.merchantInitiated ||
     !payment.bankOrder ||
     payment.status !== "pending" ||
-    (payment.method !== "redsys_card" && !(payment.method === "redsys_bizum" && bizumEnabled))
+    (payment.provider ?? "redsys") !== gateway.provider ||
+    (payment.method !== "online_card" && !(payment.method === "online_bizum" && bizumEnabled))
   )
     return null;
-
-  return gateway.checkout({
+  return {
     order: payment.bankOrder,
     amountCents: payment.amountCents,
     currency: payment.currency,
-    method: payment.method === "redsys_bizum" ? "bizum" : "card",
+    method: payment.method === "online_bizum" ? "bizum" : "card",
     createMandate: payment.mandateRequested,
-  });
+  };
+}
+async function hostedForm(request: HostedRequest | null, gateway: PaymentGateway | null) {
+  if (!request || !gateway) return null;
+  try {
+    return await gateway.checkout(request);
+  } catch {
+    throw new DomainError("payment_unavailable", "The payment provider could not open the payment");
+  }
 }
 
 async function assertHostedBalance(
@@ -998,7 +1322,7 @@ export async function receiptHasHostedOrder(db: Database, receipt: string, payme
         eq(checkoutPayment.checkoutId, receipt),
         eq(checkoutPayment.id, paymentId),
         eq(checkoutPayment.merchantInitiated, false),
-        inArray(checkoutPayment.method, ["redsys_card", "redsys_bizum"]),
+        inArray(checkoutPayment.method, ["online_card", "online_bizum"]),
       ),
     );
   return Boolean(payment);
@@ -1013,7 +1337,7 @@ export async function resumeHostedPayment(
   bizumEnabled: boolean,
   now: Date,
 ) {
-  return db.transaction(
+  const request = await db.transaction(
     async (tx) => {
       const sale = await saleRow(tx, checkoutId, principal);
       const [payment] = await tx
@@ -1021,23 +1345,26 @@ export async function resumeHostedPayment(
         .from(checkoutPayment)
         .where(and(eq(checkoutPayment.checkoutId, checkoutId), eq(checkoutPayment.id, paymentId)));
       if (!payment) throw new DomainError("not_found", "Payment not found");
-      const form = hostedForm(payment, gateway, bizumEnabled);
-      if (!form) throw new DomainError("invalid_state", "This payment can no longer be continued");
+      const hosted = hostedRequest(payment, gateway, bizumEnabled);
+      if (!hosted)
+        throw new DomainError("invalid_state", "This payment can no longer be continued");
       await assertHostedBalance(tx, sale, payment, now);
-      return form;
+      return hosted;
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
+  return hostedForm(request, gateway);
 }
 
+/** `bank` comes from `gateway.receive`, which has already checked the provider signature. */
 export async function receiveBankNotification(
   db: Database,
-  gateway: PaymentGateway,
-  fields: Record<string, unknown>,
+  provider: PaymentGateway["provider"],
+  bank: BankNotification,
   recurring: RecurringPaymentSettings | null = null,
   now = new Date(),
 ) {
-  return settleVerifiedBankPayment(db, gateway.verify(fields), recurring, now);
+  return settleVerifiedBankPayment(db, bank, recurring, now, provider);
 }
 /** Trusted adapter boundary; bank authenticity is checked before this function is called. */
 export async function settleVerifiedBankPayment(
@@ -1045,13 +1372,16 @@ export async function settleVerifiedBankPayment(
   bank: BankNotification,
   recurring: RecurringPaymentSettings | null = null,
   now = new Date(),
+  provider: PaymentGateway["provider"] = "redsys",
 ) {
   return db.transaction(async (tx) => {
     const [found] = await tx
       .select()
       .from(checkoutPayment)
       .where(eq(checkoutPayment.bankOrder, bank.order));
-    if (!found) throw new DomainError("validation_error", "Unknown bank order");
+    // One provider's signature never settles an order another provider holds.
+    if (!found || (found.provider ?? "redsys") !== provider)
+      throw new DomainError("validation_error", "Unknown bank order");
     const sale = await lockReceipt(tx, found.checkoutId);
     const [payment] = await tx
       .select()
@@ -1061,26 +1391,40 @@ export async function settleVerifiedBankPayment(
     if (
       !sale ||
       !payment ||
-      payment.amountCents !== bank.amountCents ||
+      (bank.amountCents !== null && payment.amountCents !== bank.amountCents) ||
       payment.currency !== bank.currency
     )
       throw new DomainError("validation_error", "Bank amount or currency mismatch");
-    if (
-      payment.status === "succeeded" ||
-      payment.status === "reconciliation" ||
-      (payment.status === "failed" && !bank.success && payment.bankResponse === bank.responseCode)
-    )
+    if (payment.status === "succeeded" || payment.status === "reconciliation") {
+      if (
+        provider === "stripe" &&
+        bank.success &&
+        bank.providerReference &&
+        !payment.providerReference
+      )
+        await tx
+          .update(checkoutPayment)
+          .set({ providerReference: bank.providerReference })
+          .where(eq(checkoutPayment.id, payment.id));
+      return;
+    }
+    if (payment.status === "failed" && !bank.success && payment.bankResponse === bank.responseCode)
       return;
     const closedProtection = await closeExpiredProtection(tx, sale, now);
     const view = await snapshot(tx, sale);
     const status = bank.success
-      ? closedProtection || sale.status === "void" || bank.amountCents > view.balanceCents
+      ? closedProtection || sale.status === "void" || payment.amountCents > view.balanceCents
         ? "reconciliation"
         : "succeeded"
       : "failed";
     await tx
       .update(checkoutPayment)
-      .set({ status, bankResponse: bank.responseCode, authorizationCode: bank.authorizationCode })
+      .set({
+        status,
+        bankResponse: bank.responseCode,
+        authorizationCode: bank.authorizationCode,
+        ...(bank.providerReference ? { providerReference: bank.providerReference } : {}),
+      })
       .where(eq(checkoutPayment.id, payment.id));
     await refreshStatus(tx, sale.id, now);
     if (status === "succeeded" && bank.mandate && recurring)
@@ -1090,7 +1434,12 @@ export async function settleVerifiedBankPayment(
       action: "commerce.payment_settled",
       entity: "checkout_payment",
       entityId: payment.id,
-      metadata: { status, responseCode: bank.responseCode, amountCents: bank.amountCents },
+      metadata: {
+        status,
+        provider,
+        responseCode: bank.responseCode,
+        amountCents: payment.amountCents,
+      },
     });
   });
 }
@@ -1129,7 +1478,7 @@ export async function manualRefund(
       .where(eq(checkoutPayment.id, paymentId))
       .for("update");
     if (!payment) throw new DomainError("not_found", "Payment not found");
-    const bank = payment.method === "redsys_card" || payment.method === "redsys_bizum";
+    const bank = isOnlineMethod(payment.method);
     if (input.review && (input.review.checkoutId !== payment.checkoutId || !bank))
       throw new DomainError(
         "invalid_state",
@@ -1152,7 +1501,7 @@ export async function manualRefund(
           "Only the operator who reviewed this refund can submit it",
         );
       checkReplay(previous, requestHash);
-      return input.review ? refundView(previous) : previous;
+      return input.review ? refundView(previous, payment.method === "chain") : previous;
     }
     if (!["succeeded", "reconciliation"].includes(payment.status))
       throw new DomainError("invalid_state", "Only captured payments can be refunded");
@@ -1172,7 +1521,8 @@ export async function manualRefund(
       );
     if (refunds.reduce((a, b) => a + b.amountCents, 0) + input.amountCents > payment.amountCents)
       throw new DomainError("invalid_state", "Refund exceeds the captured amount");
-    const session = payment.method === "cash" ? await openSession(tx) : null;
+    await queueChainReversal(tx, payment, input.amountCents);
+    const session = payment.method === "cash" ? await openSession(tx, principal) : null;
     if (session && (await cashView(tx, session)).expectedCents < input.amountCents)
       throw new DomainError(
         "invalid_state",
@@ -1187,7 +1537,7 @@ export async function manualRefund(
         idempotencyKey: input.idempotencyKey,
         requestHash,
         createdBy: principal.userId,
-        status: bank ? "requested" : "succeeded",
+        status: bank ? "requested" : payment.method === "chain" ? "dispatched" : "succeeded",
       })
       .returning();
     if (!refund) throw new Error("Refund insert failed");
@@ -1211,19 +1561,39 @@ export async function manualRefund(
       entityId: refund.id,
       metadata: { status: refund.status, amountCents: refund.amountCents, paymentId },
     });
-    return input.review ? refundView(refund) : refund;
+    return input.review ? refundView(refund, payment.method === "chain") : refund;
   });
 }
 async function cashView(tx: Connection, row: typeof cashSession.$inferSelect) {
+  const [owner] = row.staffId
+    ? await tx
+        .select({ name: staffProfile.displayName })
+        .from(staffProfile)
+        .where(eq(staffProfile.id, row.staffId))
+    : [];
   const movements = await tx
     .select()
     .from(cashMovement)
     .where(eq(cashMovement.sessionId, row.id))
     .orderBy(cashMovement.createdAt, cashMovement.id);
+  const people = [row.openedBy, row.closedBy].filter((id): id is string => Boolean(id));
+  const names = new Map(
+    people.length
+      ? (
+          await tx
+            .select({ id: user.id, name: user.name })
+            .from(user)
+            .where(inArray(user.id, people))
+        ).map((person) => [person.id, person.name])
+      : [],
+  );
   const expectedCents =
     row.expectedCents ?? row.openingCents + movements.reduce((a, b) => a + b.amountCents, 0);
   return {
     ...row,
+    staffName: owner?.name ?? null,
+    openedByName: (row.openedBy && names.get(row.openedBy)) || null,
+    closedByName: (row.closedBy && names.get(row.closedBy)) || null,
     expectedCents,
     differenceCents: row.countedCents === null ? null : row.countedCents - expectedCents,
     movements,
@@ -1233,21 +1603,131 @@ export async function currentCashSession(db: Database, principal: Principal) {
   requirePermission(principal, "manageCash");
   return db.transaction(
     async (tx) => {
-      const [row] = await tx
+      const open = await tx
         .select()
         .from(cashSession)
-        .orderBy(desc(cashSession.openedAt))
-        .limit(1);
+        .where(isNull(cashSession.closedAt))
+        .orderBy(desc(cashSession.openedAt), desc(cashSession.id));
+      const [row] = open.length
+        ? [pickCashDrawer(open, principal)]
+        : await tx.select().from(cashSession).orderBy(desc(cashSession.openedAt)).limit(1);
       return row ? cashView(tx, row) : null;
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
+}
+
+async function drawerRules(tx: Connection) {
+  const [row] = await tx
+    .select({
+      maxOpen: salonSettings.maxOpenCashDrawers,
+      perStaff: salonSettings.cashDrawerPerStaff,
+    })
+    .from(salonSettings)
+    .limit(1);
+  return { maxOpen: row?.maxOpen ?? 1, perStaff: row?.perStaff ?? false };
+}
+
+/** Whether another drawer (optionally a professional's) can be opened now. */
+async function assertDrawerAvailable(tx: Tx, staffId: string | null) {
+  const rules = await drawerRules(tx);
+  const open = await tx
+    .select({ id: cashSession.id, staffId: cashSession.staffId })
+    .from(cashSession)
+    .where(isNull(cashSession.closedAt));
+  if (open.length >= rules.maxOpen)
+    throw new DomainError(
+      "invalid_state",
+      rules.maxOpen === 1
+        ? "The cash register is already open"
+        : "The maximum number of open cash drawers has been reached",
+    );
+  if (staffId && open.some((s) => s.staffId === staffId))
+    throw new DomainError("invalid_state", "This professional already has an open cash drawer");
+  return rules;
+}
+
+/** Open drawers, recently closed ones that can be reopened, and the salon's drawer rules. */
+export async function listCashDrawers(db: Database, principal: Principal) {
+  requirePermission(principal, "manageCash");
+  return db.transaction(
+    async (tx) => {
+      const rules = await drawerRules(tx);
+      const open = await tx
+        .select()
+        .from(cashSession)
+        .where(isNull(cashSession.closedAt))
+        .orderBy(desc(cashSession.openedAt), desc(cashSession.id));
+      const closed = await tx
+        .select()
+        .from(cashSession)
+        .where(isNotNull(cashSession.closedAt))
+        .orderBy(desc(cashSession.closedAt), desc(cashSession.id))
+        .limit(10);
+      return {
+        sessions: await Promise.all(open.map((row) => cashView(tx, row))),
+        closed: await Promise.all(closed.map((row) => cashView(tx, row))),
+        ...rules,
+        canReopen: permissionsFor(principal.role, principal.accessPreset ?? null).refunds,
+      };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
+}
+
+/**
+ * Reopens a counted drawer so a missed movement can be recorded; it must be counted again.
+ * Needs the refunds permission on top of cash, keeps the reason and audits the previous count.
+ */
+export async function reopenCashSession(
+  db: Database,
+  id: string,
+  reason: string,
+  principal: Principal,
+) {
+  requirePermission(principal, "manageCash");
+  requirePermission(principal, "refunds");
+  return db.transaction(async (tx) => {
+    await lockCashRegister(tx);
+    const [row] = await tx.select().from(cashSession).where(eq(cashSession.id, id)).for("update");
+    if (!row) throw new DomainError("not_found", "Cash session not found");
+    if (!row.closedAt) return cashView(tx, row);
+    await assertDrawerAvailable(tx, row.staffId);
+    const [reopened] = await tx
+      .update(cashSession)
+      .set({
+        closedAt: null,
+        closedBy: null,
+        countedCents: null,
+        expectedCents: null,
+        reopenedAt: new Date(),
+        reopenedBy: principal.userId,
+        reopenCount: sql`${cashSession.reopenCount} + 1`,
+      })
+      .where(eq(cashSession.id, id))
+      .returning();
+    if (!reopened) throw new Error("Cash session update failed");
+    await recordAudit(tx, {
+      actorUserId: principal.userId,
+      action: "commerce.cash_reopened",
+      entity: "cash_session",
+      entityId: id,
+      metadata: {
+        reason,
+        closedAt: row.closedAt.toISOString(),
+        countedCents: row.countedCents,
+        expectedCents: row.expectedCents,
+      },
+    });
+    return cashView(tx, reopened);
+  });
 }
 export async function openCashSession(
   db: Database,
   openingCents: number,
   principal: Principal,
   id?: string,
+  drawer: { name?: string | undefined; staffId?: string | undefined } = {},
 ) {
   requirePermission(principal, "manageCash");
   return db.transaction(async (tx) => {
@@ -1260,11 +1740,19 @@ export async function openCashSession(
         return cashView(tx, previous);
       }
     }
-    if ((await tx.select().from(cashSession).where(isNull(cashSession.closedAt))).length)
-      throw new DomainError("invalid_state", "The cash register is already open");
+    const { perStaff } = await drawerRules(tx);
+    const staffId = perStaff ? (drawer.staffId ?? principal.staffId ?? null) : null;
+    if (staffId) {
+      const [owner] = await tx
+        .select({ id: staffProfile.id })
+        .from(staffProfile)
+        .where(and(eq(staffProfile.id, staffId), eq(staffProfile.active, true)));
+      if (!owner) throw new DomainError("not_found", "Professional not found");
+    }
+    await assertDrawerAvailable(tx, staffId);
     const [row] = await tx
       .insert(cashSession)
-      .values({ id, openingCents, openedBy: principal.userId })
+      .values({ id, openingCents, openedBy: principal.userId, name: drawer.name ?? null, staffId })
       .returning();
     if (!row) throw new Error("Cash session insert failed");
     await recordAudit(tx, {
@@ -1272,7 +1760,7 @@ export async function openCashSession(
       action: "commerce.cash_opened",
       entity: "cash_session",
       entityId: row.id,
-      metadata: { openingCents },
+      metadata: { openingCents, name: row.name, staffId },
     });
     return cashView(tx, row);
   });
@@ -1283,12 +1771,18 @@ export async function closeCashSession(
   countedCents: number,
   principal: Principal,
   reviewedExpectedCents?: number,
+  reopenCount = 0,
 ) {
   requirePermission(principal, "manageCash");
   return db.transaction(async (tx) => {
     await lockCashRegister(tx);
     const [row] = await tx.select().from(cashSession).where(eq(cashSession.id, id)).for("update");
     if (!row) throw new DomainError("not_found", "Cash session not found");
+    if (row.reopenCount !== reopenCount)
+      throw new DomainError(
+        "version_conflict",
+        "Cash register reopened. Review the register again",
+      );
     if (row.closedAt) {
       if (row.countedCents !== countedCents)
         throw new DomainError("invalid_state", "A closed cash count cannot be changed");
@@ -1334,18 +1828,25 @@ export async function adjustCash(
 ) {
   requirePermission(principal, "manageCash");
   return db.transaction(async (tx) => {
-    const session = await cashSessionForMovement(tx, input.sessionId);
+    const session = await cashSessionForMovement(tx, input.sessionId, principal);
     const requestHash = idemHash(input);
     const [previous] = await tx
       .select()
       .from(cashMovement)
       .where(
         and(
-          eq(cashMovement.sessionId, session.id),
+          input.sessionId
+            ? eq(cashMovement.sessionId, session.id)
+            : inArray(cashMovement.kind, ["deposit", "withdrawal"]),
           eq(cashMovement.idempotencyKey, input.idempotencyKey),
         ),
       );
     if (previous) {
+      if (previous.sessionId !== session.id)
+        throw new DomainError(
+          "version_conflict",
+          "Cash movement already recorded in another drawer",
+        );
       checkReplay(previous, requestHash);
       return cashView(tx, session);
     }
@@ -1431,16 +1932,23 @@ export async function executeRefund(
   db: Database,
   id: string,
   principal: Principal,
-  gateway: PaymentGateway | null,
+  gatewayFor: (provider: string) => PaymentGateway | null,
 ) {
   requireOperator(principal, true);
-  if (!gateway) throw new DomainError("payment_unavailable", "Online refunds are not configured");
   const work = await db.transaction(async (tx) => {
     const { payment, refund } = await lockAuthorizedRefund(tx, id, principal);
     if (refund.cancelledAt) throw new DomainError("invalid_state", "The refund was cancelled");
     if (refund.status !== "requested") return { refund, payment, dispatch: false };
     if (!payment.bankOrder || !["succeeded", "reconciliation"].includes(payment.status))
       throw new DomainError("invalid_state", "Only bank captures can be dispatched for refund");
+    if (payment.provider === "stripe" && !payment.providerReference)
+      throw new DomainError(
+        "invalid_state",
+        "Wait for Stripe to confirm the payment intent before refunding",
+      );
+    // The refund goes back through the provider that captured the money.
+    if (!gatewayFor(payment.provider ?? "redsys"))
+      throw new DomainError("payment_unavailable", "Online refunds are not configured");
     const [dispatched] = await tx
       .update(checkoutRefund)
       .set({ status: "dispatched" })
@@ -1459,11 +1967,15 @@ export async function executeRefund(
   if (!work.dispatch) return work.refund;
   let status: "succeeded" | "failed" | "reconciliation" = "reconciliation";
   try {
+    const gateway = gatewayFor(work.payment.provider ?? "redsys");
+    if (!gateway) throw new Error("Provider removed after reservation");
     const result = await gateway.refund({
       order: work.payment.bankOrder ?? "",
       amountCents: work.refund.amountCents,
       currency: work.payment.currency,
       refundId: id,
+      providerReference: work.payment.providerReference,
+      authorizationCode: work.payment.authorizationCode,
     });
     status = result.success ? "succeeded" : "failed";
   } catch {
@@ -1504,7 +2016,7 @@ export async function reconcileRefund(
   return db.transaction(async (tx) => {
     const { payment, refund } = await lockAuthorizedRefund(tx, id, principal);
     const reconcileAfter = bankRefundReconcileAfter(refund);
-    if (!reconcileAfter)
+    if (!reconcileAfter || payment.method === "chain")
       throw new DomainError("invalid_state", "Only ambiguous bank refunds can be reconciled");
     if (Date.now() < reconcileAfter.getTime())
       throw new DomainError("invalid_state", "The bank refund is still in flight");

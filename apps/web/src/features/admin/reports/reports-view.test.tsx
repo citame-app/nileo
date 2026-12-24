@@ -30,9 +30,27 @@ const slice = (completed: number, noShow: number, revenueCents: number) => ({
 });
 
 let report: ReportSummary;
+let previousReport: ReportSummary | undefined;
 let urls: string[];
+const trend = {
+  timezone: "America/Argentina/Buenos_Aires",
+  months: Array.from({ length: 12 }, (_, i) => ({
+    month: `2025-${String(i + 1).padStart(2, "0")}`,
+    appointments: i,
+    completed: i,
+    netCollectedCents: i * 1000,
+  })).map((m, i) => (i === 11 ? { ...m, month: "2026-03" } : m)),
+  forecast: {
+    month: "2026-03",
+    appointments: 40,
+    netCollectedCents: 123_400,
+    bookedValueCents: 100_000,
+    pendingPriceAppointments: 2,
+  },
+};
 beforeEach(() => {
   urls = [];
+  previousReport = undefined;
   report = {
     from: "2026-02-17",
     to: "2026-03-18",
@@ -55,7 +73,11 @@ beforeEach(() => {
   globalThis.fetch = mock(async (input: string | URL | Request) => {
     const url = new URL(String(input), "http://localhost");
     urls.push(url.pathname + url.search);
-    if (url.pathname === "/api/admin/reports/summary") return json(report);
+    if (url.pathname === "/api/admin/reports/summary")
+      return json(
+        url.searchParams.get("from") === "2026-01-18" && previousReport ? previousReport : report,
+      );
+    if (url.pathname === "/api/admin/reports/trend") return json(trend);
     if (url.pathname === "/api/admin/reports/clients") return json(clientReport);
     if (url.pathname === "/api/admin/reports/outcomes")
       return json({
@@ -101,6 +123,28 @@ const open = (
   );
 
 describe("ReportsView", () => {
+  test("compares each figure with the previous period and shows the 12-month forecast", async () => {
+    previousReport = {
+      ...report,
+      from: "2026-01-18",
+      to: "2026-02-16",
+      totals: { ...slice(1, 1, 1_000_000), noShowRate: 0.5 },
+    };
+    open();
+    const tiles = await screen.findByRole("group", { name: "Summary" });
+    await waitFor(() => expect(within(tiles).getByText("+50% vs previous period")).toBeVisible());
+    // Completed 1 -> 2 and revenue 10 000 -> 25 000.
+    expect(within(tiles).getByText("+100% vs previous period")).toBeVisible();
+    expect(within(tiles).getByText("+150% vs previous period")).toBeVisible();
+    expect(await screen.findByText("Last 12 months")).toBeVisible();
+    expect(
+      screen.getByText(
+        /Forecast for Mar 2026: 40 appointments and €.?1,234.*2 booked appointments without a final price are left out\./,
+      ),
+    ).toBeVisible();
+    expect(urls).toContain("/api/admin/reports/trend");
+  });
+
   test("shows the team's planned and reserved minutes in a sortable table", async () => {
     const [member] = report.perStaff;
     if (!member) throw new Error("Missing staff fixture");
@@ -159,7 +203,7 @@ describe("ReportsView", () => {
     const imported = within(table).getByRole("row", { name: /Imported care/ });
     const free = within(table).getByRole("row", { name: /Free care/ });
     expect(within(imported).getByText("Price pending")).toBeVisible();
-    expect(within(free).getByRole("cell", { name: /^ARS\s+0$/ })).toBeVisible();
+    expect(within(free).getByRole("cell", { name: /^€\s*0$/ })).toBeVisible();
   });
 
   test("shows and exports unique client counts for the selected period and team member", async () => {
@@ -259,7 +303,7 @@ describe("ReportsView", () => {
     const summary = within(await screen.findByRole("group", { name: "Summary" }));
     expect(summary.getByText("Clients served").parentElement?.textContent).toContain("12");
     expect(summary.getByText("Planned occupancy").parentElement?.textContent).toContain("70%");
-    expect(summary.getByText("Net collections").parentElement?.textContent).toContain("-€150");
+    expect(summary.getByText("Net collected").parentElement?.textContent).toContain("-€150");
     expect(summary.getByText("Products low in stock").parentElement?.textContent).toContain("6");
     expect(summary.getByText("Current stock across the centre")).toBeTruthy();
   });
@@ -273,7 +317,7 @@ describe("ReportsView", () => {
     };
     open(undefined, undefined, "staff");
     await screen.findByRole("group", { name: "Summary" });
-    expect(screen.queryByText("Net collections")).toBeNull();
+    expect(screen.queryByText("Net collected")).toBeNull();
     expect(urls.find((url) => url.startsWith("/api/admin/reports/summary"))).not.toContain(
       "businessOverview",
     );
@@ -284,9 +328,9 @@ describe("ReportsView", () => {
     const tiles = await screen.findByRole("group", { name: "Summary" });
     expect(within(tiles).getByText("Appointments").nextElementSibling).toHaveTextContent("3");
     expect(within(tiles).getByText("Completed").nextElementSibling).toHaveTextContent("2");
-    expect(within(tiles).getByText("Revenue").nextElementSibling).toHaveTextContent(
-      /25,000|25\.000/,
-    );
+    expect(
+      within(tiles).getByText("Billed (completed appointments)").nextElementSibling,
+    ).toHaveTextContent(/25,000|25\.000/);
     expect(within(tiles).getByText("No-show rate").nextElementSibling).toHaveTextContent("33%");
   });
 

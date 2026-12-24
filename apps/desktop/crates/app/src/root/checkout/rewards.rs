@@ -536,15 +536,17 @@ impl Root {
                     ))
                 });
         }
-        div().when(ready && receipt.reward_client().is_some(), |view| {
-            view.child(self.reward_button(
-                "checkout-use-reward",
-                Key::CheckoutRewardTitle,
-                Kind::Ghost,
-                |root, cx| root.open_checkout_reward(false, cx),
-                cx,
-            ))
-        })
+        div()
+            .flex()
+            .when(ready && receipt.reward_client().is_some(), |view| {
+                view.child(self.reward_button(
+                    "checkout-use-reward",
+                    Key::CheckoutRewardTitle,
+                    Kind::Ghost,
+                    |root, cx| root.open_checkout_reward(false, cx),
+                    cx,
+                ))
+            })
     }
 
     pub(super) fn render_reward_editor(

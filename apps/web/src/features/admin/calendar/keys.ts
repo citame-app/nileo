@@ -1,14 +1,5 @@
 export type Shortcut =
-  | "today"
-  | "previous"
-  | "next"
-  | "day"
-  | "week"
-  | "month"
-  | "list"
-  | "new"
-  | "refresh"
-  | "help";
+  "today" | "previous" | "next" | "day" | "week" | "month" | "list" | "new" | "refresh" | "help";
 
 const MAP: Record<string, Shortcut> = {
   t: "today",

@@ -119,6 +119,11 @@ afterEach(() => {
 const open = (onOpenMember: (id: string) => void = () => {}) =>
   renderApp(<TeamList onOpenMember={onOpenMember} />);
 const staffWrites = () => writes.filter((w) => w.path.startsWith("/api/admin/staff"));
+/** Row actions live in the "⋯" menu of each member. */
+async function chooseRowAction(table: HTMLElement, name: string, action: string) {
+  fireEvent.click(within(table).getByRole("button", { name: `More actions for ${name}` }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: action }));
+}
 
 describe("TeamList", () => {
   test("lists members with status, services and login", async () => {
@@ -214,7 +219,7 @@ describe("TeamList", () => {
   test("deactivating confirms, then patches active=false", async () => {
     open();
     const table = await screen.findByRole("table", { name: "Team members" });
-    fireEvent.click(within(table).getAllByRole("button", { name: "Deactivate" })[0] as HTMLElement);
+    await chooseRowAction(table, "Ana", "Deactivate");
     fireEvent.click(
       within(await screen.findByRole("dialog", { name: "Deactivate Ana?" })).getByRole("button", {
         name: "Deactivate",
@@ -235,7 +240,7 @@ describe("TeamList", () => {
     };
     open();
     const table = await screen.findByRole("table", { name: "Team members" });
-    fireEvent.click(within(table).getAllByRole("button", { name: "Deactivate" })[0] as HTMLElement);
+    await chooseRowAction(table, "Ana", "Deactivate");
     fireEvent.click(
       within(await screen.findByRole("dialog", { name: "Deactivate Ana?" })).getByRole("button", {
         name: "Deactivate",
@@ -257,7 +262,7 @@ describe("TeamList", () => {
     };
     open();
     const table = await screen.findByRole("table", { name: "Team members" });
-    fireEvent.click(within(table).getAllByRole("button", { name: "Deactivate" })[0] as HTMLElement);
+    await chooseRowAction(table, "Ana", "Deactivate");
     fireEvent.click(
       within(await screen.findByRole("dialog", { name: "Deactivate Ana?" })).getByRole("button", {
         name: "Deactivate",
@@ -295,7 +300,7 @@ describe("TeamList", () => {
     };
     open();
     const table = await screen.findByRole("table", { name: "Team members" });
-    fireEvent.click(within(table).getAllByRole("button", { name: "Deactivate" })[0] as HTMLElement);
+    await chooseRowAction(table, "Ana", "Deactivate");
     fireEvent.click(
       within(await screen.findByRole("dialog", { name: "Deactivate Ana?" })).getByRole("button", {
         name: "Deactivate",
@@ -323,7 +328,7 @@ describe("TeamList", () => {
     staff[0] = { ...(staff[0] as Member), active: false };
     open();
     const table = await screen.findByRole("table", { name: "Team members" });
-    fireEvent.click(within(table).getByRole("button", { name: "Activate" }));
+    await chooseRowAction(table, "Ana", "Activate");
     await waitFor(() =>
       expect(staffWrites()).toEqual([
         { method: "PATCH", path: `/api/admin/staff/${ANA}`, body: { active: true } },

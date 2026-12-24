@@ -114,7 +114,8 @@ impl Editor {
     }
 
     fn can_test(&self, cx: &App) -> bool {
-        !self.dirty(cx)
+        self.saved.supports(self.provider)
+            && !self.dirty(cx)
             && (self.provider.active()
                 || (self.provider == Provider::Inherit && self.saved.server_email_enabled))
     }
@@ -346,7 +347,7 @@ impl Root {
             .id("email-delivery-scroll")
             .max_h((viewport.height - px(68.)).max(px(100.)))
             .min_h_0()
-            .flex_shrink()
+            .flex_shrink_1()
             .overflow_y_scroll()
             .flex()
             .flex_col()
@@ -490,15 +491,12 @@ impl Root {
                     ]
                     .into_iter()
                     .enumerate()
+                    .filter(|(_, (provider, _))| editor.saved.supports(*provider))
                     .map(|(index, (provider, label))| {
-                        self.button(
+                        self.chip(
                             ("email-provider", index),
                             label,
-                            if provider == editor.provider {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                            provider == editor.provider,
                             cx.listener(move |root, _, _, cx| {
                                 if let Overlay::EmailDelivery(desk) = &mut root.overlay
                                     && let Some(editor) = &mut desk.editor
@@ -565,14 +563,10 @@ impl Root {
                             .into_iter()
                             .enumerate()
                             .map(|(index, (encryption, label))| {
-                                self.button(
+                                self.chip(
                                     ("email-encryption", index),
                                     label,
-                                    if encryption == editor.encryption {
-                                        Kind::Primary
-                                    } else {
-                                        Kind::Ghost
-                                    },
+                                    encryption == editor.encryption,
                                     cx.listener(move |root, _, _, cx| {
                                         if let Overlay::EmailDelivery(desk) = &mut root.overlay
                                             && let Some(editor) = &mut desk.editor
@@ -600,6 +594,7 @@ impl Desk {
         if let Some(editor) = &mut self.editor {
             if editor.saved.revision == saved.revision {
                 editor.saved.server_email_enabled = saved.server_email_enabled;
+                editor.saved.smtp_available = saved.smtp_available;
                 return self.message;
             }
             if editor.dirty(cx) {
@@ -641,9 +636,10 @@ mod tests {
                     revision: Some("revision".into()),
                     settings: EmailProvider::Resend {
                         from_email: "bookings@example.test".into(),
-                        from_name: "Citame".into(),
+                        from_name: "Nileo".into(),
                     },
                     server_email_enabled: true,
+                    smtp_available: None,
                     has_secret: true,
                 };
                 let editor = Editor::new(saved, root.locale, cx);
@@ -666,6 +662,7 @@ mod tests {
                     settings: editor.saved.settings.clone(),
                     has_secret: true,
                     server_email_enabled: false,
+                    smtp_available: Some(false),
                 };
                 let same = refreshed("revision".into());
                 let newer = refreshed("another-revision".into());
@@ -675,6 +672,7 @@ mod tests {
                 ));
                 assert!(!desk.blocked);
                 assert!(!desk.editor.as_ref().unwrap().saved.server_email_enabled);
+                assert!(!desk.editor.as_ref().unwrap().saved.supports(Provider::Smtp));
                 assert!(matches!(
                     desk.apply_refresh(newer, root.locale, cx),
                     Some(Key::EmailDeliveryConflict)

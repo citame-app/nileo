@@ -1,3 +1,4 @@
+import { ApiError, NetworkError, ResponseShapeError } from "@sob/api-client";
 import { needsFinalPrice } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
@@ -5,10 +6,12 @@ import { useStore } from "@tanstack/react-store";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { buttonClasses } from "~/components/ui/button";
 import { ErrorState } from "~/components/ui/states";
+import { Textarea } from "~/components/ui/textarea";
 import { useToast } from "~/components/ui/toast";
 import { InlineAuth } from "~/features/booking/auth-panel";
 import { matchesFixedCombinationQuote } from "~/features/booking/fixed-combination";
 import { BookingFrame } from "~/features/booking/frame";
+import { HomeAddressField, useHomeVisitQuote } from "~/features/booking/home-visit";
 import { createBookingIntent } from "~/features/booking/intent";
 import { BookingPeakPrice, useBookingPeakPrice } from "~/features/booking/peak-price";
 import { PriceTermsConsent, usePriceTerms } from "~/features/booking/price-terms";
@@ -16,18 +19,20 @@ import { BookingPromotionReview, useBookingPromotion } from "~/features/booking/
 import { BookingPolicyConsent } from "~/features/booking/protection";
 import { acceptedServiceQuotes } from "~/features/booking/quotes";
 import { BookingRecoveryGuard } from "~/features/booking/recovery-guard";
+import { ReviewCard } from "~/features/booking/review-card";
 import {
   canEnterStep,
   parseBookingSearch,
   serializeBookingSearch,
 } from "~/features/booking/search";
+import { totalPriceLabel } from "~/features/booking/service-price";
 import { bookingActions, bookingStore } from "~/features/booking/store";
 import { BookingSummary } from "~/features/booking/summary";
 import { useBooking } from "~/features/booking/use-booking";
 import { VisitReview } from "~/features/booking/visit-review";
+import { AttendeePicker } from "~/features/family/family";
 import { BookingForms, useBookingForms } from "~/features/intake/booking-forms";
 import { useI18n } from "~/i18n/react";
-import { ApiError, NetworkError, ResponseShapeError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { bootstrapQuery } from "~/server/request";
 
@@ -68,13 +73,15 @@ function ReviewStep() {
 }
 
 function SingleReviewStep() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const toast = useToast();
   const booking = useBooking();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { session } = Route.useRouteContext();
   const notes = useStore(bookingStore, (state) => state.notes);
+  const homeAddress = useStore(bookingStore, (state) => state.homeAddress);
+  const [attendeeId, setAttendeeId] = useState("");
   const authRef = useRef<HTMLElement>(null);
   const { search, selectedServices, totals, salon } = booking;
   const [acceptedTotal, setAcceptedTotal] = useState<number | null>(null);
@@ -103,16 +110,26 @@ function SingleReviewStep() {
     search.slot,
     false,
     search.combinationId,
+    search.staff === "any" ? undefined : search.slotStaff,
   );
   const combination = peak.data?.combination;
   const matchesCombination =
     !search.combinationId ||
     matchesFixedCombinationQuote(booking.combination, selectedServices, peak.data);
   const peakReady = peak.isSuccess && !peak.isFetching && matchesCombination;
+  const homeQuote = useHomeVisitQuote(search.postcode);
+  const homeReady = !search.postcode || (homeQuote.isSuccess && homeAddress.trim().length >= 5);
   const promotion = useBookingPromotion(
-    isClient && peakReady && !finalPricePending && quotes && search.slot && search.slotStaff
+    isClient &&
+      !search.postcode &&
+      peakReady &&
+      !finalPricePending &&
+      quotes &&
+      search.slot &&
+      search.slotStaff
       ? {
           staffId: search.slotStaff,
+          professionalPreference: search.staff === "any" ? "any" : "specific",
           serviceIds: search.services,
           serviceQuotes: quotes,
           ...(combination ? { combination } : {}),
@@ -157,6 +174,7 @@ function SingleReviewStep() {
       if (!promotion.ready) throw new Error("Review the current promotion");
       if (!policyAccepted) throw new Error("Review current booking policy");
       if (!intake.ready) throw new Error("Complete the current forms");
+      if (!homeReady) throw new Error("Enter the address of the home visit");
       if (!search.slot || !search.slotStaff) throw new Error("incomplete booking");
       const request = {
         ...intake.payload,
@@ -173,6 +191,16 @@ function SingleReviewStep() {
         serviceQuotes: acceptedServiceQuotes(selectedServices),
         startsAt: search.slot,
         notes: notes.trim() || undefined,
+        ...(isClient && attendeeId ? { attendeeId } : {}),
+        ...(search.postcode
+          ? {
+              homeVisit: {
+                ...homeQuote.data,
+                address: homeAddress.trim(),
+                postcode: search.postcode,
+              },
+            }
+          : {}),
         protectionAcceptedTotalCents: acceptedTotal ?? undefined,
         protectionAcceptedVersion: policy.data?.enabled
           ? (acceptedVersion ?? undefined)
@@ -243,6 +271,7 @@ function SingleReviewStep() {
         void queryClient.invalidateQueries({ queryKey: ["staff"] });
         void queryClient.invalidateQueries({ queryKey: ["availability"] });
         void queryClient.invalidateQueries({ queryKey: ["combinations"] });
+        if (search.postcode) void homeQuote.refetch();
         toast.error(t("booking.review.catalogChanged"));
         booking.go(
           "services",
@@ -274,7 +303,13 @@ function SingleReviewStep() {
         toast.error(t("booking.review.sessionExpired"));
         return;
       }
-      toast.error(t("booking.review.failed"));
+      toast.error(
+        t(
+          error instanceof ApiError && error.code === "busy"
+            ? "error.busy.body"
+            : "booking.review.failed",
+        ),
+      );
     },
   });
 
@@ -283,10 +318,30 @@ function SingleReviewStep() {
     if (confirm.error instanceof ApiError && confirm.error.code === "intake_required")
       confirm.reset();
   });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: form changes invalidate the earlier validation result.
+  // form changes invalidate the earlier validation result.
   useEffect(() => {
     clearIntakeError();
   }, [intakeSelection]);
+
+  // Signing in from this page (code, password) continues straight into the booking when
+  // nothing else is left to review: the person pressed "Confirmar" to get here.
+  const confirmAfterSignIn = useRef(0);
+  const readyToConfirm =
+    isClient &&
+    peakReady &&
+    policyAccepted &&
+    intake.ready &&
+    promotion.ready &&
+    priceTerms.accepted &&
+    homeReady;
+  const autoConfirm = useEffectEvent(() => {
+    if (Date.now() > confirmAfterSignIn.current || confirm.isPending || confirm.isSuccess) return;
+    confirmAfterSignIn.current = 0;
+    confirm.mutate();
+  });
+  useEffect(() => {
+    if (readyToConfirm) autoConfirm();
+  }, [readyToConfirm]);
 
   function onCta() {
     if (!session) {
@@ -296,7 +351,12 @@ function SingleReviewStep() {
     }
     if (
       uncertain ||
-      (peakReady && policyAccepted && intake.ready && promotion.ready && priceTerms.accepted)
+      (peakReady &&
+        policyAccepted &&
+        intake.ready &&
+        promotion.ready &&
+        priceTerms.accepted &&
+        homeReady)
     )
       confirm.mutate();
   }
@@ -315,7 +375,7 @@ function SingleReviewStep() {
           services={selectedServices}
           combinationName={booking.combination?.name}
           revealHiddenPrices
-          totals={{ ...totals, priceCents: reviewTotal }}
+          totals={{ ...totals, priceCents: reviewTotal + (homeQuote.data?.feeCents ?? 0) }}
           staffName={booking.staffName}
           slot={search.slot ? { startsAt: search.slot } : undefined}
           timeZone={salon.timezone}
@@ -328,13 +388,41 @@ function SingleReviewStep() {
                 !policyAccepted ||
                 !intake.ready ||
                 !promotion.ready ||
-                !priceTerms.accepted))
+                !priceTerms.accepted ||
+                !homeReady))
           }
           onCta={onCta}
         />
       }
     >
       <div className="space-y-6">
+        <ReviewCard
+          services={selectedServices}
+          search={search}
+          staffName={booking.staffName}
+          timeZone={salon.timezone}
+          durationMinutes={totals.durationMinutes}
+          total={
+            totals.currency
+              ? totalPriceLabel(
+                  t,
+                  locale,
+                  selectedServices,
+                  reviewTotal + (homeQuote.data?.feeCents ?? 0),
+                  totals.currency,
+                  true,
+                )
+              : null
+          }
+        />
+        {!session && (
+          <InlineAuth
+            ref={authRef}
+            onSignedIn={() => {
+              confirmAfterSignIn.current = Date.now() + 8000;
+            }}
+          />
+        )}
         <BookingRecoveryGuard pending={recoveryPending} />
         {selectedServices.some((s) => s.clientInstructions) && (
           <section
@@ -448,11 +536,29 @@ function SingleReviewStep() {
           </div>
         )}
 
+        {search.postcode && (
+          <HomeAddressField
+            postcode={search.postcode}
+            value={homeAddress}
+            onChange={bookingActions.setHomeAddress}
+            disabled={confirm.isPending || uncertain}
+          />
+        )}
+
+        {isClient && (
+          <AttendeePicker
+            scope="own"
+            value={attendeeId}
+            onChange={setAttendeeId}
+            disabled={confirm.isPending || uncertain}
+          />
+        )}
+
         <div>
           <label htmlFor="booking-notes" className="mb-1.5 block text-sm font-medium">
             {t("booking.review.notes")}
           </label>
-          <textarea
+          <Textarea
             id="booking-notes"
             disabled={confirm.isPending || uncertain}
             rows={3}
@@ -460,14 +566,11 @@ function SingleReviewStep() {
             value={notes}
             onChange={(event) => bookingActions.setNotes(event.target.value)}
             aria-describedby="booking-notes-hint"
-            className="block w-full rounded-md border border-line-strong bg-surface px-3.5 py-2.5 text-base text-fg placeholder:text-muted/70 hover:border-fg/60 focus:border-ring"
           />
           <p id="booking-notes-hint" className="mt-1.5 text-sm text-muted">
             {t("booking.review.notesHint")}
           </p>
         </div>
-
-        {!session && <InlineAuth ref={authRef} />}
       </div>
     </BookingFrame>
   );

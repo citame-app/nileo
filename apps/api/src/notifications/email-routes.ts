@@ -1,5 +1,7 @@
+import { uuidv7 } from "@sob/db";
 import {
   emailDeliveryInputSchema,
+  type EmailDeliverySettings,
   emailDeliverySettingsSchema,
   emailDeliveryTestInputSchema,
   emailDeliveryTestReceiptSchema,
@@ -17,11 +19,18 @@ import { getEmailDelivery, resolveNotificationEmail, updateEmailDelivery } from 
 import { createProviders } from "./providers";
 
 export function emailDeliveryRoutes(
-  { db, config, emailFetch, disableEmailDeliveryTest }: AppDeps,
+  { db, config, emailFetch, disableProviderTests }: AppDeps,
   limiter: RateLimiter,
 ) {
+  function settingsResponse(c: Context<AppEnv>, settings: EmailDeliverySettings) {
+    // Older clients reject unknown keys, even on a successful save.
+    if (c.req.query("capabilities") === "1" && config.notifications.email.smtpAvailable === false)
+      return c.json(emailDeliverySettingsSchema.parse({ ...settings, smtpAvailable: false }));
+    return c.json(emailDeliverySettingsSchema.parse(settings));
+  }
+
   async function sendTest(c: Context<AppEnv>, revision?: string | null) {
-    if (disableEmailDeliveryTest)
+    if (disableProviderTests)
       throw new DomainError("forbidden", "Los envíos están desactivados en las pruebas locales.");
     const { email, userId } = c.get("principal");
     const budget = await limiter.hit("email-delivery-test", userId, {
@@ -45,10 +54,10 @@ export function emailDeliveryRoutes(
       try {
         await provider.send({
           to: email,
-          subject: "Citame · Prueba de correo / Email test",
-          text: "Citame pudo enviar un correo con esta configuración. Citame could send email with these settings.",
-          html: "<p>Citame pudo enviar un correo con esta configuración.</p><p>Citame could send email with these settings.</p>",
-          idempotencyKey: Bun.randomUUIDv7(),
+          subject: "Nileo · Prueba de correo / Email test",
+          text: "Nileo ha podido enviar un correo con esta configuración. Nileo could send email with these settings.",
+          html: "<p>Nileo ha podido enviar un correo con esta configuración.</p><p>Nileo could send email with these settings.</p>",
+          idempotencyKey: uuidv7(),
         });
       } catch {
         throw new DomainError(
@@ -73,12 +82,11 @@ export function emailDeliveryRoutes(
       c.header("Cache-Control", "private, no-store");
       await next();
     })
-    .get("/", async (c) =>
-      c.json(emailDeliverySettingsSchema.parse(await getEmailDelivery(db, config.notifications))),
-    )
+    .get("/", async (c) => settingsResponse(c, await getEmailDelivery(db, config.notifications)))
     .put("/", bodyLimit({ maxSize: 4096 }), async (c) => {
       const input = parseOrThrow(emailDeliveryInputSchema, await readJson(c));
-      return c.json(
+      return settingsResponse(
+        c,
         await updateEmailDelivery(db, config.notifications, c.get("principal").userId, input),
       );
     })

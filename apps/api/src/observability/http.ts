@@ -1,3 +1,4 @@
+import { uuidv7 } from "@sob/db";
 import type { Context, MiddlewareHandler } from "hono";
 import { matchedRoutes } from "hono/route";
 import { currentRequestId, requestScope } from "./context";
@@ -64,7 +65,7 @@ export function requestContext({
 }: RequestContextOptions): MiddlewareHandler {
   return async (c, next) => {
     const inbound = c.req.header("x-request-id");
-    const requestId = inbound && SAFE_REQUEST_ID.test(inbound) ? inbound : Bun.randomUUIDv7();
+    const requestId = inbound && SAFE_REQUEST_ID.test(inbound) ? inbound : uuidv7();
     c.header("x-request-id", requestId);
     const started = performance.now();
     await requestScope.run({ requestId }, async () => {

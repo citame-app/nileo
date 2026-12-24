@@ -7,6 +7,7 @@ use serde::Deserialize;
 use url::form_urlencoded;
 
 pub mod commissions;
+pub mod finance;
 pub mod financial;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -73,6 +74,30 @@ impl ReportQuery {
         )
     }
 
+    pub(crate) fn client_ranking_path(&self, sort: RankingSort, page: u32) -> String {
+        self.url(
+            "/admin/reports/client-ranking",
+            false,
+            &[("sort", sort.value()), ("page", &page.to_string())],
+        )
+    }
+
+    pub(crate) fn client_ranking_export_path(&self, sort: RankingSort) -> String {
+        self.url(
+            "/admin/reports/client-ranking/export",
+            false,
+            &[("sort", sort.value())],
+        )
+    }
+
+    /// The chain reads whole centres: the staff filter does not apply.
+    pub(crate) fn chain_path(&self, view: &str) -> String {
+        let mut query = form_urlencoded::Serializer::new(String::new());
+        query.append_pair("from", &self.from.to_string());
+        query.append_pair("to", &self.to.to_string());
+        format!("/admin/chain/{view}?{}", query.finish())
+    }
+
     fn url(&self, path: &str, include_currency: bool, extra: &[(&str, &str)]) -> String {
         let mut query = form_urlencoded::Serializer::new(String::new());
         query.append_pair("from", &self.from.to_string());
@@ -120,6 +145,44 @@ pub struct OutcomeRow {
     pub client: Option<String>,
     pub staff: String,
     pub services: Vec<String>,
+}
+
+/// Order of the client ranking: net collections or completed visits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RankingSort {
+    #[default]
+    Spend,
+    Visits,
+}
+
+impl RankingSort {
+    pub fn value(self) -> &'static str {
+        match self {
+            Self::Spend => "spend",
+            Self::Visits => "visits",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientRankingPage {
+    pub rows: Vec<ClientRankingRow>,
+    pub total: u64,
+    pub page: u32,
+    pub page_size: u32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientRankingRow {
+    pub rank: u32,
+    pub client_id: String,
+    pub name: String,
+    pub visits: u64,
+    pub net_cents: i64,
+    pub average_cents: Option<i64>,
+    pub last_visit: Option<chrono::NaiveDate>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -617,5 +680,80 @@ mod tests {
                 .to_csv()
                 .contains("promotion,March offer (MARCH10),3,0,2,0,1\r\n")
         );
+    }
+}
+
+/// One centre of the chain for the report dates; `summary` is empty when it did not answer.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainCentreRow {
+    pub centre_id: Option<String>,
+    pub name: String,
+    pub summary: Option<ChainSummary>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainStatusCounts {
+    pub completed: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainSummary {
+    pub appointments: u64,
+    pub by_status: ChainStatusCounts,
+    pub revenue_cents: i64,
+    pub net_collected_cents: i64,
+    pub visiting_clients: u64,
+    pub no_show_rate: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainOverview {
+    pub centres: Vec<ChainCentreRow>,
+    pub totals: ChainSummary,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainSettlementRow {
+    pub centre_id: Option<String>,
+    pub name: String,
+    pub owed_to_us_cents: i64,
+    pub owed_by_us_cents: i64,
+    pub net_cents: i64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainSettlementTotals {
+    pub owed_to_us_cents: i64,
+    pub owed_by_us_cents: i64,
+    pub net_cents: i64,
+}
+
+/// What the centres owe each other for balances sold by one and spent in another.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainSettlement {
+    pub centres: Vec<ChainSettlementRow>,
+    pub totals: ChainSettlementTotals,
+    pub reversing: u64,
+}
+
+/// The chain section of the reports: figures per centre and the settlement between them.
+#[derive(Debug)]
+pub struct ChainReport {
+    pub overview: ChainOverview,
+    pub settlement: ChainSettlement,
+}
+
+impl ChainReport {
+    /// Only a centre linked to at least one other has a chain to show.
+    pub fn has_other_centres(&self) -> bool {
+        self.overview.centres.len() > 1
     }
 }

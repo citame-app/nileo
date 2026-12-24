@@ -1,4 +1,5 @@
 import {
+  APP_CLIENT_ID,
   DESKTOP_CLIENT_ID,
   isManagementScope,
   type OAuthScope,
@@ -6,6 +7,7 @@ import {
 } from "@sob/contracts";
 import { useId, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { useI18n } from "~/i18n/react";
 import { cn } from "~/lib/cn";
 import { consentScopes, type OAuthRequest, redirectHost } from "./logic";
@@ -39,7 +41,7 @@ export function ConsentView({
   client,
   role,
   email,
-  salonName = "Sisters of Beauty",
+  salonName = "Nileo",
   decide,
   deny,
   navigate = (url) => window.location.assign(url),
@@ -56,7 +58,7 @@ export function ConsentView({
 
   const app = client.client_name?.trim() || null;
   const host = redirectHost(request.redirectUri);
-  const firstParty = client.client_id === DESKTOP_CLIENT_ID;
+  const firstParty = client.client_id === DESKTOP_CLIENT_ID || client.client_id === APP_CLIENT_ID;
 
   async function run(kind: "allow" | "deny") {
     setFailed(false);
@@ -111,9 +113,8 @@ export function ConsentView({
                     required ? "bg-sunken" : "cursor-pointer hover:bg-sunken",
                   )}
                 >
-                  <input
+                  <Checkbox
                     id={id}
-                    type="checkbox"
                     className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]"
                     checked={granted[scope] ?? false}
                     disabled={required || pending !== null}
@@ -140,7 +141,11 @@ export function ConsentView({
 
       {host && (
         <p id={`${groupId}-redirect`} className="mt-5 text-sm text-muted">
-          {t("oauth.consent.redirect", { host })}
+          {request.clientId === DESKTOP_CLIENT_ID
+            ? t("oauth.consent.redirectDesktop")
+            : request.clientId === APP_CLIENT_ID
+              ? t("oauth.consent.redirectApp")
+              : t("oauth.consent.redirect", { host })}
         </p>
       )}
 

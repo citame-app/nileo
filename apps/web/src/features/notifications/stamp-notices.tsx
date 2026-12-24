@@ -1,13 +1,14 @@
+import type { CommerceMode } from "@sob/api-client";
+import { stampNoticesQueryKey } from "@sob/api-client";
 import type { StampNoticeQuery, StampNoticeRead } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 import { Button, buttonClasses } from "~/components/ui/button";
+import { BellIcon } from "~/components/ui/icons";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
-import type { CommerceMode } from "~/lib/api/commerce-endpoints";
 import { api } from "~/lib/api/instance";
-import { stampNoticesQueryKey } from "~/lib/api/reward-endpoints";
 import { formatDateWithYear, localDateOf } from "~/lib/format";
 
 function noticeQuery(mode: CommerceMode, userId: string, query: StampNoticeQuery) {
@@ -83,7 +84,8 @@ export function StampNotices({
       </p>
       {read.isError && <ErrorState error={read.error} />}
       {query.isPending ? (
-        <Skeleton className="h-32" />
+        // As tall as the empty state (17rem), the usual result: what follows does not jump.
+        <Skeleton className="h-[17rem]" />
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : result?.entries.length ? (
@@ -157,7 +159,7 @@ export function StampNotices({
           ))}
         </ul>
       ) : (
-        <EmptyState title={t("stamps.noticeEmpty")} />
+        <EmptyState icon={<BellIcon width={24} height={24} />} title={t("stamps.noticeEmpty")} />
       )}
       {(page > 1 || Boolean(result && page * result.pageSize < result.total)) && (
         <div className="flex flex-wrap gap-2">

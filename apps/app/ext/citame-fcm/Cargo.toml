@@ -1,0 +1,98 @@
+[package]
+name = "citame-fcm"
+version = "0.1.0"
+edition = "2024"
+license-file = "../../../../LICENSE"
+publish = false
+description = "The Nileo app's Firebase Cloud Messaging binding: nsh-extra's Push on Android."
+
+[workspace]
+
+[dependencies]
+nsh-core = "0.10.1"
+nsh-extra = { version = "0.10.1", features = ["push"] }
+log = "0.4"
+serde_json = "1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+nsh-platform-android = { version = "0.10.1", default-features = false }
+ndk-context = "0.1.1"
+
+# What the Android package needs: Firebase Cloud Messaging and its libraries, the Java glue (the
+# messaging service) and the Firebase configuration, all prepared by `scripts/android-libs.ts` into
+# `android/libs/` (not committed). The service takes over from Firebase's own (priority -500).
+[package.metadata.nsh.android]
+application = [
+  '<activity android:name="app.citame.fcm.CertificateActivity" android:exported="false" android:excludeFromRecents="true"/>',
+  '<service android:name="app.citame.fcm.CitameMessagingService" android:exported="false"><intent-filter android:priority="1"><action android:name="com.google.firebase.MESSAGING_EVENT"/></intent-filter></service>',
+  '<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="citame_notices"/>',
+]
+# android-libs:begin (written by scripts/android-libs.ts)
+libraries = [
+  "android/libs/androidx.activity.activity-1.0.0.aar",
+  "android/libs/androidx.annotation.annotation-jvm-1.7.0.jar",
+  "android/libs/androidx.arch.core.core-common-2.1.0.jar",
+  "android/libs/androidx.arch.core.core-runtime-2.0.0.aar",
+  "android/libs/androidx.collection.collection-1.1.0.jar",
+  "android/libs/androidx.concurrent.concurrent-futures-1.1.0.jar",
+  "android/libs/androidx.core.core-1.2.0.aar",
+  "android/libs/androidx.customview.customview-1.0.0.aar",
+  "android/libs/androidx.datastore.datastore-android-1.1.7.aar",
+  "android/libs/androidx.datastore.datastore-core-android-1.1.7.aar",
+  "android/libs/androidx.datastore.datastore-core-okio-jvm-1.1.7.jar",
+  "android/libs/androidx.datastore.datastore-preferences-android-1.1.7.aar",
+  "android/libs/androidx.datastore.datastore-preferences-core-jvm-1.1.7.jar",
+  "android/libs/androidx.datastore.datastore-preferences-external-protobuf-1.1.7.jar",
+  "android/libs/androidx.datastore.datastore-preferences-proto-1.1.7.jar",
+  "android/libs/androidx.documentfile.documentfile-1.0.0.aar",
+  "android/libs/androidx.fragment.fragment-1.1.0.aar",
+  "android/libs/androidx.legacy.legacy-support-core-utils-1.0.0.aar",
+  "android/libs/androidx.lifecycle.lifecycle-common-2.1.0.jar",
+  "android/libs/androidx.lifecycle.lifecycle-livedata-2.0.0.aar",
+  "android/libs/androidx.lifecycle.lifecycle-livedata-core-2.0.0.aar",
+  "android/libs/androidx.lifecycle.lifecycle-runtime-2.1.0.aar",
+  "android/libs/androidx.lifecycle.lifecycle-viewmodel-2.1.0.aar",
+  "android/libs/androidx.loader.loader-1.0.0.aar",
+  "android/libs/androidx.localbroadcastmanager.localbroadcastmanager-1.0.0.aar",
+  "android/libs/androidx.print.print-1.0.0.aar",
+  "android/libs/androidx.savedstate.savedstate-1.0.0.aar",
+  "android/libs/androidx.versionedparcelable.versionedparcelable-1.1.0.aar",
+  "android/libs/androidx.viewpager.viewpager-1.0.0.aar",
+  "android/libs/com.google.android.datatransport.transport-api-3.1.0.aar",
+  "android/libs/com.google.android.datatransport.transport-backend-cct-3.1.9.aar",
+  "android/libs/com.google.android.datatransport.transport-runtime-3.1.9.aar",
+  "android/libs/com.google.android.gms.play-services-base-18.1.0.aar",
+  "android/libs/com.google.android.gms.play-services-basement-18.3.0.aar",
+  "android/libs/com.google.android.gms.play-services-cloud-messaging-17.2.0.aar",
+  "android/libs/com.google.android.gms.play-services-stats-17.0.2.aar",
+  "android/libs/com.google.android.gms.play-services-tasks-18.1.0.aar",
+  "android/libs/com.google.errorprone.error_prone_annotations-2.26.0.jar",
+  "android/libs/com.google.firebase.firebase-annotations-17.0.0.jar",
+  "android/libs/com.google.firebase.firebase-common-22.0.1.aar",
+  "android/libs/com.google.firebase.firebase-common-ktx-21.0.0.aar",
+  "android/libs/com.google.firebase.firebase-components-19.0.0.aar",
+  "android/libs/com.google.firebase.firebase-datatransport-18.2.0.aar",
+  "android/libs/com.google.firebase.firebase-encoders-17.0.0.jar",
+  "android/libs/com.google.firebase.firebase-encoders-json-18.0.0.aar",
+  "android/libs/com.google.firebase.firebase-encoders-proto-16.0.0.jar",
+  "android/libs/com.google.firebase.firebase-iid-interop-17.1.0.aar",
+  "android/libs/com.google.firebase.firebase-installations-18.0.0.aar",
+  "android/libs/com.google.firebase.firebase-installations-interop-17.1.1.aar",
+  "android/libs/com.google.firebase.firebase-measurement-connector-19.0.0.aar",
+  "android/libs/com.google.firebase.firebase-messaging-25.0.1.aar",
+  "android/libs/com.google.guava.listenablefuture-1.0.jar",
+  "android/libs/com.squareup.okio.okio-jvm-3.4.0.jar",
+  "android/libs/javax.inject.javax.inject-1.jar",
+  "android/libs/org.jetbrains.annotations-23.0.0.jar",
+  "android/libs/org.jetbrains.kotlin.kotlin-android-extensions-runtime-1.9.22.jar",
+  "android/libs/org.jetbrains.kotlin.kotlin-parcelize-runtime-1.9.22.jar",
+  "android/libs/org.jetbrains.kotlin.kotlin-stdlib-2.0.21.jar",
+  "android/libs/org.jetbrains.kotlinx.atomicfu-jvm-0.17.0.jar",
+  "android/libs/org.jetbrains.kotlinx.kotlinx-coroutines-core-jvm-1.9.0.jar",
+  "android/libs/org.jetbrains.kotlinx.kotlinx-coroutines-play-services-1.9.0.jar",
+  "android/libs/org.jetbrains.kotlinx.kotlinx-serialization-core-jvm-1.6.3.jar",
+  "android/libs/org.jetbrains.kotlinx.kotlinx-serialization-protobuf-jvm-1.6.3.jar",
+  "android/libs/citame-fcm-glue.jar",
+  "android/libs/citame-firebase-config.aar",
+]
+# android-libs:end

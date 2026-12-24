@@ -37,7 +37,7 @@ const fields = {
     .string()
     .trim()
     .max(1000)
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: PostgreSQL text cannot contain NUL; reject other unsupported control bytes too.
+    // PostgreSQL text cannot contain NUL; reject other unsupported control bytes too.
     .regex(/^[^\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]*$/u)
     .nullable(),
   serviceIds: z

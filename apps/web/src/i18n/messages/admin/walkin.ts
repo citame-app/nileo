@@ -15,11 +15,17 @@ export const walkinEn = {
   "walkin.staff": "Team member",
   "walkin.date": "Date",
   "walkin.time": "Start time",
-  "walkin.timeHint": "Salon time ({timezone}). Times snap to {minutes}-minute steps.",
+  "walkin.timeHint": "Times snap to {minutes}-minute steps.",
   "walkin.notes": "Notes (optional)",
   "walkin.override": "Allow booking inside the minimum notice window",
   "walkin.override.hint":
     "Walk-ins usually start right away. Working hours and time off are still enforced.",
+  "walkin.footerTotal": "Total",
+  "walkin.moreOptions": "More options",
+  "walkin.slotTaken.by":
+    "That time is already taken by {client}. Pick another time or professional.",
+  "walkin.slotTaken.same":
+    "{client} already has an appointment at that time. Check the calendar before booking again.",
   "walkin.total": "{duration} · {price}",
   "walkin.submit": "Create appointment",
   "walkin.error.client": "Choose a client or enter a name",
@@ -29,10 +35,10 @@ export const walkinEn = {
   "walkin.error.time": "Choose a date and time",
 } as const;
 
-export const walkinEsAR: Record<keyof typeof walkinEn, string> = {
-  "walkin.title": "Nuevo turno",
+export const walkinEsES: Record<keyof typeof walkinEn, string> = {
+  "walkin.title": "Nueva cita",
   "walkin.description":
-    "Reserva un turno sin cita previa o por teléfono en la agenda de cualquier integrante.",
+    "Registra una visita sin cita previa o una reserva por teléfono en la agenda de cualquier integrante.",
   "walkin.client": "Cliente",
   "walkin.client.existing": "Cliente existente",
   "walkin.client.new": "Cliente nuevo",
@@ -47,16 +53,21 @@ export const walkinEsAR: Record<keyof typeof walkinEn, string> = {
   "walkin.staff": "Integrante del equipo",
   "walkin.date": "Fecha",
   "walkin.time": "Hora de inicio",
-  "walkin.timeHint":
-    "Hora del salón ({timezone}). Los horarios se ajustan a intervalos de {minutes} minutos.",
+  "walkin.timeHint": "Los horarios se ajustan a intervalos de {minutes} minutos.",
   "walkin.notes": "Notas (opcional)",
-  "walkin.override": "Permitir reservar dentro del tiempo mínimo de anticipación",
+  "walkin.override": "Permitir reservar dentro del tiempo mínimo de antelación",
   "walkin.override.hint":
-    "Los clientes sin turno previo suelen empezar de inmediato. Se siguen respetando el horario de trabajo y el tiempo libre.",
+    "Las visitas sin cita previa suelen empezar enseguida. Se siguen respetando el horario de trabajo y el tiempo libre.",
+  "walkin.footerTotal": "Total",
+  "walkin.moreOptions": "Más opciones",
+  "walkin.slotTaken.by":
+    "Ese hueco ya está ocupado por {client}. Elige otra hora u otra persona profesional.",
+  "walkin.slotTaken.same":
+    "{client} ya tiene una cita a esa hora. Revisa la agenda antes de volver a reservar.",
   "walkin.total": "{duration} · {price}",
-  "walkin.submit": "Crear turno",
+  "walkin.submit": "Crear cita",
   "walkin.error.client": "Elige un cliente o escribe un nombre",
-  "walkin.error.phone": "Ingresa un teléfono válido",
+  "walkin.error.phone": "Introduce un teléfono válido",
   "walkin.error.services": "Elige al menos un servicio",
   "walkin.error.staff": "Elige un integrante del equipo",
   "walkin.error.time": "Elige una fecha y una hora",

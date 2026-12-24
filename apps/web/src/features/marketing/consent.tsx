@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { usePolicySubmission } from "~/features/admin/policy-submission";
@@ -141,8 +142,7 @@ function ConsentChoice({
         {t(channel === "email" ? "marketing.email" : "marketing.sms")}
       </h3>
       <label className="flex min-h-11 items-center gap-3">
-        <input
-          type="checkbox"
+        <Checkbox
           className="size-5 accent-accent"
           checked={enabled}
           disabled={!editable || disabled}

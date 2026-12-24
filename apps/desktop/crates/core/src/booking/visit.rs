@@ -132,12 +132,14 @@ impl VisitTerms {
                 BookingTerms::prepare(
                     store,
                     NewAppointment {
+                        overbook: false,
                         staff_id: part.staff_id.clone(),
                         service_ids: part.service_ids.clone(),
                         starts_at: selection.starts_at,
                         client_id: selection.client_id.clone(),
                         notes: None,
                         override_notice: false,
+                        client_message: None,
                     },
                     None,
                 )
@@ -241,6 +243,9 @@ impl VisitPacket {
 
 impl ReviewedVisit {
     pub fn mark_local_dispatch(&self, store: &mut Store) -> Result<()> {
+        for part in &self.packet.parts {
+            crate::ops::require_calendar_write(store, &part.staff_id)?;
+        }
         store.mark_local_bookings_dispatch(
             self.packet.parts.iter().map(|part| part.id.as_str()),
             &self.packet.desktop_generation,

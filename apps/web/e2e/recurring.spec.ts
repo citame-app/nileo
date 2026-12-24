@@ -1,9 +1,17 @@
-import { expect, request as playwrightRequest, test } from "@playwright/test";
+import { expect, type Page, request as playwrightRequest, test } from "@playwright/test";
 import { RECURRING_FIXTURE as fixture } from "../../api/test/recurring-values";
 import { expectNoHorizontalScroll } from "./admin-helpers";
 import { expectNoSeriousA11yViolations, signInThroughUi } from "./helpers";
 
 /** Runs only with e2e:recurring: isolated DB/API and an intercepted hosted-bank destination. */
+
+/** Gifts and passes sections: buttons on wide screens, a "Section" select on phones. */
+async function openPassSection(page: Page, name: string) {
+  const select = page.getByRole("combobox", { name: "Section", exact: true });
+  if (await select.isVisible()) await select.selectOption({ label: name });
+  else await page.getByRole("button", { name, exact: true }).click();
+}
+
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`recurring memberships with simulated Redsys — ${scheme}`, () => {
     test.use({ colorScheme: scheme });
@@ -51,17 +59,15 @@ for (const scheme of ["light", "dark"] as const) {
         });
         await signInThroughUi(page, fixture.clientEmail, "/account/rewards");
         await expect(page).toHaveURL(/\/account\/rewards$/);
-        await page.getByRole("button", { name: "Memberships", exact: true }).click();
+        await openPassSection(page, "Memberships");
         const card = page
           .locator("div.rounded-xl")
           .filter({ has: page.getByRole("heading", { name, exact: true }) });
-        await expect(card.getByText("Haircut", { exact: true })).toBeVisible();
+        await expect(card.getByText("Corte de pelo", { exact: true })).toBeVisible();
         await card.getByRole("button", { name: "Purchase plan", exact: true }).click();
         await expect(card.getByLabel("Renewal payment", { exact: true })).toHaveValue("manual");
         await card.getByLabel("Renewal payment", { exact: true }).selectOption("automatic");
-        await expect(
-          card.getByRole("button", { name: "Create purchase", exact: true }),
-        ).toBeDisabled();
+        await expect(card.getByRole("button", { name: "Buy", exact: true })).toBeDisabled();
         await card
           .getByRole("checkbox", {
             name: "I authorize automatic card payments of €10 each month until I stop renewal.",
@@ -74,20 +80,20 @@ for (const scheme of ["light", "dark"] as const) {
           (response) =>
             response.url().endsWith("/api/me/passes") && response.request().method() === "POST",
         );
-        await card.getByRole("button", { name: "Create purchase", exact: true }).click();
+        await card.getByRole("button", { name: "Buy", exact: true }).click();
         const purchase = await (await created).json();
         const detail = page.getByRole("region", { name: "View pass", exact: true });
         await detail.getByRole("button", { name: "Purchase receipt", exact: true }).click();
         const receipt = detail.getByRole("region", { name: "Receipt", exact: true });
         await receipt.getByRole("button", { name: "Continue to payment", exact: true }).click();
         await receipt
-          .getByRole("button", { name: "Pay securely with Redsys", exact: true })
+          .getByRole("button", { name: "Continue to secure payment", exact: true })
           .click();
         await expect(page).toHaveURL(/\/payments\//);
         expect(intercepted).toBe(1);
         await page.goto("/account/rewards");
-        await page.getByRole("button", { name: "Memberships", exact: true }).click();
-        await page.getByLabel("Search pass name", { exact: true }).fill(name);
+        await openPassSection(page, "Memberships");
+        await page.getByLabel("Search membership name", { exact: true }).fill(name);
         await page.getByRole("button", { name: "View pass", exact: true }).click();
         await expect(
           detail.getByText(
@@ -103,8 +109,8 @@ for (const scheme of ["light", "dark"] as const) {
         expect(renewed.status()).toBe(200);
         expect(await renewed.json()).toMatchObject({ claimed: 1, succeeded: 1, uncertain: 0 });
         await page.reload();
-        await page.getByRole("button", { name: "Memberships", exact: true }).click();
-        await page.getByLabel("Search pass name", { exact: true }).fill(name);
+        await openPassSection(page, "Memberships");
+        await page.getByLabel("Search membership name", { exact: true }).fill(name);
         await page.getByRole("button", { name: "View pass", exact: true }).click();
         await detail.getByRole("button", { name: "Purchase receipt", exact: true }).first().click();
         await expect(receipt.getByText(/Automatic membership card payment/)).toBeVisible();

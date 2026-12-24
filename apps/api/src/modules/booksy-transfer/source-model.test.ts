@@ -14,6 +14,7 @@ import {
   salonSettings,
   staffReservation,
   stockMovement,
+  user,
 } from "@sob/db";
 import { createTestDatabase, type TestDatabase } from "@sob/db/testing";
 import { eq, sql } from "drizzle-orm";
@@ -32,6 +33,7 @@ import {
   appendVisibleBooking,
   verifyReviewedVisibleBooking,
 } from "../../scripts/booksy-review-visible-booking";
+import { importBooksyContext, previewBooksyContext } from "../appointments/context";
 import { transferFixture } from "./fixtures";
 import {
   countCapacityConflicts,
@@ -913,6 +915,104 @@ test("retains old product fingerprints through migration and detects changed pac
   );
 });
 
+test("a prepared copy reconciles the audited restoration of archived package content", async () => {
+  const [product] = await t.db.select().from(retailProduct);
+  if (!product) throw new Error("Expected the imported fixture product");
+  const {
+    packageContentQuantity: _quantity,
+    packageContentUnit: _unit,
+    stockAllocated: _allocation,
+    ...legacy
+  } = product;
+  await t.db.execute(
+    sql`update booksy_rehearsal.source_entity set target_hash=${fingerprint(legacy)} where kind='sourceProducts'`,
+  );
+  const repairedAt = new Date(product.updatedAt.getTime() + 1000);
+  await t.db
+    .update(retailProduct)
+    .set({
+      packageContentQuantity: "12.5",
+      packageContentUnit: "ml",
+      version: 2,
+      updatedAt: repairedAt,
+    })
+    .where(eq(retailProduct.id, product.id));
+  const settings = { exclusiveExtensions: true, preparedCopy: true };
+  await expect(verifyBooksySourceModel(t.db, model, settings)).rejects.toThrow(
+    "Native product/resource fields changed",
+  );
+  const repairAudit = {
+    actorUserId: null,
+    action: "inventory.product_package_imported",
+    entity: "retail_product",
+    entityId: product.id,
+    metadata: { source: "booksy archive", fields: ["packageContent"] },
+    createdAt: new Date(product.updatedAt.getTime() + 500),
+  };
+  const [audit] = await t.db.insert(auditLog).values(repairAudit).returning();
+  if (!audit) throw new Error("Expected the repair audit");
+  expect(await verifyBooksySourceModel(t.db, model, settings)).toMatchObject({
+    sourceAppointmentsVerified: true,
+    canCutOver: false,
+  });
+  await expect(verifyBooksySourceModel(t.db, model)).rejects.toThrow(
+    "Native product/resource fields changed",
+  );
+  for (const createdAt of [
+    new Date(product.createdAt.getTime() - 1000),
+    new Date(repairedAt.getTime() + 1000),
+  ]) {
+    await t.db.update(auditLog).set({ createdAt }).where(eq(auditLog.id, audit.id));
+    await expect(verifyBooksySourceModel(t.db, model, settings)).rejects.toThrow(
+      "Native product/resource fields changed",
+    );
+  }
+  await t.db
+    .update(auditLog)
+    .set({ createdAt: repairAudit.createdAt })
+    .where(eq(auditLog.id, audit.id));
+  await t.db
+    .update(retailProduct)
+    .set({ packageContentQuantity: "10", updatedAt: repairedAt })
+    .where(eq(retailProduct.id, product.id));
+  await expect(verifyBooksySourceModel(t.db, model, settings)).rejects.toThrow(
+    "Native product/resource fields changed",
+  );
+  await t.db
+    .update(retailProduct)
+    .set({
+      packageContentQuantity: "12.5",
+      priceCents: product.priceCents + 100,
+      updatedAt: repairedAt,
+    })
+    .where(eq(retailProduct.id, product.id));
+  await expect(verifyBooksySourceModel(t.db, model, settings)).rejects.toThrow(
+    "Native product/resource fields changed",
+  );
+  await t.db
+    .update(retailProduct)
+    .set({
+      priceCents: product.priceCents,
+      stockAllocated: 1,
+      updatedAt: repairedAt,
+    })
+    .where(eq(retailProduct.id, product.id));
+  await expect(verifyBooksySourceModel(t.db, model, settings)).rejects.toThrow(
+    "Native product/resource fields changed",
+  );
+  await t.db
+    .update(retailProduct)
+    .set({ stockAllocated: 0, updatedAt: repairedAt })
+    .where(eq(retailProduct.id, product.id));
+  expect((await verifyBooksySourceModel(t.db, model, settings)).sourceAppointmentsVerified).toBe(
+    true,
+  );
+  await t.db.insert(auditLog).values(repairAudit);
+  await expect(verifyBooksySourceModel(t.db, model, settings)).rejects.toThrow(
+    "Native product/resource fields changed",
+  );
+});
+
 test("old product fingerprints verify before and after classification backfill", async () => {
   const [product] = await t.db.select().from(retailProduct);
   if (!product) throw new Error("Expected the imported fixture product");
@@ -1128,6 +1228,13 @@ test("candidate reconciliation rejects invented processing and an inactive staff
     const verified = await report();
     expect(verified.nativeFieldsVerified).toBe(true);
     expect(verified.canCutOver).toBe(false);
+    expect(verified).toMatchObject({
+      bookingPolicy: {
+        onlineBookingEnabled: true,
+        reminderFirstLeadMinutes: null,
+        reminderSecondLeadMinutes: null,
+      },
+    });
     expect(verified.bookingLinks).toBeUndefined();
     expect(verified.priceHolds).toBeUndefined();
     const verifyPaymentEvidence = () =>
@@ -1174,11 +1281,22 @@ test("candidate reconciliation rejects invented processing and an inactive staff
         reference: "Synthetic review",
       },
     });
-    await db.update(salonSettings).set({ reminderFirstLeadMinutes: 1440 });
+    await db.update(salonSettings).set({
+      reminderFirstLeadMinutes: 1440,
+      reminderSecondLeadMinutes: 90,
+      onlineBookingEnabled: false,
+    });
     const prepared = await inspectPreparedCopy();
     expect(prepared.inspectionMode).toBe("prepared-copy");
     expect(prepared.nativeFieldsVerified).toBe(true);
     expect(prepared.canCutOver).toBe(false);
+    expect(prepared).toMatchObject({
+      bookingPolicy: {
+        onlineBookingEnabled: false,
+        reminderFirstLeadMinutes: 1440,
+        reminderSecondLeadMinutes: 90,
+      },
+    });
     expect(prepared.candidate.receipts).toBe(1);
     expect(prepared.candidate.payments).toBe(0);
     expect(prepared.localPaymentReviews).toEqual({
@@ -1190,7 +1308,11 @@ test("candidate reconciliation rejects invented processing and an inactive staff
     expect(await db.select({ id: checkout.id }).from(checkout)).toEqual([{ id: draftId }]);
     await db.delete(checkout).where(eq(checkout.id, draftId));
     await db.delete(auditLog).where(eq(auditLog.id, unpaidReviewId));
-    await db.update(salonSettings).set({ reminderFirstLeadMinutes: null });
+    await db.update(salonSettings).set({
+      reminderFirstLeadMinutes: null,
+      reminderSecondLeadMinutes: null,
+      onlineBookingEnabled: true,
+    });
     const withPrivateLinks = await inspectNativeBooksy(db, hash, source.fromDate, {
       bookingLinks: true,
       priceHolds: "day",
@@ -1280,6 +1402,105 @@ test("candidate reconciliation rejects invented processing and an inactive staff
     const primary = savedServices.find(({ position }) => position === 0);
     if (!primary) throw new Error("Missing frozen primary service fixture");
     const savedLine = eq(appointmentService.id, primary.id);
+    const inspectBilling = () =>
+      inspectNativeBooksy(db, hash, source.fromDate, { preparedCopy: true, billingReview: true });
+    expect((await inspectBilling()).billingReview?.rows[0]?.reasons).toEqual([
+      "unknown_amount",
+      "unknown_booksy_payment",
+    ]);
+    await db.update(appointmentService).set({ reviewedPriceCents: 4300 }).where(savedLine);
+    await expect(inspectBilling()).rejects.toThrow();
+    const auditedPriceReviewId = crypto.randomUUID();
+    await db.insert(auditLog).values({
+      id: auditedPriceReviewId,
+      action: "commerce.imported_price_reviewed",
+      entity: "appointment",
+      entityId: booking.id,
+      metadata: {
+        reference: "Synthetic external receipt",
+        lines: [{ id: primary.id, amountCents: 4300 }],
+      },
+    });
+    expect((await inspectBilling()).billingReview?.rows[0]?.reasons).toEqual([
+      "unknown_booksy_payment",
+    ]);
+    await expect(inspectPreparedCopy()).rejects.toThrow("did not reconcile the source schedule");
+    await db.update(appointmentService).set({ reviewedPriceCents: 4301 }).where(savedLine);
+    await expect(inspectBilling()).rejects.toThrow();
+    await db.update(appointmentService).set({ reviewedPriceCents: null }).where(savedLine);
+    await db.delete(auditLog).where(eq(auditLog.id, auditedPriceReviewId));
+
+    const owner: Principal = {
+      userId: "synthetic-payment-review",
+      role: "owner",
+      email: "synthetic-payment-review@example.invalid",
+      name: "Synthetic payment reviewer",
+      staffId: null,
+      clientId: null,
+    };
+    await db
+      .insert(user)
+      .values({ id: owner.userId, role: owner.role, email: owner.email, name: owner.name });
+    const {
+      sourceRef,
+      servicePosition,
+      requestedStaffId,
+      internalNote,
+      customerComment,
+      invoiced,
+    } = note;
+    if (!sourceRef) throw new Error("Expected the original Booksy service reference");
+    const mappedLine = eq(appointmentContext.sourceRef, sourceRef);
+    const onAppointment = new Date(booking.startsAt);
+    const beforeAppointment = new Date(onAppointment.getTime() - 1);
+    const applyPaymentCorrection = async (
+      paid: boolean,
+      version: number,
+      reviewedSourceRef = sourceRef,
+      now = onAppointment,
+    ) => {
+      const input = {
+        rows: [
+          {
+            sourceRef: reviewedSourceRef,
+            servicePosition,
+            requestedStaffId,
+            internalNote,
+            customerComment,
+            invoiced,
+            paid,
+            appointmentId: booking.id,
+            appointmentVersion: version,
+            contextVersion: version,
+            paymentEvidenceChanged: true as const,
+          },
+        ],
+      };
+      const { reviewHash } = await previewBooksyContext(db, input, owner, now);
+      await importBooksyContext(db, input, reviewHash, owner, now);
+    };
+    await applyPaymentCorrection(true, 1);
+    const paid = await inspectBilling();
+    expect(paid.billingReview?.rows[0]?.reasons).toContain("paid_in_booksy");
+    expect(paid.day.billingEvidence).toEqual(billingEvidence);
+    expect(paid.canCutOver).toBe(false);
+    await expect(inspectPreparedCopy()).rejects.toThrow("did not reconcile the source schedule");
+    await db.update(appointmentContext).set({ paid: false }).where(mappedLine);
+    await expect(inspectBilling()).rejects.toThrow("Imported payment audit differs");
+    await db.update(appointmentContext).set({ paid: true }).where(mappedLine);
+    await applyPaymentCorrection(false, 2);
+    expect((await inspectBilling()).billingReview?.rows[0]?.reasons).toEqual([
+      "unknown_amount",
+      "unknown_booksy_payment",
+    ]);
+    const otherSourceRef = `${sourceRef}:different-source`;
+    await applyPaymentCorrection(false, 3, otherSourceRef, beforeAppointment);
+    await applyPaymentCorrection(true, 4, otherSourceRef, beforeAppointment);
+    await applyPaymentCorrection(true, 5, sourceRef, beforeAppointment);
+    await expect(inspectBilling()).rejects.toThrow("Imported payment audit differs");
+    await applyPaymentCorrection(false, 6);
+    expect((await report()).nativeFieldsVerified).toBe(true);
+
     await db
       .update(appointmentService)
       .set({ processingStartMinutes: 15, processingMinutes: 20 })

@@ -509,10 +509,9 @@ impl Root {
                                                 self.t(Key::StaffPortraitInactive)
                                             )
                                         };
-                                        self.button(
+                                        super::shell::list_row(
                                             SharedString::from(format!("resource-service-{id}")),
                                             label,
-                                            Kind::Ghost,
                                             cx.listener(move |root, _, _, cx| {
                                                 root.select_resource_service(id.clone(), cx)
                                             }),
@@ -649,14 +648,10 @@ impl Root {
                     [SelectionMode::All, SelectionMode::OneOf]
                         .into_iter()
                         .map(|mode| {
-                            self.button(
+                            self.chip(
                                 ("resource-selection", mode as usize),
                                 self.t(selection_label(mode)),
-                                if editor.draft.mode == mode {
-                                    Kind::Primary
-                                } else {
-                                    Kind::Ghost
-                                },
+                                editor.draft.mode == mode,
                                 cx.listener(move |root, _, _, cx| {
                                     root.edit_resource_draft(|draft| draft.change_mode(mode), cx)
                                 }),
@@ -694,10 +689,10 @@ impl Root {
                                     .items_center()
                                     .gap_2()
                                     .flex_wrap()
-                                    .child(self.button(
+                                    .child(self.chip(
                                         SharedString::from(format!("select-resource-{id}")),
                                         pool.name.clone(),
-                                        if chosen { Kind::Primary } else { Kind::Ghost },
+                                        chosen,
                                         cx.listener(move |root, _, _, cx| {
                                             root.edit_resource_draft(
                                                 |draft| {

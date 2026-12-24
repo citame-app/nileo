@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import type { Service, ServiceCatalog, ServiceCatalogCreate } from "@sob/contracts";
-import { type Database, service, serviceAddon } from "@sob/db";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import type { Service, ServiceCatalog, ServiceCatalogCreate, StaffPrice } from "@sob/contracts";
+import { type Database, service, serviceAddon, serviceStaff } from "@sob/db";
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { DomainError } from "../../errors";
 import type { Tx } from "../../tx";
 
@@ -42,10 +42,39 @@ export async function catalogMetadata(
   }
   return result;
 }
+/**
+ * Own prices of the assigned professionals, by service. They are part of the quoted terms, so
+ * they depend only on assignments, whose changes bump the service for synced devices.
+ */
+export async function staffPriceMap(db: Connection, serviceIds: string[]) {
+  const result = new Map<string, StaffPrice[]>();
+  if (!serviceIds.length) return result;
+  const rows = await db
+    .select({
+      serviceId: serviceStaff.serviceId,
+      staffId: serviceStaff.staffId,
+      priceCents: serviceStaff.priceCents,
+    })
+    .from(serviceStaff)
+    .where(
+      and(
+        inArray(serviceStaff.serviceId, serviceIds),
+        isNotNull(serviceStaff.priceCents),
+        isNull(serviceStaff.deletedAt),
+      ),
+    )
+    .orderBy(asc(serviceStaff.staffId));
+  for (const { serviceId, staffId, priceCents } of rows)
+    if (priceCents !== null)
+      result.set(serviceId, [...(result.get(serviceId) ?? []), { staffId, priceCents }]);
+  return result;
+}
+
 export function publicService(
   row: CatalogRow,
   catalog?: ServiceCatalog,
   quoteFormat: "terms" | "legacy" = "terms",
+  staffPrices?: StaffPrice[],
 ): Service {
   const fields = {
     id: row.id,
@@ -71,6 +100,10 @@ export function publicService(
       : {}),
     currency: row.currency,
     ...(catalog ? { catalog } : {}),
+    // Variable and free services have no price a professional could change.
+    ...(staffPrices?.length && row.priceType !== "variable" && row.priceType !== "free"
+      ? { staffPrices }
+      : {}),
   };
   let quotedFields: typeof fields | object = fields;
   if (catalog && quoteFormat === "terms") {
@@ -84,6 +117,7 @@ export function publicService(
     category: row.category,
     sortOrder: row.sortOrder,
     onlineBooking: row.onlineBooking,
+    homeVisit: row.homeVisit,
     clientInstructions: row.clientInstructions,
   };
 }

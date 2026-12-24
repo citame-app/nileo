@@ -4,14 +4,25 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useStore } from "@tanstack/react-store";
 import { PageContainer } from "~/components/pages";
 import { Button, buttonClasses } from "~/components/ui/button";
-import { CalendarIcon, CheckIcon, ClockIcon, DownloadIcon, UserIcon } from "~/components/ui/icons";
+import {
+  CalendarIcon,
+  CheckIcon,
+  ClockIcon,
+  DownloadIcon,
+  HomeIcon,
+  UserIcon,
+} from "~/components/ui/icons";
 import { ErrorState, Skeleton } from "~/components/ui/states";
+import { HomeVisitLine } from "~/features/booking/home-visit";
 import { buildIcs, icsFileName } from "~/features/booking/ics";
 import { BookingProtectionNotice } from "~/features/booking/protection";
+import { appointmentClientEnd } from "~/features/booking/review-card";
 import { priceLabel, totalPriceLabel } from "~/features/booking/service-price";
 import { bookingStore } from "~/features/booking/store";
+import { AttendeeLine } from "~/features/family/family";
 import { createTranslator } from "~/i18n";
 import { useI18n } from "~/i18n/react";
+import { api } from "~/lib/api/instance";
 import { formatDateLong, formatMoney, formatTime, localDateOf } from "~/lib/format";
 import { myAppointmentsQuery, staffQuery } from "~/lib/queries";
 import { pageMeta } from "~/lib/seo";
@@ -93,21 +104,29 @@ function ConfirmedView({
   const total =
     appointment.bookingPrice?.totalCents ??
     appointment.services.reduce((sum, s) => sum + s.priceCents, 0);
-  const currency = appointment.services[0]?.currency ?? "ARS";
+  const currency = appointment.services[0]?.currency ?? "EUR";
   const pendingDeposit = appointment.protection?.state === "pending";
   const closed = appointment.status === "cancelled";
+  const awaitingSalon = !closed && appointment.approvalState === "pending";
+  const clientEnd = appointmentClientEnd(appointment);
+  const profile = useQuery({
+    queryKey: ["public-business-profile"],
+    queryFn: () => api().businessProfile(),
+    staleTime: 5 * 60_000,
+  });
+  const address = profile.data?.profile?.address ?? null;
 
   function downloadIcs() {
     const names = appointment.services.map((s) => s.name).join(", ");
     const ics = buildIcs({
       uid: appointment.id,
       startsAt: appointment.startsAt,
-      endsAt: appointment.endsAt,
+      endsAt: clientEnd,
       summary: t("booking.ics.summary", { salon: salonName, services: names }),
       description: [names, staffName && t("booking.ics.with", { name: staffName })]
         .filter(Boolean)
         .join("\n"),
-      location: salonName,
+      location: address ? `${salonName}, ${address}` : salonName,
     });
     const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
     const link = document.createElement("a");
@@ -124,7 +143,7 @@ function ConfirmedView({
       <div className="py-10 sm:py-16">
         <div className="sob-rise text-center">
           <span className="mx-auto grid size-16 place-items-center rounded-full bg-success-soft text-success-fg">
-            {pendingDeposit || closed ? (
+            {pendingDeposit || closed || awaitingSalon ? (
               <ClockIcon width={32} height={32} />
             ) : (
               <CheckIcon width={32} height={32} strokeWidth={2.25} />
@@ -136,7 +155,9 @@ function ConfirmedView({
                 ? "protection.pendingTitle"
                 : closed
                   ? "protection.state.cancelled"
-                  : "booking.confirmed.title",
+                  : awaitingSalon
+                    ? "bookingControls.client.pendingBadge"
+                    : "booking.confirmed.title",
             )}
           </h1>
           <p className="mt-2 text-muted" role="status">
@@ -145,7 +166,9 @@ function ConfirmedView({
                 ? "protection.pendingLead"
                 : closed && appointment.protection
                   ? `protection.state.${appointment.protection.state}`
-                  : "booking.confirmed.lead",
+                  : awaitingSalon
+                    ? "bookingControls.client.pending"
+                    : "booking.confirmed.lead",
             )}
           </p>
         </div>
@@ -155,20 +178,39 @@ function ConfirmedView({
             <div className="flex items-start gap-3">
               <dt className="mt-0.5 text-muted">
                 <CalendarIcon />
-                <span className="sr-only">{t("booking.summary.when")}</span>
+                <span className="sr-only">{t("bookingUx.review.date")}</span>
               </dt>
               <dd className="font-medium">{formatDateLong(localDate, locale)}</dd>
             </div>
             <div className="flex items-start gap-3">
               <dt className="mt-0.5 text-muted">
                 <ClockIcon />
-                <span className="sr-only">{t("booking.summary.when")}</span>
+                <span className="sr-only">{t("bookingUx.review.time")}</span>
               </dt>
               <dd className="tabular-nums">
                 {formatTime(appointment.startsAt, timeZone, locale)} –{" "}
-                {formatTime(appointment.endsAt, timeZone, locale)}
+                {formatTime(clientEnd, timeZone, locale)}
               </dd>
             </div>
+            {address && !appointment.homeVisit && (
+              <div className="flex items-start gap-3">
+                <dt className="mt-0.5 text-muted">
+                  <HomeIcon />
+                  <span className="sr-only">{t("booking.review.where")}</span>
+                </dt>
+                <dd className="min-w-0 wrap-anywhere">
+                  <address className="not-italic">{address}</address>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-11 items-center text-sm font-medium text-accent-text underline underline-offset-4"
+                  >
+                    {t("bookingUx.confirmed.directions")}
+                  </a>
+                </dd>
+              </div>
+            )}
             {staffName && (
               <div className="flex items-start gap-3">
                 <dt className="mt-0.5 text-muted">
@@ -179,10 +221,12 @@ function ConfirmedView({
               </div>
             )}
           </dl>
+          <AttendeeLine attendee={appointment.attendee} className="mt-4 font-medium" />
+          <HomeVisitLine visit={appointment.homeVisit} className="mt-2 font-medium" />
           <ul className="mt-5 divide-y divide-line border-t border-line">
             {appointment.services.map((service, index) => (
               <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: a static list; a service can repeat
+                // a static list; a service can repeat
                 key={`${service.name}-${index}`}
                 className="flex justify-between gap-3 py-2.5"
               >

@@ -1,5 +1,6 @@
+import { ApiError, NetworkError, ResponseShapeError } from "@sob/api-client";
 import type { BookingPolicy, Service, VisitCreate } from "@sob/contracts";
-import { LIMITS, needsFinalPrice } from "@sob/contracts";
+import { LIMITS, needsFinalPrice, withStaffPrices } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouteContext } from "@tanstack/react-router";
 import { useStore } from "@tanstack/react-store";
@@ -9,7 +10,6 @@ import { TextAreaField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { BookingForms, useBookingForms } from "~/features/intake/booking-forms";
 import { useI18n } from "~/i18n/react";
-import { ApiError, NetworkError, ResponseShapeError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { formatTime } from "~/lib/format";
 import { InlineAuth } from "./auth-panel";
@@ -21,6 +21,7 @@ import { BookingPromotionReview, useBookingPromotion } from "./promotion";
 import { BookingPolicyConsent } from "./protection";
 import { acceptedServiceQuotes } from "./quotes";
 import { BookingRecoveryGuard } from "./recovery-guard";
+import { ReviewCard } from "./review-card";
 import { totalPriceLabel } from "./service-price";
 import { bookingActions, bookingStore } from "./store";
 import { BookingSummary } from "./summary";
@@ -31,6 +32,7 @@ type ReviewedPart = { ready: boolean; total: number; payload: VisitCreate["parts
 function PartReview({
   services,
   staffId,
+  anyProfessional,
   startsAt,
   policy,
   subjectKey,
@@ -40,6 +42,7 @@ function PartReview({
 }: {
   services: Service[];
   staffId: string;
+  anyProfessional: boolean;
   startsAt: string;
   policy: BookingPolicy;
   subjectKey: string;
@@ -54,11 +57,23 @@ function PartReview({
   const priceTerms = usePriceTerms(services);
   const variablePrice = services.some((s) => s.priceType === "variable");
   const serviceIds = services.map((service) => service.id);
-  const peak = useBookingPeakPrice(serviceIds, startsAt);
+  const peak = useBookingPeakPrice(
+    serviceIds,
+    startsAt,
+    false,
+    undefined,
+    anyProfessional ? undefined : staffId,
+  );
   const peakReady = peak.isSuccess && !peak.isFetching;
   const promotion = useBookingPromotion(
     enabled && peakReady && !finalPricePending && quotes
-      ? { serviceIds, serviceQuotes: quotes, staffId, startsAt }
+      ? {
+          serviceIds,
+          serviceQuotes: quotes,
+          staffId,
+          professionalPreference: anyProfessional ? "any" : "specific",
+          startsAt,
+        }
       : null,
     JSON.stringify([subjectKey, peak.data?.review]),
   );
@@ -88,6 +103,7 @@ function PartReview({
     total,
     payload: {
       staffId,
+      professionalPreference: anyProfessional ? "any" : "specific",
       serviceIds,
       serviceQuotes: quotes,
       ...(peak.data?.review ? { peakPriceReview: peak.data.review } : {}),
@@ -195,18 +211,23 @@ export function VisitReview({ booking }: { booking: BookingContext }) {
   );
   const ready = Boolean(
     isClient &&
-      selected &&
-      policy.isSuccess &&
-      !availability.isError &&
-      parts.length > 1 &&
-      parts.every((_, i) => reviews[i]?.ready),
+    selected &&
+    policy.isSuccess &&
+    !availability.isError &&
+    parts.length > 1 &&
+    parts.every((_, i) => reviews[i]?.ready),
   );
+  /** A part booked with someone by name costs what they charge. */
+  const pricedPart = (part: Service[], i: number) => {
+    const chosen = search.professionals?.[i];
+    return withStaffPrices(part, chosen === "any" ? undefined : chosen);
+  };
   const total = parts.reduce(
     (sum, part, i) =>
       sum +
       (reviews[i]?.total ??
         bookingTotals(
-          part,
+          pricedPart(part, i),
           part.map((s) => s.id),
         ).priceCents),
     0,
@@ -315,6 +336,18 @@ export function VisitReview({ booking }: { booking: BookingContext }) {
       }
     >
       <div className="space-y-5">
+        <ReviewCard
+          services={selectedServices}
+          search={search}
+          staffName={t("services.multiple")}
+          timeZone={salon.timezone}
+          durationMinutes={totals.durationMinutes}
+          total={
+            totals.currency
+              ? totalPriceLabel(t, locale, selectedServices, total, totals.currency, true)
+              : null
+          }
+        />
         <BookingRecoveryGuard pending={recoveryPending} />
         {uncertain && <p role="alert">{t("bookingPromotion.uncertain")}</p>}
         {confirm.error instanceof ApiError && confirm.error.code === "peak_price_changed" ? (
@@ -352,8 +385,9 @@ export function VisitReview({ booking }: { booking: BookingContext }) {
                   {booking.staff.find((s) => s.id === selected.parts[i]?.staffId)?.displayName}
                 </p>
                 <PartReview
-                  services={part}
+                  services={pricedPart(part, i)}
                   staffId={visitPart.staffId}
+                  anyProfessional={(search.professionals?.[i] ?? "any") === "any"}
                   startsAt={visitPart.startsAt}
                   policy={policy.data}
                   subjectKey={subject}

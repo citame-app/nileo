@@ -4,7 +4,7 @@
 //! are layered on top at read time (see `calendar`), so a pull can never clobber a pending edit
 //! and a rejection never leaves a phantom row behind.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use chrono::{SecondsFormat, Utc};
@@ -19,13 +19,18 @@ use crate::model::*;
 use crate::reports::commissions::SavedCommissionPayout;
 use crate::sync::{CATALOG_COLORS_CACHED, CatalogColors};
 
+pub mod backup;
 mod calendar_notices;
+mod care;
+pub(crate) use care::CareAccess;
 pub mod gift_cache;
 mod gift_purchase;
+pub mod offline_payments;
 mod staff_portrait_draft;
+mod visit_payment;
 mod waitlist_cache;
 pub use staff_portrait_draft::StaffPortraitDraft;
-pub use waitlist_cache::{SavedWaitlistPages, WaitlistCacheScope};
+pub use waitlist_cache::{SavedWaitlistPages, WaitlistCacheWrite};
 
 fn pending_bank_refund_key(checkout_id: uuid::Uuid, actor_user_id: &str) -> String {
     format!("bank_refund_pending:{checkout_id}:{actor_user_id}")
@@ -36,8 +41,74 @@ fn pending_commission_payout_key(staff_id: uuid::Uuid, actor: &str) -> String {
 }
 
 pub(crate) const INITIAL_GENERATION: &str = "initial";
+/// Payload field naming who had unlocked the front desk; sent beside the mutation.
+pub const OPERATOR_FIELD: &str = "_operator";
+const DESK_OPERATOR_KEY: &str = "desk_operator";
+const DESK_OPERATORS_KEY: &str = "desk_operators";
+/// The salon logo shown in the rail, as `version:base64 JPEG`, so it also shows offline.
+const APP_LOGO_KEY: &str = "app_logo";
 const GENERATION_KEY: &str = "sync_generation";
 const REBUILD_KEY: &str = "sync_rebuilding";
+const CALENDAR_VISIBILITY_EPOCH: &str = "waitlist_visibility_epoch";
+
+fn directory_scope(allowed: bool) -> &'static str {
+    if allowed { "allowed" } else { "denied" }
+}
+
+pub struct CalendarAccessSnapshot {
+    pub generation: String,
+    pub scope: Option<String>,
+    pub time_off_scope: Option<String>,
+    pub may_edit: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CalendarCacheScope {
+    generation: String,
+    calendar: Option<String>,
+    directory: Option<String>,
+    epoch: i64,
+}
+
+impl CalendarCacheScope {
+    pub(crate) fn matches_pull(&self, page: &PullResponse) -> bool {
+        page.generation.as_deref().unwrap_or(INITIAL_GENERATION) == self.generation
+            && page.calendar_scope == self.calendar
+            && page.client_directory.map(directory_scope) == self.directory.as_deref()
+    }
+
+    fn read(db: &Connection) -> Result<Self> {
+        Ok(db.query_row(
+            "SELECT coalesce((SELECT value FROM meta WHERE key=?1),?2),
+                    (SELECT value FROM meta WHERE key='calendar_scope'),
+                    (SELECT value FROM meta WHERE key='client_directory'),
+                    coalesce((SELECT CAST(value AS INTEGER) FROM meta WHERE key=?3),0)",
+            params![
+                GENERATION_KEY,
+                INITIAL_GENERATION,
+                CALENDAR_VISIBILITY_EPOCH
+            ],
+            |row| {
+                Ok(Self {
+                    generation: row.get(0)?,
+                    calendar: row.get(1)?,
+                    directory: row.get(2)?,
+                    epoch: row.get(3)?,
+                })
+            },
+        )?)
+    }
+
+    pub fn permits_read(&self) -> bool {
+        self.calendar.as_deref() != Some("none") && self.directory.as_deref() != Some("denied")
+    }
+}
+
+pub(crate) struct UnreadableAppointment {
+    pub version: i64,
+    pub json: String,
+}
+
 const SALON_CONFIGURATION_CACHE: &str = "salon_configuration_cache";
 const SALON_CONFIGURATION_ACK: &str = "salon_configuration_ack";
 const SALON_CONFIGURATION_UNAVAILABLE: &str = "salon_configuration_unavailable";
@@ -59,6 +130,15 @@ pub enum SalonConfigurationWork {
 }
 const STAFF_DIRECTORY_TOPIC: &str = "staff_directory";
 const SERVICE_CATALOG_TOPIC: &str = "service_catalog";
+
+const REPLAY_LEGACY_BOOKSY_HOLDS: &str = r#"
+    UPDATE meta SET value = '0' WHERE key = 'cursor'
+      AND EXISTS (
+        SELECT 1 FROM appointment, json_each(appointment.json, '$.billingReviewReasons') AS reason
+        WHERE json_extract(appointment.json, '$.importedFromBooksy') = 1
+          AND reason.value = 'unknown_amount'
+      );
+"#;
 
 const MIGRATIONS: &[&str] = &[
     // 1: initial schema
@@ -126,14 +206,7 @@ const MIGRATIONS: &[&str] = &[
     // 5: submitted combination payloads stay immutable across retries and restarts.
     "ALTER TABLE outbox ADD COLUMN submitted INTEGER NOT NULL DEFAULT 0;",
     // 6: refresh legacy billing holds from the current projection without clearing the mirror.
-    r#"
-    UPDATE meta SET value = '0' WHERE key = 'cursor'
-      AND EXISTS (
-        SELECT 1 FROM appointment, json_each(appointment.json, '$.billingReviewReasons') AS reason
-        WHERE json_extract(appointment.json, '$.importedFromBooksy') = 1
-          AND reason.value = 'unknown_amount'
-      );
-    "#,
+    REPLAY_LEGACY_BOOKSY_HOLDS,
     // 7: detect older client projections without scanning the directory on every sync.
     r#"
     CREATE INDEX client_missing_group_names ON client(id)
@@ -177,6 +250,17 @@ const MIGRATIONS: &[&str] = &[
     )
     ON CONFLICT(key) DO UPDATE SET value = '0';
     "#,
+    r#"
+    INSERT INTO meta (key,value)
+    SELECT 'appointment_deposit_cursor','0' WHERE EXISTS (SELECT 1 FROM appointment)
+    ON CONFLICT(key) DO NOTHING;
+    "#,
+    // Reproject a balance hold that an older server response encoded as unknown_amount.
+    REPLAY_LEGACY_BOOKSY_HOLDS,
+    // Older binaries dropped each professional's own price: pull the services again.
+    r#"
+    UPDATE meta SET value = '0' WHERE key = 'cursor' AND EXISTS (SELECT 1 FROM service);
+    "#,
 ];
 
 const MIRROR_TABLES: &[&str] = &[
@@ -189,6 +273,7 @@ const MIRROR_TABLES: &[&str] = &[
     "time_off",
     "salon_settings",
     "appointment",
+    "client_care",
 ];
 
 pub struct Store {
@@ -203,6 +288,8 @@ struct PullMetadata<'a> {
     refresh: &'a [String],
     generation: Option<&'a str>,
     catalogue_access: Option<bool>,
+    calendar_edit_access: Option<bool>,
+    time_off_scope: Option<&'a str>,
     resource_pools: Option<&'a [crate::resource_pools::ManagedPool]>,
     combinations: Option<&'a [crate::combinations::ManagedCombination]>,
     booking_combinations: Option<&'a [crate::combinations::ManagedCombination]>,
@@ -214,6 +301,7 @@ struct PullMetadata<'a> {
     inventory_read_access: Option<bool>,
     portfolio_uploads: bool,
     gift_cards_scope: Option<&'a str>,
+    care: Option<CareAccess>,
 }
 
 /// What `apply_push_results` did.
@@ -259,6 +347,7 @@ fn apply_change(tx: &Transaction, c: &RawChange, alert: bool) -> Result<()> {
         "date_shift",
         "time_off",
         "salon_settings",
+        "client_care",
     ];
     if !KNOWN.contains(&c.entity.as_str()) {
         // Forward compatibility: a newer server may announce entities this build does not know.
@@ -320,8 +409,20 @@ fn upsert(tx: &Transaction, c: &RawChange, alert: bool) -> Result<()> {
                     [],
                 )?;
             }
+            if c.data
+                .as_ref()
+                .and_then(|data| data.get("depositStatus"))
+                .is_none()
+            {
+                tx.execute(
+                    "INSERT INTO meta (key, value) VALUES ('appointment_deposit_cursor', '0')
+                     ON CONFLICT(key) DO NOTHING",
+                    [],
+                )?;
+            }
             calendar_notices::apply(tx, &a.id, notice)?;
         }
+        "client_care" => Store::upsert_care_at(tx, id, &c.data)?,
         "client" => {
             let v: Client = parse(&c.data, "client", id)?;
             upsert_json(tx, "client", id, &serde_json::to_string(&v)?)?;
@@ -413,11 +514,15 @@ fn outbox_from_row(r: &rusqlite::Row) -> rusqlite::Result<OutboxEntry> {
 const OUTBOX_COLS: &str =
     "seq, mutation_id, created_at, kind, entity_id, payload, attempts, last_error";
 
-fn inbox_key(archived: bool) -> &'static str {
-    if archived {
+fn inbox_key(archived: bool, kind: Option<CalendarNoticeKind>) -> String {
+    let base = if archived {
         "calendar_inbox_archived"
     } else {
         "calendar_inbox_active"
+    };
+    match kind {
+        Some(kind) => format!("{base}:{}", kind.as_str()),
+        None => base.to_owned(),
     }
 }
 
@@ -446,6 +551,21 @@ impl Store {
             tx.pragma_update(None, "user_version", (i + 1) as i64)?;
             tx.commit()?;
         }
+        // The server copy an appointment edit was made against, kept locally (never sent) so
+        // that a stale edit can be merged automatically when it does not overlap another change.
+        // Added idempotently: replicas that re-run migrations must not fail on it.
+        for table in ["outbox", "conflict"] {
+            let has_base: bool = conn.query_row(
+                &format!("SELECT count(*) FROM pragma_table_info('{table}') WHERE name = 'base'"),
+                [],
+                |r| r.get::<_, i64>(0).map(|n| n > 0),
+            )?;
+            if !has_base {
+                conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN base TEXT;"))?;
+            }
+        }
+        conn.execute_batch(offline_payments::SCHEMA)?;
+        conn.execute_batch(care::SCHEMA)?;
         let reviewed_generation = Self::generation_at(&conn)?;
         Ok(Self {
             conn,
@@ -465,6 +585,37 @@ impl Store {
         self.get_meta("peak_price_snapshot")?
             .map(|raw| serde_json::from_str(&raw).map_err(CoreError::from))
             .transpose()
+    }
+
+    pub fn calendar_edits_allowed(&self) -> Result<bool> {
+        Ok(self.calendar_access_snapshot()?.may_edit)
+    }
+
+    pub(crate) fn calendar_access_snapshot(&self) -> Result<CalendarAccessSnapshot> {
+        let (generation, scope, time_off_scope, permission): (
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ) = self.conn.query_row(
+            "SELECT coalesce((SELECT value FROM meta WHERE key=?1),?2),
+                    (SELECT value FROM meta WHERE key='calendar_scope'),
+                    (SELECT value FROM meta WHERE key='time_off_scope'),
+                    (SELECT value FROM meta WHERE key='viewer_edit_calendar')",
+            params![GENERATION_KEY, INITIAL_GENERATION],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
+        // Older pulls identify restricted personal calendars through their time-off scope.
+        let may_edit = permission.as_deref().map_or_else(
+            || scope.as_deref() == Some("all") || time_off_scope.as_deref() != Some("none"),
+            |value| value == "1",
+        );
+        Ok(CalendarAccessSnapshot {
+            generation,
+            scope,
+            time_off_scope,
+            may_edit,
+        })
     }
 
     pub fn get_meta(&self, key: &str) -> Result<Option<String>> {
@@ -491,6 +642,13 @@ impl Store {
     pub fn refresh_reviewed_generation(&mut self) -> Result<String> {
         self.reviewed_generation = self.replica_generation()?;
         Ok(self.reviewed_generation.clone())
+    }
+
+    /// Review the replica generation and the calendar permissions in one snapshot.
+    pub fn refresh_reviewed_calendar_access(&mut self) -> Result<CalendarAccessSnapshot> {
+        let access = self.calendar_access_snapshot()?;
+        self.reviewed_generation.clone_from(&access.generation);
+        Ok(access)
     }
 
     pub fn verified_reviewed_generation(&self) -> Result<String> {
@@ -563,6 +721,66 @@ impl Store {
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
         Self::set_meta_at(&self.conn, key, value)
+    }
+
+    /// Who unlocked the front desk; every change queued from now on carries it.
+    pub fn set_desk_operator(&self, staff_id: Option<&str>) -> Result<()> {
+        match staff_id {
+            Some(id) => Self::set_meta_at(&self.conn, DESK_OPERATOR_KEY, id),
+            None => {
+                self.conn.execute(
+                    "DELETE FROM meta WHERE key = ?1",
+                    params![DESK_OPERATOR_KEY],
+                )?;
+                Ok(())
+            }
+        }
+    }
+
+    /// The last front-desk configuration received, to unlock without a connection.
+    pub fn desk_operators(&self) -> Result<Option<crate::desk::DeskOperators>> {
+        Ok(self
+            .get_meta(DESK_OPERATORS_KEY)?
+            .and_then(|json| serde_json::from_str(&json).ok()))
+    }
+
+    pub fn cache_desk_operators(&self, desk: &crate::desk::DeskOperators) -> Result<()> {
+        Self::set_meta_at(
+            &self.conn,
+            DESK_OPERATORS_KEY,
+            &serde_json::to_string(desk)?,
+        )
+    }
+
+    /// The cached salon logo: its version and JPEG bytes.
+    pub fn app_logo(&self) -> Result<Option<(String, Vec<u8>)>> {
+        use base64::Engine as _;
+        Ok(self.get_meta(APP_LOGO_KEY)?.and_then(|value| {
+            let (version, data) = value.split_once(':')?;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .ok()?;
+            Some((version.to_owned(), bytes))
+        }))
+    }
+
+    pub fn cache_app_logo(&self, logo: Option<(&str, &[u8])>) -> Result<()> {
+        use base64::Engine as _;
+        match logo {
+            Some((version, bytes)) => Self::set_meta_at(
+                &self.conn,
+                APP_LOGO_KEY,
+                &format!(
+                    "{version}:{}",
+                    base64::engine::general_purpose::STANDARD.encode(bytes)
+                ),
+            ),
+            None => {
+                self.conn
+                    .execute("DELETE FROM meta WHERE key = ?1", params![APP_LOGO_KEY])?;
+                Ok(())
+            }
+        }
     }
 
     pub fn cache_salon_configuration(
@@ -1012,6 +1230,57 @@ impl Store {
         })
     }
 
+    pub(crate) fn appointment_deposit_cursor(&self) -> Result<Option<i64>> {
+        Ok(self
+            .get_meta("appointment_deposit_cursor")?
+            .and_then(|value| value.parse().ok()))
+    }
+
+    pub(crate) fn apply_appointment_deposit_page(
+        &mut self,
+        changes: &[RawChange],
+        next_cursor: i64,
+        has_more: bool,
+        generation: &str,
+    ) -> Result<usize> {
+        self.write_transaction(|store| {
+            Self::ensure_generation(&store.conn, Some(generation))?;
+            let mut updated = 0;
+            for change in changes {
+                if change.entity != "appointment" || change.op != "upsert" {
+                    continue;
+                }
+                let Some(data) = &change.data else { continue };
+                let Some(version) = data.get("version").and_then(Value::as_i64) else {
+                    continue;
+                };
+                let Some(status) = data.get("depositStatus") else {
+                    continue;
+                };
+                let status: Option<AppointmentDepositStatus> =
+                    serde_json::from_value(status.clone())?;
+                updated += store.conn.execute(
+                    "UPDATE appointment SET json = json_set(json, '$.depositStatus', json(?2))
+                     WHERE id = ?1 AND version = ?3",
+                    params![change.id, serde_json::to_string(&status)?, version],
+                )?;
+            }
+            if has_more {
+                Self::set_meta_at(
+                    &store.conn,
+                    "appointment_deposit_cursor",
+                    &next_cursor.to_string(),
+                )?;
+            } else {
+                store.conn.execute(
+                    "DELETE FROM meta WHERE key = 'appointment_deposit_cursor'",
+                    [],
+                )?;
+            }
+            Ok(updated)
+        })
+    }
+
     /// Resume enrichment for legacy rows without rewinding the main change stream.
     pub(crate) fn client_groups_cursor(&self) -> Result<Option<i64>> {
         let missing: bool = self.conn.query_row(
@@ -1086,8 +1355,11 @@ impl Store {
     }
 
     pub fn live_view_revision(&self, topic: &str) -> Result<i64> {
-        Ok(self
-            .get_meta(&format!("live_view:{topic}"))?
+        Self::live_view_revision_at(&self.conn, topic)
+    }
+
+    fn live_view_revision_at(db: &rusqlite::Connection, topic: &str) -> Result<i64> {
+        Ok(Self::meta_at(db, &format!("live_view:{topic}"))?
             .and_then(|value| value.parse().ok())
             .unwrap_or(0))
     }
@@ -1158,6 +1430,8 @@ impl Store {
                 refresh: &page.refresh,
                 generation: Some(generation),
                 catalogue_access: page.viewer_edit_catalogue,
+                calendar_edit_access: page.viewer_edit_calendar,
+                time_off_scope: page.time_off_scope.as_deref(),
                 resource_pools: page.resource_pools.as_deref(),
                 combinations: page.combinations.as_deref(),
                 booking_combinations: page.booking_combinations.as_deref(),
@@ -1169,6 +1443,7 @@ impl Store {
                 inventory_read_access: page.viewer_read_inventory.or(page.viewer_write_inventory),
                 portfolio_uploads: page.portfolio_uploads.unwrap_or(false),
                 gift_cards_scope: page.gift_cards_scope.as_deref(),
+                care: Some(CareAccess::from_page(page.care, page.care_editable)),
             },
         )
     }
@@ -1208,8 +1483,22 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         Self::ensure_generation(&tx, metadata.generation)?;
+        if let Some(scope) = metadata.time_off_scope
+            && Self::meta_at(&tx, "time_off_scope")?.as_deref() != Some(scope)
+        {
+            Self::set_meta_at(&tx, "time_off_scope", scope)?;
+        }
+        if let Some(allowed) = metadata.calendar_edit_access {
+            let value = if allowed { "1" } else { "0" };
+            if Self::meta_at(&tx, "viewer_edit_calendar")?.as_deref() != Some(value) {
+                Self::set_meta_at(&tx, "viewer_edit_calendar", value)?;
+            }
+        }
         if let Some(allowed) = metadata.inventory_read_access {
             Self::apply_inventory_read_access_at(&tx, allowed)?;
+        }
+        if let Some(access) = metadata.care {
+            Self::apply_care_access_at(&tx, access)?;
         }
         if let Some(allowed) = metadata.inventory_access {
             Self::apply_inventory_access_at(&tx, allowed)?;
@@ -1306,6 +1595,15 @@ impl Store {
         }
         Self::retire_confirmed_outbox(&tx, next_cursor)?;
         if complete {
+            if metadata.generation.is_some() {
+                tx.execute(
+                    "INSERT OR IGNORE INTO meta (key, value)
+                     SELECT 'appointment_review_head:' || mutation_id, ?1 FROM conflict
+                     WHERE kind IN ('appointment.reschedule','appointment.cancel','appointment.set_status')
+                     AND reason <> ?2 AND resolved_at IS NULL",
+                    params![next_cursor, RESTORED_HISTORY],
+                )?;
+            }
             tx.execute(
                 "INSERT OR IGNORE INTO meta (key,value) VALUES ('calendar_snapshot_complete','1')",
                 [],
@@ -1379,6 +1677,10 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         Self::ensure_generation(&tx, generation)?;
+        tx.execute(
+            "DELETE FROM meta WHERE key GLOB 'appointment_review_head:*'",
+            [],
+        )?;
         Self::clear_replica(&tx)?;
         tx.commit()?;
         Ok(())
@@ -1424,7 +1726,7 @@ impl Store {
             tx.execute(&format!("DELETE FROM {t}"), [])?;
         }
         tx.execute(
-            "DELETE FROM meta WHERE key IN ('cursor','client_groups_cursor','booked_resources_cursor','calendar_snapshot_complete','calendar_inbox_archived','calendar_inbox_active','resource_pool_catalogue','peak_price_snapshot',?1,?2,?3,?4) OR key LIKE 'live_view:%' OR key LIKE 'reviewed_service_resources:%'",
+            "DELETE FROM meta WHERE key IN ('cursor','client_groups_cursor','booked_resources_cursor','appointment_deposit_cursor','calendar_snapshot_complete','resource_pool_catalogue','peak_price_snapshot','care_access','care_cursor',?1,?2,?3,?4) OR key LIKE 'live_view:%' OR key LIKE 'reviewed_service_resources:%'",
             [CATALOG_COLORS_CACHED, SALON_CONFIGURATION_CACHE, SALON_CONFIGURATION_ACK, SALON_CONFIGURATION_UNAVAILABLE],
         )?;
         Self::forget_combinations_at(tx)?;
@@ -1432,7 +1734,7 @@ impl Store {
         Self::invalidate_resource_days(tx)?;
         tx.execute("DELETE FROM local_booking_confirmation", [])?;
         tx.execute("DELETE FROM local_calendar_ack", [])?;
-        waitlist_cache::invalidate_visibility(tx)?;
+        Self::invalidate_calendar_caches(tx)?;
         gift_cache::clear_at(tx)?;
         Self::apply_inventory_access_at(tx, false)?;
         Self::apply_inventory_read_access_at(tx, false)?;
@@ -1453,7 +1755,7 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         Self::ensure_generation(&tx, Some(generation))?;
-        let directory = directory.map(|allowed| if allowed { "allowed" } else { "denied" });
+        let directory = directory.map(directory_scope);
         let mut changes = Vec::new();
         for (key, scope) in [
             ("client_directory", directory),
@@ -1472,7 +1774,7 @@ impl Store {
         if restart {
             Self::clear_replica(&tx)?;
         } else {
-            waitlist_cache::invalidate_visibility(&tx)?;
+            Self::invalidate_calendar_caches(&tx)?;
             if changes.iter().any(|(key, _)| *key == "calendar_scope") {
                 Self::invalidate_resource_days(&tx)?;
                 Self::forget_booking_combinations_at(&tx)?;
@@ -1669,19 +1971,74 @@ impl Store {
             })?)
     }
 
-    pub fn calendar_inbox_cache(&self, archived: bool) -> Result<Option<CalendarInbox>> {
-        self.get_meta(inbox_key(archived))?
+    pub fn calendar_inbox_cache(
+        &self,
+        archived: bool,
+        kind: Option<CalendarNoticeKind>,
+    ) -> Result<Option<CalendarInbox>> {
+        self.get_meta(&inbox_key(archived, kind))?
             .map(|raw| serde_json::from_str(&raw).map_err(CoreError::from))
             .transpose()
     }
 
-    pub fn cache_calendar_inbox(&self, archived: bool, inbox: &CalendarInbox) -> Result<()> {
-        self.set_meta(inbox_key(archived), &serde_json::to_string(inbox)?)
+    pub fn calendar_cache_scope(&self) -> Result<CalendarCacheScope> {
+        CalendarCacheScope::read(&self.conn)
+    }
+
+    pub fn cache_calendar_inbox(
+        &mut self,
+        scope: &CalendarCacheScope,
+        archived: bool,
+        kind: Option<CalendarNoticeKind>,
+        inbox: &CalendarInbox,
+    ) -> Result<bool> {
+        self.write_transaction(|store| {
+            if &store.calendar_cache_scope()? != scope {
+                return Ok(false);
+            }
+            store.set_meta(&inbox_key(archived, kind), &serde_json::to_string(inbox)?)?;
+            Ok(true)
+        })
     }
 
     pub fn clear_calendar_inbox_cache(&self) -> Result<()> {
-        self.conn.execute(
-            "DELETE FROM meta WHERE key IN ('calendar_inbox_archived','calendar_inbox_active')",
+        Self::clear_calendar_inbox_cache_at(&self.conn)
+    }
+
+    pub fn invalidate_calendar_inbox_filters(
+        &mut self,
+        affected: &[CalendarNoticeKind],
+    ) -> Result<()> {
+        self.write_transaction(|store| {
+            for archived in [false, true] {
+                for kind in std::iter::once(None).chain(
+                    [
+                        CalendarNoticeKind::New,
+                        CalendarNoticeKind::Rescheduled,
+                        CalendarNoticeKind::Cancelled,
+                    ]
+                    .into_iter()
+                    .filter(|kind| affected.contains(kind))
+                    .map(Some),
+                ) {
+                    store.conn.execute(
+                        "DELETE FROM meta WHERE key = ?1",
+                        [inbox_key(archived, kind)],
+                    )?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn invalidate_calendar_caches(db: &Connection) -> Result<()> {
+        waitlist_cache::invalidate_visibility(db)?;
+        Self::clear_calendar_inbox_cache_at(db)
+    }
+
+    fn clear_calendar_inbox_cache_at(db: &Connection) -> Result<()> {
+        db.execute(
+            "DELETE FROM meta WHERE key GLOB 'calendar_inbox_active*' OR key GLOB 'calendar_inbox_archived*'",
             [],
         )?;
         Ok(())
@@ -1796,6 +2153,29 @@ impl Store {
         raw.iter().map(|j| Ok(serde_json::from_str(j)?)).collect()
     }
 
+    pub fn time_off(&self, id: &str) -> Result<Option<TimeOff>> {
+        let json: Option<String> = self
+            .conn
+            .query_row("SELECT json FROM time_off WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        json.map(|json| Ok(serde_json::from_str(&json)?))
+            .transpose()
+    }
+
+    /// Returns whether the replica has reached the head recorded on this rejection.
+    pub(crate) fn time_off_review_ready(&self, mutation_id: &str) -> Result<Option<bool>> {
+        let head = self.get_meta(&format!("time_off_review_head:{mutation_id}"))?;
+        head.map(|value| {
+            let expected: i64 = value.parse().map_err(|_| {
+                CoreError::Protocol("Invalid time block conflict checkpoint".into())
+            })?;
+            Ok(self.cursor()? >= expected)
+        })
+        .transpose()
+    }
+
     pub fn salon_settings(&self) -> Result<Option<SalonSettings>> {
         let j: Option<String> = self
             .conn
@@ -1814,6 +2194,63 @@ impl Store {
             )
             .optional()?;
         j.map(|j| Ok(serde_json::from_str(&j)?)).transpose()
+    }
+
+    pub(crate) fn unreadable_appointments(
+        &self,
+    ) -> Result<BTreeMap<String, UnreadableAppointment>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, version, json FROM appointment")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                UnreadableAppointment {
+                    version: row.get(1)?,
+                    json: row.get(2)?,
+                },
+            ))
+        })?;
+        let mut unreadable = BTreeMap::new();
+        for row in rows {
+            let (id, record) = row?;
+            if serde_json::from_str::<Appointment>(&record.json).is_err() {
+                unreadable.insert(id, record);
+            }
+        }
+        Ok(unreadable)
+    }
+
+    pub(crate) fn repair_appointment_json(
+        &mut self,
+        scope: &CalendarCacheScope,
+        repairs: &[(Appointment, UnreadableAppointment)],
+    ) -> Result<()> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if &CalendarCacheScope::read(&tx)? != scope {
+            return Ok(());
+        }
+        for (appointment, saved) in repairs {
+            tx.execute(
+                "UPDATE appointment SET json = ?1
+                 WHERE id = ?2 AND json = ?3 AND version = ?4 AND staff_id = ?5
+                   AND starts_at_ms = ?6 AND ends_at_ms = ?7 AND status = ?8",
+                params![
+                    serde_json::to_string(appointment)?,
+                    appointment.id,
+                    saved.json,
+                    appointment.version,
+                    appointment.staff_id,
+                    appointment.starts_at.timestamp_millis(),
+                    appointment.ends_at.timestamp_millis(),
+                    appointment.status.as_str(),
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Mirror appointments overlapping `[from_ms, to_ms)` (server state, no local edits).
@@ -1904,7 +2341,10 @@ impl Store {
         let mutation_id = uuid::Uuid::now_v7().to_string();
         let inserted = self.conn.execute(
             "INSERT INTO outbox (mutation_id, created_at, kind, entity_id, payload)
-             SELECT ?1, ?2, ?3, ?4, ?5
+             SELECT ?1, ?2, ?3, ?4, CASE
+                 WHEN EXISTS (SELECT 1 FROM meta WHERE key = 'desk_operator')
+                 THEN json_set(?5, '$._operator', (SELECT value FROM meta WHERE key = 'desk_operator'))
+                 ELSE ?5 END
              WHERE coalesce((SELECT value FROM meta WHERE key = ?6), ?7) = ?8
                AND NOT EXISTS (SELECT 1 FROM meta WHERE key = ?9)",
             params![
@@ -1925,6 +2365,12 @@ impl Store {
             ));
         }
         let seq = self.conn.last_insert_rowid();
+        if crate::ops::MERGEABLE_APPOINTMENT_KINDS.contains(&kind) {
+            self.conn.execute(
+                "UPDATE outbox SET base = (SELECT json FROM appointment WHERE id = ?2) WHERE seq = ?1",
+                params![seq, entity_id],
+            )?;
+        }
         Ok(OutboxEntry {
             seq,
             mutation_id,
@@ -1971,7 +2417,71 @@ impl Store {
             "DELETE FROM meta WHERE key GLOB 'assignment_ack:*' AND CAST(value AS INTEGER) <= ?1",
             [cursor],
         )?;
+        tx.execute(
+            "DELETE FROM meta WHERE key GLOB 'time_off_review_head:*'
+             AND NOT EXISTS (SELECT 1 FROM conflict
+                WHERE mutation_id = substr(meta.key, length('time_off_review_head:') + 1)
+                AND resolved_at IS NULL)",
+            [],
+        )?;
+        tx.execute(
+            "DELETE FROM meta WHERE key GLOB 'note_review_head:*' AND CAST(value AS INTEGER) <= ?1",
+            [cursor],
+        )?;
+        tx.execute(
+            "DELETE FROM meta WHERE key GLOB 'appointment_review_head:*'
+             AND NOT EXISTS (SELECT 1 FROM conflict
+                WHERE mutation_id = substr(meta.key, length('appointment_review_head:') + 1)
+                AND resolved_at IS NULL)",
+            [],
+        )?;
         Ok(())
+    }
+
+    /// A rejected appointment edit is reviewable after pulling through its rejection checkpoint.
+    pub fn appointment_conflict_review_ready(
+        &self,
+        mutation_id: &str,
+        appointment_id: &str,
+    ) -> Result<bool> {
+        self.review_checkpoint_ready(
+            &format!("appointment_review_head:{mutation_id}"),
+            appointment_id,
+            false,
+        )
+    }
+
+    pub fn appointment_note_review_ready(
+        &self,
+        mutation_id: &str,
+        appointment_id: &str,
+    ) -> Result<bool> {
+        self.review_checkpoint_ready(
+            &format!("note_review_head:{mutation_id}"),
+            appointment_id,
+            true,
+        )
+    }
+
+    fn review_checkpoint_ready(
+        &self,
+        key: &str,
+        appointment_id: &str,
+        allow_missing: bool,
+    ) -> Result<bool> {
+        let required = self
+            .get_meta(key)?
+            .map(|value| {
+                value.parse::<i64>().map_err(|_| {
+                    CoreError::Protocol("Invalid appointment conflict checkpoint".into())
+                })
+            })
+            .transpose()?;
+        let cursor = self.cursor()?;
+        Ok(
+            required.map_or(allow_missing, |required| cursor >= required)
+                && self.appointment_edit_sync(appointment_id)? != AppointmentEditSync::Pending,
+        )
     }
 
     pub(crate) fn calendar_outbox(&self) -> Result<Vec<OutboxEntry>> {
@@ -2090,7 +2600,10 @@ impl Store {
     }
 
     fn keeps_calendar_projection(tx: &Transaction, entry: &OutboxEntry) -> Result<bool> {
-        if entry.kind.starts_with("appointment.") || entry.kind.starts_with("time_off.") {
+        if entry.kind.starts_with("appointment.")
+            || entry.kind.starts_with("time_off.")
+            || entry.kind.starts_with("care.")
+        {
             return Ok(true);
         }
         if entry.kind != "client.create" {
@@ -2252,14 +2765,10 @@ impl Store {
                     {
                         Self::forget_catalogue_access_at(&tx)?;
                     }
-                    tx.execute(
-                        "DELETE FROM outbox WHERE mutation_id = ?1",
-                        params![s.mutation_id],
-                    )?;
                     // A second rejected edit to the same appointment is still the user's work.
                     tx.execute(
-                        "INSERT INTO conflict (mutation_id, kind, entity_id, payload, reason, message, created_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                        "INSERT INTO conflict (mutation_id, kind, entity_id, payload, reason, message, created_at, base)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, (SELECT base FROM outbox WHERE mutation_id = ?1))
                          ON CONFLICT(mutation_id) DO NOTHING",
                         params![
                             s.mutation_id,
@@ -2271,13 +2780,27 @@ impl Store {
                             now_iso()
                         ],
                     )?;
+                    tx.execute(
+                        "DELETE FROM outbox WHERE mutation_id = ?1",
+                        params![s.mutation_id],
+                    )?;
                     out.rejected += 1;
+                    if let Some(head) = response_head
+                        && reason == "conflict"
+                        && matches!(s.kind.as_str(), "time_off.update" | "time_off.delete")
+                    {
+                        Self::set_meta_at(
+                            &tx,
+                            &format!("time_off_review_head:{}", s.mutation_id),
+                            &head.to_string(),
+                        )?;
+                    }
                     if s.kind.starts_with("appointment.") {
                         let last_sent = sent.last().map_or(s.seq, |entry| entry.seq);
                         let moved = tx.execute(
-                            "INSERT INTO conflict (mutation_id, kind, entity_id, payload, reason, message, created_at)
+                            "INSERT INTO conflict (mutation_id, kind, entity_id, payload, reason, message, created_at, base)
                              SELECT mutation_id, kind, entity_id, payload, 'conflict',
-                                    'Review this edit after an earlier appointment change was rejected', created_at
+                                    'Review this edit after an earlier appointment change was rejected', created_at, base
                              FROM outbox WHERE seq > ?1 AND entity_id = ?2 AND kind GLOB 'appointment.*'
                              ORDER BY seq ON CONFLICT(mutation_id) DO NOTHING",
                             params![last_sent, s.entity_id],
@@ -2287,6 +2810,17 @@ impl Store {
                             params![last_sent, s.entity_id],
                         )?;
                         out.rejected += moved;
+                        if let Some(head) = response_head {
+                            tx.execute(
+                                "INSERT INTO meta (key, value)
+                                 SELECT (CASE WHEN kind = ?3 THEN 'note_review_head:'
+                                              ELSE 'appointment_review_head:' END) || mutation_id, ?1
+                                 FROM conflict WHERE entity_id = ?2 AND kind GLOB 'appointment.*'
+                                 AND kind <> 'appointment.create' AND resolved_at IS NULL
+                                 ON CONFLICT(key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), ?1)",
+                                params![head, s.entity_id, crate::ops::APPOINTMENT_NOTES_KIND],
+                            )?;
+                        }
                     }
                 }
                 MutationResult::Retry { message, .. } => {
@@ -2342,6 +2876,21 @@ impl Store {
             .conflicts()?
             .into_iter()
             .find(|c| c.mutation_id == mutation_id))
+    }
+
+    /// The server copy of the appointment that a rejected edit was made against, if recorded.
+    pub(crate) fn conflict_base(&self, mutation_id: &str) -> Result<Option<Appointment>> {
+        let base: Option<Option<String>> = self
+            .conn
+            .query_row(
+                "SELECT base FROM conflict WHERE mutation_id = ?1",
+                params![mutation_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(base
+            .flatten()
+            .and_then(|json| serde_json::from_str(&json).ok()))
     }
 
     pub fn resolve_conflict(&mut self, mutation_id: &str, resolution: &str) -> Result<()> {

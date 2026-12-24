@@ -36,6 +36,27 @@ export function FlashOfferDetails({ offer }: { offer: PublicFlashOffer }) {
       {offer.perClientLimit !== null && (
         <p>{t("flashOffers.perClient", { count: offer.perClientLimit })}</p>
       )}
+      {offer.referencePrices.length > 0 && (
+        <details className="pt-1">
+          <summary className="cursor-pointer text-muted">{t("flashOffers.referenceTitle")}</summary>
+          <ul className="mt-1 space-y-1">
+            {offer.referencePrices.map((reference) => (
+              <li key={reference.serviceId} className="[overflow-wrap:anywhere]">
+                {t("flashOffers.referencePrice", {
+                  name: reference.name,
+                  price: amount(reference.priceCents),
+                })}
+                {reference.lowestPriceCents !== null && (
+                  <>
+                    {" · "}
+                    {t("flashOffers.lowestPrice", { price: amount(reference.lowestPriceCents) })}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

@@ -163,7 +163,7 @@ export async function tokenFor(
   return { tokens, clientId: id };
 }
 
-// biome-ignore lint/suspicious/noExplicitAny: JSON-RPC payloads are asserted field by field in tests
+// JSON-RPC payloads are asserted field by field in tests
 export type Loose = Record<string, any>;
 
 export interface RpcResult {

@@ -1,5 +1,6 @@
 import {
   type BillingReviewReason,
+  type BooksyBillingCapabilities,
   type ExternalBalance,
   externalBalanceSchema,
   type ImportedPriceReview,
@@ -10,47 +11,62 @@ import {
   recordedImportedSettlementSchema,
 } from "@sob/contracts";
 import {
+  activeAppointmentCheckout,
   appointment,
   appointmentContext,
   appointmentService,
   auditLog,
   bookingProtection,
   checkout,
+  checkoutPayment,
+  checkoutRefund,
   type Database,
 } from "@sob/db";
-import { and, asc, eq, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { requireRole } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
-import { lockScheduling } from "../../tx";
+import { lockScheduling, type Tx } from "../../tx";
+import { completedRefundStatus, recordedPaymentStatuses } from "./money";
 
-const nativePriceAudit = "commerce.imported_price_reviewed";
+export const importedPriceReviewAudit = "commerce.imported_price_reviewed";
 const importedSettlementAudit = "commerce.imported_settlement_recorded";
 const importedPartialAudit = "commerce.imported_partial_payment_recorded";
+const importedPartialEvidenceChangedAudit = "commerce.imported_partial_payment_evidence_changed";
 const importedUnpaidAudit = "commerce.imported_unpaid_confirmed";
 const sourceBilling = and(
   eq(appointmentContext.source, "booksy"),
   or(eq(appointmentContext.paid, true), eq(appointmentContext.invoiced, true)),
 );
+const unverifiedSourcePayment = or(
+  isNull(appointmentContext.paid),
+  eq(appointmentContext.sourcePaymentUnverified, true),
+);
 
 /** Older clients accept only the original hold reasons and must still disable collection. */
 export function compatibleBillingReasons(
   reasons: BillingReviewReason[],
-  supportsUnknownPayment: boolean,
+  capabilities: BooksyBillingCapabilities,
 ): BillingReviewReason[] {
-  return supportsUnknownPayment || !reasons.includes("unknown_booksy_payment")
-    ? reasons
-    : [
-        ...new Set(
-          reasons.map((reason) =>
-            reason === "unknown_booksy_payment" ? "unknown_amount" : reason,
-          ),
-        ),
-      ];
+  return [
+    ...new Set(
+      reasons.map((reason) =>
+        (reason === "unknown_booksy_payment" && capabilities.booksyPaymentReview !== "1") ||
+        (reason === "booksy_balance_changed" && capabilities.booksyBalanceReview !== "1")
+          ? "unknown_amount"
+          : reason,
+      ),
+    ),
+  ];
 }
 
-async function unknownBooksyPayments(db: Pick<Database, "select">, ids: string[]) {
+async function booksyPaymentEvidence(
+  db: Pick<Database, "select">,
+  ids: string[],
+  unknownOnly = false,
+) {
+  if (!ids.length) return new Map<string, string[]>();
   const rows = await db
     .select({
       id: appointmentContext.appointmentId,
@@ -62,7 +78,7 @@ async function unknownBooksyPayments(db: Pick<Database, "select">, ids: string[]
       and(
         inArray(appointmentContext.appointmentId, ids),
         eq(appointmentContext.source, "booksy"),
-        or(isNull(appointmentContext.paid), eq(appointmentContext.sourcePaymentUnverified, true)),
+        unknownOnly ? unverifiedSourcePayment : undefined,
       ),
     )
     .orderBy(asc(appointmentContext.id));
@@ -74,6 +90,9 @@ async function unknownBooksyPayments(db: Pick<Database, "select">, ids: string[]
   }
   return snapshots;
 }
+
+const unknownBooksyPayments = (db: Pick<Database, "select">, ids: string[]) =>
+  booksyPaymentEvidence(db, ids, true);
 
 async function importedUnpaidReviews(db: Pick<Database, "select">, ids: string[]) {
   return db
@@ -102,6 +121,21 @@ export async function booksyPaymentReviews(db: Pick<Database, "select">, ids: st
   return states;
 }
 
+/** Retain prior unpaid confirmations in history while invalidating their evidence snapshot. */
+export async function invalidateImportedUnpaidPayments(tx: Tx, ids: string[]) {
+  if (!ids.length) return;
+  await tx
+    .update(appointmentContext)
+    .set({ billingVersion: sql`${appointmentContext.billingVersion} + 1` })
+    .where(
+      and(
+        inArray(appointmentContext.appointmentId, ids),
+        eq(appointmentContext.source, "booksy"),
+        unverifiedSourcePayment,
+      ),
+    );
+}
+
 export async function externallySettledAppointments(db: Pick<Database, "select">, ids: string[]) {
   if (!ids.length) return new Set<string>();
   const rows = await db
@@ -117,8 +151,17 @@ export async function externallySettledAppointments(db: Pick<Database, "select">
   return new Set(rows.flatMap(({ id }) => (id ? [id] : [])));
 }
 
-export async function importedPartialPayments(db: Pick<Database, "select">, ids: string[]) {
-  if (!ids.length) return new Map<string, ExternalBalance>();
+type PartialPaymentReview = {
+  balance: ExternalBalance;
+  reference: unknown;
+  revision: number;
+  legacy: boolean;
+  current: boolean;
+};
+
+export async function importedPartialPaymentReviews(db: Pick<Database, "select">, ids: string[]) {
+  const result = new Map<string, PartialPaymentReview>();
+  if (!ids.length) return result;
   const rows = await db
     .select({ id: auditLog.entityId, metadata: auditLog.metadata })
     .from(auditLog)
@@ -129,11 +172,99 @@ export async function importedPartialPayments(db: Pick<Database, "select">, ids:
         eq(auditLog.action, importedPartialAudit),
       ),
     );
-  return new Map(
-    rows.flatMap((row) =>
-      row.id ? [[row.id, externalBalanceSchema.parse(row.metadata)] as const] : [],
-    ),
+  if (!rows.length) return result;
+  const latest = new Map<
+    string,
+    { metadata: (typeof rows)[number]["metadata"]; revision: number }
+  >();
+  for (const { id, metadata } of rows) {
+    if (!id) continue;
+    const revision = metadata.revision ?? 0;
+    if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0)
+      throw new Error("Invalid imported partial payment revision");
+    const previous = latest.get(id);
+    if (previous?.revision === revision)
+      throw new Error("Duplicate imported partial payment revision");
+    if (!previous || previous.revision < revision) latest.set(id, { metadata, revision });
+  }
+  const idsWithEvidence = [...latest]
+    .filter(([, row]) => row.metadata.snapshot !== undefined)
+    .map(([id]) => id);
+  const [evidence, evidenceChanges] = await Promise.all([
+    booksyPaymentEvidence(db, idsWithEvidence),
+    db
+      .select({ id: auditLog.entityId, metadata: auditLog.metadata })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.entity, "appointment"),
+          inArray(auditLog.entityId, [...latest.keys()]),
+          eq(auditLog.action, importedPartialEvidenceChangedAudit),
+        ),
+      ),
+  ]);
+  const changed = new Set(
+    evidenceChanges.map(({ id, metadata }) => `${id}:${metadata.revision ?? 0}`),
   );
+  for (const [id, { metadata, revision }] of latest) {
+    const legacy = metadata.snapshot === undefined;
+    result.set(id, {
+      balance: externalBalanceSchema.parse(metadata),
+      reference: metadata.reference,
+      revision,
+      legacy,
+      current:
+        !changed.has(`${id}:${revision}`) &&
+        (legacy || metadata.snapshot === JSON.stringify(evidence.get(id) ?? [])),
+    });
+  }
+  return result;
+}
+
+export async function importedPartialPayments(db: Pick<Database, "select">, ids: string[]) {
+  const reviews = await importedPartialPaymentReviews(db, ids);
+  return new Map(
+    [...reviews].flatMap(([id, review]) => (review.current ? [[id, review.balance] as const] : [])),
+  );
+}
+
+/** The receipt keeps the Booksy contribution paired with its original balance line. */
+export async function historicalImportedBalance(
+  db: Pick<Database, "select">,
+  id: string,
+  dueInCitameCents: number,
+) {
+  const records = await db
+    .select({ metadata: auditLog.metadata })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.entity, "appointment"),
+        eq(auditLog.entityId, id),
+        eq(auditLog.action, importedPartialAudit),
+      ),
+    );
+  const record = records.find(({ metadata }) => metadata.dueInCitameCents === dueInCitameCents);
+  return record ? externalBalanceSchema.parse(record.metadata) : undefined;
+}
+
+/** A financial import can also explicitly refresh evidence while retaining the same flags. */
+export async function reopenImportedPartialPayments(
+  tx: Tx,
+  ids: string[],
+  actorUserId: string | null,
+  { legacyOnly = false } = {},
+) {
+  for (const [id, review] of await importedPartialPaymentReviews(tx, ids)) {
+    if (!review.current || (legacyOnly && !review.legacy)) continue;
+    await recordAudit(tx, {
+      actorUserId,
+      action: importedPartialEvidenceChangedAudit,
+      entity: "appointment",
+      entityId: id,
+      metadata: { revision: review.revision },
+    });
+  }
 }
 
 export async function appointmentBillingHolds(
@@ -156,13 +287,16 @@ export async function appointmentBillingHolds(
       ),
     );
   const settled = await externallySettledAppointments(db, appointmentIds);
-  const partial = await importedPartialPayments(db, appointmentIds);
+  const partial = await importedPartialPaymentReviews(db, appointmentIds);
   const reviews = await booksyPaymentReviews(db, appointmentIds);
   return new Set([
-    ...rows.filter(({ id }) => !partial.has(id)).map(({ id }) => id),
+    ...rows.filter(({ id }) => !partial.get(id)?.current).map(({ id }) => id),
     ...unpriced.map(({ id }) => id),
     ...settled,
-    ...[...reviews].flatMap(([id, state]) => (state === "pending" && !partial.has(id) ? [id] : [])),
+    ...[...partial].flatMap(([id, review]) => (review.current ? [] : [id])),
+    ...[...reviews].flatMap(([id, state]) =>
+      state === "pending" && !partial.get(id)?.current ? [id] : [],
+    ),
   ]);
 }
 
@@ -176,12 +310,12 @@ async function assertPriceCanBeReviewed(
   const [receipt] = await db
     .select({ id: checkout.id })
     .from(checkout)
-    .where(and(eq(checkout.appointmentId, booking.id), ne(checkout.status, "void")))
+    .where(and(eq(checkout.appointmentId, booking.id), activeAppointmentCheckout))
     .limit(1);
   if (
     receipt ||
     (await externallySettledAppointments(db, [booking.id])).size ||
-    (await importedPartialPayments(db, [booking.id])).size
+    (await importedPartialPaymentReviews(db, [booking.id])).size
   )
     throw new DomainError(
       "invalid_state",
@@ -202,7 +336,8 @@ async function importedSettlement(db: Pick<Database, "select">, id: string) {
     );
   return row
     ? recordedImportedSettlementSchema.parse({
-        ...row.metadata,
+        amountCents: row.metadata.amountCents,
+        reference: row.metadata.reference,
         recordedAt: row.createdAt.toISOString(),
       })
     : null;
@@ -218,20 +353,95 @@ export async function getImportedSettlement(db: Database, id: string, principal:
   return { appointmentVersion: booking.version, settlement: await importedSettlement(db, id) };
 }
 
-async function assertNoNativeCollection(db: Pick<Database, "select">, id: string) {
+async function nativePaymentsResolved(
+  db: Pick<Database, "select">,
+  appointmentId: string,
+  refundedCheckoutId?: string,
+) {
+  const payments = await db
+    .select({
+      id: checkoutPayment.id,
+      checkoutId: checkoutPayment.checkoutId,
+      status: checkoutPayment.status,
+      amountCents: checkoutPayment.amountCents,
+      bankOrder: checkoutPayment.bankOrder,
+    })
+    .from(checkoutPayment)
+    .innerJoin(checkout, eq(checkoutPayment.checkoutId, checkout.id))
+    .where(eq(checkout.appointmentId, appointmentId));
+  // A signed late bank success can still capture an order marked as failed.
+  if (
+    payments.some(
+      ({ status, bankOrder }) => status === "pending" || (status === "failed" && bankOrder),
+    )
+  )
+    return false;
+  if (
+    refundedCheckoutId &&
+    !payments.some(
+      ({ checkoutId, status }) =>
+        checkoutId === refundedCheckoutId && recordedPaymentStatuses.includes(status),
+    )
+  )
+    return false;
+  if (payments.length === 0) return true;
+
+  const refunds = await db
+    .select({
+      paymentId: checkoutRefund.paymentId,
+      amountCents: checkoutRefund.amountCents,
+      status: checkoutRefund.status,
+    })
+    .from(checkoutRefund)
+    .where(
+      inArray(
+        checkoutRefund.paymentId,
+        payments.map(({ id }) => id),
+      ),
+    );
+  const completedByPayment = new Map<string, number>();
+  for (const { paymentId, amountCents, status } of refunds) {
+    if (status === "failed") continue;
+    if (status !== completedRefundStatus) return false;
+    completedByPayment.set(paymentId, (completedByPayment.get(paymentId) ?? 0) + amountCents);
+  }
+  return payments.every(
+    ({ id, status, amountCents }) =>
+      (completedByPayment.get(id) ?? 0) ===
+      (recordedPaymentStatuses.includes(status) ? amountCents : 0),
+  );
+}
+
+async function assertNativeCollectionReconciled(
+  db: Pick<Database, "select">,
+  id: string,
+  { allowFullyRefunded = false } = {},
+) {
   const [receipt] = await db
-    .select({ id: checkout.id })
+    .select({ id: checkout.id, status: checkout.status })
     .from(checkout)
-    .where(and(eq(checkout.appointmentId, id), ne(checkout.status, "void")))
+    .where(and(eq(checkout.appointmentId, id), activeAppointmentCheckout))
     .limit(1);
-  if (receipt)
-    throw new DomainError("invalid_state", "Reconcile the existing Citame checkout first");
+  if (receipt && (!allowFullyRefunded || receipt.status !== "refunded"))
+    throw new DomainError("invalid_state", "Reconcile the existing Nileo checkout first");
+  if (!(await nativePaymentsResolved(db, id, receipt?.id)))
+    throw new DomainError("invalid_state", "Reconcile the existing Nileo checkout first");
   const [nativeDeposit] = await db
     .select({ id: bookingProtection.appointmentId })
     .from(bookingProtection)
     .where(eq(bookingProtection.appointmentId, id));
   if (nativeDeposit)
-    throw new DomainError("invalid_state", "Reconcile the existing Citame deposit first");
+    throw new DomainError("invalid_state", "Reconcile the existing Nileo deposit first");
+  return receipt?.id;
+}
+
+async function lockActiveAppointmentCheckout(tx: Tx, id: string) {
+  const [receipt] = await tx
+    .select({ id: checkout.id })
+    .from(checkout)
+    .where(and(eq(checkout.appointmentId, id), activeAppointmentCheckout))
+    .for("update");
+  return receipt?.id;
 }
 
 /** Acknowledges a full settlement in the source system without generating a new sale. */
@@ -244,6 +454,7 @@ export async function confirmImportedSettlement(
 ) {
   requireRole(principal, "owner");
   return db.transaction(async (tx) => {
+    const lockedCheckoutId = await lockActiveAppointmentCheckout(tx, id);
     await lockScheduling(tx);
     const [booking] = await tx
       .select()
@@ -257,7 +468,8 @@ export async function confirmImportedSettlement(
         return { appointmentVersion: booking.version, settlement: previous };
       throw new DomainError("version_conflict", "The imported settlement was already reconciled");
     }
-    if ((await importedPartialPayments(tx, [id])).size)
+    const partial = (await importedPartialPaymentReviews(tx, [id])).get(id);
+    if (partial?.current)
       throw new DomainError("invalid_state", "A Booksy partial payment is already reconciled");
     if (booking.version !== input.appointmentVersion)
       throw new DomainError(
@@ -271,13 +483,18 @@ export async function confirmImportedSettlement(
       .from(appointmentContext)
       .where(and(eq(appointmentContext.appointmentId, id), sourceBilling))
       .limit(1);
-    const unknown = !source && (await unknownBooksyPayments(tx, [id])).has(id);
+    const unknown =
+      !source && (Boolean(partial) || (await unknownBooksyPayments(tx, [id])).has(id));
     if (!source && !unknown)
       throw new DomainError(
         "invalid_state",
         "This appointment has no Booksy payment or invoice to reconcile",
       );
-    await assertNoNativeCollection(tx, id);
+    const refundedCheckoutId = await assertNativeCollectionReconciled(tx, id, {
+      allowFullyRefunded: true,
+    });
+    if (refundedCheckoutId && refundedCheckoutId !== lockedCheckoutId)
+      throw new DomainError("version_conflict", "Reload the checkout before reconciling");
     const lines = await tx
       .select()
       .from(appointmentService)
@@ -300,7 +517,7 @@ export async function confirmImportedSettlement(
       action: importedSettlementAudit,
       entity: "appointment",
       entityId: id,
-      metadata: { amountCents, reference },
+      metadata: { amountCents, reference, ...(refundedCheckoutId ? { refundedCheckoutId } : {}) },
     });
     await tx
       .update(appointment)
@@ -338,6 +555,11 @@ export async function confirmImportedUnpaid(
       .limit(1);
     if (!lines || source || booking.status === "cancelled")
       throw new DomainError("invalid_state", "No unknown Booksy payment can be confirmed unpaid");
+    if (
+      (await externallySettledAppointments(tx, [id])).size ||
+      (await importedPartialPaymentReviews(tx, [id])).size
+    )
+      throw new DomainError("invalid_state", "A Booksy payment is already reconciled");
     const snapshot = JSON.stringify(lines);
     const previous = (await importedUnpaidReviews(tx, [id])).find(
       ({ metadata }) => metadata.snapshot === snapshot,
@@ -346,12 +568,7 @@ export async function confirmImportedUnpaid(
       return { appointmentVersion: booking.version };
     if (previous || booking.version !== input.appointmentVersion)
       throw new DomainError("version_conflict", "Reload the appointment before reviewing payment");
-    if (
-      (await externallySettledAppointments(tx, [id])).size ||
-      (await importedPartialPayments(tx, [id])).size
-    )
-      throw new DomainError("invalid_state", "A Booksy payment is already reconciled");
-    await assertNoNativeCollection(tx, id);
+    await assertNativeCollectionReconciled(tx, id);
     await recordAudit(tx, {
       actorUserId: principal.userId,
       action: importedUnpaidAudit,
@@ -367,9 +584,10 @@ export async function confirmImportedUnpaid(
   });
 }
 
-async function originalPartialPaymentTotal(
+async function reviewPartialPaymentBasis(
   db: Pick<Database, "select">,
   booking: typeof appointment.$inferSelect,
+  allowFullyRefunded: boolean,
 ) {
   const id = booking.id;
   if (booking.status === "cancelled" || (await externallySettledAppointments(db, [id])).size)
@@ -380,7 +598,7 @@ async function originalPartialPaymentTotal(
     .where(and(eq(appointmentContext.appointmentId, id), eq(appointmentContext.source, "booksy")))
     .limit(1);
   if (!source) throw new DomainError("invalid_state", "This appointment has no Booksy origin");
-  await assertNoNativeCollection(db, id);
+  const refundedCheckoutId = await assertNativeCollectionReconciled(db, id, { allowFullyRefunded });
   const lines = await db
     .select()
     .from(appointmentService)
@@ -396,7 +614,7 @@ async function originalPartialPaymentTotal(
   const total = lines.reduce((sum, line) => sum + (line.reviewedPriceCents ?? line.priceCents), 0);
   if (!moneyCentsSchema.safeParse(total).success || total <= 0)
     throw new DomainError("invalid_state", "Expected a positive original appointment price");
-  return total;
+  return { total, refundedCheckoutId };
 }
 
 export async function previewImportedPartialPayment(
@@ -410,13 +628,11 @@ export async function previewImportedPartialPayment(
       const [booking] = await tx.select().from(appointment).where(eq(appointment.id, id));
       if (!booking || booking.deletedAt)
         throw new DomainError("not_found", "Appointment not found");
-      const externalBalance = (await importedPartialPayments(tx, [id])).get(id);
-      return externalBalance
-        ? { appointmentVersion: booking.version, externalBalance }
-        : {
-            appointmentVersion: booking.version,
-            originalTotalCents: await originalPartialPaymentTotal(tx, booking),
-          };
+      const review = (await importedPartialPaymentReviews(tx, [id])).get(id);
+      if (review?.current)
+        return { appointmentVersion: booking.version, externalBalance: review.balance };
+      const { total } = await reviewPartialPaymentBasis(tx, booking, Boolean(review));
+      return { appointmentVersion: booking.version, originalTotalCents: total };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
@@ -431,6 +647,8 @@ export async function confirmImportedPartialPayment(
 ) {
   requireRole(principal, "owner");
   return db.transaction(async (tx) => {
+    // Payment and refund operations lock the receipt before scheduling.
+    const lockedCheckoutId = await lockActiveAppointmentCheckout(tx, id);
     await lockScheduling(tx);
     const [booking] = await tx
       .select()
@@ -438,21 +656,12 @@ export async function confirmImportedPartialPayment(
       .where(eq(appointment.id, id))
       .for("update");
     if (!booking || booking.deletedAt) throw new DomainError("not_found", "Appointment not found");
-    const [previous] = await tx
-      .select({ metadata: auditLog.metadata })
-      .from(auditLog)
-      .where(
-        and(
-          eq(auditLog.entity, "appointment"),
-          eq(auditLog.entityId, id),
-          eq(auditLog.action, importedPartialAudit),
-        ),
-      );
-    if (previous) {
-      const externalBalance = externalBalanceSchema.parse(previous.metadata);
+    const previous = (await importedPartialPaymentReviews(tx, [id])).get(id);
+    if (previous?.current) {
+      const externalBalance = previous.balance;
       if (
         externalBalance.paidInBooksyCents === input.amountCents &&
-        previous.metadata.reference === input.reference
+        previous.reference === input.reference
       )
         return { appointmentVersion: booking.version, externalBalance };
       throw new DomainError("version_conflict", "A Booksy partial payment is already reconciled");
@@ -462,7 +671,11 @@ export async function confirmImportedPartialPayment(
         "version_conflict",
         "Reload the current appointment before reconciling",
       );
-    const total = await originalPartialPaymentTotal(tx, booking);
+    const { total, refundedCheckoutId } = await reviewPartialPaymentBasis(
+      tx,
+      booking,
+      Boolean(previous),
+    );
     if (input.amountCents <= 0 || input.amountCents >= total)
       throw new DomainError(
         "validation_error",
@@ -472,12 +685,27 @@ export async function confirmImportedPartialPayment(
       paidInBooksyCents: input.amountCents,
       dueInCitameCents: total - input.amountCents,
     };
+    const evidence = await booksyPaymentEvidence(tx, [id]);
+    if (refundedCheckoutId) {
+      if (refundedCheckoutId !== lockedCheckoutId)
+        throw new DomainError("version_conflict", "Reload the checkout before reconciling");
+      await tx
+        .update(checkout)
+        .set({ supersededAt: now })
+        .where(eq(checkout.id, refundedCheckoutId));
+    }
     await recordAudit(tx, {
       actorUserId: principal.userId,
       action: importedPartialAudit,
       entity: "appointment",
       entityId: id,
-      metadata: { ...externalBalance, reference: input.reference },
+      metadata: {
+        ...externalBalance,
+        reference: input.reference,
+        snapshot: JSON.stringify(evidence.get(id) ?? []),
+        revision: (previous?.revision ?? 0) + 1,
+        ...(refundedCheckoutId ? { refundedCheckoutId } : {}),
+      },
     });
     await tx
       .update(appointment)
@@ -553,7 +781,7 @@ export async function reviewImportedAppointmentPrice(
       const [previous] = await tx
         .select({ metadata: auditLog.metadata })
         .from(auditLog)
-        .where(and(eq(auditLog.action, nativePriceAudit), eq(auditLog.entityId, id)));
+        .where(and(eq(auditLog.action, importedPriceReviewAudit), eq(auditLog.entityId, id)));
       if (previous?.metadata.reference === input.reference) return { ok: true as const };
     }
     if (
@@ -583,7 +811,7 @@ export async function reviewImportedAppointmentPrice(
       .where(eq(appointment.id, id));
     await recordAudit(tx, {
       actorUserId: principal.userId,
-      action: nativePriceAudit,
+      action: importedPriceReviewAudit,
       entity: "appointment",
       entityId: id,
       metadata: { reference: input.reference, lines: input.lines },

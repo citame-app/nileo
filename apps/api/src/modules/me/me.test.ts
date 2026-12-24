@@ -35,6 +35,8 @@ describe("GET /salon", () => {
       minNoticeMinutes: 60,
       maxDaysAhead: 90,
       onlineBookingEnabled: true,
+      onlineApprovalRequired: false,
+      clientRescheduleMinHours: null,
     });
   });
 });
@@ -86,5 +88,73 @@ describe("PATCH /me", () => {
     const ok = await json(t.app, "/me", "PATCH", { name: "The Owner" }, owner.cookie);
     expect(ok.status).toBe(200);
     expect(meResponseSchema.parse(await ok.json()).user.name).toBe("The Owner");
+  });
+});
+
+describe("/me/appearance", () => {
+  const read = async (cookie?: string) => json(t.app, "/me/appearance", "GET", undefined, cookie);
+
+  test("starts on the default theme and remembers each person's choice", async () => {
+    expect(await (await read(client.cookie)).json()).toEqual({ themeId: "citame" });
+
+    const saved = await json(
+      t.app,
+      "/me/appearance",
+      "PUT",
+      { themeId: "medianoche" },
+      client.cookie,
+    );
+    expect(saved.status).toBe(200);
+    expect(await (await read(client.cookie)).json()).toEqual({ themeId: "medianoche" });
+    expect(await (await read(owner.cookie)).json()).toEqual({ themeId: "citame" });
+
+    await json(t.app, "/me/appearance", "PUT", { themeId: "salvia" }, client.cookie);
+    expect(await (await read(client.cookie)).json()).toEqual({ themeId: "salvia" });
+  });
+
+  test("refuses unknown themes and visitors", async () => {
+    const unknown = await json(t.app, "/me/appearance", "PUT", { themeId: "x" }, client.cookie);
+    expect(unknown.status).toBe(400);
+    expect((await read()).status).toBe(401);
+  });
+});
+
+describe("/me/calendar-preferences", () => {
+  const read = async (cookie?: string) =>
+    json(t.app, "/me/calendar-preferences", "GET", undefined, cookie);
+
+  test("starts on the day view at compact density and remembers each person's choice", async () => {
+    expect(await (await read(owner.cookie)).json()).toEqual({
+      defaultView: "day",
+      density: "compact",
+    });
+    const saved = await json(
+      t.app,
+      "/me/calendar-preferences",
+      "PUT",
+      { defaultView: "week", density: "compact" },
+      owner.cookie,
+    );
+    expect(saved.status).toBe(200);
+    expect(await (await read(owner.cookie)).json()).toEqual({
+      defaultView: "week",
+      density: "compact",
+    });
+    expect(await (await read(client.cookie)).json()).toEqual({
+      defaultView: "day",
+      density: "compact",
+    });
+  });
+
+  test("refuses unknown values and visitors", async () => {
+    const bad = await json(
+      t.app,
+      "/me/calendar-preferences",
+      "PUT",
+      { defaultView: "year", density: "compact" },
+      owner.cookie,
+    );
+    expect(bad.status).toBe(400);
+    expect((await read()).status).toBe(401);
   });
 });

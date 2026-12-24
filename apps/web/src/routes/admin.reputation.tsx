@@ -44,7 +44,7 @@ function Page() {
         ]}
       >
         <TabPanel value="reviews">
-          <ReviewModeration />
+          <ReviewModeration salonName={salon.name} />
         </TabPanel>
         <TabPanel value="requests">
           <ReviewRequests />

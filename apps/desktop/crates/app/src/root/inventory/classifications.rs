@@ -49,7 +49,7 @@ impl Render for ClassificationDragLabel {
         div()
             .px_3()
             .py_2()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .bg(theme::accent_soft())
             .child(self.0.clone())
     }
@@ -533,12 +533,12 @@ impl Root {
             .cursor_grab()
             .px_2()
             .py_1()
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .border_1()
             .border_color(theme::line())
             .focus(|style| style.border_color(theme::accent()))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, window, _| {
-                focus.focus(window)
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                focus.focus(window, cx)
             })
             .on_key_down(
                 cx.listener(move |root, event: &gpui::KeyDownEvent, window, cx| {
@@ -675,14 +675,10 @@ impl Root {
                     body.child(self.label(Key::InventoryClassificationParent))
                         .child(div().flex().flex_wrap().gap_2().children(
                             parent_options.enumerate().map(|(index, (id, label))| {
-                                self.button(
+                                self.chip(
                                     ("classification-parent", index),
                                     label,
-                                    if id == draft.entry.parent_id {
-                                        Kind::Primary
-                                    } else {
-                                        Kind::Ghost
-                                    },
+                                    id == draft.entry.parent_id,
                                     cx.listener(move |root, _, _, cx| {
                                         if let Some(draft) = root
                                             .classifications_panel()

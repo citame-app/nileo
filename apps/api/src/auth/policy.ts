@@ -35,15 +35,48 @@ export function requirePermission(principal: Principal, permission: keyof StaffP
     throw forbidden("Your access profile does not permit this operation");
 }
 
+export type VisitCheckoutScope = { staffId: string | null; actorId: string };
+
+function visitCheckoutScopeFor(
+  principal: Principal,
+  permissions: StaffPermissions,
+): VisitCheckoutScope | undefined {
+  if (!permissions.commerce) return;
+  if (permissions.allCalendars && permissions.allSales)
+    return { staffId: null, actorId: principal.userId };
+  if (principal.staffId) return { staffId: principal.staffId, actorId: principal.userId };
+}
+
+export function canReviewVisitCheckouts(principal: Principal, staffIds: ReadonlyArray<string>) {
+  const scope = visitCheckoutScopeFor(
+    principal,
+    permissionsFor(principal.role, principal.accessPreset),
+  );
+  return (
+    scope !== undefined && (scope.staffId === null || staffIds.every((id) => id === scope.staffId))
+  );
+}
+
 /**
  * Returns the request to execute. Clients are pinned to their own booking profile (an inline
  * `client` payload is dropped, so they cannot mint or impersonate profiles); staff are pinned
  * to their own calendar.
  */
+/**
+ * Booking over an occupied slot ("Reservar igualmente") is reception work: clients never may,
+ * staff need the `overbook` permission. The use is audited by the booking itself.
+ */
+export function authorizeOverbook(principal: Principal, overbook: boolean | undefined): void {
+  if (!overbook) return;
+  if (principal.role === "client") throw forbidden("Only the salon can book over an occupied slot");
+  requirePermission(principal, "overbook");
+}
+
 export function authorizeAppointmentCreate(
   principal: Principal,
   request: CreateAppointmentRequest,
 ): CreateAppointmentRequest {
+  authorizeOverbook(principal, request.overbook);
   switch (principal.role) {
     case "owner":
       return request;
@@ -57,6 +90,8 @@ export function authorizeAppointmentCreate(
     case "client": {
       if (!principal.clientId) throw forbidden("Your account has no booking profile");
       if (request.override) throw forbidden("Only staff can override the booking notice window");
+      if (request.clientMessage !== undefined)
+        throw forbidden("Only the salon can add a message to the client");
       if (request.clientId && request.clientId !== principal.clientId) {
         throw forbidden("You can only book appointments for yourself");
       }
@@ -78,6 +113,7 @@ export function authorizeAppointmentChange(
   now: Date = new Date(),
 ): void {
   const marking = request.status === "completed" || request.status === "no_show";
+  authorizeOverbook(principal, request.overbook);
   switch (principal.role) {
     case "owner":
       return;
@@ -100,6 +136,8 @@ export function authorizeAppointmentChange(
         throw forbidden("This is not your appointment");
       }
       if (marking) throw forbidden("Clients can only cancel their appointments");
+      if (request.cancellationReason !== undefined || request.cancellationNote !== undefined)
+        throw forbidden("Only the salon can give a cancellation reason");
       // A cancel attempt on a closed appointment passes through to the state machine, which
       // answers 409 `invalid_state` (cancelled is terminal, finished ones are not cancellable).
       if (appointment.status !== "booked" && request.status !== "cancelled") {
@@ -217,15 +255,18 @@ export function authorizeReportQuery(principal: Principal, query: ReportQuery): 
 export function authorizeCalendarQuery(
   principal: Principal,
   query: Partial<CalendarQuery>,
-): { staffIds?: string[]; includeBilling: boolean } {
+): { staffIds?: string[]; includeBilling: boolean; visitCheckoutScope?: VisitCheckoutScope } {
   requireRole(principal, "owner", "staff");
-  const { allCalendars, commerce } = permissionsFor(principal.role, principal.accessPreset);
+  const permissions = permissionsFor(principal.role, principal.accessPreset);
+  const { allCalendars, commerce } = permissions;
   if (query.resourceOccupancy && !allCalendars)
     throw forbidden("Resource occupancy requires access to all calendars");
-  if (allCalendars) return { staffIds: query.staffIds, includeBilling: commerce };
+  const visitCheckoutScope = visitCheckoutScopeFor(principal, permissions);
+  if (allCalendars)
+    return { staffIds: query.staffIds, includeBilling: commerce, visitCheckoutScope };
   if (!principal.staffId) throw forbidden("Your account has no calendar");
   if (query.staffIds?.some((staffId) => staffId !== principal.staffId)) {
     throw forbidden("Staff can only see their own calendar");
   }
-  return { staffIds: [principal.staffId], includeBilling: commerce };
+  return { staffIds: [principal.staffId], includeBilling: commerce, visitCheckoutScope };
 }

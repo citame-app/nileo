@@ -146,7 +146,12 @@ struct CopyFields {
 }
 
 impl CopyFields {
-    fn new(date: NaiveDate, format: &'static str, cx: &mut Context<Root>) -> Self {
+    fn new(
+        date: NaiveDate,
+        locale: sob_core::i18n::Locale,
+        format: &'static str,
+        cx: &mut Context<Root>,
+    ) -> Self {
         let mut field = |placeholder, text: &str| {
             cx.new(|cx| {
                 let mut field = TextField::new(placeholder, false, cx);
@@ -155,7 +160,7 @@ impl CopyFields {
             })
         };
         Self {
-            source: field(format, &date.to_string()),
+            source: field(format, &sob_core::dates::day(locale, date)),
             target: field(format, ""),
             days: field("1–7", "7"),
             weeks: field("1–12", "1"),
@@ -163,11 +168,7 @@ impl CopyFields {
     }
 
     fn selection(&self, cx: &App) -> Option<DatedShiftCopy> {
-        let date = |value: &str| {
-            let value = value.trim();
-            let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
-            (date.to_string() == value).then_some(date)
-        };
+        let date = sob_core::dates::parse_day;
         DatedShiftCopy::new(
             date(self.source.read(cx).text())?,
             self.days.read(cx).text().trim().parse().ok()?,
@@ -177,7 +178,7 @@ impl CopyFields {
     }
 
     fn dirty(&self, date: NaiveDate, cx: &App) -> bool {
-        self.source.read(cx).text() != date.to_string()
+        sob_core::dates::parse_day(self.source.read(cx).text()) != Some(date)
             || !self.target.read(cx).text().is_empty()
             || self.days.read(cx).text() != "7"
             || self.weeks.read(cx).text() != "1"
@@ -282,7 +283,7 @@ impl Root {
             && desk.editor.is_none()
         {
             let mut editor = Editor::new(staff_id, staff_name, date);
-            editor.copy = Some(CopyFields::new(date, format, cx));
+            editor.copy = Some(CopyFields::new(date, self.locale, format, cx));
             desk.editor = Some(editor);
             cx.notify();
         }
@@ -370,6 +371,7 @@ impl Root {
         editor.stage = Stage::Reviewing;
         editor.error = None;
         cx.notify();
+        let locale = self.locale;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -395,7 +397,12 @@ impl Root {
                     Err(error) => {
                         editor.error = Some(Key::ShiftPreviewFailed);
                         if let TransportError::BadRequest(reason) = error {
-                            editor.preview_detail = Some(reason.chars().take(240).collect());
+                            editor.preview_detail = Some(
+                                sob_core::server_text::reason(locale, &reason)
+                                    .chars()
+                                    .take(240)
+                                    .collect(),
+                            );
                         }
                         Stage::Draft
                     }
@@ -821,7 +828,7 @@ impl Root {
                     .flex_col()
                     .gap_1()
                     .when(copy, |row| {
-                        row.rounded_md()
+                        row.rounded(crate::theme::radius_md())
                             .border_1()
                             .border_color(theme::line())
                             .p_2()
@@ -913,7 +920,12 @@ mod tests {
                 assert!(!editor.can_close(cx));
                 assert!(editor.discard.is_none());
                 assert_eq!(editor.edit(cx).unwrap().ranges, Some(vec![]));
-                editor.copy = Some(CopyFields::new(date, "YYYY-MM-DD", cx));
+                editor.copy = Some(CopyFields::new(
+                    date,
+                    sob_core::i18n::Locale::En,
+                    "YYYY-MM-DD",
+                    cx,
+                ));
                 assert!(editor.can_close(cx));
                 let target = editor.copy.as_ref().unwrap().target.clone();
                 target.update(cx, |field, cx| field.set_text("not a date", cx));

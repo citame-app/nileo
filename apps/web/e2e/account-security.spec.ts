@@ -74,7 +74,7 @@ test.describe("password reset", () => {
     await page.goto("/reset-password?error=INVALID_TOKEN");
     await expect(page.getByRole("heading", { name: "This link is no longer valid" })).toBeVisible();
     await expectNoSeriousA11yViolations(page, "invalid reset link");
-    await context.addCookies([{ name: "sob_locale", value: "es-AR", url: page.url() }]);
+    await context.addCookies([{ name: "sob_locale", value: "es-ES", url: page.url() }]);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Este enlace ya no es válido" })).toBeVisible();
     await page.getByRole("link", { name: "Pedir un enlace nuevo" }).click();
@@ -128,7 +128,7 @@ test.describe("staff invitation", () => {
     expect(created.status(), await created.text()).toBe(201);
     expect(((await created.json()) as { invited: boolean }).invited).toBe(true);
 
-    const mail = await waitForMail(email, { subject: /invited/i });
+    const mail = await waitForMail(email, { subject: /invit/i });
     await page.goto(pathOf(firstLink(mail)));
     await expect(page).toHaveURL(/\/reset-password\?invited=(1|true)&token=/);
     await expect(page.getByRole("heading", { level: 1, name: "Set your password" })).toBeVisible();

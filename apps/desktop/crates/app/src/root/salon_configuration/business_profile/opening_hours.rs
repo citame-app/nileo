@@ -116,10 +116,7 @@ impl HoursEditor {
             .iter()
             .map(|entry| {
                 let value = entry.date.read(cx).text().trim();
-                let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?;
-                if value.len() != 10 || date.to_string() != value {
-                    return None;
-                }
+                let date = sob_core::dates::parse_day(value)?;
                 Some(OpeningException {
                     date,
                     ranges: parse(&entry.ranges)?,
@@ -245,7 +242,7 @@ impl Root {
                     .gap_2()
                     .border_1()
                     .border_color(theme::line())
-                    .rounded_md()
+                    .rounded(crate::theme::radius_md())
                     .p_2()
                     .child(div().text_sm().child(self.t(Key::OpeningDate)))
                     .child(entry.date.clone())

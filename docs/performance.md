@@ -86,3 +86,16 @@ Path changes use a short native workspace transition. Date and view changes keep
 Reports now loads the chart module (about 110 kB gzip) when a plot gets close to the viewport. At 390 × 550 the module was not requested until scrolling to the plot, which appeared without a layout shift. The chart summary and table are available independently of that module.
 
 These are local observations. At 4× CPU the chart content still produced a 428 ms task in the last desktop report measurement. Field percentiles and performance on other devices remain to be measured.
+
+### Launch-day recheck (2026-12-10)
+
+Local laptop, Postgres 18 and Valkey in Docker, the API in production mode on its own port with the rate limits raised (k6 and the chaos script are one address), seeded salon with two professionals and six services. The Docker volume shares its disk with other work, so commit latency is noisy.
+
+| Run                                                            | Result                                                                                                                                                                                                                       |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `booking-contention.js`, 100 users × 15 slots (1,500 bookings) | 15 created, 1,485 `slot_taken`, 0 unexpected, booking p95 466 ms; `check-overlaps.ts` 0 overlaps.                                                                                                                             |
+| `k6/chaos.ts`, 40 people for 45 s                              | ~13,000 requests (~290/s): 766 bookings (online and desk), 693 cancellations, 125 moves, 120 double saves (one winner each). Booking p95 450–750 ms, calendar p95 160 ms, sync pull p95 250 ms. All SQL invariants held. |
+| `availability.js`                                              | Slot search p95 2.5 ms, catalogue p95 1.4 ms, 0 errors.                                                                                                                                                                       |
+| `mixed.js`, 50 browsers                                        | p95 22 ms, `/ready` p95 1.6 ms, 0 errors.                                                                                                                                                                                     |
+
+Every booking, move and cancellation in one salon takes the same scheduling lock in Postgres (`lockScheduling`), so writes are serialized: about 15–20 per second on this machine, far above a salon's real peak. The first contention run found that a COMMIT stalled on disk flush (`WalSync`) for over 5 s, and the bookings queued behind it hit `lock_timeout` and answered 500. They now answer `503 busy` with `Retry-After: 1`. Postgres has rolled them back, so the shared API client retries twice with jitter, and web and mobile explain it if it still fails. Watch `sob_http_requests_total{status="503"}` and the `database busy` warning: a steady stream means the disk or the database needs attention, not more replicas.

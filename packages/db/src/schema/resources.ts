@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   unique,
@@ -22,6 +23,8 @@ export const resourcePool = pgTable(
     name: text().notNull(),
     kind: text().$type<"room" | "equipment" | "station" | "other">().notNull(),
     capacity: integer().notNull(),
+    /** Own weekly opening hours; null means the resource follows the professionals' hours. */
+    weeklyHours: jsonb().$type<{ weekday: number; startTime: string; endTime: string }[]>(),
     active: boolean().notNull().default(true),
     version: integer().notNull().default(1),
     createdAt: createdAt(),

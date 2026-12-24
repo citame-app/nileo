@@ -118,7 +118,7 @@ impl Root {
             .overflow_x_scroll()
             .border_1()
             .border_color(theme::line())
-            .rounded_md()
+            .rounded(crate::theme::radius_md())
             .child(
                 div()
                     .min_w(px(680.))
@@ -133,7 +133,10 @@ impl Root {
                                 report_table_row(
                                     i18n::date_label(self.locale, day.date),
                                     day.occupancy.minutes().map(|minute| minute.to_string()),
-                                    Some(occupancy_label(day.occupancy.occupancy_rate)),
+                                    Some(occupancy_label(
+                                        self.locale,
+                                        day.occupancy.occupancy_rate,
+                                    )),
                                     false,
                                 )
                             }),

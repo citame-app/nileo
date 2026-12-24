@@ -22,6 +22,10 @@ function toAdminStaff(row: StaffRow, serviceIds: string[]): AdminStaff {
     accessPreset: row.accessPreset,
     accessVersion: row.accessVersion,
     serviceIds,
+    jobTitle: row.jobTitle,
+    bio: row.bio,
+    calendarVisible: row.calendarVisible,
+    onlineBookable: row.onlineBookable,
   };
 }
 
@@ -96,7 +100,16 @@ export async function updateStaff(
   return db.transaction(async (tx) => {
     await lockCalendars(tx, [id]);
     const current = await requireStaff(tx, id);
-    const changes: Partial<Pick<StaffRow, "displayName" | "active">> = {};
+    const changes: Partial<
+      Pick<
+        StaffRow,
+        "displayName" | "active" | "jobTitle" | "bio" | "calendarVisible" | "onlineBookable"
+      >
+    > = {};
+    for (const key of ["jobTitle", "bio", "calendarVisible", "onlineBookable"] as const) {
+      const value = input[key];
+      if (value !== undefined && value !== current[key]) Object.assign(changes, { [key]: value });
+    }
     if (input.displayName !== undefined && input.displayName !== current.displayName) {
       changes.displayName = input.displayName;
     }

@@ -827,7 +827,8 @@ test("appointment notices respect calendar ownership and archive only for the si
   expect((await archive(beaToken, true)).data?.error?.code).toBe("forbidden");
   expect((await archive(anaToken, true)).data?.data).toEqual({ ok: true });
   expect((await inbox(anaToken)).data?.data?.entries).toHaveLength(0);
-  expect((await inbox(ownerToken)).data?.data?.entries).toHaveLength(1);
+  // The owner booked it, and nobody is notified of their own changes.
+  expect((await inbox(ownerToken)).data?.data?.entries).toHaveLength(0);
   expect((await inbox(anaToken, true)).data?.data?.entries).toHaveLength(1);
   expect((await archive(anaToken, false)).data?.data).toEqual({ ok: true });
   expect((await inbox(anaToken)).data?.data?.entries).toHaveLength(1);
@@ -1090,7 +1091,7 @@ test("cash and stock mutations keep the web rules and replay keys", async () => 
   };
   const redirect = await callTool(t.app, token, "record_received_payment", {
     ...payment,
-    body: { ...payment.body, method: "redsys_card" },
+    body: { ...payment.body, method: "online_card" },
   });
   expect(redirect.isError || redirect.rpcError !== null).toBe(true);
   const paid = await callTool(t.app, token, "record_received_payment", payment);

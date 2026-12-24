@@ -24,8 +24,8 @@ test.describe("screenshots", () => {
     await startBooking(page);
     await shoot(page, project, "booking-professional");
     await page.goto("/book");
-    await page.getByRole("checkbox", { name: /Haircut/ }).check();
-    await page.getByRole("checkbox", { name: /Blow dry/ }).check();
+    await page.getByRole("checkbox", { name: /Corte de pelo/ }).check();
+    await page.getByRole("checkbox", { name: /Secado/ }).check();
     await shoot(page, project, "booking-services-selected");
     await page.getByRole("button", { name: "Continue" }).click();
     await pickProfessional(page, "Any available professional");
@@ -48,7 +48,7 @@ test.describe("screenshots", () => {
     await expect(page.getByRole("button", { name: "Confirm booking" })).toBeVisible();
     await shoot(page, project, "booking-review-signed-in");
     await page.getByRole("button", { name: "Confirm booking" }).click();
-    await expect(page.getByRole("heading", { name: "You're booked!" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "You're booked" })).toBeVisible();
     await shoot(page, project, "booking-confirmed");
     await page.getByRole("link", { name: "Manage appointment" }).click();
     await expect(page.getByText("Just booked")).toBeVisible();
@@ -93,7 +93,7 @@ test.describe("screenshots", () => {
     await page.getByRole("button", { name: "Switch to dark mode" }).click();
     await shoot(page, project, "home-dark");
     await page.goto("/book");
-    await page.getByRole("checkbox", { name: /Haircut/ }).check();
+    await page.getByRole("checkbox", { name: /Corte de pelo/ }).check();
     await shoot(page, project, "booking-services-dark");
     await page.getByRole("radio", { name: "Español" }).check();
     await shoot(page, project, "booking-services-dark-es");

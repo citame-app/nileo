@@ -52,7 +52,7 @@ Recharts 3 supports React 19 (peer range checked) and enables its keyboard/scree
 
 ### Mutations and feedback
 
-Status changes and moves are optimistic with snapshot rollback (`useStatusChange`, `useMoveAppointment`); everything else shows a toast on success and a friendly message on failure. Destructive actions (cancel, delete client, deactivate service or staff, remove time off) use `ConfirmDialog`. Forms with edits (client, hours, settings) register an `UnsavedGuard` (router blocker plus `beforeunload`); sheets ask before discarding.
+[ADR 0026](0026-calendar-move-preview.md) supersedes the snapshot rollback decision for moves and status changes. Other mutations show a toast on success and a friendly message on failure. Destructive actions (cancel, delete client, deactivate service or staff, remove time off) use `ConfirmDialog`. Forms with edits (client, hours, settings) register an `UnsavedGuard` (router blocker plus `beforeunload`); sheets ask before discarding.
 
 ### Staff deactivation
 
@@ -68,7 +68,7 @@ The weekly editor supports several ranges per day, copy-to-days, and the same va
 
 ### i18n
 
-All copy goes through the existing catalogs, split per area under `src/i18n/messages/admin/` (each file holds its `en` and neutral `es-AR` side by side, the type system enforces the same keys, and the existing parity test covers the union). Dates, times, durations, money and percentages use `Intl` in the salon timezone.
+All copy goes through the existing catalogs, split per area under `src/i18n/messages/admin/` (each file holds its `en` and Spain Spanish `es-ES` side by side, the type system enforces the same keys, and the existing parity test covers the union). Dates, times, durations, money and percentages use `Intl` in the salon timezone.
 
 ### Testing
 
@@ -112,7 +112,7 @@ The selected section, report dates and professional filters are retained in the 
 
 Web and Desktop financial reports offer direct margin for appointment receipts settled in the selected salon dates. The report uses the receipt's assigned seller and the accounting client-identity filter. It starts from service and product sales after line discounts and included tax, uses the recognized allocation for redeemed prepaid visits, and deducts recorded commissions, frozen product costs, reviewed direct labour and materials. Tips and general overhead are outside the contribution calculation.
 
-Labour excludes commission. Zero records an explicit absence of a cost. Blank means a cost still needs review. Missing costs, unreliable receipt allocation, receipts mixing Citame payments with an externally settled balance and receipts with a live or completed refund retain a review status. A full external reconciliation is an audit entry with no Citame receipt or settlement date. It stays in the appointment billing workflow and does not contribute to this settlement-date report. The report keeps all monetary values in the receipt currency, EUR.
+Labour excludes commission. Zero records an explicit absence of a cost. Blank means a cost still needs review. Missing costs, unreliable receipt allocation, receipts mixing Nileo payments with an externally settled balance and receipts with a live or completed refund retain a review status. A full external reconciliation is an audit entry with no Nileo receipt or settlement date. It stays in the appointment billing workflow and does not contribute to this settlement-date report. The report keeps all monetary values in the receipt currency, EUR.
 
 The report pages on the server and streams a complete CSV under the same scope and read-only snapshot. Saving costs requires accounting and cost access plus the reviewed record revision and replica generation. Both clients reload the reviewed receipt by identity while editing, including when it moves to another page. On revision acknowledgement, edited fields retain their draft and untouched fields take the current values. Writes keep an accounting audit entry and refresh commerce views. The existing booking and receipt records retain their original amounts.
 
@@ -146,3 +146,5 @@ The public profile can contain one logo, one cover and up to twelve centre photo
 ### Work and availability by professional
 
 A single-professional report can display the selected dates and the next 14 salon-local dates. The daily breakdown uses the same effective shifts, calendar blocks and visit timelines as team occupancy. The unavailable intervals are unioned and clipped to the report period. They omit internal reasons and customer information. The daily CSV uses minutes and an occupancy ratio, with an empty value when no shift capacity remains. The duration of completed and missed visits is based on the recorded appointment timeline.
+
+The client ranking sits below the client report in Cloud and Desktop. It lists every client with a completed visit or net collections in the period, under their current record after merges, ordered by net collections or by completed visits, 25 per page. Visits and collections use the same sources as the client report: completed visits by professional and date, and payments recorded in Nileo minus completed refunds, without balance redemptions. The average ticket divides net collections by completed visits and is empty without visits. Ranks come from one ordered query, so the CSV export (`/api/admin/reports/client-ranking/export`) pages by rank inside a single snapshot. It requires the financial report permission and access to clients.

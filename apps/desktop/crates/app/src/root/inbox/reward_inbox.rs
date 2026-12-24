@@ -108,33 +108,22 @@ impl Root {
     }
 
     pub(in crate::root) fn inbox_toolbar_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let count = self.reward_badge.count;
-        self.button(
+        let count = self
+            .calendar_badge
+            .count
+            .saturating_add(if self.directory_enabled() {
+                self.reward_badge.count
+            } else {
+                0
+            });
+        self.rail_item(
             "calendar-inbox",
+            crate::ui::Icon::Bell,
             self.t(Key::CalendarInbox),
-            Kind::Ghost,
+            Some(crate::root::shell::Section::Inbox),
+            Some(count as usize),
             cx.listener(|root, _, _, cx| root.open_inbox(false, 1, cx)),
         )
-        .relative()
-        .when(count > 0 && self.directory_enabled(), |button| {
-            button.child(
-                div()
-                    .absolute()
-                    .top(px(-5.))
-                    .right(px(-5.))
-                    .min_w(px(16.))
-                    .rounded_full()
-                    .px_1()
-                    .text_xs()
-                    .text_center()
-                    .bg(theme::accent_soft())
-                    .child(if count > 99 {
-                        "99+".to_owned()
-                    } else {
-                        count.to_string()
-                    }),
-            )
-        })
     }
 
     pub(super) fn open_reward_inbox(&mut self, cx: &mut Context<Self>) {
@@ -299,7 +288,7 @@ impl Root {
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .rounded_lg()
+                        .rounded(crate::theme::radius_lg())
                         .p_3()
                         .border_1()
                         .border_color(theme::line())

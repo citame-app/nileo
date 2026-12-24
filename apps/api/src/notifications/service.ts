@@ -30,7 +30,12 @@ export async function getPreferences(
     transactional: effectivePreference(rows, client.id, channel, "transactional", client.phone),
     reminder: effectivePreference(rows, client.id, channel, "reminder", client.phone),
   });
-  const locale = client.locale === "en" || client.locale === "es-AR" ? client.locale : null;
+  const locale =
+    client.locale === "en"
+      ? "en"
+      : client.locale === "es-ES" || client.locale === "es-AR"
+        ? "es-ES"
+        : null;
   return {
     locale,
     email: pick("email"),

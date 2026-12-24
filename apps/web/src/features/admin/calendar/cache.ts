@@ -11,20 +11,36 @@ export function patchAppointment(
   calendar: CalendarResponse,
   id: string,
   patch: Partial<CalendarAppointment>,
+  matches: (current: CalendarAppointment) => boolean = () => true,
 ): CalendarResponse {
-  if (!calendar.appointments.some((a) => a.id === id)) return calendar;
+  const index = calendar.appointments.findIndex((a) => a.id === id);
+  const current = calendar.appointments[index];
+  if (!current || !matches(current)) return calendar;
   return {
     ...calendar,
-    appointments: calendar.appointments.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+    appointments: calendar.appointments.with(index, { ...current, ...patch }),
   };
 }
 
-/** Applies an `Appointment` returned by the API, keeping the joined client and service names. */
+function keepsLatestRevision(current: CalendarAppointment, saved: Appointment): boolean {
+  return current.version <= saved.version;
+}
+
+/** Merges a confirmed write without losing the joined calendar fields or a newer server version. */
+export function mergeCalendarAppointment(
+  current: CalendarAppointment,
+  saved: Appointment,
+): CalendarAppointment {
+  return keepsLatestRevision(current, saved) ? { ...current, ...saved } : current;
+}
+
 export function mergeAppointment(
   calendar: CalendarResponse,
   appointment: Appointment,
 ): CalendarResponse {
-  return patchAppointment(calendar, appointment.id, appointment);
+  return patchAppointment(calendar, appointment.id, appointment, (current) =>
+    keepsLatestRevision(current, appointment),
+  );
 }
 
 export function removeAppointment(calendar: CalendarResponse, id: string): CalendarResponse {

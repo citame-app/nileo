@@ -41,6 +41,12 @@ export const giftCard = pgTable(
     createdBy: text().references(() => user.id, { onDelete: "set null" }),
     idempotencyKey: text().notNull(),
     requestHash: text().notNull(),
+    recipientName: text(),
+    senderName: text(),
+    giftMessage: text(),
+    recipientEmail: text(),
+    sendOn: text(),
+    recipientNotifiedAt: timestamptz(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -59,6 +65,11 @@ export const giftCard = pgTable(
     ),
     unique("gift_card_actor_key_unique").on(t.createdBy, t.idempotencyKey),
     index("gift_card_buyer_created_idx").on(t.buyerClientId, t.createdAt),
+    index("gift_card_recipient_due_idx")
+      .on(t.sendOn, t.id)
+      .where(
+        sql`${t.recipientEmail} is not null and ${t.recipientNotifiedAt} is null and ${t.status} = 'active'`,
+      ),
     index("gift_card_pending_offer_idx")
       .on(t.createdAt, t.id)
       .where(sql`${t.offerId} is not null and ${t.status} = 'pending'`),

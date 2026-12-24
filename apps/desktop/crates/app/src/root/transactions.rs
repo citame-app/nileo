@@ -112,15 +112,17 @@ const STATUSES: [(Option<&str>, Key); 6] = [
         Key::SalesStatusPartiallyRefunded,
     ),
 ];
-pub(super) const METHODS: [(Option<&str>, Key); 8] = [
+pub(super) const METHODS: [(Option<&str>, Key); 10] = [
     (None, Key::SalesAllMethods),
     (Some("cash"), Key::CheckoutCash),
     (Some("external_card"), Key::CheckoutExternalCard),
-    (Some("redsys_card"), Key::SalesBankCard),
-    (Some("redsys_bizum"), Key::SalesBizum),
+    (Some("external_other"), Key::CheckoutOtherMethod),
+    (Some("online_card"), Key::SalesBankCard),
+    (Some("online_bizum"), Key::SalesBizum),
     (Some("gift_card"), Key::SalesGiftCard),
     (Some("package"), Key::SalesPackage),
     (Some("membership"), Key::SalesMembership),
+    (Some("chain"), Key::SalesChain),
 ];
 
 fn read_date(field: &Entity<TextField>, cx: &App) -> Option<Option<NaiveDate>> {
@@ -356,6 +358,7 @@ impl Root {
         else {
             return;
         };
+        self.refresh_counter_setup(cx);
         let Some(history) = self.overlay.sales_history_mut() else {
             return;
         };
@@ -400,7 +403,7 @@ impl Root {
                     .flex_wrap()
                     .gap_1()
                     .children(items.iter().enumerate().map(|(i, &(value, label))| {
-                        self.button(
+                        self.chip(
                             (
                                 if status {
                                     "sales-status"
@@ -410,11 +413,7 @@ impl Root {
                                 i,
                             ),
                             self.t(label),
-                            if selected == value {
-                                Kind::Primary
-                            } else {
-                                Kind::Ghost
-                            },
+                            selected == value,
                             cx.listener(move |root, _, _, cx| {
                                 if let Some(history) = root.overlay.sales_history_mut() {
                                     if status {
@@ -465,14 +464,10 @@ impl Root {
                     CheckoutHistoryGroup::Day => "sales-days",
                     CheckoutHistoryGroup::Month => "sales-months",
                 };
-                self.button(
+                self.chip(
                     id,
                     self.t(key),
-                    if history.group == group {
-                        Kind::Primary
-                    } else {
-                        Kind::Ghost
-                    },
+                    history.group == group,
                     cx.listener(move |root, _, _, cx| {
                         let Some(history) = root.overlay.sales_history_mut() else {
                             return;
@@ -535,12 +530,15 @@ impl Root {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.t(Key::SalesHistory)),
-            )
+            .child(self.page_header(
+                self.t(Key::SalesHistory),
+                div().child(self.button(
+                    "sales-back",
+                    self.t(Key::Back),
+                    Kind::Ghost,
+                    cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
+                )),
+            ))
             .when_some(history.client.as_ref(), |view, client| {
                 view.child(
                     div()
@@ -550,18 +548,34 @@ impl Root {
                 )
             })
             .child(self.render_sales_grouping(history, cx))
-            .child(history.search.clone())
-            .child(self.button(
-                "toggle-sales-filters",
-                self.t(Key::SalesFilters),
-                Kind::Ghost,
-                cx.listener(|root, _, _, cx| {
-                    if let Some(history) = root.overlay.sales_history_mut() {
-                        history.filters_open = !history.filters_open;
-                        cx.notify();
-                    }
-                }),
-            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(history.search.clone()))
+                    .when(online, |row| {
+                        row.child(self.button(
+                            "search-sales",
+                            self.t(Key::SaleSearch),
+                            Kind::Ghost,
+                            cx.listener(|root, _, _, cx| {
+                                root.load_sales_history(HistoryLoad::ApplyFilters, cx)
+                            }),
+                        ))
+                    })
+                    .child(self.button(
+                        "toggle-sales-filters",
+                        self.t(Key::SalesFilters),
+                        Kind::Ghost,
+                        cx.listener(|root, _, _, cx| {
+                            if let Some(history) = root.overlay.sales_history_mut() {
+                                history.filters_open = !history.filters_open;
+                                cx.notify();
+                            }
+                        }),
+                    )),
+            )
             .when(history.filters_open, |view| {
                 view.child(
                     div()
@@ -581,16 +595,6 @@ impl Root {
                     )
                 },
             )
-            .when(online, |view| {
-                view.child(self.button(
-                    "search-sales",
-                    self.t(Key::SaleSearch),
-                    Kind::Ghost,
-                    cx.listener(|root, _, _, cx| {
-                        root.load_sales_history(HistoryLoad::ApplyFilters, cx)
-                    }),
-                ))
-            })
             .when(!online, |view| {
                 view.child(self.label(if matches!(history.results, Ok(Some(_))) {
                     Key::SalesOfflineCached
@@ -644,7 +648,9 @@ impl Root {
                         .then_some(page.group_totals.as_ref())
                         .flatten();
                     body.when(page.checkouts.is_empty(), |view| {
-                        view.child(self.t(Key::SalesNoResults))
+                        view.child(
+                            self.empty_state(crate::ui::Icon::Cash, self.t(Key::SalesNoResults)),
+                        )
                     })
                     .when(!rows.is_empty() && totals.is_some(), |body| {
                         body.child(self.label(Key::SalesTotalsHelp))
@@ -655,7 +661,7 @@ impl Root {
                             .debug_selector(|| "sales-history-rows".to_owned())
                             .max_h(
                                 (viewport.height
-                                    - px(if history.filters_open { 520. } else { 330. }))
+                                    - px(if history.filters_open { 520. } else { 250. }))
                                 .max(px(90.)),
                             )
                             .overflow_y_scroll()
@@ -684,13 +690,8 @@ impl Root {
                                     let status =
                                         i18n::receipt_status_label(self.locale, &row.status);
                                     let detail = format!(
-                                        "{} · {} · {}",
+                                        "{} · {status}",
                                         self.date_time_label(row.created_at),
-                                        status,
-                                        self.amount_label(
-                                            i64::from(row.total_cents),
-                                            &row.currency
-                                        )
                                     );
                                     div()
                                         .flex()
@@ -718,28 +719,52 @@ impl Root {
                                                     )),
                                             )
                                         })
-                                        .child(if online {
-                                            self.button(
-                                                SharedString::from(format!("history-{id}")),
-                                                title,
-                                                Kind::Ghost,
-                                                cx.listener(move |root, _, _, cx| {
-                                                    root.open_history_receipt(id, cx)
-                                                }),
-                                            )
-                                            .into_any_element()
-                                        } else {
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .child(title)
-                                                .into_any_element()
-                                        })
                                         .child(
                                             div()
-                                                .text_sm()
-                                                .text_color(theme::muted())
-                                                .child(detail),
+                                                .id(SharedString::from(format!("history-{id}")))
+                                                .flex()
+                                                .items_center()
+                                                .justify_between()
+                                                .gap_4()
+                                                .min_h(px(48.))
+                                                .px_2()
+                                                .rounded(theme::radius_md())
+                                                .child(
+                                                    div()
+                                                        .min_w_0()
+                                                        .child(
+                                                            div()
+                                                                .truncate()
+                                                                .font_weight(FontWeight::MEDIUM)
+                                                                .child(title.clone()),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_sm()
+                                                                .text_color(theme::muted())
+                                                                .child(detail),
+                                                        ),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .flex_none()
+                                                        .font_weight(FontWeight::SEMIBOLD)
+                                                        .child(self.amount_label(
+                                                            i64::from(row.total_cents),
+                                                            &row.currency,
+                                                        )),
+                                                )
+                                                .when(online, |line| {
+                                                    line.role(gpui::Role::Button)
+                                                        .aria_label(SharedString::from(title))
+                                                        .cursor_pointer()
+                                                        .hover(|line| line.bg(theme::line_soft()))
+                                                        .on_click(cx.listener(
+                                                            move |root, _, _, cx| {
+                                                                root.open_history_receipt(id, cx)
+                                                            },
+                                                        ))
+                                                }),
                                         )
                                 }),
                             )),
@@ -780,12 +805,6 @@ impl Root {
                 Ok(None) => body,
             }
         };
-        let body = body.child(self.button(
-            "sales-back",
-            self.t(Key::Back),
-            Kind::Ghost,
-            cx.listener(|root, _, _, cx| root.dismiss_overlay(cx)),
-        ));
         self.modal_with_height(
             body,
             (viewport.width - px(32.)).max(px(240.)).min(px(620.)),

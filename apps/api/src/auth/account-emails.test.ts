@@ -334,13 +334,13 @@ describe("password reset", () => {
       headers: {
         origin: "http://localhost:3000",
         "content-type": "application/json",
-        cookie: "sob_locale=es-AR",
+        cookie: "sob_locale=es-ES",
       },
       body: JSON.stringify({ email: "es@example.com", redirectTo: "/reset-password" }),
     });
     const message = await mailTo(mail, "es@example.com");
     expect(message.subject).toContain("Restablece");
-    expect(message.html).toContain('lang="es-AR"');
+    expect(message.html).toContain('lang="es-ES"');
   });
 });
 

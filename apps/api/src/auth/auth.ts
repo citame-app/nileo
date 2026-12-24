@@ -1,5 +1,9 @@
+import { createHash } from "node:crypto";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import {
+  APP_CLIENT_ID,
+  APP_SIGN_IN_SCOPE,
+  DESKTOP_CLIENT_ID,
   DESKTOP_SIGN_IN_SCOPE,
   MCP_MANAGEMENT_SCOPES,
   MCP_SCOPES,
@@ -8,6 +12,7 @@ import {
   parseScopes,
 } from "@sob/contracts";
 import {
+  uuidv7,
   account,
   clientProfile,
   type Database,
@@ -26,36 +31,45 @@ import {
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
-import { jwt } from "better-auth/plugins";
-import type { RedisClient } from "bun";
+import { emailOTP, jwt } from "better-auth/plugins";
 import { eq } from "drizzle-orm";
 import type { AppConfig } from "../config";
 import { localeFromRequest } from "../notifications/auth-emails";
 import type { EmailProvider } from "../notifications/providers/types";
+import { appResource } from "../oauth/app";
 import { currentOAuthGrant } from "../oauth/connections";
 import { desktopResource } from "../oauth/desktop";
 import { bindMcpCodeToGrant, invalidMcpGrant } from "../oauth/grant-binding";
 import { type Logger, rootLogger } from "../observability/logger";
 import { desktopBrowserSession } from "./desktop-browser-session";
+import { logDevSignInCode, shouldLogDevSignInCode } from "./dev-sign-in-code";
 import { type AuthMailer, createAuthMailer } from "./mailer";
-import { valkeySecondaryStorage, withStaffInvitations } from "./secondary-storage";
+import { type StateBackend, temporaryState, withStaffInvitations } from "./secondary-storage";
 
 export interface AuthDeps {
   db: Database;
-  valkey: RedisClient;
+  valkey: StateBackend;
   config: AppConfig;
   /** Sends account emails (verification, reset, invitation). Null: they are logged as skipped. */
   emailProvider?: EmailProvider | null;
+  /** An external scheduler owns the account email outbox, including the first attempt. */
+  externalDelivery?: boolean;
   logger?: Logger;
+  /** Read-only preflight disables the provider's OAuth resource provisioning. */
+  seedOAuthResources?: boolean;
 }
 
 /** Lifetime of the emailed links, in seconds. Reset and verification are short; invitations longer. */
 export const VERIFY_LINK_SECONDS = 60 * 60;
 export const RESET_LINK_SECONDS = 60 * 60;
 export const INVITE_LINK_SECONDS = 72 * 60 * 60;
+/** One-time sign-in codes (booking without a password): short-lived and attempt-limited. */
+export const SIGN_IN_CODE_SECONDS = 10 * 60;
+export const SIGN_IN_CODE_ATTEMPTS = 3;
+export const OAUTH_JWKS_GRACE_SECONDS = 30 * 24 * 60 * 60;
 
 const tokenDigest = (token: string) =>
-  new Bun.CryptoHasher("sha256").update(token).digest("hex").slice(0, 24);
+  createHash("sha256").update(token).digest("hex").slice(0, 24);
 
 /**
  * The single Better Auth instance: email/password sessions for the web app plus, since Phase 6,
@@ -63,10 +77,19 @@ const tokenDigest = (token: string) =>
  * clients and the desktop app. Same Drizzle adapter, same Valkey secondary storage, same
  * secret. ADR 0009 explains why `oauthProvider()` and not the `mcp()` plugin.
  */
-export function createAuth({ db, valkey, config, emailProvider = null, logger }: AuthDeps) {
+export function createAuth({
+  db,
+  valkey,
+  config,
+  emailProvider = null,
+  externalDelivery = false,
+  logger,
+  seedOAuthResources = true,
+}: AuthDeps) {
   const log = logger ?? rootLogger;
   const mailer: AuthMailer = createAuthMailer({
     provider: emailProvider,
+    externalDelivery,
     db,
     secret: config.notifications.signingSecret,
     config: config.notifications,
@@ -74,7 +97,7 @@ export function createAuth({ db, valkey, config, emailProvider = null, logger }:
   });
   const defaultLocale = config.notifications.defaultLocale;
   const auth = betterAuth({
-    appName: "Sisters of Beauty",
+    appName: "Nileo",
     baseURL: config.auth.baseURL,
     secret: config.auth.secret,
     trustedOrigins: config.auth.trustedOrigins,
@@ -95,10 +118,7 @@ export function createAuth({ db, valkey, config, emailProvider = null, logger }:
         oauthClientAssertion,
       },
     }),
-    secondaryStorage: withStaffInvitations(
-      db,
-      valkeySecondaryStorage(valkey, config.valkeyKeyPrefix),
-    ),
+    secondaryStorage: withStaffInvitations(db, temporaryState(valkey, config.valkeyKeyPrefix)),
     // Required by the OAuth provider: refresh tokens reference the session that granted them.
     // Sessions are still served from Valkey; Postgres only holds the durable copy.
     session: { storeSessionInDatabase: true },
@@ -114,6 +134,7 @@ export function createAuth({ db, valkey, config, emailProvider = null, logger }:
     },
     emailAndPassword: {
       enabled: true,
+      disableSignUp: config.auth.disablePublicSignup,
       minPasswordLength: 8,
       maxPasswordLength: 128,
       autoSignIn: true,
@@ -144,7 +165,7 @@ export function createAuth({ db, valkey, config, emailProvider = null, logger }:
           url: `${config.notifications.publicUrl}/reset-password`,
           locale: localeFromRequest(request, defaultLocale),
           expiresInMinutes: RESET_LINK_SECONDS / 60,
-          idempotencyKey: `account_exists:${Bun.randomUUIDv7()}`,
+          idempotencyKey: `account_exists:${uuidv7()}`,
         });
       },
     },
@@ -179,8 +200,40 @@ export function createAuth({ db, valkey, config, emailProvider = null, logger }:
     },
     plugins: [
       desktopBrowserSession,
+      // Low-friction booking: a 6-digit code emailed to the client signs them in (creating a
+      // verified client account the first time) without leaving the booking page. Codes are
+      // stored encrypted, expire in 10 minutes, allow 3 attempts and a re-request resends the
+      // same code (the outbox throttles one email per address per minute). Only `sign-in` codes
+      // are ever emailed, and only for client accounts: team accounts keep their password
+      // (app.ts also refuses the other email-otp endpoints and team sign-ins by code).
+      emailOTP({
+        disableSignUp: config.auth.disablePublicSignup,
+        otpLength: 6,
+        expiresIn: SIGN_IN_CODE_SECONDS,
+        allowedAttempts: SIGN_IN_CODE_ATTEMPTS,
+        storeOTP: "encrypted",
+        resendStrategy: "reuse",
+        sendVerificationOTP: async ({ email, otp, type }, ctx) => {
+          if (type !== "sign-in") return;
+          const [existing] = await db
+            .select({ role: user.role })
+            .from(user)
+            .where(eq(user.email, email.toLowerCase()));
+          if (existing && existing.role !== "client") return;
+          if (shouldLogDevSignInCode(emailProvider)) logDevSignInCode(log, otp);
+          await mailer.send({
+            kind: "sign_in_code",
+            to: email,
+            url: `${config.notifications.publicUrl}/book`,
+            code: otp,
+            locale: localeFromRequest(ctx?.request, defaultLocale),
+            expiresInMinutes: SIGN_IN_CODE_SECONDS / 60,
+            idempotencyKey: `sign_in_code:${tokenDigest(`${email}:${otp}:${Date.now()}`)}`,
+          });
+        },
+      }),
       // Signs the JWT access tokens (ES256). Keys live in the `jwks` table, private half encrypted.
-      jwt({ jwks: { keyPairConfig: { alg: "ES256" } } }),
+      jwt({ jwks: { keyPairConfig: { alg: "ES256" }, gracePeriod: OAUTH_JWKS_GRACE_SECONDS } }),
       oauthProvider({
         loginPage: "/sign-in",
         consentPage: "/consent",
@@ -198,26 +251,36 @@ export function createAuth({ db, valkey, config, emailProvider = null, logger }:
         clientRegistrationDefaultApplicationType: "infer",
         clientRegistrationDefaultScopes: ["mcp:read", "mcp:book", "offline_access"],
         clientRegistrationAllowedScopes: ["schedule:read", ...MCP_MANAGEMENT_SCOPES],
-        resources: [
-          {
-            identifier: config.oauth.mcpResource,
-            name: "Sisters of Beauty MCP server",
-            allowedScopes: [...MCP_SCOPES],
-          },
-          {
-            identifier: desktopResource(config.auth.baseURL),
-            name: "Citame Desktop",
-            allowedScopes: [DESKTOP_SIGN_IN_SCOPE, "offline_access"],
-          },
-        ],
+        resources: seedOAuthResources
+          ? [
+              {
+                identifier: config.oauth.mcpResource,
+                name: "Nileo MCP server",
+                allowedScopes: [...MCP_SCOPES],
+              },
+              {
+                identifier: desktopResource(config.auth.baseURL),
+                name: "Nileo Desktop",
+                allowedScopes: [DESKTOP_SIGN_IN_SCOPE, "offline_access"],
+              },
+              {
+                identifier: appResource(config.auth.baseURL),
+                name: "Nileo app",
+                allowedScopes: [APP_SIGN_IN_SCOPE],
+              },
+            ]
+          : [],
         extensions: [
           {
             claims: {
               accessToken: async ({ client, user: account, resources, scopes, referenceId }) => {
                 if (!account) return {};
+                // First-party native clients enroll a device for their own audience only.
                 const desktop =
-                  client.clientId === "sob-desktop" &&
-                  resources?.includes(desktopResource(config.auth.baseURL));
+                  (client.clientId === DESKTOP_CLIENT_ID &&
+                    resources?.includes(desktopResource(config.auth.baseURL))) ||
+                  (client.clientId === APP_CLIENT_ID &&
+                    resources?.includes(appResource(config.auth.baseURL)));
                 if (!desktop && !resources?.includes(config.oauth.mcpResource)) return {};
                 if (desktop && resources?.length !== 1) return {};
                 const [current] = await db
@@ -242,7 +305,7 @@ export function createAuth({ db, valkey, config, emailProvider = null, logger }:
             },
           },
         ],
-        clientRegistrationDefaultResources: [config.oauth.mcpResource],
+        clientRegistrationDefaultResources: seedOAuthResources ? [config.oauth.mcpResource] : [],
         enforcePerClientResources: true,
         // Our Valkey limiter fronts these endpoints (app.ts); the plugin's own limiter is off.
         rateLimit: {
@@ -265,7 +328,7 @@ export function createAuth({ db, valkey, config, emailProvider = null, logger }:
       disableCSRFCheck: false,
       disableOriginCheck: false,
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
-      database: { generateId: () => Bun.randomUUIDv7() },
+      database: { generateId: () => uuidv7() },
     },
     databaseHooks: {
       verification: {

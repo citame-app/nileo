@@ -1,20 +1,20 @@
 /* Sales follows the calendar's working surfaces, typography and burgundy controls. */
 .commerce-section-nav {
   display: flex;
-  gap: 0.25rem;
+  gap: var(--space-2xs);
   margin-bottom: 1.25rem;
-  padding: 0.25rem;
+  padding: var(--space-2xs);
   overflow-x: auto;
   border: 1px solid var(--border);
-  border-radius: 0.75rem;
+  border-radius: calc(0.75rem * var(--radius-scale, 1));
   background: var(--surface);
   scrollbar-width: thin;
 }
 .commerce-section-nav > button {
   flex: none;
   min-height: 2.75rem;
-  padding: 0.6rem 1rem;
-  border-radius: 0.5rem;
+  padding: 0.6rem var(--space-md);
+  border-radius: calc(0.5rem * var(--radius-scale, 1));
   color: var(--fg-muted);
   font-size: 0.8125rem;
   font-weight: 650;
@@ -34,7 +34,7 @@
   min-height: 33rem;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 0.875rem;
+  border-radius: calc(0.875rem * var(--radius-scale, 1));
   background: var(--surface);
 }
 .pos-mobile-basket {
@@ -43,7 +43,7 @@
 .pos-categories {
   min-width: 0;
   overflow-y: auto;
-  padding: 0.75rem;
+  padding: var(--space-sm);
   border-right: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface-sunken) 40%, var(--surface));
 }
@@ -51,9 +51,9 @@
   display: block;
   width: 100%;
   min-height: 2.75rem;
-  margin-bottom: 0.25rem;
-  padding: 0.65rem 0.75rem;
-  border-radius: 0.5rem;
+  margin-bottom: var(--space-2xs);
+  padding: 0.65rem var(--space-sm);
+  border-radius: calc(0.5rem * var(--radius-scale, 1));
   text-align: left;
   font-size: 0.8125rem;
   font-weight: 650;
@@ -66,7 +66,7 @@
   color: var(--accent-soft-fg);
 }
 .pos-category-divider {
-  margin: 0.75rem 0;
+  margin: var(--space-sm) 0;
   border-top: 1px solid var(--border);
 }
 .pos-catalog {
@@ -76,15 +76,16 @@
   flex-direction: column;
   padding: 1.25rem;
 }
+/* Tall enough that what follows the catalogue starts below the fold while it loads. */
 .pos-catalog-list {
   min-height: 0;
   overflow-y: auto;
-  padding: 0.25rem;
+  padding: var(--space-2xs);
   margin: 0 -0.25rem;
   scrollbar-width: thin;
 }
 .pos-catalog-heading {
-  margin: 1.25rem 0 0.75rem;
+  margin: 1.25rem 0 var(--space-sm);
   font-size: 0.8125rem;
   font-weight: 700;
 }
@@ -98,10 +99,10 @@
   min-height: 7rem;
   flex-direction: column;
   align-items: start;
-  gap: 0.25rem;
-  padding: 1rem;
+  gap: var(--space-2xs);
+  padding: var(--space-md);
   border: 1px solid var(--border);
-  border-radius: 0.75rem;
+  border-radius: calc(0.75rem * var(--radius-scale, 1));
   text-align: left;
   font-size: 0.8125rem;
   transition:
@@ -126,7 +127,7 @@
 }
 .pos-catalog-item > strong {
   margin-top: auto;
-  padding-top: 0.5rem;
+  padding-top: var(--space-xs);
   font-variant-numeric: tabular-nums;
 }
 .pos-catalog-empty {
@@ -138,7 +139,7 @@
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--space-sm);
   padding: 1.25rem;
   border-left: 1px solid var(--border);
   scroll-margin-top: 7rem;
@@ -146,7 +147,7 @@
 .pos-customer {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: var(--space-2xs);
 }
 .pos-customer-button {
   display: flex;
@@ -154,10 +155,10 @@
   min-width: 0;
   min-height: 4rem;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
   border: 1px dashed var(--border-strong);
-  border-radius: 0.75rem;
+  border-radius: calc(0.75rem * var(--radius-scale, 1));
   text-align: left;
   font-size: 0.8125rem;
 }
@@ -178,19 +179,25 @@
   overflow-y: auto;
   scrollbar-width: thin;
 }
+/* The empty state never scrolls inside its own area: it keeps its natural height. */
+.pos-receipt-lines:has(> .pos-empty-basket) {
+  flex: 1 0 auto;
+  overflow: visible;
+}
 .pos-empty-basket {
   display: flex;
-  min-height: 14rem;
+  min-height: 0;
   height: 100%;
+  padding-block: var(--space-md);
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: var(--space-xs);
   text-align: center;
   color: var(--fg-muted);
 }
 .pos-empty-basket h2 {
-  margin-top: 0.5rem;
+  margin-top: var(--space-xs);
   color: var(--fg);
   font-size: 1rem;
   font-weight: 700;
@@ -200,7 +207,7 @@
   font-size: 0.8125rem;
 }
 .pos-receipt-line {
-  padding: 0.75rem 0;
+  padding: var(--space-sm) 0;
   border-bottom: 1px solid var(--border);
   font-size: 0.8125rem;
 }
@@ -210,7 +217,7 @@
 }
 .pos-receipt-total {
   flex: none;
-  padding-top: 1rem;
+  padding-top: var(--space-md);
   border-top: 1px solid var(--border);
 }
 .pos-receipt-total summary {
@@ -222,19 +229,19 @@
   color: var(--accent-text);
 }
 .pos-receipt-total dl {
-  margin-bottom: 1rem;
+  margin-bottom: var(--space-md);
   font-variant-numeric: tabular-nums;
 }
 .pos-receipt-total dl > div {
   display: flex;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.25rem 0;
+  gap: var(--space-md);
+  padding: var(--space-2xs) 0;
   font-size: 0.8125rem;
 }
 .pos-receipt-total dl > .pos-grand-total {
-  margin-top: 0.5rem;
-  padding-top: 0.75rem;
+  margin-top: var(--space-xs);
+  padding-top: var(--space-sm);
   border-top: 1px solid var(--border);
   font-size: 1.25rem;
   font-weight: 750;
@@ -244,9 +251,9 @@
   min-height: 0;
   max-width: 24rem;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--space-md);
   overflow-y: auto;
-  padding: 0.25rem;
+  padding: var(--space-2xs);
 }
 .pos-custom h2 {
   font-size: 1.125rem;
@@ -260,7 +267,7 @@
 .pos-keypad button {
   min-height: 3.75rem;
   border: 1px solid var(--border);
-  border-radius: 0.625rem;
+  border-radius: calc(0.625rem * var(--radius-scale, 1));
   background: var(--bg);
   font-size: 1.25rem;
   font-weight: 650;
@@ -273,10 +280,10 @@
   width: 100%;
   min-height: 4rem;
   align-items: center;
-  gap: 1rem;
-  padding: 0.75rem;
+  gap: var(--space-md);
+  padding: var(--space-sm);
   text-align: left;
-  border-radius: 0.5rem;
+  border-radius: calc(0.5rem * var(--radius-scale, 1));
 }
 .pos-client-result:hover {
   background: var(--surface-sunken);
@@ -290,15 +297,15 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  padding: 1rem 0;
+  gap: var(--space-sm);
+  padding: var(--space-md) 0;
   border-bottom: 1px solid var(--border);
 }
 .commerce-transaction-filters {
   display: grid;
   grid-template-columns: 2fr 1fr 1.5fr 1fr 1fr;
   align-items: end;
-  gap: 0.75rem;
+  gap: var(--space-sm);
 }
 .commerce-transaction-grouping {
   margin-bottom: 0;
@@ -306,11 +313,11 @@
 .commerce-transaction-group {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 0.875rem;
+  border-radius: calc(0.875rem * var(--radius-scale, 1));
   background: var(--surface);
 }
 .commerce-transaction-group h3 {
-  padding: 0.75rem 1rem;
+  padding: var(--space-sm) var(--space-md);
   background: var(--bg);
   font-size: 0.875rem;
   font-weight: 700;
@@ -318,8 +325,8 @@
 .commerce-transaction-totals {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
-  padding: 0.625rem 1rem;
+  gap: var(--space-xs) 1.25rem;
+  padding: 0.625rem var(--space-md);
   background: var(--bg);
   font-size: 0.8125rem;
 }
@@ -336,8 +343,8 @@
   min-height: 4.5rem;
   grid-template-columns: minmax(0, 1fr) auto auto 1.125rem;
   align-items: center;
-  gap: 1.5rem;
-  padding: 0.75rem 1rem;
+  gap: var(--space-lg);
+  padding: var(--space-sm) var(--space-md);
   border-top: 1px solid var(--border);
   text-align: left;
   font-size: 0.875rem;
@@ -347,13 +354,13 @@
 }
 .commerce-transaction-row > div > strong {
   display: block;
-  margin-top: 0.25rem;
+  margin-top: var(--space-2xs);
   font-weight: 650;
   overflow-wrap: anywhere;
 }
 .commerce-transaction-status {
-  padding: 0.25rem 0.625rem;
-  border-radius: 0.375rem;
+  padding: var(--space-2xs) 0.625rem;
+  border-radius: calc(0.375rem * var(--radius-scale, 1));
   background: var(--accent-soft);
   color: var(--accent-soft-fg);
   font-size: 0.75rem;
@@ -373,7 +380,7 @@
     grid-column: 1 / -1;
     display: flex;
     overflow-x: auto;
-    padding: 0.5rem;
+    padding: var(--space-xs);
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
@@ -392,16 +399,62 @@
   }
 }
 @media (max-width: 767px) {
+  /* A fixed bar above the bottom navigation: the basket is one tap away from any tile. */
   .pos-mobile-basket {
-    display: block;
-    min-height: 2.75rem;
-    padding: 0.75rem 1rem;
+    position: fixed;
+    inset-inline: 0;
+    /* The admin bottom bar is always there on phones; its variable is only set after hydration. */
+    bottom: calc(var(--bottom-nav, 3.5rem) + env(safe-area-inset-bottom));
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-sm);
+    min-height: 3.25rem;
+    padding: var(--space-sm) var(--space-md);
     border-top: 1px solid var(--border);
-    background: var(--accent-soft);
-    color: var(--accent-soft-fg);
+    background: var(--surface);
+    box-shadow: 0 -4px 16px color-mix(in srgb, var(--fg) 8%, transparent);
+    color: var(--fg);
     font-size: 0.875rem;
     font-weight: 700;
     text-align: left;
+  }
+  .pos-mobile-basket-action {
+    border-radius: calc(0.5rem * var(--radius-scale, 1));
+    padding: 0.5rem 1rem;
+    background: var(--accent);
+    color: var(--accent-fg);
+  }
+  /* With an empty basket the bar only opens the receipt: "Cobrar" must not look ready. */
+  .pos-mobile-basket[data-empty] .pos-mobile-basket-action {
+    background: var(--surface-sunken);
+    color: var(--fg-muted);
+  }
+  .pos-workspace {
+    padding-bottom: 3.5rem;
+  }
+  .pos-mobile-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: var(--scrim, rgb(0 0 0 / 0.4));
+  }
+  .pos-receipt.is-open {
+    position: fixed;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 41;
+    display: flex;
+    max-height: 88dvh;
+    min-height: 0;
+    overflow-y: auto;
+    border-radius: calc(1rem * var(--radius-scale, 1)) calc(1rem * var(--radius-scale, 1)) 0 0;
+    background: var(--surface);
+    padding-bottom: calc(var(--space-md) + env(safe-area-inset-bottom));
+  }
+  .pos-mobile-basket-close {
+    align-self: flex-end;
   }
   .pos-workspace {
     display: flex;
@@ -410,9 +463,12 @@
     flex-direction: column;
   }
   .pos-catalog {
-    min-height: 24rem;
-    max-height: 36rem;
-    padding: 1rem;
+    min-height: 0;
+    max-height: none;
+    padding: var(--space-md);
+  }
+  .pos-catalog-list {
+    overflow: visible;
   }
   .pos-catalog:has(.pos-custom) {
     max-height: none;
@@ -421,17 +477,23 @@
     max-width: none;
   }
   .pos-item-grid {
-    gap: 0.5rem;
+    gap: var(--space-xs);
+  }
+  /* On phones the receipt follows the catalogue. While the tiles load, keep it below the fold:
+     otherwise it peeks in and then jumps away when the (much longer) catalogue arrives. */
+  .pos-item-grid-loading {
+    min-height: 100dvh;
+    align-content: start;
   }
   .pos-catalog-item {
     min-height: 7.5rem;
-    padding: 0.75rem;
+    padding: var(--space-sm);
   }
   .pos-receipt {
     min-height: 24rem;
     border-left: 0;
     border-top: 1px solid var(--border);
-    padding: 1rem;
+    padding: var(--space-md);
   }
   .pos-receipt-lines {
     overflow: visible;
@@ -447,7 +509,7 @@
   }
   .commerce-transaction-row {
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.5rem;
+    gap: var(--space-xs);
   }
   .commerce-transaction-row > div {
     grid-column: 1 / -1;
@@ -468,12 +530,12 @@
 .pos-service-categories {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 1rem;
+  gap: var(--space-xs);
+  margin-top: var(--space-md);
 }
 .pos-service-categories button {
   min-height: 44px;
-  padding: 0.5rem 0.875rem;
+  padding: var(--space-xs) 0.875rem;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
@@ -484,4 +546,183 @@
   color: var(--accent-text);
   background: var(--accent-soft);
   border-color: var(--accent);
+}
+
+.pos-mobile-basket-close {
+  display: none;
+}
+@media (max-width: 767px) {
+  .pos-mobile-basket-close {
+    display: inline-flex;
+  }
+}
+.pos-due-segments {
+  display: flex;
+  gap: 0.25rem;
+  border: 0;
+  border-radius: calc(0.625rem * var(--radius-scale, 1));
+  background: var(--surface-sunken);
+  padding: 0.25rem;
+}
+.pos-due-segments > button {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  border-radius: calc(0.5rem * var(--radius-scale, 1));
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.pos-due-segments > button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.pos-due-count {
+  min-width: 1.25rem;
+  border-radius: 999px;
+  padding: 0 0.35rem;
+  background: var(--warning-soft);
+  color: var(--warning-fg);
+  font-size: 0.75rem;
+}
+.pos-due-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.pos-due-date-picker {
+  position: relative;
+  display: inline-flex;
+  min-height: 2.75rem;
+  min-width: 10rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: calc(0.5rem * var(--radius-scale, 1));
+  padding: 0 var(--space-md);
+  font-weight: 600;
+}
+.pos-due-date-picker:focus-within {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+.pos-due-date-picker input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.inventory-subnav {
+  display: flex;
+  gap: 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+}
+.inventory-subnav > button {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 var(--space-sm);
+  border-bottom: 2px solid transparent;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.inventory-subnav > button[aria-pressed="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--fg);
+}
+
+.product-form-section {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-sm);
+}
+.product-form-section > summary {
+  display: flex;
+  min-height: 2.75rem;
+  cursor: pointer;
+  align-items: center;
+  font-weight: 650;
+}
+
+.product-table-thumb {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex-shrink: 0;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-md, 0.5rem);
+  background: var(--color-sunken, var(--sunken));
+}
+.product-table-thumb img {
+  width: 100%;
+  height: 100%;
+}
+.product-table-thumb.is-empty {
+  color: var(--color-muted, currentColor);
+  font-weight: 650;
+}
+
+@media (max-width: 639px) {
+  .inventory-filter-row:not([data-open]) > :not(.inventory-filter-keep) {
+    display: none;
+  }
+  .inventory-kpis:not([data-open]) {
+    display: none;
+  }
+}
+
+/* Gift card preview in the sale panel: the burgundy card the client receives. */
+.gift-preview {
+  display: flex;
+  min-height: 8.5rem;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding: var(--space-lg);
+  border-radius: calc(0.875rem * var(--radius-scale, 1));
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #000));
+  color: var(--accent-fg);
+}
+
+/* Gifts and passes: a segmented control on wide screens, a native select on phones. */
+.rewards-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs);
+  border-radius: calc(0.75rem * var(--radius-scale, 1));
+  background: var(--surface-sunken);
+}
+.rewards-tabs > button {
+  min-height: 2.75rem;
+  padding: 0.5rem var(--space-md);
+  border-radius: calc(0.5rem * var(--radius-scale, 1));
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+.rewards-tabs > button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--elev-sm, 0 1px 2px rgb(0 0 0 / 0.08));
+}
+.rewards-select {
+  display: none;
+}
+@media (max-width: 639px) {
+  .rewards-tabs {
+    display: none;
+  }
+  .rewards-select {
+    display: block;
+  }
 }

@@ -69,7 +69,10 @@ export function consentScopes(requested: readonly OAuthScope[], role: UserRole):
     .filter(
       (scope) =>
         (scope !== "billing:write" || role === "owner") &&
-        ((scope !== "schedule:read" && scope !== "desktop:sign-in" && !isManagementScope(scope)) ||
+        ((scope !== "schedule:read" &&
+          scope !== "desktop:sign-in" &&
+          scope !== "app:sign-in" &&
+          !isManagementScope(scope)) ||
           FRONT_DESK.includes(role)),
     )
     .map((scope) => ({
@@ -77,6 +80,7 @@ export function consentScopes(requested: readonly OAuthScope[], role: UserRole):
       required:
         scope === "mcp:read" ||
         scope === "desktop:sign-in" ||
+        scope === "app:sign-in" ||
         (scope === "offline_access" && requested.includes("desktop:sign-in")),
     }));
 }

@@ -1,0 +1,45 @@
+{
+  "id": "carbon",
+  "name": {
+    "es": "Carbón y oro",
+    "en": "Charcoal gold"
+  },
+  "fonts": {
+    "display": "playfair-display",
+    "text": "inter",
+    "baseSize": 16,
+    "displayWeight": 500
+  },
+  "radius": {
+    "sm": 4,
+    "md": 6,
+    "lg": 10,
+    "xl": 14
+  },
+  "dark": {
+    "bg": "#141414",
+    "surface": "#1e1d1b",
+    "surfaceSunken": "#0e0e0d",
+    "border": "#35332e",
+    "borderStrong": "#8d877a",
+    "fg": "#f4f1e8",
+    "fgMuted": "#bfb8a8",
+    "accent": "#e0b45c",
+    "accentHover": "#ecc577",
+    "accentFg": "#241a05",
+    "accentText": "#e8c070",
+    "accentSoft": "#3a2f18",
+    "accentSoftFg": "#f4d9a0",
+    "ring": "#e0b45c",
+    "dangerSoft": "#43211f",
+    "dangerFg": "#ffb4ab",
+    "successSoft": "#1c3426",
+    "successFg": "#8fd6a9",
+    "warningSoft": "#3b2f12",
+    "warningFg": "#f1c76b",
+    "rail": "#0e0e0d",
+    "railFg": "#f4f1e8",
+    "railMuted": "#bfb8a8",
+    "railActive": "#2b2820"
+  }
+}

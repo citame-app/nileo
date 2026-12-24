@@ -1,22 +1,37 @@
 import type { CalendarResponse, HealthResponse } from "@sob/contracts";
-import type { Database } from "@sob/db";
-import type { RedisClient } from "bun";
+import { type Database, pgErrorCode, user } from "@sob/db";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createAuth } from "./auth/auth";
 import { type AppEnv, requireAuth } from "./auth/principal";
-import { valkeySecondaryStorage } from "./auth/secondary-storage";
+import { type StateBackend, temporaryState } from "./auth/secondary-storage";
+import { verifyExistingOAuthSigningKey } from "./auth/signing-readiness";
 import type { AppConfig } from "./config";
 import { DomainError } from "./errors";
+
+/**
+ * Lock waits that ran out (`lock_timeout`), deadlocks and serialization failures. Postgres rolls
+ * the whole transaction back, so these are safe to retry: they mean "too busy", not "broken".
+ */
+const BUSY_SQLSTATES = new Set(["55P03", "40P01", "40001"]);
+export const BUSY_RETRY_AFTER_SECONDS = 1;
+
 import { errorBody, respondError } from "./http";
+import { apiKeyAdminRoutes, integrationRoutes } from "./integrations/routes";
 import { mcpRoutes } from "./mcp/routes";
 import { createTokenVerifier } from "./mcp/verify";
 import { accountingRoutes } from "./modules/accounting/routes";
+import { version } from "../package.json";
 import { adminRoutes } from "./modules/admin/routes";
 import { appointmentsRoutes } from "./modules/appointments/routes";
 import { availabilityRoutes } from "./modules/availability/routes";
+import { bookingAccess, bookingRoutes } from "./modules/booking-elements/routes";
 import type { BooksySourceReadModel } from "./modules/booksy-transfer/source-read-model";
 import { booksySourceRoutes } from "./modules/booksy-transfer/source-routes";
+import { calendarImportRoutes } from "./modules/calendar-import/routes";
+import { chainAdminRoutes, publicChainRoutes } from "./modules/chain/routes";
+import { chainEnterRoutes } from "./modules/chain/sign-in";
 import { clientAdminRoutes } from "./modules/clients/admin-routes";
 import {
   intakeAdminRoutes,
@@ -27,9 +42,13 @@ import {
 import {
   commerceAdminRoutes,
   commerceClientRoutes,
-  redsysNotificationRoutes,
+  paymentNotificationRoutes,
 } from "./modules/commerce/routes";
+import { deskAdminRoutes } from "./modules/desk/routes";
+import { clientFamilyRoutes, staffFamilyRoutes } from "./modules/family/routes";
+import { fiscalAdminRoutes, fiscalSelfRoutes } from "./modules/fiscal/routes";
 import { giftCardRoutes, publicGiftOfferRoutes } from "./modules/gift-cards/routes";
+import { homeVisitAdminRoutes, homeVisitPublicRoutes } from "./modules/home-visits/routes";
 import { inventoryRoutes } from "./modules/inventory/routes";
 import {
   clientMarketingRoutes,
@@ -38,9 +57,12 @@ import {
   selfMarketingRoutes,
 } from "./modules/marketing/routes";
 import { meRoutes } from "./modules/me/routes";
+import { clientMessageRoutes, staffMessageRoutes } from "./modules/messages/routes";
 import { passRoutes, planAdminRoutes, publicPlanRoutes } from "./modules/passes/routes";
 import { peakPriceAdminRoutes, peakPricePreviewRoute } from "./modules/peak-prices/routes";
+import { pushRoutes } from "./modules/push/routes";
 import { reportRoutes } from "./modules/reports/routes";
+import { instagramRoutes } from "./modules/reputation/instagram-routes";
 import { portfolioAdminRoutes, portfolioPublicRoutes } from "./modules/reputation/portfolio-routes";
 import {
   reviewAdminRoutes,
@@ -60,6 +82,7 @@ import { settingsAdminRoutes } from "./modules/settings/admin-routes";
 import { salonRoutes } from "./modules/settings/routes";
 import { staffAdminRoutes } from "./modules/staff/admin-routes";
 import { staffRoutes } from "./modules/staff/routes";
+import { timeClockRoutes } from "./modules/staff/time-clock-routes";
 import { createSyncHub } from "./modules/sync/hub";
 import { headSeq } from "./modules/sync/pull";
 import { syncRoutes } from "./modules/sync/routes";
@@ -68,6 +91,8 @@ import { emailDeliveryRoutes } from "./notifications/email-routes";
 import type { EmailProvider } from "./notifications/providers/types";
 import { notificationAdminRoutes, optOutRoutes } from "./notifications/routes";
 import { whatsappAdminRoutes, whatsappWebhookRoutes } from "./notifications/whatsapp/routes";
+import { appResource } from "./oauth/app";
+import { createAppDevices } from "./oauth/app-devices";
 import { oauthAudit } from "./oauth/audit";
 import { ensureOAuthSeeds } from "./oauth/clients";
 import { oauthConsentScopePolicy } from "./oauth/consent";
@@ -90,13 +115,32 @@ export interface AppDeps {
   booksyConsultation?: BooksySourceReadModel;
   /** Local read-only review using the native candidate rows. */
   booksyNativePreview?: NonNullable<CalendarResponse["importSnapshot"]>;
+  turnstileFetch?: (url: string, init: RequestInit) => Promise<Response>;
   paymentGateway?: PaymentGateway | null;
   whatsappFetch?: typeof fetch;
+  whatsappWrites?: import("./notifications/whatsapp/service").WhatsAppWrites;
+  /** Instagram Graph and CDN requests of the portfolio import. */
+  instagramFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** Downloads of staff members' external calendars (iCal feeds). */
+  calendarFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** Host name resolution used to keep calendar downloads on public addresses. */
+  calendarLookup?: (host: string) => Promise<string[]>;
+  /** Reads of the other centres of the chain. */
+  chainFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** A direct transport for another configured installation on the same host platform. */
+  chainLocal?: (origin: string) => AppDeps["chainFetch"];
+  /** Host name resolution used to keep chain reads on public addresses. */
+  chainLookup?: (host: string) => Promise<string[]>;
+  /** Requests to payment hooks and connected terminals. */
+  hookFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** Host name resolution used to keep those requests on public addresses. */
+  hookLookup?: (host: string) => Promise<string[]>;
   emailFetch?: typeof fetch;
+  smsFetch?: typeof fetch;
   /** Disables manual provider tests in an isolated local instance. */
-  disableEmailDeliveryTest?: boolean;
+  disableProviderTests?: boolean;
   db: Database;
-  valkey: RedisClient;
+  valkey: StateBackend;
   config: AppConfig;
   /** Epoch-ms clock for rate limit windows. */
   rateLimitNow?: () => number;
@@ -141,16 +185,21 @@ const consultationAuthWrites = new Set([
   "/api/auth/desktop/link",
   "/api/auth/desktop/token",
   "/api/auth/desktop/revoke",
+  "/api/auth/app/link",
+  "/api/auth/app/token",
+  "/api/auth/app/revoke",
 ]);
 
-export function createApp(input: AppDeps): App {
+export function createApp(input: AppDeps, initializedAuth?: ReturnType<typeof createAuth>): App {
   const metrics = input.metrics ?? createAppMetrics();
   const logger = input.logger ?? rootLogger;
   const deps: AppDeps = { ...input, metrics, logger };
   const consultation = Boolean(deps.booksyConsultation || deps.booksyNativePreview);
   registerRuntimeGauges(metrics, deps, { timeoutMs: input.readyTimeoutMs });
   const app = new Hono() as App;
-  const auth = createAuth({ ...deps, emailProvider: consultation ? null : deps.emailProvider });
+  const auth =
+    initializedAuth ??
+    createAuth({ ...deps, emailProvider: consultation ? null : deps.emailProvider });
   const verifyDesktop = createTokenVerifier({
     auth,
     db: deps.db,
@@ -168,17 +217,29 @@ export function createApp(input: AppDeps): App {
         asResponse: true,
       }),
   });
-  const authenticated = requireAuth(auth, deps.db, desktop.verifier);
+  const appDevices = createAppDevices({
+    ...deps,
+    oauth: createTokenVerifier({
+      auth,
+      db: deps.db,
+      config: deps.config,
+      audience: appResource(deps.config.auth.baseURL),
+    }),
+  });
+  const authenticated = requireAuth(auth, deps.db, desktop.verifier, appDevices.verifier);
   const limiter = createRateLimiter({
-    storage: valkeySecondaryStorage(deps.valkey, deps.config.valkeyKeyPrefix),
+    storage: temporaryState(deps.valkey, deps.config.valkeyKeyPrefix),
     now: deps.rateLimitNow,
   });
   const { trustProxy, rateLimit: limits } = deps.config;
-  const hub = createSyncHub({
-    valkey: deps.valkey,
-    keyPrefix: deps.config.valkeyKeyPrefix,
-    readHead: () => headSeq(deps.db),
-  });
+  const hub =
+    "hub" in deps.valkey
+      ? deps.valkey.hub
+      : createSyncHub({
+          valkey: deps.valkey,
+          keyPrefix: deps.config.valkeyKeyPrefix,
+          readHead: () => headSeq(deps.db),
+        });
   let draining = false;
   const readinessInstance = crypto.randomUUID();
   app.drain = () => {
@@ -189,11 +250,29 @@ export function createApp(input: AppDeps): App {
   };
   app.ready = async () => {
     await ensureOAuthSeeds(deps.db, deps.config);
+    if (!consultation) await verifyExistingOAuthSigningKey(deps.db, auth.api.signJWT, deps.config);
     auth.mailer.start();
   };
 
   app.onError((error, c) => {
     if (error instanceof DomainError) return respondError(c, error);
+    const sqlstate = pgErrorCode(error);
+    if (sqlstate === "22021" || sqlstate === "22P05")
+      return c.json(errorBody("validation_error", "Request contains unsupported text"), 400);
+    if (sqlstate === "22003" || sqlstate === "22008")
+      return c.json(
+        errorBody("validation_error", "Date or number outside the supported range"),
+        400,
+      );
+    if (sqlstate && BUSY_SQLSTATES.has(sqlstate)) {
+      // The transaction rolled back before it changed anything: tell the caller to try again.
+      logger.warn("database busy", { sqlstate, err: error });
+      c.header("Retry-After", String(BUSY_RETRY_AFTER_SECONDS));
+      return c.json(
+        errorBody("busy", "The centre is very busy right now. Try again in a moment."),
+        503,
+      );
+    }
     logger.error("unhandled error", { err: error });
     return c.json(errorBody("internal_error", "Internal server error"), 500);
   });
@@ -232,6 +311,7 @@ export function createApp(input: AppDeps): App {
   // Readiness: can this instance serve traffic (Postgres + Valkey answer)? 503 takes it out of
   // rotation. Both probes stay outside every limiter.
   app.get("/ready", async (c) => {
+    c.header("x-nileo-version", version);
     c.header("cache-control", "no-store");
     if (draining) return c.json({ status: "draining" }, 503);
     const report = await checkReady(deps, deps.readyTimeoutMs);
@@ -270,7 +350,8 @@ export function createApp(input: AppDeps): App {
     app.use(`${prefix}/*`, sameOrigin);
   }
 
-  app.route("/payments", redsysNotificationRoutes(deps));
+  app.route("/payments", paymentNotificationRoutes(deps));
+  app.use("/booking/v1/*", bookingAccess(deps));
 
   // Moderate limit for everything else, strict one for credential endpoints (brute force).
   // The global limiter fails open (a Valkey outage must not take public browsing down); the
@@ -319,15 +400,52 @@ export function createApp(input: AppDeps): App {
     rule: limits.auth,
     trustProxy,
   });
+  // The wildcard also matches the reset form POST at the base path.
   for (const path of [
     "/api/auth/request-password-reset",
-    "/api/auth/reset-password",
     "/api/auth/reset-password/*",
     "/api/auth/send-verification-email",
     "/api/auth/verify-email",
+    "/api/auth/email-otp/*",
   ]) {
     app.use(path, accountEmailLimit);
   }
+  // One-time codes exist only to sign clients in while booking. Every other email-otp flow
+  // (password reset, email verification and change by code) stays off, and team accounts can
+  // never sign in by code: they keep their password.
+  app.use("/api/auth/email-otp/*", async (c, next) => {
+    if (c.req.path !== "/api/auth/email-otp/send-verification-otp") {
+      return c.json(errorBody("not_found", "Not found"), 404);
+    }
+    const body = (await c.req.raw
+      .clone()
+      .json()
+      .catch(() => null)) as { type?: unknown } | null;
+    if (body?.type !== "sign-in") {
+      return c.json(errorBody("validation_error", "Only sign-in codes are available"), 400);
+    }
+    await next();
+  });
+  for (const path of ["/api/auth/forget-password/email-otp", "/api/auth/email-otp"]) {
+    app.use(path, async (c) => c.json(errorBody("not_found", "Not found"), 404));
+  }
+  app.use("/api/auth/sign-in/email-otp", async (c, next) => {
+    const body = (await c.req.raw
+      .clone()
+      .json()
+      .catch(() => null)) as { email?: unknown } | null;
+    if (typeof body?.email === "string") {
+      const [existing] = await deps.db
+        .select({ role: user.role })
+        .from(user)
+        .where(eq(user.email, body.email.trim().toLowerCase()));
+      if (existing && existing.role !== "client") {
+        // Same answer as a wrong code: nothing reveals that the address is a team account.
+        return c.json({ code: "INVALID_OTP", message: "Invalid OTP" }, 400);
+      }
+    }
+    await next();
+  });
 
   // OAuth 2.1 authorization server (Better Auth oauth-provider plugin). Anonymous registration
   // has its own, stricter counter; the rest of the protocol endpoints share one.
@@ -345,6 +463,7 @@ export function createApp(input: AppDeps): App {
   app.use("/api/auth/oauth2/revoke", oauthLimit);
   app.use("/api/auth/oauth2/introspect", oauthLimit);
   app.use("/api/auth/desktop/*", oauthLimit);
+  app.use("/api/auth/app/*", oauthLimit);
   // Browser-based MCP clients read metadata and talk to the token endpoint cross-origin. These
   // endpoints never rely on cookies (PKCE, bearer or anonymous), so a wildcard origin without
   // credentials is safe; cookie-bound endpoints (authorize, consent) get no CORS headers.
@@ -382,6 +501,7 @@ export function createApp(input: AppDeps): App {
   }
 
   app.route("/api/auth/desktop", desktop.routes);
+  app.route("/api/auth/app", appDevices.routes);
   // Better Auth handles the remaining auth routes.
   app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
   // RFC 8414: the issuer is `<origin>/api/auth`, so its metadata lives at the origin root with
@@ -389,7 +509,7 @@ export function createApp(input: AppDeps): App {
   app.on(["GET", "HEAD"], "/.well-known/oauth-authorization-server/api/auth", (c) =>
     auth.handler(c.req.raw),
   );
-  app.use("/me", authenticated);
+  // Wildcard middleware covers both the base route and its subpaths.
   app.use("/me/*", authenticated);
   app.route("/notifications", optOutRoutes(deps));
   app.route("/whatsapp/webhook", whatsappWebhookRoutes(deps));
@@ -399,17 +519,49 @@ export function createApp(input: AppDeps): App {
   app.route("/me", commerceClientRoutes(deps));
   app.route("/me", rewardsClientRoutes(deps));
   app.route("/me", stampClientRoutes(deps));
+  app.route(
+    "/me/messages",
+    clientMessageRoutes(deps, () => auth.mailer.notifyQueued()),
+  );
+  app.route("/me/family", clientFamilyRoutes(deps));
+  app.route("/me/fiscal", fiscalSelfRoutes(deps));
   app.route("/me/waitlist", waitlistClientRoutes(deps));
   app.route("/me/intake", intakeSelfRoutes(deps));
   app.route("/me/reviews", reviewSelfRoutes(deps));
+  app.route("/me", pushRoutes(deps));
   app.use("/intake/*", authenticated);
   app.route("/intake", intakeRoutes(deps));
 
   app.use("/admin/*", authenticated);
   app.route("/admin", adminRoutes(deps, auth));
-  app.route("/admin/commerce", commerceAdminRoutes(deps));
-  app.route("/admin/marketing", marketingAdminRoutes(deps, { emailTests: true }));
+  // Receipt emails reach outside addresses: each operator may send a few per window.
+  app.post(
+    "/admin/commerce/checkouts/:id/email",
+    rateLimit<AppEnv>({
+      limiter,
+      scope: "receipt-email",
+      rule: { max: 20, windowSeconds: 600 },
+      identity: (c) => c.get("principal").userId,
+    }),
+  );
+  app.route(
+    "/admin/commerce",
+    commerceAdminRoutes(deps, () => auth.mailer.notifyQueued()),
+  );
+  app.route("/admin/marketing", marketingAdminRoutes(deps, { deliveryTests: true }));
   app.route("/admin/peak-prices", peakPriceAdminRoutes(deps));
+  app.route(
+    "/admin/desk",
+    deskAdminRoutes(
+      deps,
+      rateLimit<AppEnv>({
+        limiter,
+        scope: "desk-unlock",
+        rule: limits.auth,
+        identity: (c) => c.get("principal").userId,
+      }),
+    ),
+  );
   app.route("/admin/clients", clientMarketingRoutes(deps));
   app.route("/admin/inventory", inventoryRoutes(deps));
   app.route("/admin/accounting", accountingRoutes(deps));
@@ -420,9 +572,11 @@ export function createApp(input: AppDeps): App {
   app.route("/admin/waitlist", waitlistAdmin);
   app.route("/admin/resources", resourceRoutes(deps));
   app.route("/admin/reviews", reviewAdminRoutes(deps));
+  app.route("/admin/portfolio/instagram", instagramRoutes(deps));
   app.route("/admin/portfolio", portfolioAdminRoutes(deps));
   app.route("/benefit-plans", publicPlanRoutes(deps));
   app.route("/gift-offers", publicGiftOfferRoutes(deps));
+  app.route("/home-visits", homeVisitPublicRoutes(deps));
   app.route("/flash-offers", publicFlashOfferRoutes(deps));
   app.route("/admin/benefit-plans", planAdminRoutes(deps));
   app.route("/admin/passes", passRoutes(deps));
@@ -430,17 +584,41 @@ export function createApp(input: AppDeps): App {
   app.route("/admin/gift-cards", giftCardRoutes(deps));
   app.route("/me/gift-cards", giftCardRoutes(deps));
   app.route("/admin/services", serviceAdminRoutes(deps));
+  app.route("/admin/time-clock", timeClockRoutes(deps));
+  app.route("/admin/client-family", staffFamilyRoutes(deps));
+  app.route("/admin/staff-calendars", calendarImportRoutes(deps));
+  app.route("/admin/fiscal", fiscalAdminRoutes(deps));
+  app.route("/admin/home-visits", homeVisitAdminRoutes(deps));
+  app.route(
+    "/admin/messages",
+    staffMessageRoutes(deps, () => auth.mailer.notifyQueued()),
+  );
   app.route("/admin/staff", staffAdminRoutes(deps));
   app.route("/admin/clients", clientAdminRoutes(deps));
   app.route("/admin/clients", intakeClientRoutes(deps));
   app.route("/admin/intake-forms", intakeAdminRoutes(deps));
   app.route("/admin/reports", reportRoutes(deps));
+  app.route("/admin/chain", chainAdminRoutes(deps));
   app.route("/admin/settings", settingsAdminRoutes(deps));
   app.route("/admin/notifications", notificationAdminRoutes(deps));
   app.route("/admin/email-delivery", emailDeliveryRoutes(deps, limiter));
   app.route("/admin/whatsapp", whatsappAdminRoutes(deps));
+  app.route("/admin/api-keys", apiKeyAdminRoutes(deps));
+  app.use(
+    "/integrations/*",
+    rateLimit({ limiter, scope: "integrations", rule: limits.mcp, trustProxy }),
+  );
+  app.route("/integrations/v1", integrationRoutes(deps));
+  app.route("/booking/v1", bookingRoutes(deps, auth, limiter));
 
   // Public catalog and availability: anonymous visitors browse before they sign up.
+  app.route("/salon/chain", publicChainRoutes(deps));
+  app.route(
+    "/chain",
+    chainEnterRoutes(deps, (userId) =>
+      auth.api.createDesktopBrowserSession({ body: { userId }, asResponse: true }),
+    ),
+  );
   app.route("/salon", salonRoutes(deps));
   app.route("/reviews", reviewPublicRoutes(deps));
   app.route("/portfolio", portfolioPublicRoutes(deps));
@@ -449,7 +627,6 @@ export function createApp(input: AppDeps): App {
   app.route("/availability", availabilityRoutes(deps));
   app.route("/availability/peak-price", peakPricePreviewRoute(deps, true));
   // Everything that touches appointments needs a session; the routes enforce the role policy.
-  app.use("/appointments", authenticated);
   app.use("/appointments/*", authenticated);
   if (deps.booksyConsultation)
     app.route("/appointments", booksySourceRoutes(deps.db, deps.booksyConsultation));

@@ -62,12 +62,12 @@ describe("PreferencesForm", () => {
     renderApp(<PreferencesForm />);
     const reminders = await screen.findAllByLabelText("Reminders before your appointment");
     fireEvent.click(reminders[0] as HTMLElement); // email reminders off
-    fireEvent.change(screen.getByLabelText("Language of messages"), { target: { value: "es-AR" } });
+    fireEvent.change(screen.getByLabelText("Language of messages"), { target: { value: "es-ES" } });
     fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     const patch = calls.find((c) => c.method === "PATCH");
     expect(patch?.url).toContain("/me/notification-preferences");
-    expect(patch?.body).toEqual({ locale: "es-AR", email: { reminder: false } });
+    expect(patch?.body).toEqual({ locale: "es-ES", email: { reminder: false } });
     expect(await screen.findByText("Preferences saved")).toBeInTheDocument();
   });
 
@@ -96,8 +96,8 @@ describe("PreferencesForm", () => {
     expect(await screen.findByText("We could not save your preferences")).toBeInTheDocument();
   });
 
-  test("renders Argentine Spanish", async () => {
-    renderApp(<PreferencesForm />, { locale: "es-AR" });
+  test("renders Spain Spanish", async () => {
+    renderApp(<PreferencesForm />, { locale: "es-ES" });
     expect(await screen.findByRole("group", { name: "Correo electrónico" })).toBeInTheDocument();
     expect(screen.getByLabelText("Idioma de los mensajes")).toBeInTheDocument();
   });

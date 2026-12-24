@@ -33,8 +33,6 @@ import {
   revealGift,
 } from "./service";
 export function giftCardRoutes(deps: AppDeps) {
-  const gateway = gatewayFor(deps);
-  const bankTenders = checkoutBankTenders(deps, gateway);
   return new Hono<AppEnv>()
     .use("*", async (c, next) => {
       authorizeGiftAccess(c.get("principal"));
@@ -62,10 +60,12 @@ export function giftCardRoutes(deps: AppDeps) {
           query.search,
           query.status,
           query.pendingOffer === "1",
+          query.clientId,
         ),
       );
     })
     .post("/", async (c) => {
+      const bankTenders = checkoutBankTenders(deps, await gatewayFor(deps));
       const result = await purchaseGift(
         deps.db,
         parseOrThrow(giftCardPurchaseSchema, await readJson(c)),
@@ -76,6 +76,8 @@ export function giftCardRoutes(deps: AppDeps) {
     })
     .post("/storefront", async (c) => {
       const order = parseOrThrow(giftOfferOrderSchema, await readJson(c));
+      const gateway = await gatewayFor(deps);
+      const bankTenders = checkoutBankTenders(deps, gateway);
       const result = await orderGiftOffer(
         deps.db,
         order,
@@ -182,9 +184,8 @@ export function giftCardRoutes(deps: AppDeps) {
 }
 
 export function publicGiftOfferRoutes(deps: AppDeps) {
-  const paymentsAvailable = gatewayFor(deps) !== null;
   return new Hono<AppEnv>().get("/", async (c) =>
-    c.json(await publicGiftOffers(deps.db, paymentsAvailable), 200, {
+    c.json(await publicGiftOffers(deps.db, (await gatewayFor(deps)) !== null), 200, {
       "Cache-Control": "no-store",
     }),
   );

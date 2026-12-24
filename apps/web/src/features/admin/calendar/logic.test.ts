@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { zonedInstant } from "~/lib/zoned";
 import {
   availableActions,
+  firstFreeStart,
   gridHours,
   layoutBlocks,
   minutesToOffset,
@@ -218,5 +219,39 @@ describe("availableActions", () => {
       cancel: false,
       reschedule: false,
     });
+  });
+});
+
+describe("firstFreeStart", () => {
+  const tz = "Europe/Madrid";
+  const at = (time: string) => zonedInstant("2026-12-11", time, tz);
+  const window = { staffId: "a", startsAt: at("09:00"), endsAt: at("18:00") };
+  test("skips booked time and time off in the working hours", () => {
+    expect(
+      firstFreeStart({
+        date: "2026-12-11",
+        staffId: "a",
+        timeZone: tz,
+        workingWindows: [window],
+        appointments: [
+          { staffId: "a", startsAt: at("09:00"), endsAt: at("09:40"), status: "booked" },
+          { staffId: "b", startsAt: at("09:45"), endsAt: at("11:00"), status: "booked" },
+          { staffId: "a", startsAt: at("10:00"), endsAt: at("10:30"), status: "cancelled" },
+        ],
+        timeOff: [{ staffId: "a", startsAt: at("09:45"), endsAt: at("10:00") }],
+      }),
+    ).toBe(10 * 60);
+  });
+  test("starts after now and gives up outside working hours", () => {
+    const base = {
+      date: "2026-12-11",
+      staffId: "a",
+      timeZone: tz,
+      workingWindows: [window],
+      appointments: [],
+    };
+    expect(firstFreeStart({ ...base, notBefore: Date.parse(at("12:07")) })).toBe(12 * 60 + 15);
+    expect(firstFreeStart({ ...base, notBefore: Date.parse(at("18:00")) })).toBeUndefined();
+    expect(firstFreeStart({ ...base, staffId: "b" })).toBeUndefined();
   });
 });

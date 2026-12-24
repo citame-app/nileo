@@ -1,3 +1,4 @@
+import { ApiError } from "@sob/api-client";
 import {
   type GiftEligibleService,
   type GiftOffer,
@@ -10,12 +11,12 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { TextField } from "~/components/ui/field";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
 import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { GiftOfferCard } from "~/features/booking/gift-storefront";
 import { useI18n } from "~/i18n/react";
-import { ApiError } from "~/lib/api/client";
 import { api } from "~/lib/api/instance";
 import { GiftServicePicker } from "./gift-service-picker";
 import { invalidateCommerce } from "./invalidate";
@@ -87,15 +88,15 @@ function GiftOfferEditor({
   reviewedDesk: GiftOfferDesk;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const queryClient = useQueryClient();
   const online = useOnline();
   const heading = useId();
   const [id] = useState(() => offer?.id ?? crypto.randomUUID());
   const [name, setName] = useState(offer?.name ?? "");
   const [description, setDescription] = useState(offer?.description ?? "");
-  const [amount, setAmount] = useState(offer ? centsInput(offer.amountCents) : "");
-  const [price, setPrice] = useState(offer ? centsInput(offer.priceCents) : "");
+  const [amount, setAmount] = useState(offer ? centsInput(offer.amountCents, locale) : "");
+  const [price, setPrice] = useState(offer ? centsInput(offer.priceCents, locale) : "");
   const [days, setDays] = useState(offer?.validityDays?.toString() ?? "");
   const [theme, setTheme] = useState<GiftOffer["theme"]>(offer?.theme ?? "rose");
   const [published, setPublished] = useState(offer?.published ?? false);
@@ -213,11 +214,7 @@ function GiftOfferEditor({
           onChange={setSelected}
         />
         <label className="flex min-h-11 cursor-pointer items-center gap-3 sm:col-span-2">
-          <input
-            type="checkbox"
-            checked={published}
-            onChange={(event) => setPublished(event.target.checked)}
-          />
+          <Checkbox checked={published} onChange={(event) => setPublished(event.target.checked)} />
           {t("gift.storefront.publish")}
         </label>
       </fieldset>

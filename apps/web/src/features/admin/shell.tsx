@@ -1,34 +1,41 @@
 import { permissionsFor, type StaffAccessPreset, type UserRole } from "@sob/contracts";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ComponentType, type ReactNode, useEffect, useState } from "react";
 import {
   CalendarIcon,
   ChartIcon,
+  ChatIcon,
   ClockIcon,
   CreditCardIcon,
   MegaphoneIcon,
   MenuIcon,
   ScissorsIcon,
   SettingsIcon,
+  StarIcon,
   UserIcon,
   UsersIcon,
 } from "~/components/ui/icons";
 import { Sheet } from "~/components/ui/sheet";
 import type { TranslationKey } from "~/i18n";
 import { useI18n } from "~/i18n/react";
+import { api } from "~/lib/api/instance";
 import { cn } from "~/lib/cn";
 import { CalendarLiveProvider } from "./calendar/live-provider";
+import { CentreSwitcher } from "./centre-switcher";
 import { type AdminSection, adminNavFor } from "./nav";
+import { UpdateButton, UpdateSheet, useUpdates } from "./updates";
 
 const ICONS: Record<AdminSection, ComponentType<{ width?: number; height?: number }>> = {
   calendar: CalendarIcon,
   waitlist: ClockIcon,
   commerce: CreditCardIcon,
   clients: UserIcon,
+  messages: ChatIcon,
   services: ScissorsIcon,
   staff: UsersIcon,
   reports: ChartIcon,
-  reputation: ChartIcon,
+  reputation: StarIcon,
   marketing: MegaphoneIcon,
   settings: SettingsIcon,
 };
@@ -70,6 +77,7 @@ export function AdminShell({
   const fits = items.length <= BOTTOM_BAR_MAX;
   const inline = fits ? items : items.filter((i) => BOTTOM_BAR_PRIORITY.includes(i.section));
   const overflow = fits ? [] : items.filter((i) => !BOTTOM_BAR_PRIORITY.includes(i.section));
+  const updates = useUpdates(role === "owner");
   const [moreOpen, setMoreOpen] = useState(false);
 
   // The fixed bottom bar (56px, min-h-14) must not be covered by toasts: tell the toast viewport.
@@ -88,16 +96,16 @@ export function AdminShell({
           <Link
             to="/admin/calendar"
             activeOptions={{ exact: true }}
-            aria-label="Citame"
+            aria-label="Nileo"
             className="admin-rail-brand"
           >
-            <span aria-hidden="true">C</span>
+            <AppLogo />
           </Link>
           <nav
             aria-label={t("admin.nav.label")}
             className="sticky top-16 flex max-h-[calc(100dvh-4rem)] min-h-[calc(100dvh-4rem)] flex-col gap-1 overflow-y-auto border-r border-line px-4 py-7"
           >
-            <p className="sidebar-label mb-4 px-3 text-xs font-semibold uppercase tracking-widest text-muted">
+            <p className="sidebar-label mb-4 px-3 text-sm font-semibold text-muted">
               {t("admin.nav.label")}
             </p>
             {items.map((item) => {
@@ -127,6 +135,8 @@ export function AdminShell({
                 </Link>
               );
             })}
+            {role === "owner" && <CentreSwitcher />}
+            {updates.status && <UpdateButton {...updates} />}
           </nav>
         </aside>
 
@@ -137,6 +147,11 @@ export function AdminShell({
           className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
         >
           <ul className="mx-auto flex max-w-xl">
+            {updates.status && (
+              <li className="flex-1">
+                <UpdateButton {...updates} mobile />
+              </li>
+            )}
             {inline.map((item) => {
               const Icon = ICONS[item.section];
               const current = item.section === active;
@@ -185,6 +200,7 @@ export function AdminShell({
           </ul>
         </nav>
 
+        {updates.status && <UpdateSheet {...updates} status={updates.status} />}
         <Sheet open={moreOpen} onOpenChange={setMoreOpen} title={t("admin.nav.more")}>
           <ul className="space-y-1">
             {overflow.map((item) => {
@@ -208,8 +224,29 @@ export function AdminShell({
               );
             })}
           </ul>
+          {role === "owner" && <CentreSwitcher inline />}
         </Sheet>
       </div>
     </CalendarLiveProvider>
+  );
+}
+
+/** The salon logo from Settings › Profile; the Nileo mark until one is uploaded. */
+function AppLogo() {
+  const brand = useQuery({
+    queryKey: ["admin", "settings", "brand"],
+    queryFn: ({ signal }) => api().admin.settings.brand(signal),
+    staleTime: 5 * 60_000,
+  });
+  const logo = brand.data?.logo;
+  if (!logo) return <img src="/favicon.svg" width={44} height={44} alt="" />;
+  return (
+    <img
+      src={`/api/admin/settings/brand/logo/${logo.version}`}
+      alt=""
+      width={logo.width}
+      height={logo.height}
+      className="size-14 rounded-lg bg-surface object-contain"
+    />
   );
 }

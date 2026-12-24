@@ -1,6 +1,7 @@
 import type { ReportClients } from "@sob/contracts";
 import { useId } from "react";
 import { Button } from "~/components/ui/button";
+import { UsersIcon } from "~/components/ui/icons";
 import { EmptyState } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { formatDateWithYear, formatMoney } from "~/lib/format";
@@ -72,7 +73,7 @@ export function ClientReportView({
       {report.rows.length ? (
         <section
           aria-labelledby={captionId}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to focus this scroll region.
+          // Keyboard users need to focus this scroll region.
           tabIndex={0}
           className="max-h-[28rem] overflow-auto rounded-xl border border-line bg-surface focus-visible:outline-2 focus-visible:outline-ring"
         >
@@ -111,7 +112,10 @@ export function ClientReportView({
           </table>
         </section>
       ) : (
-        <EmptyState title={t("reports.clients.empty")} />
+        <EmptyState
+          icon={<UsersIcon width={24} height={24} />}
+          title={t("reports.clients.empty")}
+        />
       )}
       {report.groups && (
         <ClientBreakdown
@@ -203,7 +207,7 @@ function ClientBreakdown({
       {hasRows ? (
         <section
           aria-labelledby={headingId}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to focus this scroll region.
+          // Keyboard users need to focus this scroll region.
           tabIndex={0}
           className="max-h-[28rem] overflow-auto rounded-xl border border-line bg-surface focus-visible:outline-2 focus-visible:outline-ring"
         >

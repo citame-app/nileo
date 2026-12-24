@@ -8,13 +8,16 @@ import { createStore } from "@tanstack/react-store";
  */
 export interface BookingState {
   notes: string;
+  /** Street address of a home visit; kept out of the URL. */
+  homeAddress: string;
   takenSlot: string | null;
   lastBooked: Appointment | null;
 }
 
 const NOTES_KEY = "sob.booking.notes";
+const ADDRESS_KEY = "sob.booking.homeAddress";
 
-const initial: BookingState = { notes: "", takenSlot: null, lastBooked: null };
+const initial: BookingState = { notes: "", homeAddress: "", takenSlot: null, lastBooked: null };
 
 export const bookingStore = createStore<BookingState>(initial);
 
@@ -36,10 +39,21 @@ export const bookingActions = {
       // Storage can be unavailable (private mode); the in-memory draft still works.
     }
   },
+  setHomeAddress(homeAddress: string) {
+    bookingStore.setState((state) => ({ ...state, homeAddress }));
+    try {
+      if (homeAddress) storage()?.setItem(ADDRESS_KEY, homeAddress);
+      else storage()?.removeItem(ADDRESS_KEY);
+    } catch {
+      // Storage can be unavailable (private mode); the in-memory draft still works.
+    }
+  },
   restore() {
     try {
       const notes = storage()?.getItem(NOTES_KEY);
       if (notes) bookingStore.setState((state) => ({ ...state, notes }));
+      const homeAddress = storage()?.getItem(ADDRESS_KEY);
+      if (homeAddress) bookingStore.setState((state) => ({ ...state, homeAddress }));
     } catch {
       // ignore
     }
@@ -51,9 +65,15 @@ export const bookingActions = {
     bookingStore.setState((state) => ({ ...state, takenSlot: null }));
   },
   recordBooked(appointment: Appointment) {
-    bookingStore.setState(() => ({ notes: "", takenSlot: null, lastBooked: appointment }));
+    bookingStore.setState(() => ({
+      notes: "",
+      homeAddress: "",
+      takenSlot: null,
+      lastBooked: appointment,
+    }));
     try {
       storage()?.removeItem(NOTES_KEY);
+      storage()?.removeItem(ADDRESS_KEY);
     } catch {
       // ignore
     }

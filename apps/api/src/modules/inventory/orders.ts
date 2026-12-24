@@ -1,8 +1,9 @@
-import type {
-  PurchaseOrder,
-  PurchaseOrderCommand,
-  PurchaseOrderQuery,
-  StockReceiptInput,
+import {
+  type PurchaseOrder,
+  type PurchaseOrderCommand,
+  type PurchaseOrderQuery,
+  permissionsFor,
+  type StockReceiptInput,
 } from "@sob/contracts";
 import {
   type Database,
@@ -42,7 +43,13 @@ function readLines(db: Tx, id: string) {
     .orderBy(asc(purchaseOrderLine.position));
 }
 
-async function details(tx: Tx, row: OrderRow, generation: string): Promise<PurchaseOrder> {
+async function details(
+  tx: Tx,
+  row: OrderRow,
+  generation: string,
+  principal: Principal,
+): Promise<PurchaseOrder> {
+  const costs = permissionsFor(principal.role, principal.accessPreset).readCosts;
   const lines = await readLines(tx, row.id);
   const receipts = await tx
     .select({
@@ -57,7 +64,9 @@ async function details(tx: Tx, row: OrderRow, generation: string): Promise<Purch
     ...orderHeader(row),
     generation,
     receipts,
-    lines: lines.map(({ orderId: _, position: __, ...line }) => line),
+    lines: lines.map(({ orderId: _, position: __, unitCostCents, ...line }) =>
+      costs ? { ...line, unitCostCents } : line,
+    ),
   };
 }
 
@@ -72,7 +81,7 @@ export async function getPurchaseOrder(
     async (tx) => {
       const [row] = await tx.select().from(purchaseOrder).where(eq(purchaseOrder.id, id));
       if (!row) throw new DomainError("not_found", "Purchase order not found");
-      return details(tx, row, generation);
+      return details(tx, row, generation, principal);
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
@@ -258,7 +267,7 @@ export async function writePurchaseOrder(
       );
     if (previous && current) {
       replay(previous, expected);
-      return details(tx, current, generation);
+      return details(tx, current, generation, principal);
     }
     if (input.generation !== generation)
       throw new DomainError(
@@ -290,7 +299,7 @@ export async function writePurchaseOrder(
             : "inventory.purchase_order_cancelled",
       metadata: { version: saved.version, status: saved.status },
     });
-    return details(tx, saved, generation);
+    return details(tx, saved, generation, principal);
   });
 }
 

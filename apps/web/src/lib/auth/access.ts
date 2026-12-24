@@ -4,10 +4,7 @@ import type { MeResponse, UserRole } from "@sob/contracts";
 export type AccessRequirement = "public" | "guest" | "account" | "admin";
 
 export type AccessDecision =
-  | { type: "allow" }
-  | { type: "signin" }
-  | { type: "forbidden" }
-  | { type: "redirect-home" };
+  { type: "allow" } | { type: "signin" } | { type: "forbidden" } | { type: "redirect-home" };
 
 export function resolveAccess(
   requirement: AccessRequirement,
@@ -28,6 +25,29 @@ export function resolveAccess(
 
 export function homeFor(role: UserRole): string {
   return role === "client" ? "/account" : "/admin/calendar";
+}
+
+const sharedPaths = new Set([
+  "/sign-in",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-email",
+  "/consent",
+  "/marketing/opt-out",
+  "/notifications/opt-out",
+]);
+
+/** Same restricted order format as the hosted payment adapters. */
+export function isPaymentReturn(path: string) {
+  return /^\/payments\/\d{4}[A-Za-z0-9]{0,8}$/.test(path);
+}
+
+/** Keep the team routes' own role checks and deep-link redirects intact. */
+export function adminOnlyRedirect(path: string, session: MeResponse | null) {
+  if (sharedPaths.has(path) || isPaymentReturn(path)) return;
+  if (session?.user.role === "client") return "/sign-in";
+  if (path === "/admin" || path.startsWith("/admin/")) return;
+  return session ? "/admin/calendar" : "/sign-in";
 }
 
 const AUTH_PATHS = ["/sign-in", "/sign-up"];

@@ -12,6 +12,14 @@ const csvRow = (values: Cell[]) =>
     })
     .join(",")}\r\n`;
 
+type Produce = (write: (chunk: Uint8Array) => Promise<void>) => Promise<void>;
+export type CsvStream = (produce: Produce) => ReadableStream<Uint8Array>;
+const transports = new WeakMap<Database, CsvStream>();
+
+export function registerCsvStream(db: Database, stream: CsvStream) {
+  transports.set(db, stream);
+}
+
 /** Stream ordered batches from one read-only snapshot with backpressure. */
 export function streamCsv<Row>(
   db: Database,
@@ -30,25 +38,11 @@ export function streamCsv<Row>(
   };
   if (options.headOnly) return new Response(null, { headers });
 
-  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-  const writer = writable.getWriter();
   const encoder = new TextEncoder();
-  const write = async (text: string) => {
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        writer.write(encoder.encode(text)),
-        new Promise<never>((_, reject) => {
-          timeout = setTimeout(() => reject(new Error("CSV download stalled")), 30_000);
-        }),
-      ]);
-    } finally {
-      clearTimeout(timeout);
-    }
-  };
-
-  void db
-    .transaction(
+  const stream = transports.get(db) ?? download;
+  const readable = stream((emit) => {
+    const write = (text: string) => emit(encoder.encode(text));
+    return db.transaction(
       async (tx) => {
         await write(`\uFEFF${csvRow(options.columns)}`);
         let cursor: Row | undefined;
@@ -60,9 +54,31 @@ export function streamCsv<Row>(
         }
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
-    )
+    );
+  });
+  return new Response(readable, { headers });
+}
+
+function download(produce: Produce) {
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+  const write = async (chunk: Uint8Array) => {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        writer.write(chunk),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("CSV download stalled")), 30_000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
+  void produce(write)
     .then(() => writer.close())
     .catch(() => writer.abort(new Error("CSV export interrupted")).catch(() => {}));
 
-  return new Response(readable, { headers });
+  return readable;
 }

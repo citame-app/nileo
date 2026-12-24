@@ -18,6 +18,7 @@ test("a staff portrait stays private until published and removal can be cancelle
   );
   expect(member).toBeDefined();
   await page.goto(`/admin/staff?member=${member.id}`);
+  await page.getByRole("tab", { name: "Profile", exact: true }).click();
   await page.getByLabel("Profile photo", { exact: true }).setInputFiles({
     name: "synthetic.jpg",
     mimeType: "image/jpeg",
@@ -89,6 +90,7 @@ test("an upload draft cannot revive a portrait another session added and removed
     await signInThroughUi(other, fixture.ownerEmail, "/admin/staff");
     await expect(other).toHaveURL((url) => url.pathname === "/admin/staff");
     await page.goto(`/admin/staff?member=${member.id}`);
+    await page.getByRole("tab", { name: "Profile", exact: true }).click();
     const input = page.getByLabel("Profile photo", { exact: true });
     const buffer = await clientPhotoFixture();
     await input.setInputFiles({ name: "draft.jpg", mimeType: "image/jpeg", buffer });

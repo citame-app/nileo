@@ -19,16 +19,20 @@ import { OfflineBanner } from "~/components/ui/states";
 import { ToastHost } from "~/components/ui/toast";
 import { createTranslator, DEFAULT_LOCALE, type Locale } from "~/i18n";
 import { I18nProvider } from "~/i18n/react";
+import { currentRequestContext } from "~/lib/api/request-context";
+import { adminOnlyRedirect, isPaymentReturn } from "~/lib/auth/access";
 import { buildCsp, isWhatsAppSettingsPath } from "~/lib/csp";
 import { salonQuery } from "~/lib/queries";
+import { useRenderedPathname } from "~/lib/rendered-pathname";
 import { pageMeta } from "~/lib/seo";
+import { skinOf } from "~/lib/skin";
 import type { Theme } from "~/lib/theme";
 import { bootstrapQuery, publicBootstrapQuery } from "~/server/request";
 import appCss from "~/styles/app.css?url";
 
 const FALLBACK_SALON = {
-  name: "Sisters of Beauty",
-  timezone: "America/Argentina/Buenos_Aires",
+  name: "Nileo",
+  timezone: "Europe/Madrid",
   slotGranularityMinutes: 15,
   minNoticeMinutes: 60,
   maxDaysAhead: 60,
@@ -47,7 +51,12 @@ export const Route = createRootRouteWithContext<{
       ? {
           "Content-Security-Policy": buildCsp({
             nonce: ssr.nonce,
-            https: (process.env.PUBLIC_URL ?? "").startsWith("https://"),
+            https: (
+              currentRequestContext()?.api?.origin ??
+              process.env.PUBLIC_URL ??
+              ""
+            ).startsWith("https://"),
+            socketOrigin: currentRequestContext()?.api?.origin,
           }),
         }
       : {}),
@@ -67,9 +76,15 @@ export const Route = createRootRouteWithContext<{
       ),
       context.queryClient.ensureQueryData(salonQuery).catch(() => FALLBACK_SALON),
     ]);
+    if (bootstrap.adminOnly) {
+      const to = adminOnlyRedirect(location.pathname, bootstrap.session);
+      if (to) throw redirect({ to, replace: true });
+    }
     return {
+      adminOnly: bootstrap.adminOnly,
       locale: bootstrap.locale,
       theme: bootstrap.theme,
+      themeId: bootstrap.session?.themeId,
       session: bootstrap.session,
       salon,
     };
@@ -87,8 +102,7 @@ export const Route = createRootRouteWithContext<{
         { name: "page-type", content: "place" },
         { name: "site-kind", content: "other" },
         { name: "page-kind", content: "place" },
-        { name: "theme-color", content: "#fbf8f5", media: "(prefers-color-scheme: light)" },
-        { name: "theme-color", content: "#171214", media: "(prefers-color-scheme: dark)" },
+        ...themeColors((match.context as { themeId?: string }).themeId),
         ...pageMeta({
           title: salon.name,
           description: t("seo.home.description", { name: salon.name }),
@@ -128,16 +142,27 @@ export const Route = createRootRouteWithContext<{
   component: RootLayout,
 });
 
+/** Browser chrome follows the page background. */
+function themeColors(themeId: string | undefined) {
+  const { theme, skin } = skinOf(themeId, undefined);
+  if (skin) return [{ name: "theme-color", content: (theme.light ?? theme.dark)?.bg }];
+  return [
+    { name: "theme-color", content: theme.light?.bg, media: "(prefers-color-scheme: light)" },
+    { name: "theme-color", content: theme.dark?.bg, media: "(prefers-color-scheme: dark)" },
+  ];
+}
+
 function RootDocument({ children }: { children: ReactNode }) {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const pathname = useRenderedPathname();
   const inAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
   const state = useRouterState({ select: (s) => s.matches[0]?.context }) as
-    | { locale?: Locale; theme?: "light" | "dark" }
-    | undefined;
+    { locale?: Locale; theme?: "light" | "dark"; themeId?: string } | undefined;
+  const appearance = skinOf(state?.themeId, state?.theme);
   return (
     <html
       lang={state?.locale ?? DEFAULT_LOCALE}
-      data-theme={state?.theme}
+      data-theme={appearance.mode}
+      data-skin={appearance.skin}
       data-type={inAdmin ? "software" : "place"}
       data-radius="soft"
       data-buttons="block"
@@ -157,7 +182,8 @@ function RootDocument({ children }: { children: ReactNode }) {
 }
 
 function RootLayout() {
-  const { locale, theme, session, salon } = Route.useRouteContext();
+  const { locale, theme, themeId, session, salon } = Route.useRouteContext();
+  const appearance = skinOf(themeId, theme);
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -182,7 +208,8 @@ function RootLayout() {
           salonName={salon.name}
           timeZone={salon.timezone}
           session={session}
-          theme={theme}
+          theme={appearance.mode}
+          fixedTheme={appearance.fixedMode}
           locale={locale}
           onLocaleChange={changeLocale}
           onThemeChange={changeTheme}
@@ -197,6 +224,7 @@ function Chrome({
   timeZone,
   session,
   theme,
+  fixedTheme,
   locale,
   onLocaleChange,
   onThemeChange,
@@ -205,19 +233,22 @@ function Chrome({
   timeZone: string;
   session: Parameters<typeof Header>[0]["session"];
   theme: Parameters<typeof Header>[0]["theme"];
+  fixedTheme: boolean;
   locale: Locale;
   onLocaleChange: (locale: Locale) => void;
   onThemeChange: (theme: Theme) => void;
 }) {
+  const { adminOnly } = Route.useRouteContext();
   const mainRef = useRef<HTMLElement>(null);
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const pathname = useRenderedPathname();
   const firstRender = useRef(true);
   const inAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
   const inWidget = pathname === "/widget";
+  const standalone = inWidget || (isPaymentReturn(pathname) && (adminOnly || !session));
 
   // Move focus to the page content after client-side navigations so keyboard and screen reader
   // users land on the new page instead of being left on the link they activated.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the pathname is the trigger
+  // the pathname is the trigger
   useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false;
@@ -228,39 +259,47 @@ function Chrome({
 
   return (
     <>
-      {inWidget && <SkipLink />}
+      {standalone && <SkipLink />}
       <OfflineBanner />
-      {!inWidget && (
+      {!standalone && (
         <Header
+          adminOnly={adminOnly}
           adminMode={inAdmin}
           calendarMode={pathname === "/admin/calendar"}
           showDiscovery={["/", "/reviews", "/portfolio"].includes(pathname)}
           salonName={salonName}
           session={session}
           theme={theme}
+          fixedTheme={fixedTheme}
           locale={locale}
           onLocaleChange={onLocaleChange}
           onThemeChange={onThemeChange}
         />
       )}
       <main
+        // The discovery pages have a taller header: replace the node instead of sliding it.
+        key={["/", "/reviews", "/portfolio"].includes(pathname) ? "discovery" : "plain"}
         id="main"
         ref={mainRef}
         tabIndex={-1}
         data-area={
-          inAdmin
-            ? "admin"
-            : pathname.startsWith("/account")
-              ? "account"
-              : pathname.startsWith("/book")
-                ? "booking"
-                : "public"
+          inWidget
+            ? "widget"
+            : inAdmin
+              ? "admin"
+              : pathname.startsWith("/account")
+                ? "account"
+                : pathname.startsWith("/book")
+                  ? "booking"
+                  : "public"
         }
         className="flex-1 outline-none"
       >
         <Outlet />
       </main>
-      {!inAdmin && !inWidget && <Footer salonName={salonName} timeZone={timeZone} />}
+      {!adminOnly && !inAdmin && !standalone && (
+        <Footer salonName={salonName} timeZone={timeZone} />
+      )}
     </>
   );
 }

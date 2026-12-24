@@ -7,6 +7,7 @@ import {
   stampProgramTermsSchema,
 } from "@sob/contracts";
 import {
+  activeAppointmentCheckout,
   appointmentService,
   checkout,
   checkoutLine,
@@ -37,7 +38,7 @@ type Connection = Database | Tx;
 
 const initialProgram: StampProgramTerms = {
   enabled: false,
-  name: "Loyalty card",
+  name: "Tarjeta de fidelidad",
   appearance: "neutral",
   goal: 10,
   welcomeStamps: 0,
@@ -49,7 +50,7 @@ const initialProgram: StampProgramTerms = {
   automaticIssue: true,
   awardOn: "checkout",
   terms: "",
-  reward: { kind: "other", name: "Loyalty reward", targetId: null, discountBasisPoints: null },
+  reward: { kind: "other", name: "Recompensa", targetId: null, discountBasisPoints: null },
 };
 
 export async function currentProgram(db: Connection): Promise<Program> {
@@ -648,7 +649,7 @@ export async function awardAppointmentStamp(
           and(
             eq(checkout.appointmentId, visit.id),
             eq(checkout.currency, "EUR"),
-            sql`${checkout.status} <> 'void'`,
+            activeAppointmentCheckout,
           ),
         )
         .orderBy(desc(checkout.createdAt), desc(checkout.id))

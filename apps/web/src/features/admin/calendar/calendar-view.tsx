@@ -1,7 +1,14 @@
 import { Popover } from "@base-ui/react/popover";
-import type { CalendarAppointment, ScheduleConflict, UserRole } from "@sob/contracts";
-import { permissionsFor } from "@sob/contracts";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@sob/api-client";
+import type {
+  AppointmentStatus,
+  CalendarAppointment,
+  CalendarPreferences,
+  ScheduleConflict,
+  UserRole,
+} from "@sob/contracts";
+import { DEFAULT_CALENDAR_PREFERENCES, permissionsFor } from "@sob/contracts";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type CSSProperties,
   useCallback,
@@ -12,6 +19,7 @@ import {
   useState,
 } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -20,24 +28,43 @@ import {
   PlusIcon,
   RefreshIcon,
   SearchIcon,
+  CalendarIcon,
 } from "~/components/ui/icons";
+import { Input } from "~/components/ui/input";
 import { EmptyState, ErrorState, Skeleton } from "~/components/ui/states";
+import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
-import { adminStaffQuery, calendarQuery } from "~/lib/admin-queries";
+import {
+  adminStaffQuery,
+  calendarEntryQuery,
+  calendarPreferencesQuery,
+  calendarQuery,
+  clientDetailQuery,
+} from "~/lib/admin-queries";
+import { api } from "~/lib/api/instance";
 import { addDaysLocal, formatDateLong, formatTime, localDateOf } from "~/lib/format";
 import { salonQuery } from "~/lib/queries";
-import { zonedInstant } from "~/lib/zoned";
+import { minutesIntoLocalDay, zonedInstant } from "~/lib/zoned";
 import { ConflictList } from "../staff/conflict-list";
 import { useNow } from "../use-now";
 import { AppointmentDrawer } from "./appointment-drawer";
+import type { MoveRequest } from "./appointment-writes";
 import { BooksyContextImport } from "./booksy-context-import";
-import { CalendarGrid, type GridColumn, type MoveRequest } from "./calendar-grid";
+import { CalendarGrid, type GridColumn } from "./calendar-grid";
+import {
+  type AppointmentFilters,
+  appointmentStatuses,
+  DEFAULT_APPOINTMENT_FILTERS,
+  matchesAppointmentFilters,
+  rebookInitial,
+} from "./filters";
 import { CalendarInbox } from "./inbox";
 import { shortcutFor } from "./keys";
 import { useCalendarLive } from "./live-provider";
 import {
   availableActions,
   calendarViews,
+  firstFreeStart,
   rangeFor,
   statusAppearance,
   type CalendarView as ViewName,
@@ -45,12 +72,13 @@ import {
 import { MiniCalendar } from "./mini-calendar";
 import { type NewAppointmentInitial, NewAppointmentSheet } from "./new-appointment";
 import { CalendarOverview } from "./overview";
+import { PendingApprovals } from "./pending-approvals";
 import { indexCalendar, personInitials, serviceHue } from "./presentation";
 import { ResourceCalendar } from "./resource-calendar";
 import { type CalendarSearch, shiftDate } from "./search";
 import { ShortcutsHelp } from "./shortcuts-help";
 import { CalendarTimeOff } from "./time-off";
-import { useMoveAppointment } from "./use-move";
+import { useCalendarWrites } from "./use-calendar-writes";
 import { CalendarWaitlist } from "./waitlist";
 
 function isTyping(target: EventTarget | null): boolean {
@@ -58,6 +86,10 @@ function isTyping(target: EventTarget | null): boolean {
   return (
     !!el?.tagName && (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable)
   );
+}
+
+function isUnavailableCalendarEntry(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
 }
 
 export function CalendarView({
@@ -91,7 +123,18 @@ export function CalendarView({
   const queryClient = useQueryClient();
   const salon = useQuery(salonQuery);
   const allStaff = useQuery(adminStaffQuery);
-  const selectedIds = useMemo(() => search.staff?.split(",") ?? [], [search.staff]);
+  // Professionals marked "not visible in the agenda" start unticked until someone shows them.
+  const selectedIds = useMemo(() => {
+    if (search.staff === "all") return [];
+    if (search.staff) return search.staff.split(",");
+    const active = (allStaff.data ?? []).filter((member) => member.active);
+    return active.some((member) => member.calendarVisible === false)
+      ? active.filter((member) => member.calendarVisible !== false).map((member) => member.id)
+      : [];
+  }, [search.staff, allStaff.data]);
+  const hasHiddenStaff = (allStaff.data ?? []).some(
+    (member) => member.active && member.calendarVisible === false,
+  );
   const resourceMode = search.view === "resources";
   const apiStaffIds =
     role === "owner" && !resourceMode && selectedIds.length > 0 ? selectedIds : undefined;
@@ -110,7 +153,12 @@ export function CalendarView({
     }),
     ...(live ? { refetchInterval: false } : {}),
   });
-  const calendar = query.data;
+  const { move, projectPendingWrites, isWritePending, conflict, clearConflict } =
+    useCalendarWrites();
+  const calendar = useMemo(
+    () => projectPendingWrites(query.data),
+    [projectPendingWrites, query.data],
+  );
   const [lastConsultation, setLastConsultation] = useState(Boolean(calendar?.importSnapshot));
   const consultation = calendar ? Boolean(calendar.importSnapshot) : lastConsultation;
   useEffect(() => {
@@ -121,9 +169,20 @@ export function CalendarView({
     role === "owner" && !consultation
       ? calendarViews
       : calendarViews.filter((view) => view !== "resources");
-  const { move, conflict, clearConflict } = useMoveAppointment();
-  const [showCancelled, setShowCancelled] = useState(false);
-  const [status, setStatus] = useState("all");
+  const [filters, setFilters] = useState<AppointmentFilters>(DEFAULT_APPOINTMENT_FILTERS);
+  const filter = (patch: Partial<AppointmentFilters>) =>
+    setFilters((current) => ({ ...current, ...patch }));
+  const showCancelled = filters.showCancelled || filters.statuses.includes("cancelled");
+  const toast = useToast();
+  const preferences = useQuery(calendarPreferencesQuery);
+  const savePreferences = useMutation({
+    mutationFn: (next: CalendarPreferences) => api().calendarPreferences.save(next),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(calendarPreferencesQuery.queryKey, saved);
+      toast.success(t("calendar.prefs.saved"));
+    },
+  });
+  const currentPreferences = preferences.data ?? DEFAULT_CALENDAR_PREFERENCES;
   const [resource, setResource] = useState<{ id: string; name: string } | null>(null);
   const [text, setText] = useState("");
   const deferredText = useDeferredValue(text);
@@ -186,13 +245,12 @@ export function CalendarView({
     return (calendar?.appointments ?? []).filter(
       (a) =>
         staffIds.has(a.staffId) &&
-        (showCancelled || a.status !== "cancelled") &&
-        (status === "all" || a.status === status) &&
+        matchesAppointmentFilters(a, filters) &&
         (!resource || a.resources?.some((booked) => booked.resourceId === resource.id)) &&
         (!needle ||
           `${a.clientName} ${a.serviceNames.join(" ")}`.toLocaleLowerCase(locale).includes(needle)),
     );
-  }, [calendar?.appointments, showCancelled, status, resource, deferredText, locale, staffIds]);
+  }, [calendar?.appointments, filters, resource, deferredText, locale, staffIds]);
   const isDay = search.view === "day";
   const index = useMemo(
     () => (isDay || resourceMode ? null : indexCalendar(appointments, timeZone)),
@@ -226,7 +284,39 @@ export function CalendarView({
       })),
     [staff, search.date, calendar?.workingWindows, timeZone, locale],
   );
-  const openAppointment = calendar?.appointments.find((a) => a.id === openId) ?? null;
+  const visibleAppointment = query.data?.appointments.find((a) => a.id === openId);
+  const [lastDrawerEntry, setLastDrawerEntry] = useState<{
+    appointment: CalendarAppointment;
+    accessScope?: string;
+  } | null>(null);
+  const entry = useQuery({
+    ...calendarEntryQuery(openId ?? "", accessScope),
+    enabled: Boolean(openId && !consultation && !visibleAppointment),
+    ...(live ? { refetchInterval: false } : {}),
+    retry: (attempt, error) => attempt < 2 && !isUnavailableCalendarEntry(error),
+  });
+  const entryUnavailable = isUnavailableCalendarEntry(entry.error);
+  const directEntry = consultation || entryUnavailable ? undefined : entry.data;
+  const retainedEntry =
+    !consultation &&
+    !entryUnavailable &&
+    lastDrawerEntry?.accessScope === accessScope &&
+    lastDrawerEntry?.appointment.id === openId
+      ? lastDrawerEntry.appointment
+      : undefined;
+  const confirmedEntry =
+    visibleAppointment && (!directEntry || visibleAppointment.version >= directEntry.version)
+      ? visibleAppointment
+      : directEntry;
+  const openAppointment =
+    retainedEntry && (!confirmedEntry || retainedEntry.version > confirmedEntry.version)
+      ? retainedEntry
+      : (confirmedEntry ?? null);
+  useEffect(() => {
+    if (openAppointment && openAppointment !== retainedEntry)
+      setLastDrawerEntry({ appointment: openAppointment, accessScope });
+    else if (!openId || entryUnavailable) setLastDrawerEntry(null);
+  }, [openAppointment, retainedEntry, openId, accessScope, entryUnavailable]);
   const onOpenAppointment = useCallback((appointment: CalendarAppointment) => {
     setOpenId(appointment.id);
   }, []);
@@ -237,8 +327,9 @@ export function CalendarView({
     [move],
   );
   const canMove = useCallback(
-    (a: CalendarAppointment) => availableActions(role, a, now, ownStaffId, !readOnly).reschedule,
-    [role, now, ownStaffId, readOnly],
+    (a: CalendarAppointment) =>
+      !isWritePending(a.id) && availableActions(role, a, now, ownStaffId, !readOnly).reschedule,
+    [isWritePending, role, now, ownStaffId, readOnly],
   );
   const go = useCallback(
     (patch: Partial<CalendarSearch>) => onSearchChange({ ...search, ...patch }),
@@ -248,18 +339,90 @@ export function CalendarView({
     if (consultation && resourceMode) go({ view: "day" });
   }, [consultation, go, resourceMode]);
   const setView = (view: ViewName) => go({ view });
+  // A booking for today starts at the next quarter hour, not at a 9:00 that has already passed.
+  const defaultStartMinutes = useCallback(
+    (date: string, staffId?: string) => {
+      // The professional's first free time in their working hours, when the calendar shows it.
+      if (calendar && staffId && date >= today) {
+        const free = firstFreeStart({
+          date,
+          staffId,
+          timeZone,
+          workingWindows: calendar.workingWindows,
+          appointments: calendar.appointments,
+          timeOff: calendar.timeOff,
+          notBefore: date === today ? now.getTime() : undefined,
+          granularity,
+        });
+        if (free !== undefined) return free;
+      }
+      if (date !== today) return undefined;
+      const next = Math.ceil((minutesIntoLocalDay(now.toISOString(), timeZone) + 1) / 15) * 15;
+      return next <= 23 * 60 + 45 ? next : undefined;
+    },
+    [today, now, timeZone, calendar, granularity],
+  );
   const openNew = useCallback(
     (slot?: Partial<NewAppointmentInitial>) => {
-      if (!readOnly && calendar)
+      if (!readOnly && calendar) {
+        const staffId =
+          slot?.staffId ??
+          (role === "staff" ? (ownStaffId ?? undefined) : (selectedIds[0] ?? staff[0]?.id));
+        const date = slot?.date ?? search.date;
         setCreating({
-          staffId:
-            slot?.staffId ??
-            (role === "staff" ? (ownStaffId ?? undefined) : (selectedIds[0] ?? staff[0]?.id)),
-          date: slot?.date ?? search.date,
-          minutesOfDay: slot?.minutesOfDay,
+          staffId,
+          date,
+          minutesOfDay: slot?.minutesOfDay ?? defaultStartMinutes(date, staffId),
         });
+      }
     },
-    [readOnly, calendar, role, ownStaffId, selectedIds, staff, search.date],
+    [readOnly, calendar, role, ownStaffId, selectedIds, staff, search.date, defaultStartMinutes],
+  );
+  const rebookEntry = useQuery({
+    ...calendarEntryQuery(search.rebook ?? "", accessScope),
+    enabled: Boolean(search.rebook && !readOnly),
+  });
+  useEffect(() => {
+    if (!search.rebook || !rebookEntry.data) return;
+    setCreating(rebookInitial(rebookEntry.data, search.date));
+    go({ rebook: undefined });
+  }, [search.rebook, rebookEntry.data, search.date, go]);
+  const newForClient = useQuery({
+    ...clientDetailQuery(search.client ?? ""),
+    enabled: Boolean(search.client && !readOnly),
+  });
+  useEffect(() => {
+    if (readOnly || !search.client || !newForClient.data || !calendar) return;
+    const { client } = newForClient.data;
+    const staffId = role === "staff" ? (ownStaffId ?? undefined) : (selectedIds[0] ?? staff[0]?.id);
+    setCreating({
+      staffId,
+      date: search.date,
+      minutesOfDay: defaultStartMinutes(search.date, staffId),
+      clientId: client.id,
+      clientName: client.name,
+    });
+    go({ client: undefined });
+  }, [
+    search.client,
+    readOnly,
+    newForClient.data,
+    calendar,
+    role,
+    ownStaffId,
+    selectedIds,
+    staff,
+    search.date,
+    defaultStartMinutes,
+    go,
+  ]);
+  const onRebook = useCallback(
+    (appointment: CalendarAppointment) => {
+      setOpenId(null);
+      if (search.appointment) go({ appointment: undefined });
+      setCreating(rebookInitial(appointment, search.date));
+    },
+    [go, search.appointment, search.date],
   );
   const handlers = useRef({
     go,
@@ -391,8 +554,10 @@ export function CalendarView({
           </div>
         </div>
         <div className="calendar-toolbar-actions">
+          {permissions.editCalendar && <PendingApprovals />}
           <CalendarInbox
             userId={userId}
+            accessScope={accessScope}
             rewardAccess={permissions.commerce && permissions.clients}
           />
           {live !== undefined && (
@@ -532,18 +697,16 @@ export function CalendarView({
             <details className="calendar-filter-section" open>
               <summary>{t("calendar.staffFilter")}</summary>
               <label className="calendar-filter-check">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={!!search.working}
                   onChange={(event) => go({ working: event.target.checked || undefined })}
                 />
                 {t("calendar.workingOnly")}
               </label>
               <label className="calendar-filter-check">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={selectedIds.length === 0}
-                  onChange={() => go({ staff: undefined })}
+                  onChange={() => go({ staff: hasHiddenStaff ? "all" : undefined })}
                 />
                 {t("calendar.staffFilter.all")}
               </label>
@@ -551,8 +714,7 @@ export function CalendarView({
                 .filter((member) => !("active" in member) || member.active)
                 .map((member) => (
                   <label key={member.id} className="calendar-filter-check">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={selectedIds.length === 0 || selectedIds.includes(member.id)}
                       onChange={(event) => {
                         const current = selectedIds.length
@@ -582,42 +744,64 @@ export function CalendarView({
           {role === "owner" && !readOnly && <BooksyContextImport />}
           <section className="calendar-filter-section" hidden={resourceMode}>
             <h3>
-              <label htmlFor="calendar-status">{t("calendar.statusFilter")}</label>
+              <span id="calendar-status">{t("calendar.statusFilter")}</span>
             </h3>
-            <select
-              id="calendar-status"
-              aria-label={t("calendar.statusFilter")}
-              className="calendar-filter-select"
-              value={status}
-              onChange={(event) => {
-                setStatus(event.target.value);
-                if (event.target.value === "cancelled") setShowCancelled(true);
-              }}
-            >
-              <option value="all">{t("calendar.allStatuses")}</option>
-              {(["booked", "completed", "no_show", "cancelled"] as const).map((value) => (
-                <option key={value} value={value}>
+            <fieldset aria-labelledby="calendar-status" className="space-y-1">
+              {appointmentStatuses.map((value) => (
+                <label key={value} className="calendar-filter-check">
+                  <Checkbox
+                    checked={filters.statuses.includes(value)}
+                    onChange={(event) =>
+                      filter({
+                        statuses: event.target.checked
+                          ? [...filters.statuses, value]
+                          : filters.statuses.filter((s): s is AppointmentStatus => s !== value),
+                      })
+                    }
+                  />
                   {t(statusAppearance(value).labelKey)}
-                </option>
+                </label>
               ))}
-            </select>
+              <p className="text-xs text-muted">{t("calendar.filter.statusesHint")}</p>
+            </fieldset>
             <label className="calendar-filter-check">
-              <input
-                type="checkbox"
-                checked={showCancelled}
-                onChange={(event) => {
-                  setShowCancelled(event.target.checked);
-                  if (!event.target.checked && status === "cancelled") setStatus("all");
-                }}
+              <Checkbox
+                checked={filters.showCancelled}
+                onChange={(event) => filter({ showCancelled: event.target.checked })}
               />
               {t("calendar.showCancelled")}
             </label>
+            <label htmlFor="calendar-payment">{t("calendar.filter.payment")}</label>
+            <select
+              id="calendar-payment"
+              className="calendar-filter-select"
+              value={filters.payment}
+              onChange={(event) =>
+                filter({ payment: event.target.value as AppointmentFilters["payment"] })
+              }
+            >
+              <option value="all">{t("calendar.filter.all")}</option>
+              <option value="paid">{t("calendar.filter.paid")}</option>
+              <option value="unpaid">{t("calendar.filter.unpaid")}</option>
+            </select>
+            <label htmlFor="calendar-staff-choice">{t("calendar.filter.staffChoice")}</label>
+            <select
+              id="calendar-staff-choice"
+              className="calendar-filter-select"
+              value={filters.staffChoice}
+              onChange={(event) =>
+                filter({ staffChoice: event.target.value as AppointmentFilters["staffChoice"] })
+              }
+            >
+              <option value="all">{t("calendar.filter.all")}</option>
+              <option value="requested">{t("calendar.filter.requested")}</option>
+              <option value="automatic">{t("calendar.filter.automatic")}</option>
+            </select>
             <button
               type="button"
               className="calendar-reset"
               onClick={() => {
-                setStatus("all");
-                setShowCancelled(false);
+                setFilters(DEFAULT_APPOINTMENT_FILTERS);
                 setText("");
                 setResource(null);
                 go({ staff: undefined, working: undefined });
@@ -667,6 +851,44 @@ export function CalendarView({
               </ul>
             </section>
           )}
+          <section className="calendar-filter-section">
+            <h3>{t("calendar.prefs.title")}</h3>
+            <label htmlFor="calendar-default-view">{t("calendar.prefs.defaultView")}</label>
+            <select
+              id="calendar-default-view"
+              className="calendar-filter-select"
+              value={currentPreferences.defaultView}
+              disabled={preferences.isPending || savePreferences.isPending}
+              onChange={(event) =>
+                savePreferences.mutate({
+                  ...currentPreferences,
+                  defaultView: event.target.value as CalendarPreferences["defaultView"],
+                })
+              }
+            >
+              {views.map((view) => (
+                <option key={view} value={view}>
+                  {t(`calendar.view.${view}`)}
+                </option>
+              ))}
+            </select>
+            <label htmlFor="calendar-density">{t("calendar.prefs.density")}</label>
+            <select
+              id="calendar-density"
+              className="calendar-filter-select"
+              value={currentPreferences.density}
+              disabled={preferences.isPending || savePreferences.isPending}
+              onChange={(event) =>
+                savePreferences.mutate({
+                  ...currentPreferences,
+                  density: event.target.value as CalendarPreferences["density"],
+                })
+              }
+            >
+              <option value="normal">{t("calendar.prefs.normal")}</option>
+              <option value="compact">{t("calendar.prefs.compact")}</option>
+            </select>
+          </section>
           {query.dataUpdatedAt > 0 && (
             <p className="calendar-updated">
               {t("calendar.updatedAt", {
@@ -715,9 +937,9 @@ export function CalendarView({
                       />
                       <label className="mt-3 block text-xs text-muted">
                         {t("calendar.goToDate")}
-                        <input
+                        <Input
                           type="date"
-                          className="mt-1 block w-full rounded border border-line bg-surface p-2 text-fg"
+                          className="mt-1"
                           value={search.date}
                           onChange={(event) => {
                             if (/^\d{4}-\d{2}-\d{2}$/.test(event.target.value)) {
@@ -772,6 +994,7 @@ export function CalendarView({
             </fieldset>
             {permissions.clients && permissions.editCalendar && (
               <CalendarWaitlist
+                viewer={{ userId, accessScope }}
                 fromDate={range.dates[0] ?? search.date}
                 toDate={range.dates.at(-1) ?? search.date}
                 role={bookingRole}
@@ -800,6 +1023,9 @@ export function CalendarView({
               </Button>
             </div>
           )}
+          {search.client && !readOnly && newForClient.isError && (
+            <ErrorState error={newForClient.error} onRetry={() => void newForClient.refetch()} />
+          )}
           {query.isPending ? (
             <div
               role="status"
@@ -814,7 +1040,10 @@ export function CalendarView({
           ) : calendar && resourceMode ? (
             <ResourceCalendar calendar={calendar} onOpen={onOpenAppointment} />
           ) : calendar && staff.length === 0 ? (
-            <EmptyState title={t("calendar.grid.empty")} />
+            <EmptyState
+              icon={<CalendarIcon width={24} height={24} />}
+              title={t("calendar.grid.empty")}
+            />
           ) : calendar && search.view === "day" ? (
             <CalendarGrid
               columns={columns}
@@ -825,6 +1054,8 @@ export function CalendarView({
               now={now}
               granularity={granularity}
               showCancelled={showCancelled}
+              density={currentPreferences.density}
+              billing={permissions.commerce}
               canMove={canMove}
               highlightId={conflict?.appointmentId ?? null}
               onSlotClick={openNew}
@@ -851,7 +1082,9 @@ export function CalendarView({
       <AppointmentDrawer
         appointment={openAppointment}
         staffName={
-          calendar?.staff.find((s) => s.id === openAppointment?.staffId)?.displayName ?? ""
+          calendar?.staff.find((s) => s.id === openAppointment?.staffId)?.displayName ??
+          allStaff.data?.find((s) => s.id === openAppointment?.staffId)?.displayName ??
+          ""
         }
         onClose={() => {
           setOpenId(null);
@@ -859,10 +1092,12 @@ export function CalendarView({
         }}
         role={role}
         billingRole={bookingRole}
+        paymentActorId={userId}
         readOnly={readOnly}
         ownStaffId={ownStaffId}
         now={now}
         onReload={() => void queryClient.invalidateQueries({ queryKey: ["admin"] })}
+        onRebook={readOnly ? undefined : onRebook}
       />
       {creating && !readOnly && (
         <NewAppointmentSheet

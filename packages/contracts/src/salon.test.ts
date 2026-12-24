@@ -9,7 +9,7 @@ import {
 describe("salon", () => {
   test("describes the public salon information the booking flow needs", () => {
     const parsed = salonResponseSchema.parse({
-      name: "Sisters of Beauty",
+      name: "Nileo",
       timezone: "America/Argentina/Buenos_Aires",
       slotGranularityMinutes: 15,
       minNoticeMinutes: 60,

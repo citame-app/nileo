@@ -43,14 +43,14 @@ export const clientTransferEn = {
   "clientTransfer.exported_one": "Downloaded {count} client.",
   "clientTransfer.exported_other": "Downloaded {count} clients.",
 } as const;
-export const clientTransferEsAR: Record<keyof typeof clientTransferEn, string> = {
+export const clientTransferEsES: Record<keyof typeof clientTransferEn, string> = {
   "clientTransfer.open": "Importar clientes",
   "clientTransfer.source": "Archivo y contenido CSV",
   "clientTransfer.selectAll": "Seleccionar todas las fichas nuevas",
   "clientTransfer.selectNone": "Quitar selección",
   "clientTransfer.export": "Exportar CSV",
   "clientTransfer.privacy":
-    "Acceso de propietario y gerente. La exportación incluye notas privadas y todos los clientes de la búsqueda actual, hasta 5.000. Guarda los archivos descargados de forma segura.",
+    "Acceso de titular y gerencia. La exportación incluye notas privadas y todas las fichas de la búsqueda actual, hasta 5.000. Guarda los archivos descargados de forma segura.",
   "clientTransfer.description":
     "Revisa una lista de contactos antes de añadir nuevas fichas de clientes.",
   "clientTransfer.format":

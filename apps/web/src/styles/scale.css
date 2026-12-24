@@ -1,0 +1,83 @@
+/* Hallmark · shape: menu-led salon page · genre: editorial · theme: brand · redesign: full
+ * paper: var(--bg) of the active skin · accent: var(--accent) · display: var(--font-display) · body: var(--font-text) · hero: Stage (/) · nav: edge-aligned bar · footer: mast · signature: the service menu as a printed price list
+ * axes: skin paper/skin display/skin accent · posture: Restrained · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H5 E4 S4 R4 V3 · weakest: V, the brand keeps its faces and palette in every skin, so the variety comes from composition: a pinned photograph beside the menu instead of a split */
+
+/*
+ * The shared scale under every skin. Colour and faces stay in tokens.css and themes.css (generated
+ * from packages/contracts/themes); this file only adds space, size, motion and layering, so every
+ * skin a person picks is redesigned at once.
+ */
+:root {
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+
+  --step-sm: 0.875rem;
+  --step-md: 1rem;
+  --step-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
+  --step-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem);
+  --step-section: clamp(2.25rem, 2.5vw + 1.25rem, 3.5rem);
+  --step-display: clamp(2.75rem, 5vw + 1rem, 5.25rem);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+
+  --container: 1440px;
+  --gutter: 64px;
+  --gap-columns: 32px;
+  --section-gap-s: 120px;
+  --section-gap: 144px;
+
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+
+  /* Text that sits on the accent or on a status fill, never a pure white. */
+  --on-accent: var(--accent-fg);
+  --on-status: var(--bg);
+  --status-billing: var(--success-fg);
+  --status-requested: var(--accent-text);
+}
+
+@media (max-width: 60rem) {
+  :root {
+    --gutter: 24px;
+    --section-gap-s: 80px;
+    --section-gap: 96px;
+  }
+}
+@media (max-width: 40rem) {
+  :root {
+    --gutter: 16px;
+    --section-gap-s: 56px;
+    --section-gap: 72px;
+    --gap-columns: 16px;
+  }
+}
+
+/* Browser surfaces drawn from the active skin. */
+html,
+body {
+  overflow-x: clip;
+}
+html {
+  scrollbar-color: var(--border-strong) var(--bg);
+}
+body {
+  caret-color: var(--accent);
+  font-synthesis: none;
+}

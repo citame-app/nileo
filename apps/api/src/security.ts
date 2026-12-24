@@ -19,7 +19,7 @@ export function securityHeaders(options: { hsts: boolean }): MiddlewareHandler {
     c.res.headers.set("x-frame-options", "DENY");
     c.res.headers.set(
       "permissions-policy",
-      "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
+      "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     );
     if (options.hsts) {
       c.res.headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");

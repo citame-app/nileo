@@ -4,7 +4,7 @@ import { buildIcs, type MessageData, renderEmail, renderSms } from "./templates"
 const data = (over: Partial<MessageData> = {}): MessageData => ({
   kind: "confirmation",
   locale: "en",
-  salonName: "Sisters of Beauty",
+  salonName: "Nileo",
   timeZone: "America/Argentina/Buenos_Aires",
   startsAt: new Date("2026-03-09T12:00:00Z"),
   endsAt: new Date("2026-03-09T13:00:00Z"),
@@ -25,16 +25,23 @@ describe("renderEmail", () => {
     expect(text).toContain("Monday, March 9, 2026");
   });
 
-  test("renders Argentine Spanish when the locale asks for it", () => {
-    const { subject, text, html } = renderEmail(data({ locale: "es-AR" }));
-    expect(subject).toContain("Turno confirmado");
+  test("renders Spain Spanish when the locale asks for it", () => {
+    const { subject, text, html } = renderEmail(data({ locale: "es-ES" }));
+    expect(subject).toContain("Cita confirmada");
     expect(text).toContain("lunes");
-    expect(html).toContain('lang="es-AR"');
+    expect(html).toContain('lang="es-ES"');
+  });
+
+  test("names the family member the client booked for, and nobody otherwise", () => {
+    const booked = renderEmail(data({ locale: "es-ES", attendeeName: "Marta <3" }));
+    expect(booked.text).toContain("Para: Marta <3");
+    expect(booked.html).toContain("Marta &lt;3");
+    expect(renderEmail(data({ locale: "es-ES" })).text).not.toContain("Para:");
   });
 
   test("includes services, staff, salon and the manage links", () => {
     const { text, html } = renderEmail(data());
-    for (const part of ["Haircut", "Color", "Ana", "Sisters of Beauty", "/account"]) {
+    for (const part of ["Haircut", "Color", "Ana", "Nileo", "/account"]) {
       expect(text).toContain(part);
       expect(html).toContain(part);
     }
@@ -63,6 +70,26 @@ describe("renderEmail", () => {
     expect(confirmation.text).not.toContain("opt-out");
   });
 
+  test.each(["reminder_24h", "reminder_2h"] as const)(
+    "%s uses the centre date and time even when delivery crosses midnight",
+    (kind) => {
+      const booking = {
+        kind,
+        timeZone: "Europe/Madrid",
+        startsAt: new Date("2026-11-24T23:30:00Z"),
+        endsAt: new Date("2026-11-25T00:30:00Z"),
+      };
+      const english = renderEmail(data(booking));
+      const spanish = renderEmail(data({ ...booking, locale: "es-ES" }));
+      expect(english.subject).toContain("Nov 25, 12:30 AM");
+      expect(english.text).toContain("Wednesday, November 25");
+      expect(spanish.subject).toMatch(/25 (?:de )?nov.*(?:\b0{1,2}:30\b|\b12:30\s*a\.\s*m\.)/i);
+      expect(spanish.text).toContain("miércoles, 25 de noviembre");
+      expect(english.subject + english.text).not.toMatch(/today|tomorrow|about two hours/i);
+      expect(spanish.subject + spanish.text).not.toMatch(/hoy|mañana|unas dos horas/i);
+    },
+  );
+
   test("attaches a calendar entry for confirmations and reschedules only", () => {
     expect(renderEmail(data()).ics).toContain("BEGIN:VEVENT");
     expect(renderEmail(data({ kind: "rescheduled" })).ics).toContain("BEGIN:VEVENT");
@@ -79,10 +106,10 @@ describe("renderEmail", () => {
 
 describe("renderSms", () => {
   test("is short, localized and mentions STOP in reminders", () => {
-    const body = renderSms(data({ kind: "reminder_2h", locale: "es-AR" }));
+    const body = renderSms(data({ kind: "reminder_2h", locale: "es-ES" }));
     expect(body.length).toBeLessThan(320);
     expect(body).toContain("STOP");
-    expect(body).toContain("Sisters of Beauty");
+    expect(body).toContain("Nileo");
   });
 
   test("inserts the salon name literally, even when it looks like a replacement pattern", () => {
@@ -117,5 +144,26 @@ describe("buildIcs", () => {
       expect(lines.some((l) => l.startsWith("BEGIN:VALARM"))).toBe(false);
       expect(ics.replace(/\r\n/g, "")).not.toMatch(/[\r\n]/);
     }
+  });
+});
+
+describe("salon message to the client", () => {
+  test("a cancellation carries the salon's note in email and SMS, escaped in HTML", () => {
+    const d = data({ kind: "cancellation", locale: "es-ES", salonMessage: "Ana está <enferma>" });
+    const { text, html } = renderEmail(d);
+    expect(text).toContain("Mensaje del centro: Ana está <enferma>");
+    expect(html).toContain("Ana está &lt;enferma&gt;");
+    expect(renderSms(d)).toContain("Ana está <enferma>");
+  });
+
+  test("a confirmation carries the message given when booking", () => {
+    const d = data({ salonMessage: "Bring your old prescription" });
+    expect(renderEmail(d).text).toContain("Message from the salon: Bring your old prescription");
+    expect(renderSms(d)).toContain("Bring your old prescription");
+  });
+
+  test("without a message nothing is added", () => {
+    expect(renderEmail(data()).text).not.toContain("Message from the salon");
+    expect(renderSms(data({ kind: "cancellation" }))).not.toContain("undefined");
   });
 });

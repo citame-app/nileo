@@ -6,7 +6,8 @@ import type { Tx } from "../../tx";
 import { activeCatalogRows } from "../services/options";
 
 /** Lock variants and their parents in the same order before validating availability. */
-export async function checkoutServices(tx: Tx, input: CreateCheckoutInput) {
+/** `booked`: services of the appointment, which add-ons may also belong to. */
+export async function checkoutServices(tx: Tx, input: CreateCheckoutInput, booked: string[] = []) {
   const ids = [
     ...new Set(
       input.lines.flatMap((line) =>
@@ -32,6 +33,11 @@ export async function checkoutServices(tx: Tx, input: CreateCheckoutInput) {
         .for("share")
     : [];
   const catalog = new Map(rows.map((row) => [row.id, row]));
+  const bases = new Map(
+    (booked.length ? await tx.select().from(service).where(inArray(service.id, booked)) : []).map(
+      (row) => [row.id, row],
+    ),
+  );
   for (const id of ids) {
     const row = catalog.get(id);
     const parent = row?.parentServiceId ? catalog.get(row.parentServiceId) : null;
@@ -49,8 +55,8 @@ export async function checkoutServices(tx: Tx, input: CreateCheckoutInput) {
     if (row.catalogKind === "addon") {
       const allowed = await tx.select().from(serviceAddon).where(eq(serviceAddon.addonId, id));
       if (
-        !ids.some((baseId) => {
-          const base = catalog.get(baseId);
+        ![...ids, ...booked].some((baseId) => {
+          const base = catalog.get(baseId) ?? bases.get(baseId);
           return (
             base &&
             base.catalogKind !== "addon" &&

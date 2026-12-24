@@ -38,13 +38,19 @@ export function redactMetadata(metadata: Record<string, unknown>): Record<string
   return clean(metadata) as Record<string, unknown>;
 }
 
-export async function recordAudit(db: AuditExecutor, entry: AuditEntry): Promise<void> {
-  await db.insert(auditLog).values({
-    actorUserId: entry.actorUserId,
-    action: entry.action,
-    entity: entry.entity,
-    entityId: entry.entityId ?? null,
-    metadata: redactMetadata(entry.metadata ?? {}),
-    createdAt: entry.createdAt,
-  });
+/** Records the entry and returns its id. */
+export async function recordAudit(db: AuditExecutor, entry: AuditEntry): Promise<string> {
+  const [row] = await db
+    .insert(auditLog)
+    .values({
+      actorUserId: entry.actorUserId,
+      action: entry.action,
+      entity: entry.entity,
+      entityId: entry.entityId ?? null,
+      metadata: redactMetadata(entry.metadata ?? {}),
+      createdAt: entry.createdAt,
+    })
+    .returning({ id: auditLog.id });
+  if (!row) throw new Error("Audit insert returned no row");
+  return row.id;
 }

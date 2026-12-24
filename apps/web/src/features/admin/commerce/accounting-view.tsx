@@ -1,4 +1,9 @@
-import type { SalesReportQuery, UserRole } from "@sob/contracts";
+import type {
+  CommissionDefaults,
+  CommissionPolicy,
+  SalesReportQuery,
+  UserRole,
+} from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -20,8 +25,18 @@ import {
   ScheduledRevenue,
 } from "./financial-breakdowns";
 import { centsInput, inputCents } from "./money";
+import { paymentMethodName } from "./payment-method";
 
 type MarginPaging = { page: number; setPage: (page: number) => void };
+const FAMILIES = [
+  "service",
+  "product",
+  "gift_card",
+  "package_purchase",
+  "membership_period",
+] as const;
+const familyOf = (kind: string) =>
+  (FAMILIES as readonly string[]).includes(kind) ? (kind as (typeof FAMILIES)[number]) : "other";
 
 export function AccountingView({
   role,
@@ -29,7 +44,10 @@ export function AccountingView({
   salesFilters,
   onApplySalesFilters,
   marginPaging,
+  sharedFilters = false,
 }: {
+  /** The sales report takes its period from the page's filter bar (no form of its own). */
+  sharedFilters?: boolean;
   role: UserRole;
   section?: "all" | "reports" | "commissions";
   salesFilters?: SalesReportFilters;
@@ -58,8 +76,10 @@ export function AccountingView({
           filters={salesFilters}
           onApply={onApplySalesFilters}
           marginPaging={marginPaging}
+          hideFilters={sharedFilters}
         />
       )}
+      {role === "owner" && section !== "reports" && <TeamRatesEditor />}
       {role === "owner" &&
         section !== "reports" &&
         (staff.isPending ? (
@@ -199,7 +219,7 @@ export function CommissionPanel({ staffId, role }: { staffId: string; role: User
                   {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone }).format(
                     new Date(row.createdAt),
                   )}{" "}
-                  · {row.rateBasisPoints / 100}%
+                  · {t(`accounting.families.${familyOf(row.kind)}`)} · {row.rateBasisPoints / 100}%
                 </p>
               </div>
               <div className="text-right text-sm">
@@ -257,36 +277,129 @@ function Pages({
     </div>
   );
 }
-function RateEditor({
-  policy,
-  onSaved,
-}: {
-  policy: {
-    staffId: string;
-    serviceBasisPoints: number;
-    productBasisPoints: number;
-    version: number | null;
-  };
-  onSaved: () => void;
-}) {
+const RATE_KEYS = [
+  ["serviceBasisPoints", "accounting.serviceRate"],
+  ["productBasisPoints", "accounting.productRate"],
+  ["giftCardBasisPoints", "accounting.giftCardRate"],
+  ["packageBasisPoints", "accounting.packageRate"],
+  ["membershipBasisPoints", "accounting.membershipRate"],
+] as const;
+type RateKey = (typeof RATE_KEYS)[number][0];
+/** Parses a percentage field; empty is null (follow the team default). */
+function parseRate(value: string): number | null | undefined {
+  if (!value.trim()) return null;
+  const basisPoints = inputCents(value);
+  return basisPoints === null || basisPoints > 10000 ? undefined : basisPoints;
+}
+/** Team-wide rates; each professional may override any of them. */
+export function TeamRatesEditor() {
   const { t } = useI18n();
   const online = useOnline();
-  const [service, setService] = useState(centsInput(policy.serviceBasisPoints));
-  const [product, setProduct] = useState(centsInput(policy.productBasisPoints));
+  const queries = useQueryClient();
+  const defaults = useQuery({
+    queryKey: ["accounting", "commission-defaults"],
+    queryFn: () => api().accounting.commissionDefaults(),
+  });
+  if (defaults.isPending) return <Skeleton className="h-32" />;
+  if (defaults.isError)
+    return <ErrorState error={defaults.error} onRetry={() => void defaults.refetch()} />;
+  return (
+    <TeamRatesForm
+      key={defaults.data.version ?? 0}
+      defaults={defaults.data}
+      online={online}
+      label={t("accounting.teamRates")}
+      onSaved={() => void queries.invalidateQueries({ queryKey: ["accounting"] })}
+    />
+  );
+}
+function TeamRatesForm({
+  defaults,
+  online,
+  label,
+  onSaved,
+}: {
+  defaults: CommissionDefaults;
+  online: boolean;
+  label: string;
+  onSaved: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const [values, setValues] = useState<Record<RateKey, string>>(
+    () =>
+      Object.fromEntries(
+        RATE_KEYS.map(([key]) => [key, centsInput(defaults[key], locale)]),
+      ) as Record<RateKey, string>,
+  );
   const save = useMutation({
     mutationFn: () => {
-      const serviceBasisPoints = inputCents(service);
-      const productBasisPoints = inputCents(product);
-      if (
-        serviceBasisPoints === null ||
-        productBasisPoints === null ||
-        serviceBasisPoints > 10000 ||
-        productBasisPoints > 10000
-      )
+      const rates = Object.fromEntries(
+        RATE_KEYS.map(([key]) => [key, parseRate(values[key]) ?? Number.NaN]),
+      ) as Record<RateKey, number>;
+      if (Object.values(rates).some((rate) => !Number.isInteger(rate)))
         throw new Error("Invalid rates");
+      return api().accounting.setCommissionDefaults({ ...rates, version: defaults.version });
+    },
+    onSuccess: onSaved,
+  });
+  return (
+    <form
+      aria-label={label}
+      className="grid gap-3 rounded-xl border border-line bg-surface p-4 sm:grid-cols-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <h4 className="font-semibold sm:col-span-2">{label}</h4>
+      <p className="text-sm text-muted sm:col-span-2">{t("accounting.teamRatesHelp")}</p>
+      {RATE_KEYS.map(([key, text]) => (
+        <TextField
+          key={key}
+          label={t(text)}
+          inputMode="decimal"
+          value={values[key]}
+          onChange={(e) => {
+            setValues({ ...values, [key]: e.target.value });
+            save.reset();
+          }}
+        />
+      ))}
+      {save.isError && (
+        <p role="alert" className="text-danger-fg sm:col-span-2">
+          {t("accounting.error")}
+        </p>
+      )}
+      <Button type="submit" disabled={!online || save.isPending}>
+        {t("accounting.saveRates")}
+      </Button>
+    </form>
+  );
+}
+function RateEditor({ policy, onSaved }: { policy: CommissionPolicy; onSaved: () => void }) {
+  const { t, locale } = useI18n();
+  const online = useOnline();
+  const [values, setValues] = useState<Record<RateKey, string>>(
+    () =>
+      Object.fromEntries(
+        RATE_KEYS.map(([key]) => {
+          const value = policy[key];
+          return [key, value === null ? "" : centsInput(value, locale)];
+        }),
+      ) as Record<RateKey, string>,
+  );
+  const save = useMutation({
+    mutationFn: () => {
+      const rates = Object.fromEntries(
+        RATE_KEYS.map(([key]) => [key, parseRate(values[key])]),
+      ) as Record<RateKey, number | null | undefined>;
+      if (Object.values(rates).some((rate) => rate === undefined)) throw new Error("Invalid rates");
       return api().accounting.setPolicy(policy.staffId, {
-        serviceBasisPoints,
-        productBasisPoints,
+        serviceBasisPoints: rates.serviceBasisPoints ?? null,
+        productBasisPoints: rates.productBasisPoints ?? null,
+        giftCardBasisPoints: rates.giftCardBasisPoints ?? null,
+        packageBasisPoints: rates.packageBasisPoints ?? null,
+        membershipBasisPoints: rates.membershipBasisPoints ?? null,
         version: policy.version,
       });
     },
@@ -301,24 +414,22 @@ function RateEditor({
       }}
     >
       <p className="text-sm text-muted sm:col-span-2">{t("accounting.rateHelp")}</p>
-      <TextField
-        label={t("accounting.serviceRate")}
-        inputMode="decimal"
-        value={service}
-        onChange={(e) => {
-          setService(e.target.value);
-          save.reset();
-        }}
-      />
-      <TextField
-        label={t("accounting.productRate")}
-        inputMode="decimal"
-        value={product}
-        onChange={(e) => {
-          setProduct(e.target.value);
-          save.reset();
-        }}
-      />
+      <p className="text-sm text-muted sm:col-span-2">{t("accounting.overrideHelp")}</p>
+      {RATE_KEYS.map(([key, text]) => (
+        <TextField
+          key={key}
+          label={t(text)}
+          inputMode="decimal"
+          value={values[key]}
+          placeholder={t("accounting.teamDefault", {
+            rate: centsInput(policy.effective?.[key] ?? 0, locale),
+          })}
+          onChange={(e) => {
+            setValues({ ...values, [key]: e.target.value });
+            save.reset();
+          }}
+        />
+      ))}
       {save.isError && (
         <p role="alert" className="text-danger-fg">
           {t("accounting.error")}
@@ -416,7 +527,9 @@ export function SalesReport({
   filters,
   onApply,
   marginPaging,
+  hideFilters = false,
 }: {
+  hideFilters?: boolean;
   clientId?: string;
   filters?: SalesReportFilters;
   onApply?: (filters: SalesReportFilters) => void;
@@ -444,10 +557,27 @@ export function SalesReport({
   });
   const money = (value: number) => formatMoney(value, "EUR", locale);
   const applyRange = (start: string, end: string) => {
-    const next = { from: start, to: end, staffId: professional || undefined };
+    // With the shared filters the hidden select may be stale: keep the professional chosen above.
+    const staffId = hideFilters ? filters?.staffId : professional || undefined;
+    const next = { from: start, to: end, staffId };
     if (onApply) onApply(next);
     else setRange({ ...next, clientId });
   };
+  const next30 = (
+    <Button
+      type="button"
+      variant="secondary"
+      onClick={() => {
+        const start = localDateOf(new Date().toISOString(), timeZone);
+        const end = addDaysLocal(start, 29);
+        setFrom(start);
+        setTo(end);
+        applyRange(start, end);
+      }}
+    >
+      {t("accounting.forecast.next30")}
+    </Button>
+  );
   return (
     <section className="space-y-4" aria-label={t("accounting.sales")}>
       {clientId ? (
@@ -466,6 +596,7 @@ export function SalesReport({
       )}
       <p className="text-sm text-muted">{t("accounting.reportHelp")}</p>
       <form
+        hidden={hideFilters}
         className="flex flex-wrap items-end gap-3"
         onSubmit={(e) => {
           e.preventDefault();
@@ -501,20 +632,10 @@ export function SalesReport({
           onChange={setProfessional}
         />
         <Button type="submit">{t("accounting.load")}</Button>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => {
-            const start = localDateOf(new Date().toISOString(), timeZone);
-            const end = addDaysLocal(start, 29);
-            setFrom(start);
-            setTo(end);
-            applyRange(start, end);
-          }}
-        >
-          {t("accounting.forecast.next30")}
-        </Button>
+        {!hideFilters && next30}
       </form>
+      {/* The shared report filters only look back, so the forecast keeps its own shortcut. */}
+      {hideFilters && next30}
       {staff.isError && !staff.data && (
         <ErrorState error={staff.error} onRetry={() => void staff.refetch()} />
       )}
@@ -559,7 +680,7 @@ export function SalesReport({
                   [],
                   ["method", "tender_applied_cents", "tender_returned_cents", "currency"],
                   ...report.data.methods.map((method) => [
-                    method.method,
+                    method.label ?? method.method,
                     method.collectedCents,
                     method.refundedCents,
                     "EUR",
@@ -739,8 +860,11 @@ export function SalesReport({
           )}
           <ul className="divide-y divide-line">
             {report.data.methods.map((method) => (
-              <li key={method.method} className="flex flex-wrap justify-between gap-3 py-2">
-                <span>{t(`commerce.${method.method as "cash"}`)}</span>
+              <li
+                key={`${method.method}:${method.label ?? ""}`}
+                className="flex flex-wrap justify-between gap-3 py-2"
+              >
+                <span>{paymentMethodName(t, method.method, method.label)}</span>
                 <span>
                   {t(method.method === "gift_card" ? "gift.storedApplied" : "accounting.collected")}
                   : {money(method.collectedCents)} ·{" "}

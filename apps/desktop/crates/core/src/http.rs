@@ -9,6 +9,9 @@ use std::time::Duration;
 
 use crate::auth::{AuthError, AuthProvider, BrowserWorkspace, SessionHandle, TokenStore};
 use crate::backoff::Backoff;
+use crate::billing::visit_payment::{
+    RecordedVisitPayment, SavedVisitPayment, VisitCheckout, VisitPaymentError, VisitPaymentGroup,
+};
 use crate::billing::{
     AppointmentCheckout, BankPaymentReconciliation, BankPaymentResolution, BankRefundAction,
     CashCommand, CashSession, CheckoutFinalPrice, CheckoutHistoryFilters, CheckoutPage,
@@ -34,8 +37,8 @@ use crate::inventory::{
 };
 use crate::model::*;
 use crate::reports::commissions::{
-    CommissionPayoutError, CommissionPolicy, CommissionRateEdit, CommissionScope,
-    CommissionStatement, RecordedCommissionPayout, SavedCommissionPayout,
+    CommissionDefaults, CommissionPayoutError, CommissionPolicy, CommissionRateEdit,
+    CommissionScope, CommissionStatement, RecordedCommissionPayout, SavedCommissionPayout,
 };
 use crate::reports::{
     ClientReport, Outcome, OutcomePage, ReportQuery, ReportSummary,
@@ -52,7 +55,7 @@ use crate::sse::{SseParser, nudge_seq};
 use crate::sync::{CatalogColors, CatalogueSnapshots, Transport, TransportError};
 use crate::waitlist::{
     AcceptOffer, AcceptOfferError, AcceptedOffer, BookedAppointment, WaitlistEntry, WaitlistPage,
-    WaitlistPolicy, WaitlistRequest,
+    WaitlistPolicy, WaitlistRange, WaitlistRequest, WaitlistView,
 };
 
 pub struct HttpTransport {
@@ -63,15 +66,26 @@ pub struct HttpTransport {
     auth: Arc<dyn AuthProvider>,
     authorization: Mutex<bool>,
     token_store: Option<Arc<dyn TokenStore>>,
+    /// Front-desk mode: requests act as whoever unlocked the app.
+    operator: crate::desk::OperatorHandle,
 }
 
+pub mod benefit_plans;
 mod booking_links;
+pub mod chain;
 mod checkout_rewards;
 pub mod client_controls;
+pub mod client_files;
+pub mod client_holdings;
+pub mod client_segments;
+mod connections;
+mod counter;
 pub mod email_delivery;
+pub mod fiscal;
 pub mod gift_cards;
 mod inventory_documents;
 mod inventory_numbering;
+pub mod operations;
 pub use inventory_numbering::{
     INVENTORY_NUMBER_MAX, InventoryNumberingSeries, InventoryNumberingSnapshot,
     InventoryNumberingState, ReviewedInventorySeries,
@@ -79,12 +93,14 @@ pub use inventory_numbering::{
 mod loyalty;
 pub mod marketing;
 mod portfolio;
+pub mod product_bulk;
 mod promotions;
 mod service_catalog;
 mod service_catalog_form;
 mod service_resources;
 mod staff_access;
 mod staff_portraits;
+mod stock_takes;
 mod warehouses;
 pub mod whatsapp;
 pub use crate::model::{CatalogPrice, ServiceOption};
@@ -94,9 +110,9 @@ pub use portfolio::{
 };
 pub use service_catalog::{
     CatalogService, CatalogWriteError, NewCatalogService, ReviewedCatalog, ServiceCreation,
-    ServiceDetails,
+    ServiceDetails, staff_prices,
 };
-pub use service_catalog_form::{CatalogForm, ServiceField};
+pub use service_catalog_form::{CatalogForm, ServiceField, TAX_EXEMPTIONS, exemption_for};
 pub use staff_access::{
     AccessPreset, AccountRole, ReviewedStaffAccess, StaffAccess, StaffAccountError,
     valid_staff_login,
@@ -115,17 +131,17 @@ pub use date_shifts::{
     DatedShiftReview, DatedShiftSelection, MAX_DATE_SHIFT_RANGES, ReviewedDatedShift,
 };
 pub use profile_media::{
-    PROFILE_GALLERY_LIMIT, ProfileImage, ProfileImageAction, ProfileImageKind, ProfileImageSnapshot,
+    AppBrand, AppLogo, PROFILE_GALLERY_LIMIT, ProfileImage, ProfileImageAction, ProfileImageKind,
+    ProfileImageSnapshot,
 };
 pub use salon_configuration::{
     BusinessAmenity, BusinessProfile, OPENING_EXCEPTION_LIMIT, OpeningException, OpeningSchedule,
     ReviewedSalonConfiguration, SALON_SLOT_STEPS, SalonConfiguration, SalonConfigurationDraft,
-    SalonConfigurationWrite,
+    SalonConfigurationWrite, TaxRegime, VAT_RATES,
 };
 
-/// The stream is reconnected at least this often. ureq bounds the whole body, not each read,
-/// so this doubles as dead-connection detection (the server pings every 15 s).
-const STREAM_BODY_BUDGET: Duration = Duration::from_secs(90);
+/// Three missed 15-second heartbeats indicate a stalled connection.
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 
 #[derive(Clone, Copy)]
 enum BankRefundOperation<'a> {
@@ -147,7 +163,7 @@ impl HttpTransport {
             .max_redirects(0)
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_recv_response(Some(Duration::from_secs(15)))
-            .timeout_recv_body(Some(STREAM_BODY_BUDGET))
+            .timeout_per_read(Some(STREAM_IDLE_TIMEOUT))
             .build()
             .into();
         Self {
@@ -158,7 +174,25 @@ impl HttpTransport {
             auth,
             authorization: Mutex::new(false),
             token_store: None,
+            operator: Default::default(),
         }
+    }
+
+    pub fn with_operator(mut self, operator: crate::desk::OperatorHandle) -> Self {
+        self.operator = operator;
+        self
+    }
+
+    /// Who may unlock the front desk and how to check their PINs offline.
+    pub fn desk_operators(&self) -> Result<crate::desk::DeskOperators, TransportError> {
+        read_response(
+            self.get(
+                &self.agent,
+                "/admin/desk/operators",
+                Some("application/json"),
+            )?,
+            false,
+        )
     }
 
     pub fn with_token_store(mut self, token_store: Arc<dyn TokenStore>) -> Self {
@@ -202,6 +236,10 @@ impl HttpTransport {
             }
             *current = Some(session);
             *pending_save = false;
+        }
+        let mut headers = headers;
+        if let Some(staff_id) = self.operator.read().expect("operator lock").clone() {
+            headers.push((crate::desk::OPERATOR_HEADER.to_owned(), staff_id));
         }
         Ok(headers)
     }
@@ -384,6 +422,57 @@ impl HttpTransport {
         }
         let receipt = self.post_json("/admin/commerce/checkouts", &input)?;
         validate_checkout(receipt, Some(id), balance)
+    }
+
+    pub fn prepare_visit_checkout(
+        &self,
+        appointment_id: &str,
+        group: VisitPaymentGroup,
+    ) -> Result<VisitCheckout, TransportError> {
+        let anchor = parse_id(appointment_id)?;
+        let path = format!("/admin/commerce/visits/{anchor}/checkouts");
+        let visit: VisitCheckout = self.post_json(&path, &serde_json::json!({}))?;
+        if !visit.matches(group, anchor) {
+            return Err(TransportError::Server("Unexpected visit checkout".into()));
+        }
+        Ok(visit)
+    }
+
+    pub fn record_visit_payment(
+        &self,
+        appointment_id: &str,
+        saved: &SavedVisitPayment,
+    ) -> Result<RecordedVisitPayment, VisitPaymentError> {
+        if !self
+            .session
+            .read()
+            .expect("session lock")
+            .as_ref()
+            .is_some_and(|session| session.user_id == saved.actor_user_id)
+        {
+            return Err(TransportError::Forbidden(
+                "Visit payment belongs to another account".into(),
+            )
+            .into());
+        }
+        let anchor = parse_id(appointment_id)?;
+        let path = format!("/admin/commerce/visits/{anchor}/payments");
+        let result: RecordedVisitPayment = read_response_with(
+            self.send_json(&path, &saved.command)?,
+            |status, retry_after, body| {
+                if (400..500).contains(&status) && !matches!(status, 401 | 403 | 404 | 408 | 429) {
+                    VisitPaymentError::Rejected
+                } else {
+                    review_transport_error(status, retry_after, body).into()
+                }
+            },
+        )?;
+        if !result.matches(saved) {
+            return Err(
+                TransportError::Server("Unexpected visit payment acknowledgement".into()).into(),
+            );
+        }
+        Ok(result)
     }
 
     pub fn browser_workspaces(&self) -> Result<Vec<BrowserWorkspace>, TransportError> {
@@ -583,8 +672,13 @@ impl HttpTransport {
             return Ok(Vec::new());
         }
         #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct Period {
             id: uuid::Uuid,
+            #[serde(default)]
+            available_uses: Option<u32>,
+            #[serde(default)]
+            lines: Vec<crate::billing::PassPeriodLine>,
         }
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -631,6 +725,14 @@ impl HttpTransport {
                             .iter()
                             .any(|candidate| candidate.id == line.id))
                     .then(|| EligiblePassUse {
+                        remaining_uses: pass.period.available_uses.map(|pool| {
+                            let service = checkout
+                                .lines
+                                .iter()
+                                .find(|candidate| candidate.id == line.id)
+                                .and_then(|candidate| candidate.service_id);
+                            crate::billing::pass_uses_left(&pass.period.lines, service, pool)
+                        }),
                         period_id: pass.period.id,
                         line_id: line.id,
                         kind: pass.kind,
@@ -1108,10 +1210,12 @@ impl HttpTransport {
                 id,
                 counted_cents,
                 reviewed_expected_cents,
+                reopen_count,
             } => (
                 id,
                 format!("{base}/{id}/close"),
                 json!({
+                    "reopenCount": reopen_count,
                     "countedCents": counted_cents, "reviewedExpectedCents": reviewed_expected_cents,
                 }),
             ),
@@ -1196,14 +1300,47 @@ impl HttpTransport {
     pub fn calendar_inbox(
         &self,
         archived: bool,
+        kind: Option<CalendarNoticeKind>,
         page: u32,
     ) -> Result<CalendarInbox, TransportError> {
+        let mut path = format!("/admin/notifications/inbox?archived={archived}&page={page}");
+        if let Some(kind) = kind {
+            path.push_str("&kind=");
+            path.push_str(kind.as_str());
+        }
+        let response = self.get(&self.agent, &path, Some("application/json"))?;
+        read_response(response, false)
+    }
+
+    /// Online bookings waiting for the salon to confirm them by hand, soonest first.
+    pub fn pending_approvals(&self) -> Result<crate::model::PendingApprovals, TransportError> {
         let response = self.get(
             &self.agent,
-            &format!("/admin/notifications/inbox?archived={archived}&page={page}"),
+            "/appointments/pending-approvals",
             Some("application/json"),
         )?;
         read_response(response, false)
+    }
+
+    /// Accepts or rejects a pending online booking. A rejection cancels it and the client is
+    /// told, with `message` when staff wrote one.
+    pub fn decide_approval(
+        &self,
+        id: &str,
+        version: i64,
+        accept: bool,
+        message: Option<&str>,
+    ) -> Result<(), TransportError> {
+        let mut body = serde_json::json!({
+            "version": version,
+            "decision": if accept { "accept" } else { "reject" },
+        });
+        if let Some(message) = message.map(str::trim).filter(|m| !m.is_empty()) {
+            body["message"] = serde_json::json!(message);
+        }
+        let _: serde_json::Value =
+            self.post_json(&format!("/appointments/{id}/approval"), &body)?;
+        Ok(())
     }
 
     pub fn resource_day(
@@ -1251,6 +1388,7 @@ impl HttpTransport {
             .append_pair("from", &from.to_rfc3339())
             .append_pair("to", &to.to_rfc3339())
             .append_pair("booksyPaymentReview", "1")
+            .append_pair("booksyBalanceReview", "1")
             .finish();
         let response = self.get(
             &self.agent,
@@ -1345,6 +1483,147 @@ impl HttpTransport {
             &serde_json::json!({}),
         )?;
         Ok(result.status)
+    }
+
+    /// Saves the theme to the account, so the web and the phone follow it.
+    pub fn save_appearance(&self, theme_id: &str) -> Result<String, TransportError> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Appearance {
+            theme_id: String,
+        }
+        let saved: Appearance = self.put_json(
+            "/me/appearance",
+            &serde_json::json!({ "themeId": theme_id }),
+        )?;
+        Ok(saved.theme_id)
+    }
+
+    pub fn review_auto_requests(&self) -> Result<reviews::AutoRequests, TransportError> {
+        read_response(
+            self.get(&self.agent, reviews::AUTO_PATH, Some("application/json"))?,
+            false,
+        )
+    }
+
+    pub fn set_review_auto_requests(
+        &self,
+        delay_hours: Option<u8>,
+    ) -> Result<reviews::AutoRequests, TransportError> {
+        if delay_hours.is_some_and(|hours| !reviews::AUTO_DELAY_HOURS.contains(&hours)) {
+            return Err(TransportError::BadRequest(
+                "unsupported review delay".to_owned(),
+            ));
+        }
+        self.put_json(
+            reviews::AUTO_PATH,
+            &serde_json::json!({ "delayHours": delay_hours }),
+        )
+    }
+
+    pub fn message_threads(&self, page: u32) -> Result<crate::messages::Threads, TransportError> {
+        read_response(
+            self.get(
+                &self.agent,
+                &crate::messages::threads_path(page),
+                Some("application/json"),
+            )?,
+            false,
+        )
+    }
+
+    pub fn message_thread(
+        &self,
+        client_id: &str,
+    ) -> Result<crate::messages::MessagePage, TransportError> {
+        read_response(
+            self.get(
+                &self.agent,
+                &format!("/admin/messages/{}", parse_id(client_id)?),
+                Some("application/json"),
+            )?,
+            false,
+        )
+    }
+
+    /// Marks the client's messages read by the salon and returns the conversation.
+    pub fn read_messages(
+        &self,
+        client_id: &str,
+    ) -> Result<crate::messages::MessagePage, TransportError> {
+        self.post_json(
+            &format!("/admin/messages/{}/read", parse_id(client_id)?),
+            &serde_json::json!({}),
+        )
+    }
+
+    /// Sends an answer; `key` makes a retried send store the message once.
+    pub fn reply_message(
+        &self,
+        client_id: &str,
+        body: &str,
+        key: &str,
+    ) -> Result<crate::messages::MessagePage, TransportError> {
+        self.post_json(
+            &format!("/admin/messages/{}", parse_id(client_id)?),
+            &serde_json::json!({ "body": body, "idempotencyKey": parse_id(key)? }),
+        )
+    }
+
+    pub fn time_clock_status(&self) -> Result<crate::time_clock::TimeClockStatus, TransportError> {
+        read_response(
+            self.get(
+                &self.agent,
+                crate::time_clock::STATUS_PATH,
+                Some("application/json"),
+            )?,
+            false,
+        )
+    }
+
+    /// Clocks the signed-in professional in or out from Desktop.
+    pub fn punch_time_clock(
+        &self,
+        clock_in: bool,
+        note: &str,
+    ) -> Result<crate::time_clock::TimeEntry, TransportError> {
+        let path = if clock_in {
+            "/admin/time-clock/clock-in"
+        } else {
+            "/admin/time-clock/clock-out"
+        };
+        let note = note.trim();
+        let body = if note.is_empty() {
+            serde_json::json!({ "source": "desktop" })
+        } else {
+            serde_json::json!({ "source": "desktop", "note": note })
+        };
+        self.post_json(path, &body)
+    }
+
+    pub fn time_clock_entries(
+        &self,
+        from: chrono::NaiveDate,
+        to: chrono::NaiveDate,
+        page: u32,
+    ) -> Result<crate::time_clock::TimeClockPage, TransportError> {
+        read_response(
+            self.get(
+                &self.agent,
+                &crate::time_clock::entries_path(from, to, page),
+                Some("application/json"),
+            )?,
+            false,
+        )
+    }
+
+    pub fn write_time_clock_csv(
+        &self,
+        from: chrono::NaiveDate,
+        to: chrono::NaiveDate,
+        output: &mut impl std::io::Write,
+    ) -> Result<(), TransportError> {
+        self.write_csv(&crate::time_clock::export_path(from, to), output)
     }
 
     pub fn inventory_products(
@@ -1511,6 +1790,22 @@ impl HttpTransport {
         output: &mut impl std::io::Write,
     ) -> Result<(), TransportError> {
         self.write_csv(&query.export_path(), output)
+    }
+
+    /// Field-by-field changes of a product, newest first.
+    pub fn inventory_product_history(
+        &self,
+        id: ProductId,
+        page: u32,
+    ) -> Result<crate::inventory::ProductHistory, TransportError> {
+        let response: crate::inventory::ProductHistory = read_response(
+            self.get(&self.agent, &crate::inventory::history_path(id, page), None)?,
+            false,
+        )?;
+        if response.pagination.page != page {
+            return Err(TransportError::Server("Unexpected product history".into()));
+        }
+        Ok(response)
     }
 
     pub fn inventory_movements(
@@ -1726,6 +2021,58 @@ impl HttpTransport {
         )
     }
 
+    fn read_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, TransportError> {
+        read_response(
+            self.get(&self.agent, path, Some("application/json"))?,
+            false,
+        )
+    }
+
+    pub fn fiscal_report(
+        &self,
+        query: &ReportQuery,
+    ) -> Result<crate::reports::finance::FiscalReport, TransportError> {
+        let query = ReportQuery {
+            staff_id: None,
+            ..query.clone()
+        };
+        self.read_json(&query.finance_path("fiscal"))
+    }
+
+    pub fn tips_report(
+        &self,
+        query: &ReportQuery,
+    ) -> Result<crate::reports::finance::TipsReport, TransportError> {
+        self.read_json(&query.finance_path("tips"))
+    }
+
+    pub fn discounts_report(
+        &self,
+        query: &ReportQuery,
+    ) -> Result<crate::reports::finance::DiscountsReport, TransportError> {
+        self.read_json(&query.finance_path("discounts"))
+    }
+
+    pub fn receivables_report(
+        &self,
+        query: &ReportQuery,
+    ) -> Result<crate::reports::finance::ReceivablesReport, TransportError> {
+        self.read_json(&query.finance_path("receivables"))
+    }
+
+    pub fn clients_at_risk(
+        &self,
+    ) -> Result<crate::reports::finance::ClientsAtRisk, TransportError> {
+        self.read_json("/admin/reports/clients-at-risk")
+    }
+
+    pub fn report_trend(
+        &self,
+        staff_id: Option<&str>,
+    ) -> Result<crate::reports::finance::ReportTrend, TransportError> {
+        self.read_json(&crate::reports::finance::trend_path(staff_id))
+    }
+
     pub fn financial_report(&self, query: &ReportQuery) -> Result<FinancialReport, TransportError> {
         self.read_financial_report(query, None)
     }
@@ -1824,6 +2171,32 @@ impl HttpTransport {
         )
     }
 
+    pub fn commission_defaults(&self) -> Result<CommissionDefaults, TransportError> {
+        read_response(
+            self.get(
+                &self.agent,
+                "/admin/accounting/commission-defaults",
+                Some("application/json"),
+            )?,
+            false,
+        )
+    }
+
+    /// Saves the team rates; the server rejects the write when someone changed them first.
+    pub fn set_commission_defaults(
+        &self,
+        defaults: &CommissionDefaults,
+    ) -> Result<CommissionDefaults, TransportError> {
+        let saved: CommissionDefaults =
+            self.put_json("/admin/accounting/commission-defaults", defaults)?;
+        if saved.rates() != defaults.rates() {
+            return Err(TransportError::Server(
+                "Unverified commission defaults response".into(),
+            ));
+        }
+        Ok(saved)
+    }
+
     pub fn reviewed_commission_policy(
         &self,
         staff_id: uuid::Uuid,
@@ -1846,8 +2219,7 @@ impl HttpTransport {
         )?;
         if saved.staff_id.parse::<uuid::Uuid>().ok() != Some(staff_id)
             || saved.generation != rates.generation
-            || saved.service_basis_points != rates.service_basis_points
-            || saved.product_basis_points != rates.product_basis_points
+            || saved.own_rates() != rates.rates()
         {
             return Err(TransportError::Server(
                 "Unverified commission policy response".into(),
@@ -1928,6 +2300,58 @@ impl HttpTransport {
         )
     }
 
+    pub fn report_client_ranking(
+        &self,
+        query: &ReportQuery,
+        sort: crate::reports::RankingSort,
+        page: u32,
+    ) -> Result<crate::reports::ClientRankingPage, TransportError> {
+        read_response(
+            self.get(
+                &self.agent,
+                &query.client_ranking_path(sort, page),
+                Some("application/json"),
+            )?,
+            false,
+        )
+    }
+
+    /// The chain section of the reports. Owner only: others get `Forbidden`.
+    pub fn report_chain(
+        &self,
+        query: &ReportQuery,
+    ) -> Result<crate::reports::ChainReport, TransportError> {
+        let overview = read_response(
+            self.get(
+                &self.agent,
+                &query.chain_path("overview"),
+                Some("application/json"),
+            )?,
+            false,
+        )?;
+        let settlement = read_response(
+            self.get(
+                &self.agent,
+                &query.chain_path("settlement"),
+                Some("application/json"),
+            )?,
+            false,
+        )?;
+        Ok(crate::reports::ChainReport {
+            overview,
+            settlement,
+        })
+    }
+
+    pub fn write_report_client_ranking_csv(
+        &self,
+        query: &ReportQuery,
+        sort: crate::reports::RankingSort,
+        output: &mut impl std::io::Write,
+    ) -> Result<(), TransportError> {
+        self.write_csv(&query.client_ranking_export_path(sort), output)
+    }
+
     pub fn write_report_outcomes_csv(
         &self,
         query: &ReportQuery,
@@ -1963,12 +2387,12 @@ impl HttpTransport {
         Ok(())
     }
 
-    pub fn set_calendar_notice_archived(
+    pub fn set_calendar_notices_archived(
         &self,
-        id: &str,
+        ids: &[String],
         archived: bool,
     ) -> Result<(), TransportError> {
-        let body = serde_json::json!({ "ids": [id], "archived": archived }).to_string();
+        let body = serde_json::json!({ "ids": ids, "archived": archived }).to_string();
         let mut request = self.agent.post(&format!(
             "{}/admin/notifications/inbox/archive",
             self.base_url
@@ -1988,12 +2412,35 @@ impl HttpTransport {
         }
         Ok(())
     }
-    pub fn waitlist(&self, page: u32, active: bool) -> Result<WaitlistPage, TransportError> {
-        let response = self.get(
-            &self.agent,
-            &format!("/admin/waitlist/desk?page={page}&pageSize=15&active={active}"),
-            None,
-        )?;
+    pub fn waitlist(&self, page: u32, view: WaitlistView) -> Result<WaitlistPage, TransportError> {
+        self.waitlist_page(page, 15, view)
+    }
+
+    pub fn waitlist_count(&self, range: WaitlistRange) -> Result<u32, TransportError> {
+        Ok(self
+            .waitlist_page(1, 1, WaitlistView::Calendar(range))?
+            .total)
+    }
+
+    fn waitlist_page(
+        &self,
+        page: u32,
+        size: u32,
+        view: WaitlistView,
+    ) -> Result<WaitlistPage, TransportError> {
+        let mut path = format!(
+            "/admin/waitlist/desk?page={page}&pageSize={size}&active={}",
+            view.active()
+        );
+        if let Some(range) = view.range() {
+            use std::fmt::Write;
+            let _ = write!(path, "&fromDate={}&toDate={}", range.from, range.to);
+        }
+        if let WaitlistView::State(state) = view {
+            path.push_str("&state=");
+            path.push_str(state.as_str());
+        }
+        let response = self.get(&self.agent, &path, None)?;
         read_response(response, false)
     }
 
@@ -2339,6 +2786,36 @@ impl HttpTransport {
         read_response(self.send_json(path, input)?, false)
     }
 
+    fn patch_json<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        input: &impl serde::Serialize,
+    ) -> Result<T, TransportError> {
+        let body =
+            serde_json::to_string(input).map_err(|e| TransportError::BadRequest(e.to_string()))?;
+        let mut request = self.agent.patch(&format!("{}{path}", self.base_url));
+        for (key, value) in self.headers()? {
+            request = request.header(key, value);
+        }
+        let response = request
+            .content_type("application/json")
+            .send(body)
+            .map_err(|e| TransportError::Offline(e.to_string()))?;
+        read_response(response, false)
+    }
+
+    /// Sends a DELETE and reads the JSON acknowledgement.
+    fn delete_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, TransportError> {
+        let mut request = self.agent.delete(&format!("{}{path}", self.base_url));
+        for (key, value) in self.headers()? {
+            request = request.header(key, value);
+        }
+        let response = request
+            .call()
+            .map_err(|e| TransportError::Offline(e.to_string()))?;
+        read_response(response, false)
+    }
+
     fn send_json(
         &self,
         path: &str,
@@ -2446,6 +2923,7 @@ pub fn classify_status(
     match status {
         401 => TransportError::Unauthorized,
         403 => TransportError::Forbidden(error_message(body)),
+        408 if is_pull => TransportError::Offline("Timed out waiting for Cloud".into()),
         409 if serde_json::from_str::<serde_json::Value>(body).is_ok_and(|value| {
             value
                 .pointer("/error/code")
@@ -2512,7 +2990,7 @@ fn read_response_with<T: serde::de::DeserializeOwned, E: From<TransportError>>(
         .body_mut()
         .read_to_string()
         .map_err(|e| TransportError::Offline(e.to_string()))?;
-    if status != 200 && status != 201 {
+    if !(200..=202).contains(&status) {
         return Err(classify(status, retry_after.as_deref(), &body));
     }
     serde_json::from_str(&body).map_err(|e| {
@@ -2525,6 +3003,104 @@ fn read_response_with<T: serde::de::DeserializeOwned, E: From<TransportError>>(
 }
 
 impl Transport for HttpTransport {
+    fn settle_offline_payment(
+        &self,
+        payment: &crate::store::offline_payments::OfflinePayment,
+    ) -> Result<crate::store::offline_payments::Settled, crate::store::offline_payments::SettleError>
+    {
+        use crate::store::offline_payments::{OfflineTender, ReviewReason, SettleError, Settled};
+        let review = |error: TransportError, collectible: Option<u32>| match error {
+            TransportError::Offline(_)
+            | TransportError::Server(_)
+            | TransportError::RateLimited(_)
+            | TransportError::Unauthorized
+            | TransportError::CursorAhead
+            | TransportError::ReplicaGenerationChanged => SettleError::Retry(error),
+            TransportError::Forbidden(message) => {
+                SettleError::Review(ReviewReason::Refused, message)
+            }
+            TransportError::BadRequest(message) => {
+                let reason = if message.contains("cash register") {
+                    ReviewReason::RegisterClosed
+                } else if let Some(cents) =
+                    collectible.filter(|_| message.contains("exceeds the balance"))
+                {
+                    ReviewReason::AboveCollectible(cents)
+                } else {
+                    ReviewReason::Refused
+                };
+                SettleError::Review(reason, message)
+            }
+        };
+        let key = parse_id(&payment.id).map_err(|e| review(e, None))?;
+        let appointment = parse_id(&payment.appointment_id).map_err(|e| review(e, None))?;
+        // The payment id keys both the receipt and the payment, so every retry is a replay.
+        let receipt = self
+            .post_json(
+                "/admin/commerce/checkouts",
+                &serde_json::json!({
+                    "appointmentId": appointment.to_string(),
+                    "idempotencyKey": key.to_string(),
+                    "useClientDiscount": true,
+                }),
+            )
+            .and_then(|receipt| validate_checkout(receipt, Some(appointment), None))
+            .map_err(|e| review(e, None))?;
+        let mut attempt = PaymentAttempt::new(
+            match payment.tender {
+                OfflineTender::Cash => ReceiptTender::Cash,
+                OfflineTender::Card => ReceiptTender::ExternalCard,
+            },
+            payment.amount_cents,
+        );
+        attempt.idempotency_key = key;
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Payment {
+            amount_cents: u32,
+            status: String,
+        }
+        #[derive(serde::Deserialize)]
+        struct Started {
+            payment: Payment,
+        }
+        let id = parse_id(&receipt.id).map_err(|e| review(e, None))?;
+        let started: Started = self
+            .post_json(
+                &format!("/admin/commerce/checkouts/{id}/payments"),
+                &attempt,
+            )
+            .map_err(|e| review(e, Some(receipt.collectible_cents())))?;
+        if started.payment.status != "succeeded"
+            || started.payment.amount_cents != payment.amount_cents
+        {
+            return Err(SettleError::Review(
+                ReviewReason::Refused,
+                "Cloud answered with a different payment".into(),
+            ));
+        }
+        let remaining_cents = self
+            .refresh_checkout(&receipt)
+            .map(|refreshed| refreshed.balance_cents)
+            .map_err(|e| review(e, None))?;
+        Ok(Settled {
+            checkout_id: receipt.id,
+            remaining_cents,
+        })
+    }
+
+    fn appearance(&self) -> Option<String> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Appearance {
+            theme_id: String,
+        }
+        let response = self.get(&self.agent, "/me/appearance", None).ok()?;
+        read_response::<Appearance>(response, false)
+            .ok()
+            .map(|appearance| appearance.theme_id)
+    }
+
     fn owner_salon_configuration(&self) -> Option<ReviewedSalonConfiguration> {
         let owner = self.session.read().ok()?.as_ref()?.role == "owner";
         owner.then(|| self.salon_configuration().ok()).flatten()
@@ -2595,7 +3171,7 @@ impl HttpTransport {
             .map(|snapshots| {
                 let mode = |full| if full { "full" } else { "delta" };
                 format!(
-                    "&resourcePools={}&combinations={}&peakPrices={}&fixedCombinationTerms=1&bookingCombinations={}",
+                    "&resourcePools={}&combinations={}&peakPrices={}&fixedCombinationTerms=1&bookingCombinations={}&appearance=1",
                     mode(snapshots.full_resource_pools),
                     mode(snapshots.full_combinations),
                     mode(snapshots.full_peak_prices),
@@ -2606,7 +3182,7 @@ impl HttpTransport {
         let resp = self.get(
             &self.agent,
             &format!(
-                "/sync/pull?since={since}&limit={limit}{catalog}&reviewRequests=1&portfolio=1&intakeViews=1&bookingPolicy=1&peakPriceViews=1&emailDelivery=1&marketingViews=1&promotionViews=1&loyaltyViews=1&whatsappDesk=1&resourceCatalogue=1&inventoryAccess=1&booksyPaymentReview=1&clientGroups=1{catalogue_snapshots}"
+                "/sync/pull?since={since}&limit={limit}{catalog}&reviewRequests=1&portfolio=1&intakeViews=1&bookingPolicy=1&peakPriceViews=1&emailDelivery=1&marketingViews=1&promotionViews=1&loyaltyViews=1&whatsappDesk=1&resourceCatalogue=1&inventoryAccess=1&booksyPaymentReview=1&booksyBalanceReview=1&clientGroups=1&care=1&messageViews=1{catalogue_snapshots}"
             ),
             None,
         )?;
@@ -2627,7 +3203,7 @@ impl HttpTransport {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StreamEnd {
-    /// The server closed the stream (shutdown or the periodic reconnect).
+    /// The server closed the stream or the connection stalled.
     Closed,
     /// The caller asked to stop.
     Stopped,
@@ -2675,7 +3251,7 @@ fn stream_until(
         if stop.load(Ordering::SeqCst) {
             return Ok(StreamEnd::Stopped);
         }
-        // A read error mid-stream (budget exhausted, connection dropped) is a normal end.
+        // A stalled or dropped connection goes through the normal reconnect path.
         let Ok(line) = line else {
             return Ok(StreamEnd::Closed);
         };
@@ -2711,17 +3287,17 @@ pub fn spawn_stream_listener(
         .spawn(move || {
             let mut backoff = Backoff::default();
             while !stop.load(Ordering::SeqCst) {
-                let mut connected = false;
+                let mut connected = None;
                 let mut gone = false;
                 let result = stream_until(
                     &transport,
                     &stop,
                     &mut || {
-                        connected = true;
+                        connected = Some(std::time::Instant::now());
                         live.store(true, Ordering::SeqCst);
                         // Catch up even when a restore or permission change kept the head
                         // from moving forward. Subsequent head nudges remain coalesced.
-                        let _ = wakes.send(Wake::Manual);
+                        let _ = wakes.send(Wake::Stream(true));
                     },
                     &mut |seq| {
                         if wakes.send(Wake::Nudge(seq)).is_err() {
@@ -2730,16 +3306,22 @@ pub fn spawn_stream_listener(
                     },
                 );
                 live.store(false, Ordering::SeqCst);
+                if connected.is_some() && !stop.load(Ordering::SeqCst) {
+                    let _ = wakes.send(Wake::Stream(false));
+                }
                 if gone {
                     return;
                 }
                 match result {
                     Ok(StreamEnd::Stopped) => return,
                     Ok(StreamEnd::Closed) => {
-                        if connected {
+                        if connected.is_some_and(|start| start.elapsed() >= STREAM_IDLE_TIMEOUT) {
                             backoff.reset();
                         }
-                        sleep_unless_stopped(Duration::from_millis(250), &stop);
+                        sleep_unless_stopped(
+                            backoff.next_delay().max(Duration::from_millis(250)),
+                            &stop,
+                        );
                     }
                     Err(e) => {
                         let retry_after = match e {

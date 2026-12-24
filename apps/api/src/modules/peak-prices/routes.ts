@@ -38,6 +38,7 @@ export function peakPricePreviewRoute({ db }: AppDeps, publicOnly: boolean) {
         query.startsAt,
         publicOnly || principal?.role === "client",
         query.combinationId,
+        query.staffId,
       ),
       200,
       { "Cache-Control": "no-store" },

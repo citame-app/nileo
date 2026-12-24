@@ -55,7 +55,7 @@ test("families use radio choices and reveal compatible optional extras after a s
   expect(screen.queryByRole("checkbox", { name: "Conditioning" })).toBeNull();
 });
 test("variants and extras have Spanish labels", () => {
-  renderApp(<Harness />, { locale: "es-AR" });
+  renderApp(<Harness />, { locale: "es-ES" });
   expect(screen.getByRole("radio", { name: "Haircut · Estándar" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("radio", { name: "Haircut · Long" }));
   expect(screen.getByRole("group", { name: "Complementos de Haircut · Long" })).toBeInTheDocument();

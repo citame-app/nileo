@@ -1,0 +1,45 @@
+{
+  "id": "arena",
+  "name": {
+    "es": "Arena",
+    "en": "Sand"
+  },
+  "fonts": {
+    "display": "playfair-display",
+    "text": "nunito-sans",
+    "baseSize": 16,
+    "displayWeight": 500
+  },
+  "radius": {
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24
+  },
+  "light": {
+    "bg": "#faf5ee",
+    "surface": "#fffdf9",
+    "surfaceSunken": "#f1e8da",
+    "border": "#e6dac7",
+    "borderStrong": "#8a765c",
+    "fg": "#33261a",
+    "fgMuted": "#6a5844",
+    "accent": "#9a4a21",
+    "accentHover": "#7f3b18",
+    "accentFg": "#fff8f0",
+    "accentText": "#8f431d",
+    "accentSoft": "#f6e3d3",
+    "accentSoftFg": "#6f3314",
+    "ring": "#9a4a21",
+    "dangerSoft": "#fce8e6",
+    "dangerFg": "#8c1d18",
+    "successSoft": "#e5f3ea",
+    "successFg": "#1d5c36",
+    "warningSoft": "#fdf0d5",
+    "warningFg": "#6b4800",
+    "rail": "#3a2a1c",
+    "railFg": "#f6ead9",
+    "railMuted": "#cdb99d",
+    "railActive": "#52402e"
+  }
+}

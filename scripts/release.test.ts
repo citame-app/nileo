@@ -257,12 +257,12 @@ test("publication requires CI and a successful desktop artifact build", () => {
     return [...seen];
   };
   expect(workflow.jobs.checks?.uses).toBe("./.github/workflows/ci.yml");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+  // literal GitHub Actions expression.
   expect(workflow.jobs.checks?.with?.ref).toBe("${{ needs.meta.outputs.revision }}");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+  // literal GitHub Actions expression.
   expect(workflow.jobs.meta?.outputs?.revision).toBe("${{ steps.v.outputs.revision }}");
   expect(workflow.concurrency).toEqual({
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+    // literal GitHub Actions expression.
     group: "release-${{ github.event.inputs.tag || github.ref_name }}",
     "cancel-in-progress": false,
   });
@@ -270,7 +270,7 @@ test("publication requires CI and a successful desktop artifact build", () => {
     const checkout = workflow.jobs[job]?.steps?.find((step) =>
       step.uses?.startsWith("actions/checkout@"),
     );
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression.
+    // literal GitHub Actions expression.
     expect(checkout?.with?.ref).toBe("${{ needs.meta.outputs.revision }}");
   }
   expect(Object.hasOwn(ci.on, "workflow_call")).toBe(true);
@@ -291,9 +291,9 @@ const packageRevision = "c".repeat(40);
 
 function packageFixture(root: string, target: string, revision: string, payload: string) {
   mkdirSync(target, { recursive: true });
-  const prefix = "sisters-of-beauty-desktop-0.1.0";
+  const prefix = "nileo-desktop-0.1.0";
   const linux = `${prefix}-linux-x86_64`;
-  const darwin = "Citame.app/Contents/Resources";
+  const darwin = "Nileo.app/Contents/Resources";
   for (const directory of [linux, darwin]) mkdirSync(join(root, directory), { recursive: true });
   const metadata = JSON.stringify({ revision, tag: "v0.1.0", version: "0.1.0", dirty: false });
   writeFileSync(join(root, linux, "release.json"), metadata);
@@ -305,7 +305,7 @@ function packageFixture(root: string, target: string, revision: string, payload:
   };
   build("tar", "-czf", join(target, `${linux}.tar.gz`), linux);
   for (const arch of ["arm64", "x86_64"]) {
-    build("zip", "-qr", join(target, `${prefix}-macos-${arch}.zip`), "Citame.app");
+    build("zip", "-qr", join(target, `${prefix}-macos-${arch}.zip`), "Nileo.app");
   }
   for (const name of [
     `${linux}.tar.gz`,
@@ -374,7 +374,7 @@ test.each([
       scenario.upload === "archived" ? packageRevision : "d".repeat(40),
       "original notarization",
     );
-    const name = "sisters-of-beauty-desktop-0.1.0-macos-arm64.zip.sha256";
+    const name = "nileo-desktop-0.1.0-macos-arm64.zip.sha256";
     expect(readFileSync(join(root, "published", name), "utf8")).not.toBe(
       readFileSync(join(desktop, name), "utf8"),
     );

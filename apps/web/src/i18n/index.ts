@@ -1,12 +1,12 @@
 import { en, type MessageKey } from "./messages/en";
-import { esAR } from "./messages/es-AR";
+import { esES } from "./messages/es-ES";
 
-export const LOCALES = ["en", "es-AR"] as const;
+export const LOCALES = ["en", "es-ES"] as const;
 export type Locale = (typeof LOCALES)[number];
-export const DEFAULT_LOCALE: Locale = "en";
+export const DEFAULT_LOCALE: Locale = "es-ES";
 export const LOCALE_COOKIE = "sob_locale";
 
-const catalogs: Record<Locale, Record<MessageKey, string>> = { en, "es-AR": esAR };
+const catalogs: Record<Locale, Record<MessageKey, string>> = { en, "es-ES": esES };
 
 type PluralSuffix = "_zero" | "_one" | "_two" | "_few" | "_many" | "_other";
 /** Keys as callers write them: plural variants collapse into their base key. */
@@ -52,6 +52,8 @@ export function parseLocaleCookie(cookieHeader: string | undefined | null): Loca
     const [name, ...rest] = part.trim().split("=");
     if (name === LOCALE_COOKIE) {
       const value = decodeURIComponent(rest.join("="));
+      // A cookie from before Spain Spanish keeps the visitor in Spanish.
+      if (value === "es-AR") return "es-ES";
       return isLocale(value) ? value : undefined;
     }
   }
@@ -68,7 +70,7 @@ export function resolveLocale({
   const fromCookie = parseLocaleCookie(cookie);
   if (fromCookie) return fromCookie;
   const preferred = acceptLanguage?.split(",")[0]?.trim().toLowerCase() ?? "";
-  if (preferred.startsWith("es")) return "es-AR";
+  if (preferred.startsWith("en")) return "en";
   return DEFAULT_LOCALE;
 }
 

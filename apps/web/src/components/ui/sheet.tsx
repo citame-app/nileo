@@ -1,5 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "~/i18n/react";
 import { cn } from "~/lib/cn";
 import { CloseIcon } from "./icons";
@@ -35,9 +36,10 @@ export function Sheet({
 }: SheetProps) {
   const { t } = useI18n();
   const [footerNode, setFooterNode] = useState<HTMLElement | null>(null);
+  const [footerSlot, setFooterSlot] = useState<HTMLElement | null>(null);
   useSheetFooterInset(open, footerNode);
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <Dialog.Root data-slot="sheet" open={open} onOpenChange={(next) => onOpenChange(next)}>
       <Dialog.Portal>
         <Dialog.Backdrop
           className={cn(
@@ -47,6 +49,7 @@ export function Sheet({
         />
         <Dialog.Viewport className="fixed inset-0 z-50 grid place-items-end sm:place-items-stretch sm:justify-items-end">
           <Dialog.Popup
+            data-slot="sheet-content"
             className={cn(
               "sob-rise flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-xl border border-line bg-surface shadow-lg",
               "transition-[transform,opacity] duration-200 data-ending-style:translate-y-4 data-ending-style:opacity-0",
@@ -58,18 +61,28 @@ export function Sheet({
               }[size],
             )}
           >
-            <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+            <header
+              data-slot="sheet-header"
+              className="flex items-start justify-between gap-3 border-b border-line px-5 py-4"
+            >
               <div className="min-w-0">
-                <Dialog.Title className="font-display text-xl font-semibold leading-tight">
+                <Dialog.Title
+                  data-slot="sheet-title"
+                  className="font-display text-xl font-semibold leading-tight"
+                >
                   {title}
                 </Dialog.Title>
                 {description && (
-                  <Dialog.Description className="mt-1 text-sm text-muted">
+                  <Dialog.Description
+                    data-slot="sheet-description"
+                    className="mt-1 text-sm text-muted"
+                  >
                     {description}
                   </Dialog.Description>
                 )}
               </div>
               <Dialog.Close
+                data-slot="sheet-close"
                 aria-label={t("sheet.close")}
                 className="-m-1.5 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted hover:bg-sunken hover:text-fg"
               >
@@ -78,15 +91,19 @@ export function Sheet({
             </header>
             <section
               aria-label={title}
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll region needs keyboard focus for Page Down and arrow navigation
+              // a scroll region needs keyboard focus for Page Down and arrow navigation
               tabIndex={0}
               className="min-h-0 flex-1 overflow-y-auto px-5 py-5"
             >
-              {children}
+              <SheetFooterSlotContext.Provider value={footerSlot}>
+                {children}
+              </SheetFooterSlotContext.Provider>
             </section>
+            <div ref={setFooterSlot} data-slot="sheet-footer-slot" className="contents" />
             {footer && (
               <footer
                 ref={setFooterNode}
+                data-slot="sheet-footer"
                 className="border-t border-line bg-surface px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]"
               >
                 {footer}
@@ -97,4 +114,33 @@ export function Sheet({
       </Dialog.Portal>
     </Dialog.Root>
   );
+}
+
+const SheetFooterSlotContext = createContext<HTMLElement | null>(null);
+
+/**
+ * Actions owned by the sheet's body but pinned below its scroll area, so scrolled content
+ * never shows underneath them. Renders inline when used outside a sheet.
+ */
+export function SheetFooter({
+  children,
+  className,
+  ...rest
+}: { children: ReactNode; className?: string } & { [key: `data-${string}`]: string }) {
+  const slot = useContext(SheetFooterSlotContext);
+  const [node, setNode] = useState<HTMLElement | null>(null);
+  useSheetFooterInset(Boolean(slot), node);
+  const footer = (
+    <footer
+      ref={setNode}
+      {...rest}
+      className={cn(
+        "border-t border-line bg-surface px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]",
+        className,
+      )}
+    >
+      {children}
+    </footer>
+  );
+  return slot ? createPortal(footer, slot) : footer;
 }

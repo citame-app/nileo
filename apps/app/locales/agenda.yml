@@ -1,0 +1,68 @@
+_version: 2
+
+agenda.day:
+  en: Day
+  es: Día
+agenda.week:
+  en: Week
+  es: Semana
+agenda.previousWeek:
+  en: Previous week
+  es: Semana anterior
+agenda.nextWeek:
+  en: Next week
+  es: Semana siguiente
+agenda.pickDate:
+  en: Choose a date
+  es: Elegir fecha
+agenda.previousMonth:
+  en: Previous month
+  es: Mes anterior
+agenda.nextMonth:
+  en: Next month
+  es: Mes siguiente
+agenda.openDay:
+  en: Open this day
+  es: Ver este día
+agenda.dayFree:
+  en: No appointments
+  es: Sin citas
+agenda.weekDays:
+  en: Days of the week
+  es: Días de la semana
+agenda.blockTime:
+  en: Block time
+  es: Bloquear hora
+agenda.blocked:
+  en: Blocked time
+  es: Hora bloqueada
+agenda.allDay:
+  en: All day
+  es: Todo el día
+agenda.block.title:
+  en: Block time
+  es: Bloquear hora
+agenda.block.intro:
+  en: "No one can book this time. Appointments already inside it stay as they are."
+  es: "Nadie podrá reservar en este horario. Las citas que ya haya se mantienen."
+agenda.block.day:
+  en: Day
+  es: Día
+agenda.block.time:
+  en: Time
+  es: Horario
+agenda.block.staff:
+  en: Professional
+  es: Profesional
+agenda.block.reason:
+  en: Reason
+  es: Motivo
+agenda.block.reasonPlaceholder:
+  en: "Training, meeting… (optional)"
+  es: "Formación, reunión… (opcional)"
+agenda.block.save:
+  en: Block
+  es: Bloquear
+agenda.block.done:
+  en: Done
+  es: Hecho

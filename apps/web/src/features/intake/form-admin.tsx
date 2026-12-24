@@ -1,3 +1,4 @@
+import { intakeAdminQueryKey } from "@sob/api-client";
 import {
   type IntakeAdminForm,
   type IntakeDefinition,
@@ -7,6 +8,7 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
 import { ConfirmDialog } from "~/components/ui/dialog";
 import { TextField } from "~/components/ui/field";
 import { SelectField, TextAreaField } from "~/components/ui/select-field";
@@ -14,7 +16,6 @@ import { ErrorState, Skeleton, useOnline } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
-import { intakeAdminQueryKey } from "~/lib/api/intake-endpoints";
 import { servicesQuery } from "~/lib/queries";
 import { IntakeQuestions } from "./questions";
 
@@ -73,7 +74,7 @@ export function IntakeAdmin({ onDirtyChange }: { onDirtyChange?: (dirty: boolean
     Boolean(draft) && (!current || JSON.stringify(draft) !== JSON.stringify(current.draft));
   const newerVersion = Boolean(
     current &&
-      forms.data?.forms.some((form) => form.id === current.id && form.version > current.version),
+    forms.data?.forms.some((form) => form.id === current.id && form.version > current.version),
   );
   const save = useMutation({
     mutationFn: () => {
@@ -170,10 +171,7 @@ export function IntakeAdmin({ onDirtyChange }: { onDirtyChange?: (dirty: boolean
   const failure = save.error ?? publish.error ?? archive.error ?? reload.error;
   if (forms.isPending && !forms.data) return <Skeleton className="h-24" />;
   return (
-    <section
-      aria-label={t("intake.title")}
-      className="max-w-3xl space-y-5 border-t border-line pt-8"
-    >
+    <section aria-label={t("intake.title")} className="max-w-3xl space-y-5">
       <h2 className="text-heading">{t("intake.title")}</h2>
       <p className="text-muted">{t("intake.blank")}</p>
       {forms.isError && <ErrorState error={forms.error} onRetry={() => void forms.refetch()} />}
@@ -250,8 +248,7 @@ export function IntakeAdmin({ onDirtyChange }: { onDirtyChange?: (dirty: boolean
             {(["requiredAtBooking", "allowTeamResponses", "allServices"] as const).map(
               (name, index) => (
                 <label key={name} className="flex min-h-11 items-start gap-3 py-2">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     className="mt-1 size-5 shrink-0 accent-accent"
                     checked={draft[name]}
                     onChange={(event) =>
@@ -283,8 +280,7 @@ export function IntakeAdmin({ onDirtyChange }: { onDirtyChange?: (dirty: boolean
                 )}
                 {services.data?.map((service) => (
                   <label key={service.id} className="flex min-h-11 items-center gap-3">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       className="size-5 shrink-0 accent-accent"
                       checked={draft.serviceIds.includes(service.id)}
                       onChange={(event) =>
@@ -328,8 +324,7 @@ export function IntakeAdmin({ onDirtyChange }: { onDirtyChange?: (dirty: boolean
                   onChange={(kind) => field(index, question(kind as IntakeField["kind"], value))}
                 />
                 <label className="flex min-h-11 items-center gap-3">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     className="size-5 accent-accent"
                     checked={value.required}
                     onChange={(event) => field(index, { ...value, required: event.target.checked })}

@@ -13,6 +13,7 @@ import {
 } from "@sob/contracts";
 import {
   appointment,
+  cloudClient,
   type Database,
   intakeAppointment,
   intakeForm,
@@ -420,6 +421,7 @@ export async function submitIntakeResponse(
   input: IntakeSubmissionInput,
   p: Principal,
   now: Date,
+  cloudSubject?: string,
 ) {
   authorizeSubject(p, clientId, true);
   return db.transaction(async (tx) => {
@@ -427,6 +429,18 @@ export async function submitIntakeResponse(
     const principal = await livePrincipal(tx, p);
     authorizeSubject(principal, clientId, true);
     const subject = await activeClient(tx, clientId, true);
+    if (cloudSubject) {
+      const [binding] = await tx
+        .select()
+        .from(cloudClient)
+        .where(eq(cloudClient.subject, cloudSubject));
+      if (
+        principal.role !== "owner" ||
+        !binding ||
+        (await clientRoot(tx, binding.clientId)).id !== subject.id
+      )
+        throw new DomainError("forbidden", "Invalid Cloud client binding");
+    }
     const revision = await revisionRow(tx, input.revisionId);
     const definition = intakeDefinitionSchema.parse(revision.definition);
     const answers = normalizedIntakeAnswers(definition, input.answers);
@@ -464,7 +478,7 @@ export async function submitIntakeResponse(
         "version_conflict",
         "Review the current published form before answering",
       );
-    if (principal.role !== "client" && !definition.allowTeamResponses)
+    if (!cloudSubject && principal.role !== "client" && !definition.allowTeamResponses)
       throw new DomainError("forbidden", "This form must be completed by the client");
     if (input.appointmentId) {
       const [visit] = await tx
@@ -492,7 +506,7 @@ export async function submitIntakeResponse(
         clientId,
         revisionId: revision.id,
         answers,
-        source: principal.role === "client" ? "client" : "team",
+        source: cloudSubject || principal.role === "client" ? "client" : "team",
         confirmationVersion: "intake-response-v1",
         createdBy: p.userId,
         idempotencyKey: input.idempotencyKey,
@@ -508,7 +522,12 @@ export async function submitIntakeResponse(
       action: "intake.submitted",
       entity: "intake_submission",
       entityId: saved.id,
-      metadata: { clientId, revisionId: revision.id, source: saved.source },
+      metadata: {
+        clientId,
+        revisionId: revision.id,
+        source: saved.source,
+        ...(cloudSubject ? { channel: "cloud" } : {}),
+      },
     });
     return submissionView(tx, { ...saved, appointmentId: input.appointmentId ?? null });
   });

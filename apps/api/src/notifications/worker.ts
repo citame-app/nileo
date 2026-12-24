@@ -1,4 +1,5 @@
 import {
+  uuidv7,
   appointment,
   appointmentService,
   clientProfile,
@@ -13,10 +14,15 @@ import { resolveNotificationEmail } from "./email-delivery";
 import { type Metrics, processMetrics } from "./metrics";
 import { categoryOf, isEnabled, whatsappNumber } from "./preferences";
 import type { Providers } from "./providers";
-import { PermanentProviderError, TransientProviderError } from "./providers/types";
+import {
+  PermanentProviderError,
+  TransientProviderError,
+  UnknownDeliveryError,
+} from "./providers/types";
 import {
   backoffMs,
   claimDue,
+  DELIVERY_UNKNOWN,
   finishClaim,
   type ReminderRow,
   releaseUnstartedReminders,
@@ -67,6 +73,20 @@ type Prepared =
       clientId: string;
     };
 
+/** The cancellation note goes with the cancellation, the booking message with the confirmation. */
+function salonMessage(
+  kind: ReminderRow["kind"],
+  appt: Pick<typeof appointment.$inferSelect, "cancellationNote" | "clientMessage">,
+): { salonMessage?: string } {
+  const message =
+    kind === "cancellation"
+      ? appt.cancellationNote
+      : kind === "confirmation"
+        ? appt.clientMessage
+        : null;
+  return message ? { salonMessage: message } : {};
+}
+
 /** Reads the current state and decides whether (and what) to send. Never throws on bad data. */
 async function prepare(
   db: Database,
@@ -116,8 +136,9 @@ async function prepare(
     .orderBy(asc(appointmentService.position));
   if (!settings) return { skip: "salon_not_configured" };
 
-  const locale: Locale = LOCALES.includes(client.locale as Locale)
-    ? (client.locale as Locale)
+  const stored = client.locale === "es-AR" ? "es-ES" : client.locale;
+  const locale: Locale = LOCALES.includes(stored as Locale)
+    ? (stored as Locale)
     : config.defaultLocale;
   const optOutToken =
     category === "reminder" && row.channel !== "sms"
@@ -133,12 +154,17 @@ async function prepare(
     version: appt.version,
     services: services.map((s) => s.name),
     staffName: staff?.name ?? "",
+    ...(appt.attendeeName ? { attendeeName: appt.attendeeName } : {}),
+    ...(appt.homeVisit
+      ? { homeAddress: `${appt.homeVisit.address}, ${appt.homeVisit.postcode}` }
+      : {}),
     appointmentId: appt.id,
     manageUrl: `${config.publicUrl}/account`,
     rescheduleUrl: `${config.publicUrl}/account/appointments/${appt.id}/reschedule`,
     optOutUrl: optOutToken
       ? `${config.publicUrl}/notifications/opt-out?token=${optOutToken}`
       : undefined,
+    ...salonMessage(row.kind, appt),
   };
   return { channel: row.channel, to, data, clientName: client.name, clientId: client.id };
 }
@@ -172,7 +198,7 @@ async function contactChanged(
 export function createNotificationWorker(options: WorkerOptions): NotificationWorker {
   const { db, config, providers } = options;
   const clock = options.now ?? (() => new Date());
-  const workerId = options.workerId ?? `${process.pid}-${Bun.randomUUIDv7().slice(-8)}`;
+  const workerId = options.workerId ?? `${process.pid}-${uuidv7().slice(-8)}`;
   const random = options.random ?? Math.random;
   const metrics = options.metrics ?? processMetrics;
   const log =
@@ -215,7 +241,12 @@ export function createNotificationWorker(options: WorkerOptions): NotificationWo
       );
     };
     let clearWhatsAppDispatch = false;
+    let marked = false;
     try {
+      if (row.lastError === DELIVERY_UNKNOWN) {
+        await finish({ status: "failed", error: DELIVERY_UNKNOWN });
+        return;
+      }
       if (row.whatsappDispatchAt) {
         await finish({ status: "failed", error: WHATSAPP_DELIVERY_UNKNOWN });
         return;
@@ -238,8 +269,16 @@ export function createNotificationWorker(options: WorkerOptions): NotificationWo
           return;
         }
         // A reschedule or cancellation may have withdrawn this job during preparation.
-        const [owned] = await db.select({ id: reminder.id }).from(reminder).where(claim());
+        const provider = prepared.channel === "email" ? email : providers.sms;
+        const [owned] = provider?.requiresDispatchMarker
+          ? await db
+              .update(reminder)
+              .set({ lastError: DELIVERY_UNKNOWN })
+              .where(claim())
+              .returning({ id: reminder.id })
+          : await db.select({ id: reminder.id }).from(reminder).where(claim());
         if (!owned) return;
+        marked = provider?.requiresDispatchMarker === true;
       }
       let result: { messageId: string };
       if (prepared.channel === "email") {
@@ -351,12 +390,17 @@ export function createNotificationWorker(options: WorkerOptions): NotificationWo
       }
     } catch (error) {
       const permanent = error instanceof PermanentProviderError;
-      const message =
-        permanent || error instanceof TransientProviderError
+      const unknown =
+        marked &&
+        !permanent &&
+        (error instanceof UnknownDeliveryError || !(error instanceof TransientProviderError));
+      const message = unknown
+        ? DELIVERY_UNKNOWN
+        : permanent || error instanceof TransientProviderError
           ? error.message
           : "notification_attempt_failed";
       metrics.inc("errors");
-      if (permanent || row.attempts >= config.maxAttempts) {
+      if (unknown || permanent || row.attempts >= config.maxAttempts) {
         metrics.inc("dead_lettered");
         log({ level: "error", msg: "dead-lettered", permanent, error: message, ...base });
         await finish({ status: "failed", error: message, clearWhatsAppDispatch });
