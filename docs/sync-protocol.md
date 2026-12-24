@@ -21,7 +21,7 @@ Guarantee: if you have seen `seq = n`, you have seen every change that will ever
 2. **Push** the outbox head (up to 100 mutations, in creation order) with `POST /sync/push`. Keep one request in flight. Wait for an applied receipt before sending another edit that depends on it for the same appointment.
 3. On `applied`, remove the mutation from the send queue. Desktop persists the receipt cursor and keeps the calendar projection for an accepted appointment, its new client or a time block until the ordered pull reaches that cursor. On `rejected`, move the mutation and any dependent appointment edits to the conflict inbox for review. On `retry`, keep the mutation and its dependents in the send queue for backoff.
 4. **Pull** with `GET /sync/pull?since=<cursor>`; apply the changes and store `nextCursor` in the same local transaction; repeat immediately while `hasMore` is true. If the pulled revision already differs from a pending block update or removal, Desktop shows the saved block while the outbox retains the edit for reconciliation.
-5. Keep `GET /sync/stream` open; on every `change` event, pull. Also pull on startup, on reconnect, and every 60 s as a safety net.
+5. Keep `GET /sync/stream` open; on every `change` event, pull. Pull on startup and reconnect. Desktop also pulls after 15 minutes of inactivity with a live stream, or every 60 seconds when disconnected or retrying pending work. Local edits wake the runner immediately. Server rate limits take precedence.
 
 Order of work when coming online: push first, then pull (pull then shows the effect of your own mutations and of everyone else's).
 
@@ -328,6 +328,10 @@ Rules:
 - `409 invalid_state` means your cursor is ahead of the server. Drop the local mirror and resync from `since=0`. Check the returned generation before applying any page.
 - Staff only receive their own calendar's appointments, working hours and time off (everything else arrives as tombstones). The `userId` of `staff` rows is `null` for staff callers.
 - Apply a page in one local transaction together with the cursor update; apply `service_staff` and other references without assuming parents arrived first (insert order inside a page is by `seq`, not by dependency).
+
+### Desktop appearance
+
+Desktop sends `appearance=1` on catalogue pulls. The optional `viewerThemeId` belongs to the authenticated user. Older servers omit it, so Desktop falls back to `GET /me/appearance` at most once every 15 minutes. A theme change on another device becomes visible on the next pull.
 
 ## GET /sync/stream (SSE)
 

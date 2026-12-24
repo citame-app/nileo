@@ -592,6 +592,7 @@ export type SyncPushResponse = z.infer<typeof syncPushResponseSchema>;
 export const syncPullQuerySchema = z.object({
   since: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(SYNC_PULL_LIMIT_MAX).default(SYNC_PULL_LIMIT_DEFAULT),
+  appearance: z.literal("1").optional(),
   catalogColors: z.literal("1").optional(),
   reviewRequests: z.literal("1").optional(),
   portfolio: z.literal("1").optional(),
@@ -773,6 +774,7 @@ export const syncPullResponseSchema = z.object({
   /** Online views to reload from their permission-scoped endpoints. No row data is included. */
   refresh: z.array(syncLiveViewSchema).optional(),
   /** Configured service colors for upgrading replicas that lacked the color field. */
+  viewerThemeId: z.string().optional(),
   catalogColors: z.record(idSchema, z.string().regex(/^#[0-9a-fA-F]{6}$/)).optional(),
   resourcePools: z.array(resourceSchema).max(50).optional(),
   combinations: z.array(serviceCombinationSchema).max(100).optional(),

@@ -1270,13 +1270,13 @@ fn an_upgraded_replica_recovers_service_colors_without_rewinding_its_cursor() {
     pull_all(&mut store, &transport).unwrap();
     let requests = seen.lock().unwrap();
     assert!(requests[0].starts_with(
-        "GET /sync/pull?since=42&limit=200&catalogColors=1&reviewRequests=1&portfolio=1&intakeViews=1&bookingPolicy=1&peakPriceViews=1&emailDelivery=1&marketingViews=1&promotionViews=1&loyaltyViews=1&whatsappDesk=1&resourceCatalogue=1&inventoryAccess=1&booksyPaymentReview=1&booksyBalanceReview=1&clientGroups=1&care=1&messageViews=1&resourcePools=full&combinations=full&peakPrices=full&fixedCombinationTerms=1&bookingCombinations=full "
+        "GET /sync/pull?since=42&limit=200&catalogColors=1&reviewRequests=1&portfolio=1&intakeViews=1&bookingPolicy=1&peakPriceViews=1&emailDelivery=1&marketingViews=1&promotionViews=1&loyaltyViews=1&whatsappDesk=1&resourceCatalogue=1&inventoryAccess=1&booksyPaymentReview=1&booksyBalanceReview=1&clientGroups=1&care=1&messageViews=1&resourcePools=full&combinations=full&peakPrices=full&fixedCombinationTerms=1&bookingCombinations=full&appearance=1 "
     ));
     assert!(requests[1].starts_with(
-        "GET /sync/pull?since=42&limit=200&catalogColors=1&reviewRequests=1&portfolio=1&intakeViews=1&bookingPolicy=1&peakPriceViews=1&emailDelivery=1&marketingViews=1&promotionViews=1&loyaltyViews=1&whatsappDesk=1&resourceCatalogue=1&inventoryAccess=1&booksyPaymentReview=1&booksyBalanceReview=1&clientGroups=1&care=1&messageViews=1&resourcePools=full&combinations=full&peakPrices=full&fixedCombinationTerms=1&bookingCombinations=full "
+        "GET /sync/pull?since=42&limit=200&catalogColors=1&reviewRequests=1&portfolio=1&intakeViews=1&bookingPolicy=1&peakPriceViews=1&emailDelivery=1&marketingViews=1&promotionViews=1&loyaltyViews=1&whatsappDesk=1&resourceCatalogue=1&inventoryAccess=1&booksyPaymentReview=1&booksyBalanceReview=1&clientGroups=1&care=1&messageViews=1&resourcePools=full&combinations=full&peakPrices=full&fixedCombinationTerms=1&bookingCombinations=full&appearance=1 "
     ));
     assert!(requests[2].starts_with(
-        "GET /sync/pull?since=42&limit=200&reviewRequests=1&portfolio=1&intakeViews=1&bookingPolicy=1&peakPriceViews=1&emailDelivery=1&marketingViews=1&promotionViews=1&loyaltyViews=1&whatsappDesk=1&resourceCatalogue=1&inventoryAccess=1&booksyPaymentReview=1&booksyBalanceReview=1&clientGroups=1&care=1&messageViews=1&resourcePools=delta&combinations=delta&peakPrices=delta&fixedCombinationTerms=1&bookingCombinations=full "
+        "GET /sync/pull?since=42&limit=200&reviewRequests=1&portfolio=1&intakeViews=1&bookingPolicy=1&peakPriceViews=1&emailDelivery=1&marketingViews=1&promotionViews=1&loyaltyViews=1&whatsappDesk=1&resourceCatalogue=1&inventoryAccess=1&booksyPaymentReview=1&booksyBalanceReview=1&clientGroups=1&care=1&messageViews=1&resourcePools=delta&combinations=delta&peakPrices=delta&fixedCombinationTerms=1&bookingCombinations=full&appearance=1 "
     ));
 }
 
@@ -1543,12 +1543,19 @@ fn the_listener_reconnects_after_the_stream_closes_and_wakes_the_runner() {
     let live = Arc::new(AtomicBool::new(false));
     let stop = Arc::new(AtomicBool::new(false));
     let h = spawn_stream_listener(t, tx, live.clone(), stop.clone());
-    let got: Vec<_> = (0..4)
+    let got: Vec<_> = (0..6)
         .map(|_| rx.recv_timeout(Duration::from_secs(10)).unwrap())
         .collect();
     assert_eq!(
         got,
-        vec![Wake::Manual, Wake::Nudge(5), Wake::Manual, Wake::Nudge(7)]
+        vec![
+            Wake::Stream(true),
+            Wake::Nudge(5),
+            Wake::Stream(false),
+            Wake::Stream(true),
+            Wake::Nudge(7),
+            Wake::Stream(false)
+        ]
     );
     stop.store(true, Ordering::SeqCst);
     h.join().unwrap();
@@ -2633,4 +2640,33 @@ fn a_terminal_and_a_payment_notification_are_set_up_from_the_desk() {
         format!("POST /admin/commerce/payment-hooks/{hook}/deliveries/{delivery}/retry "),
     );
     starts(5, format!("DELETE /admin/commerce/payment-hooks/{hook} "));
+}
+
+#[test]
+fn healthy_heartbeats_do_not_force_periodic_reconnects() {
+    let transport = signed_in("http://localhost");
+    let config = transport.stream_agent.config();
+    assert_eq!(config.timeouts().recv_body, None);
+    assert_eq!(config.timeout_per_read(), Some(Duration::from_secs(45)));
+}
+
+#[test]
+fn desktop_uses_the_pulled_theme_without_a_separate_get() {
+    use crate::runner::RunnerCore;
+    use crate::store::Store;
+    let body =
+        r#"{"changes":[],"nextCursor":0,"hasMore":false,"headSeq":0,"viewerThemeId":"salvia"}"#;
+    let (base, seen) = serve(vec![http("200 OK", &[], body), http("200 OK", &[], "{}")]);
+    let status = Default::default();
+    let transport = signed_in(&base);
+    transport.session.write().unwrap().as_mut().unwrap().role = "staff".into();
+    let mut core = RunnerCore::new(
+        Store::open_in_memory().unwrap(),
+        Arc::new(transport),
+        status,
+    );
+    core.run_cycle();
+    let requests = seen.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].contains("&appearance=1"));
 }

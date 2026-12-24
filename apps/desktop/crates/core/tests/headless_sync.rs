@@ -6571,7 +6571,7 @@ fn the_stream_nudge_makes_the_runner_pull_without_polling() {
     let reader = Store::open(&b.path).unwrap();
     assert!(reader.booking_notices_after(0).unwrap().is_empty());
 
-    // A writes; B's runner is only woken by the stream (the poll interval is 60 s).
+    // A writes; B's runner must wake on the stream well before the safety poll.
     let name = format!("Nudge {}", uuid::Uuid::now_v7());
     let client_id = ops::create_client(&mut a.store, &name, None).unwrap();
     let starts_at = free_slot(&a, &catalogue.staff);

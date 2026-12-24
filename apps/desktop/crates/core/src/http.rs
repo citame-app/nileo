@@ -140,9 +140,8 @@ pub use salon_configuration::{
     SalonConfigurationWrite, TaxRegime, VAT_RATES,
 };
 
-/// The stream is reconnected at least this often. ureq bounds the whole body, not each read,
-/// so this doubles as dead-connection detection (the server pings every 15 s).
-const STREAM_BODY_BUDGET: Duration = Duration::from_secs(90);
+/// Three missed 15-second heartbeats indicate a stalled connection.
+const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 
 #[derive(Clone, Copy)]
 enum BankRefundOperation<'a> {
@@ -164,7 +163,7 @@ impl HttpTransport {
             .max_redirects(0)
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_recv_response(Some(Duration::from_secs(15)))
-            .timeout_recv_body(Some(STREAM_BODY_BUDGET))
+            .timeout_per_read(Some(STREAM_IDLE_TIMEOUT))
             .build()
             .into();
         Self {
@@ -3172,7 +3171,7 @@ impl HttpTransport {
             .map(|snapshots| {
                 let mode = |full| if full { "full" } else { "delta" };
                 format!(
-                    "&resourcePools={}&combinations={}&peakPrices={}&fixedCombinationTerms=1&bookingCombinations={}",
+                    "&resourcePools={}&combinations={}&peakPrices={}&fixedCombinationTerms=1&bookingCombinations={}&appearance=1",
                     mode(snapshots.full_resource_pools),
                     mode(snapshots.full_combinations),
                     mode(snapshots.full_peak_prices),
@@ -3204,7 +3203,7 @@ impl HttpTransport {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StreamEnd {
-    /// The server closed the stream (shutdown or the periodic reconnect).
+    /// The server closed the stream or the connection stalled.
     Closed,
     /// The caller asked to stop.
     Stopped,
@@ -3252,7 +3251,7 @@ fn stream_until(
         if stop.load(Ordering::SeqCst) {
             return Ok(StreamEnd::Stopped);
         }
-        // A read error mid-stream (budget exhausted, connection dropped) is a normal end.
+        // A stalled or dropped connection goes through the normal reconnect path.
         let Ok(line) = line else {
             return Ok(StreamEnd::Closed);
         };
@@ -3288,17 +3287,17 @@ pub fn spawn_stream_listener(
         .spawn(move || {
             let mut backoff = Backoff::default();
             while !stop.load(Ordering::SeqCst) {
-                let mut connected = false;
+                let mut connected = None;
                 let mut gone = false;
                 let result = stream_until(
                     &transport,
                     &stop,
                     &mut || {
-                        connected = true;
+                        connected = Some(std::time::Instant::now());
                         live.store(true, Ordering::SeqCst);
                         // Catch up even when a restore or permission change kept the head
                         // from moving forward. Subsequent head nudges remain coalesced.
-                        let _ = wakes.send(Wake::Manual);
+                        let _ = wakes.send(Wake::Stream(true));
                     },
                     &mut |seq| {
                         if wakes.send(Wake::Nudge(seq)).is_err() {
@@ -3307,16 +3306,22 @@ pub fn spawn_stream_listener(
                     },
                 );
                 live.store(false, Ordering::SeqCst);
+                if connected.is_some() && !stop.load(Ordering::SeqCst) {
+                    let _ = wakes.send(Wake::Stream(false));
+                }
                 if gone {
                     return;
                 }
                 match result {
                     Ok(StreamEnd::Stopped) => return,
                     Ok(StreamEnd::Closed) => {
-                        if connected {
+                        if connected.is_some_and(|start| start.elapsed() >= STREAM_IDLE_TIMEOUT) {
                             backoff.reset();
                         }
-                        sleep_unless_stopped(Duration::from_millis(250), &stop);
+                        sleep_unless_stopped(
+                            backoff.next_delay().max(Duration::from_millis(250)),
+                            &stop,
+                        );
                     }
                     Err(e) => {
                         let retry_after = match e {

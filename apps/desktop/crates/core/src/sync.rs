@@ -144,6 +144,7 @@ pub struct PushReport {
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct PullReport {
+    pub viewer_theme_id: Option<String>,
     pub pages: usize,
     pub changes: usize,
     pub cursor: i64,
@@ -442,6 +443,7 @@ pub fn pull_all(store: &mut Store, transport: &dyn Transport) -> Result<PullRepo
             store.apply_catalog_colors(&colors, Some(&generation))?;
         }
         request_colors = false;
+        report.viewer_theme_id = page.viewer_theme_id;
         report.pages += 1;
         report.changes += applied;
         if !page.has_more {
@@ -584,6 +586,7 @@ pub(crate) fn sync_cycle_before_pull(
         push.applied += again.applied;
         push.rejected += again.rejected;
         let more = pull_all(store, transport)?;
+        pull.viewer_theme_id = more.viewer_theme_id;
         pull.pages += more.pages;
         pull.changes += more.changes;
         pull.cursor = more.cursor;

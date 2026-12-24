@@ -680,6 +680,8 @@ pub struct RawChange {
 #[serde(rename_all = "camelCase")]
 pub struct PullResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewer_theme_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generation: Option<String>,
     pub changes: Vec<RawChange>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

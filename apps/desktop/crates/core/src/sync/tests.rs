@@ -75,6 +75,7 @@ fn applied_all(req: &PushRequest) -> Result<PushResponse, TransportError> {
 
 fn empty_pull(since: i64, _limit: u32) -> Result<PullResponse, TransportError> {
     Ok(PullResponse {
+        viewer_theme_id: None,
         generation: None,
         changes: vec![],
         next_cursor: since,
@@ -703,6 +704,7 @@ fn a_retry_result_stops_the_push_and_leaves_the_rest_for_the_next_attempt() {
 
 fn page(from: i64, n: i64, has_more: bool) -> PullResponse {
     PullResponse {
+        viewer_theme_id: None,
         generation: None,
         changes: (from + 1..=from + n)
             .map(|seq| RawChange {
@@ -813,6 +815,7 @@ fn pull_follows_has_more_and_stores_the_cursor_with_each_page() {
     assert_eq!(
         r,
         PullReport {
+            viewer_theme_id: None,
             pages: 3,
             changes: 6,
             cursor: 6,
@@ -866,6 +869,7 @@ fn client_visibility_change_purges_the_previous_replica_and_keeps_the_outbox() {
         Box::new(applied_all),
         Box::new(|_, _| {
             Ok(PullResponse {
+                viewer_theme_id: None,
                 generation: None,
                 changes: vec![],
                 next_cursor: 1,
@@ -937,6 +941,7 @@ fn tombstones_in_a_pull_remove_local_rows() {
         Box::new(applied_all),
         Box::new(|_since, _| {
             Ok(PullResponse {
+                viewer_theme_id: None,
                 generation: None,
                 changes: vec![RawChange {
                     seq: 3,
@@ -1031,6 +1036,7 @@ fn a_server_that_says_has_more_without_progress_cannot_spin_the_client() {
         Box::new(applied_all),
         Box::new(|since, _| {
             Ok(PullResponse {
+                viewer_theme_id: None,
                 generation: None,
                 changes: vec![],
                 next_cursor: since,
@@ -1075,6 +1081,7 @@ fn empty_pages_that_still_advance_the_cursor_are_followed() {
         Box::new(applied_all),
         Box::new(|since, _| {
             Ok(PullResponse {
+                viewer_theme_id: None,
                 generation: None,
                 changes: vec![],
                 next_cursor: since + 5,
@@ -1229,6 +1236,7 @@ fn offline_create_then_reconnect_applies_and_clears_the_pending_flag() {
         Box::new(applied_all),
         Box::new(move |since, _| {
             Ok(PullResponse {
+                viewer_theme_id: None,
                 generation: None,
                 changes: vec![RawChange {
                     seq: 4,

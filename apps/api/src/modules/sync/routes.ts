@@ -8,6 +8,7 @@ import { DomainError } from "../../errors";
 import { parseOrThrow, readJsonBatch, validJsonText } from "../../http";
 import { BearerError, type TokenVerifier } from "../../mcp/verify";
 import { isDesktopDeviceBearer } from "../../oauth/desktop-devices";
+import { getAppearance } from "../me/service";
 import type { SyncHub } from "./hub";
 import { headSeq, pullChanges } from "./pull";
 import { pushMutations } from "./push";
@@ -56,7 +57,12 @@ export function syncRoutes(
         const response = await pullChanges(db, c.get("principal"), query);
         metrics?.syncPull.inc();
         metrics?.syncPullChanges.inc({}, response.changes.length);
-        return c.json({ ...response, generation }, 200, { "Cache-Control": "private, no-store" });
+        const viewerThemeId = query.appearance
+          ? (await getAppearance(db, c.get("principal"))).themeId
+          : undefined;
+        return c.json({ ...response, generation, viewerThemeId }, 200, {
+          "Cache-Control": "private, no-store",
+        });
       })
       // Server-sent events: a nudge carries only the head seq; the client then calls /sync/pull.
       .get("/stream", streamLimit, (c) => {
