@@ -34,7 +34,7 @@ jobs:
           --health-timeout 3s
           --health-retries 10
       valkey:
-        image: valkey/valkey:9.1-alpine
+        image: valkey/valkey:9.2-alpine
         ports:
           - 6379:6379
         options: >-
@@ -171,7 +171,7 @@ jobs:
           --health-timeout 3s
           --health-retries 10
       valkey:
-        image: valkey/valkey:9.1-alpine
+        image: valkey/valkey:9.2-alpine
         ports:
           - 6379:6379
         options: >-
@@ -315,7 +315,7 @@ jobs:
           --health-timeout 3s
           --health-retries 10
       valkey:
-        image: valkey/valkey:9.1-alpine
+        image: valkey/valkey:9.2-alpine
         ports:
           - 6379:6379
         options: >-
