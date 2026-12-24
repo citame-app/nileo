@@ -177,7 +177,7 @@ export class Controller {
       this.change({ phase: "rollback" });
       try {
         await this.ops.deploy(previous);
-        if (!(await this.ops.verify(previous))) throw Error("Rollback failed");
+        if (!(await this.ops.verify(previous))) throw Error("Rollback failed", { cause: error });
         this.change({ phase: "failed", error: "rolled_back", automatic: false });
       } catch {
         this.change({ phase: "failed", error: "rollback_failed", automatic: false, latest: null });
