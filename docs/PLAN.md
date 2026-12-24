@@ -1,4 +1,4 @@
-# Nileo — open-source Booksy alternative (plan)
+# Nileo — source-available Booksy alternative (plan)
 
 Current expansion: [operational feature delivery checklist](FEATURE-EXPANSION.md). The owner has expanded the original v1 scope to include commerce and salon-growth features for a single business/location. Original v1 history below remains a record of the previous scope.
 
@@ -6,7 +6,7 @@ The [Workers deployment decision](adr/0035-workers-sqlite.md) and [per-salon rol
 
 ## Context
 
-Nileo needs a booking and salon-management platform in the spirit of Booksy: online booking for clients, a calendar and CRM for the salon, and reminders. It will be open source, self-hosted with Docker, and use a single modern TypeScript stack plus a **client-first, offline-capable desktop app** for the salon's front desk (GPUI, chosen by the user).
+Nileo needs a booking and salon-management platform in the spirit of Booksy: online booking for clients, a calendar and CRM for the salon, and reminders. It is source-available, self-hosted with Docker, and use a single modern TypeScript stack plus a **client-first, offline-capable desktop app** for the salon's front desk (GPUI, chosen by the user).
 
 The repo (`/home/gnurub/code/sistersofbeauty_citame`) is empty apart from `.node_version` and `.atl/` (no commits). Local toolchain verified: bun 1.4.4, node 24.21.0 (setup of other tools used 24.22.3), docker 26.1.0, cargo 1.98.1, k6 2.2.0.
 
@@ -123,7 +123,7 @@ Functional Playwright coverage totals 169 passing cases across mobile and deskto
 
 Load verification produced 10 bookings and 490 expected conflicts from 500 attempts, with zero overlaps and p95 784 ms (unchanged threshold: 1,000 ms); competing-work caveats are recorded in [performance.md](performance.md). Host-side checks used the installed Bun 1.4.5 canary, separately from the production-image smoke. Both production and full dependency audits now report no vulnerabilities; the exact esbuild override was checked with migration generation, builds and production images.
 
-The repository has no remote, published release or production domain yet. No push, tag publication or external deployment was performed. The existing MIT license is unchanged. Before opening a real salon, configure stable secrets, the public domain and sender/SMTP, verify delivery and HTTPS on that host, and run the GitHub release workflow after configuring the repository.
+Check the [Nileo Community License](../LICENSE) before deployment. Before opening a real salon, configure stable secrets, the public domain and sender/SMTP, verify delivery and HTTPS on that host, and run the GitHub release workflow after configuring the repository.
 
 ## Completion pass — 2026-11-15
 

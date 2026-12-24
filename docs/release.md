@@ -27,7 +27,7 @@ bash scripts/package-desktop.sh
 (cd .release/desktop && sha256sum -c *.sha256)
 ```
 
-The release CI builds the Linux x86_64 archive on Ubuntu 24.04. The archive contains the executable, per-user installer, application icon, MIT license, desktop usage guide and release metadata. It uses deterministic file ordering, ownership, timestamps and gzip headers. Repackaging the same executable and metadata produces the same checksum. `SOURCE_DATE_EPOCH` can override the default commit timestamp. Build on the target architecture; the packaging script does not cross-compile or bundle Linux system libraries. Extract the verified archive and run `./install.sh` to add Nileo to the user’s application menu. Installation replaces the executable, icon and launcher while preserving the separate settings and replica.
+The release CI builds the Linux x86_64 archive on Ubuntu 24.04. The archive contains the executable, per-user installer, application icon, Nileo Community License 1.0, desktop usage guide and release metadata. It uses deterministic file ordering, ownership, timestamps and gzip headers. Repackaging the same executable and metadata produces the same checksum. `SOURCE_DATE_EPOCH` can override the default commit timestamp. Build on the target architecture; the packaging script does not cross-compile or bundle Linux system libraries. Extract the verified archive and run `./install.sh` to add Nileo to the user’s application menu. Installation replaces the executable, icon and launcher while preserving the separate settings and replica.
 
 From a graphical session, verify the installed executable reaches its first GPUI frame callback:
 

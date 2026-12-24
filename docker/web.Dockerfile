@@ -26,6 +26,7 @@ ENV NODE_ENV=production \
     PORT=4173 \
     HOST=0.0.0.0
 COPY --from=installer --chown=bun:bun /app .
+COPY LICENSE /app/LICENSE
 USER bun
 WORKDIR /app/apps/web
 EXPOSE 4173

@@ -2,7 +2,7 @@
   "name": "@nileo/booking",
   "version": "0.1.0",
   "description": "Themeable Lit web components and a typed browser client for Nileo bookings and hosted payments",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/citame-app/nileo.git",

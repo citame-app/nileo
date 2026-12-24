@@ -16,6 +16,7 @@ FROM base AS runner
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/* && install -d -m 700 -o bun -g bun /var/lib/nileo-certificates /var/lib/nileo-key
 ENV NODE_ENV=production
 COPY --from=installer --chown=bun:bun /app .
+COPY LICENSE /app/LICENSE
 USER bun
 EXPOSE 3000
 CMD ["bun", "apps/api/src/index.ts"]

@@ -189,7 +189,7 @@ bash scripts/package-desktop.sh
 (cd .release/desktop && sha256sum -c *.sha256)
 ```
 
-The archive includes the executable, installer, application icon, MIT license, this guide and release metadata (source revision and whether the checkout was dirty). Packaging on the target architecture generates a deterministic archive and SHA-256 checksum.
+The archive includes the executable, installer, application icon, Nileo Community License 1.0, this guide and release metadata (source revision and whether the checkout was dirty). Packaging on the target architecture generates a deterministic archive and SHA-256 checksum.
 
 The Linux release job installs the archive in a temporary user directory. It validates the launcher and native x86-64 executable, checks the linked libraries and opens a temporary SQLite replica. The version reported by the installed executable must match the release tag.
 

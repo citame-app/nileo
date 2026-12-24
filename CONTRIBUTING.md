@@ -4,6 +4,10 @@ Thanks for helping. This guide covers setup, how we work, and what a pull reques
 
 Read [docs/PLAN.md](docs/PLAN.md) (scope and architecture) and the [ADRs](docs/adr) first: they explain why things are the way they are, and a change that contradicts one needs a new ADR.
 
+## Contribution terms
+
+By submitting a contribution, you confirm that you have the right to publish it under the [Nileo Community License 1.0](LICENSE). Publish your changes under that license even if you keep them for internal use or never submit a pull request. Never commit private customer records or secrets.
+
 ## Setup
 
 Requirements: [Bun](https://bun.sh) 1.5.0, Docker with Compose, and for the desktop client Rust (the exact toolchain is pinned in `apps/desktop/rust-toolchain.toml`, installed by `rustup`).

@@ -7,7 +7,7 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     await page.evaluate(() => document.fonts.ready);
     await expect(page.getByRole("link", { name: "Instalar Nileo" })).toHaveAttribute(
       "href",
-      "https://github.com/citame-app/citame/blob/main/docs/self-hosting.md",
+      "https://github.com/citame-app/nileo/blob/main/docs/self-hosting.md",
     );
     if (width <= 760) await page.getByRole("button", { name: "Menú" }).click();
     await page.getByRole("link", { name: "Funciones" }).click();
@@ -18,6 +18,11 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     await page.getByRole("button", { name: "17:00" }).click();
     await expect(page.getByText("Ejemplo de cita de 17:00 a 17:30")).toBeVisible();
     await expect(page.locator("#precios")).toContainText("10 € + IVA al mes por centro");
+    await expect(page.locator("#precios")).toContainText("inferior a 200.000 USD");
+    await expect(page.getByRole("link", { name: "Nileo Community License 1.0" })).toHaveAttribute(
+      "href",
+      "https://github.com/citame-app/nileo/blob/main/LICENSE",
+    );
     await page.getByText("Cómo vincular mi centro").click();
     await expect(page.locator("#vincular p")).toBeVisible();
     await page.reload();

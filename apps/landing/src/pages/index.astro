@@ -2,7 +2,7 @@
 import Mark from "../Mark.astro";
 import "../site.css";
 
-const repo = "https://github.com/citame-app/citame";
+const repo = "https://github.com/citame-app/nileo";
 const docs = repo + "/blob/main/docs/";
 const install = docs + "self-hosting.md";
 const cloud = import.meta.env.PUBLIC_CLOUD_URL;
@@ -68,7 +68,7 @@ const questions = [
     <meta name="page-type" content="software" />
     <meta name="site-kind" content="software" />
     <title>Nileo · Agenda y reservas para salones y centros de belleza</title>
-    <meta name="description" content="Gestiona las citas, el equipo y los cobros de tu centro con Nileo, software de código abierto. Instálalo gratis y elige si quieres aparecer en Nileo Cloud." />
+    <meta name="description" content="Gestiona las citas, el equipo y los cobros de tu centro con Nileo, software con código fuente disponible. Consulta las condiciones de uso comercial." />
     <meta name="theme-color" content="#fbf9f3" />
     <link rel="icon" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -86,7 +86,7 @@ const questions = [
       <section class="hero wrap" data-enter>
         <div class="intro">
           <h1>Reservas<br/><em>para tu salón.</em></h1>
-          <p>La agenda de código abierto para peluquerías, barberías y centros de belleza. Gestiona las reservas, los cobros y el día a día de tu equipo.</p>
+          <p>La agenda para peluquerías, barberías y centros de belleza. Gestiona las reservas, los cobros y el día a día de tu equipo.</p>
           <div class="actions">
             <a class="button" href={install}>Instalar Nileo <Mark name="out" size={19}/></a>
             <a class="more" href="#precios">Ver precios <Mark name="next" size={18}/></a>
@@ -174,10 +174,10 @@ const questions = [
               <ul>
                 <li>Agenda y web de reservas propias</li>
                 <li>Clientes, equipo, caja e inventario</li>
-                <li>Código abierto, API y servidor MCP</li>
+                <li>Código fuente disponible, API y servidor MCP</li>
               </ul>
               <a class="button ink" href={install}>Guía de instalación <Mark name="out" size={18}/></a>
-              <small>El alojamiento, el dominio y el mantenimiento corren por tu cuenta.</small>
+              <small>Uso comercial solo para grupos con facturación bruta anual inferior a 200.000 USD en el último ejercicio cerrado. Debes publicar todos los cambios, incluso los internos, con la misma licencia. <a href={repo+'/blob/main/LICENSE'}>Ver condiciones</a>.</small>
             </article>
             <article>
               <h3>Nileo Cloud</h3>
@@ -210,7 +210,7 @@ const questions = [
       <div class="wrap">
         <a class="brand" href="#inicio"><img src="/nileo.svg" width="36" height="36" alt="" />Nileo</a>
         <div><b>Software</b><a href={repo}>Código en GitHub</a><a href={install}>Instalación</a><a href={repo+'/tree/main/apps/desktop'}>Escritorio</a><a href={docs+'native-app.md'}>Aplicación móvil</a></div>
-        <div><b>Recursos</b><a href={repo+'#api'}>API pública</a><a href={docs+'mcp.md'}>Servidor MCP</a><a href={repo+'/blob/main/LICENSE'}>Licencia MIT</a></div>
+        <div><b>Recursos</b><a href={repo+'#api'}>API pública</a><a href={docs+'mcp.md'}>Servidor MCP</a><a href={repo+'/blob/main/LICENSE'}>Nileo Community License 1.0</a></div>
         <div><b>Nileo Cloud</b>{cloud && <a href={cloud}>Buscar centros</a>}<a href="#vincular">Vincular mi centro</a><a href="#precios">Precios</a></div>
       </div>
     </footer>

@@ -125,10 +125,17 @@ jobs:
           nsh package App.tsx --target android --format aab \
             --keystore "$keystore" --key-alias "$ANDROID_KEY_ALIAS" --build "$BUILD_NUMBER"
 
+      - name: Include license and source revision
+        working-directory: .
+        shell: bash
+        run: |
+          mkdir -p package
+          cp LICENSE apps/app/.nsh/out/*.aab package/
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" > package/SOURCE.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nileo-android
-          path: apps/app/.nsh/out/*.aab
+          path: package/
           if-no-files-found: error
 
   package:
@@ -184,10 +191,17 @@ jobs:
           if [[ $RUNNER_OS == macOS ]]; then
             ditto -c -k --keepParent ci-out/Nileo.app ci-out/Nileo.app.zip
           fi
+      - name: Include license and source revision
+        working-directory: .
+        shell: bash
+        run: |
+          mkdir -p package
+          cp LICENSE apps/app/ci-out/${{ matrix.file }} package/
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" > package/SOURCE.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nileo-app-${{ matrix.target }}-${{ runner.arch }}
-          path: apps/app/ci-out/${{ matrix.file }}
+          path: package/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

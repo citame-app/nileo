@@ -4,6 +4,8 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Nileo now uses the [Nileo Community License 1.0](LICENSE). Commercial use requires group gross revenue below USD 200,000 for the last completed financial year. Every modification, including internal work, must be published under the same license. Previous MIT grants remain in effect for earlier versions.
+
 Nileo can run on [Cloudflare Workers](docs/cloudflare-workers.md) with one SQLite Durable Object per salon. This optional deployment serves the web and API, stores sessions and offline sync receipts, and runs scheduled work through alarms. The [transfer tool](apps/worker/src/transfer/README.md) moves an offline salon in either direction between PostgreSQL and Workers. The Docker deployment keeps Bun, PostgreSQL, Valkey and SMTP. Both targets can use Resend for server email. Web and native settings now follow the server's available email providers.
 
 The API has a first-party OAuth client for the upcoming Nileo app, `sob-app`, with PKCE, the `app:sign-in` scope and the `citame://oauth/callback` or loopback redirect. The app links a device key at `/api/auth/app/link` and gets access tokens of at most 15 minutes from `/api/auth/app/token` with a signed proof. Those tokens work for owners and staff on every route a signed-in browser can use, except `/sync`. App devices are listed and disconnected under **Linked devices** with the desktop ones (`/me/desktop-devices` now returns each device's `kind`).

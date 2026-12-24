@@ -219,6 +219,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           outputs: type=image,name=${{ needs.meta.outputs.image_prefix }}-${{ matrix.name }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true
           labels: |
+            org.opencontainers.image.licenses=LicenseRef-Nileo-Community-1.0
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.meta.outputs.version }}
             org.opencontainers.image.revision=${{ needs.meta.outputs.revision }}

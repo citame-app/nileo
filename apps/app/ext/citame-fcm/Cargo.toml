@@ -2,6 +2,7 @@
 name = "citame-fcm"
 version = "0.1.0"
 edition = "2024"
+license-file = "../../../../LICENSE"
 publish = false
 description = "The Nileo app's Firebase Cloud Messaging binding: nsh-extra's Push on Android."
 

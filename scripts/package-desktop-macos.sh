@@ -58,7 +58,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.business</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleLocalizations</key><array><string>en</string><string>es</string></array>
-    <key>NSHumanReadableCopyright</key><string>MIT License</string>
+    <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026 Citame contributors. Nileo Community License 1.0</string>
     <key>NSHighResolutionCapable</key><true/>
 </dict>
 </plist>

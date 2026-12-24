@@ -1,21 +1,111 @@
-MIT License
+Nileo Community License 1.0
 
 Copyright (c) 2026 Citame contributors
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Scope and permission
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+This license covers Nileo and the accompanying files made available under
+this license (the "Software"). Each copyright holder grants you a worldwide,
+non-exclusive, royalty-free license to use, copy, modify, run, host, and
+distribute the Software in source or binary form, subject to all conditions
+below. These conditions apply to the original Software and to every modified
+version, including forks, adaptations, translations, and derivative works.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+2. Commercial use
+
+Noncommercial use is permitted regardless of revenue. Commercial use is
+permitted only if your Group's annual gross revenue for its most recently
+completed financial year is strictly less than USD 200,000. A Group with
+revenue of USD 200,000 or more has no permission for commercial use under
+this license.
+
+Commercial use means use in the course of a business or for commercial
+advantage, including internal business operations, running a salon, paid
+hosting, resale, and providing services to customers. The limit applies
+even if no separate fee is charged for the Software. If you operate the
+Software on behalf of another business, both your Group and that business's
+Group must qualify. Merely booking or paying for a service as a customer
+does not make the customer an operator of the Software.
+
+Your "Group" consists of you and all entities directly or indirectly
+controlling, controlled by, or under common control with you. Control means
+the power to direct management or policies, by ownership, agreement, or
+otherwise. The rule applies to companies, sole traders, and other persons
+or organizations carrying on business.
+
+Count worldwide gross revenue from all business activities before expenses,
+excluding duplicate intra-group transactions. Use the consolidated accounts
+of the ultimate parent or, if unavailable, aggregate the Group's revenue
+for the same period. Convert other currencies to USD at a consistently
+applied published central bank average exchange rate for that period.
+Until the Group closes its first financial year, use gross revenue since
+formation. Reassess eligibility at each financial year-end and whenever
+control changes. If you cease to qualify, stop commercial use unless you
+obtain separate permission from the relevant rights holders.
+
+3. Public source for every modification
+
+You must publish the complete corresponding source of every modification
+you make, including private, experimental, abandoned, and internal-only
+changes. This duty applies even if you never distribute the modification
+or provide network access. Publish within 30 calendar days of making each
+change, or before you first distribute it or make it available to anyone
+outside your organization, whichever comes first. Later changes do not
+restart the deadline for earlier changes.
+
+Publish in a publicly accessible version-controlled repository, free of
+charge, without registration, approval, or a confidentiality agreement.
+Keep each published revision accessible while you use or distribute it
+and for at least three years after publication. Identify what changed,
+the date of the change, and the upstream version. A public commit history
+that records this information satisfies the notice requirement.
+
+Corresponding source means the preferred form for making changes, including
+the source, build scripts, dependency information, and instructions needed
+to build, install, and run that revision. Include safe configuration examples
+in place of real credentials. Do not publish personal or customer data,
+private keys, passwords, access tokens, or production databases. Ordinary
+configuration values and business records are not modifications. Independent
+programs that merely communicate through public APIs are outside this license.
+
+4. Same license and distribution
+
+You must make every modified version and its corresponding source available
+under this exact license, without additional restrictions or license fees.
+Each recipient receives the same rights directly from the relevant rights
+holders. You may charge for services such as installation, hosting, support,
+and maintenance only when section 2 permits commercial use. Source access
+must always be free of charge.
+
+Preserve the copyright and license notices and provide this license with
+every copy or substantial portion of the Software. When distributing a
+binary or offering the Software over a network, give recipients or users
+a clear, accessible link to the corresponding source for the exact version
+they receive or use, including your changes. For an unmodified version,
+a link to its public upstream revision is sufficient.
+
+5. Other rights and earlier versions
+
+Separately licensed components remain subject to their own terms. Preserve
+their notices. This license grants no trademark rights or endorsement.
+It does not revoke or narrow rights previously granted under the MIT
+License for earlier versions of Nileo. Those grants do not extend to new
+material released solely under this license.
+
+6. Termination
+
+Your rights under this license terminate automatically if you breach its
+conditions. Termination does not remove obligations already incurred,
+including the duty to publish modifications. Recipients who comply with
+this license retain their rights.
+
+7. Disclaimer
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. TO THE MAXIMUM
+EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
+OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.

@@ -2,9 +2,15 @@
 
 # Nileo
 
-Open-source booking and salon-management platform (a Booksy alternative): online booking for clients, calendar and CRM for the salon, reminders, and an offline-capable desktop client for the front desk. Self-hosted with Docker.
+Source-available booking and salon-management platform (a Booksy alternative): online booking for clients, calendar and CRM for the salon, reminders, and an offline-capable desktop client for the front desk. Self-hosted with Docker.
 
-The project is built in phases. See [docs/PLAN.md](docs/PLAN.md) for scope, architecture, phase status and roadmap, and [docs/adr](docs/adr) for decision records. Running it for a real salon: [docs/self-hosting.md](docs/self-hosting.md) and the [environment reference](docs/env-reference.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md). Licensed under the [MIT License](LICENSE).
+The project is built in phases. See [docs/PLAN.md](docs/PLAN.md) for scope, architecture, phase status and roadmap, and [docs/adr](docs/adr) for decision records. Running it for a real salon: [docs/self-hosting.md](docs/self-hosting.md) and the [environment reference](docs/env-reference.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[Nileo Community License 1.0](LICENSE) permits commercial use only for groups with **less than USD 200,000 in worldwide gross revenue** in their last completed financial year. Every modification, including internal-only work, must be published free of charge under the same license within 30 days or before external distribution or access, whichever comes first.
+
+This is a source-available license with a commercial restriction. The [last MIT revision](https://github.com/citame-app/nileo/tree/73706438c664edb6d9d59d20128287f407f9c2d9) and earlier MIT grants retain their original terms. Separately licensed components keep their own terms.
 
 Build your own booking frontend with [@nileo/booking](packages/booking/README.md), a Lit component and typed client for hosted payments and cash bookings.
 

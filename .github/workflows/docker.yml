@@ -34,6 +34,7 @@ jobs:
           load: true
           tags: ${{ env.IMAGE }}
           labels: |
+            org.opencontainers.image.licenses=LicenseRef-Nileo-Community-1.0
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=ci-${{ matrix.service }}-${{ matrix.arch }}
