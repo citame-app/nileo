@@ -30,7 +30,7 @@ runs:
           echo "$sha  $asset" | sha256sum -c -
         fi
         if [[ $RUNNER_OS == Windows ]]; then
-          unzip -q "$asset"
+          pwsh -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$asset' -DestinationPath ."
         else
           tar xzf "$asset"
         fi
