@@ -6,6 +6,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::AtomicU8;
 
 const REPO: &str = "https://github.com/citame-app/nileo";
 const LATEST: &str = "https://api.github.com/repos/citame-app/nileo/releases/latest";
@@ -22,7 +23,7 @@ const PLATFORM: &str = if cfg!(all(target_os = "linux", target_arch = "x86_64"))
 pub(super) enum Update {
     Hidden,
     Available(Release),
-    Installing,
+    Installing(Arc<AtomicU8>),
     Failed(Release),
 }
 
@@ -113,7 +114,12 @@ fn installed() -> Option<PathBuf> {
     None
 }
 
-fn verify(mut stream: impl Read, mut file: File, release: &Release) -> Result<()> {
+fn verify(
+    mut stream: impl Read,
+    mut file: File,
+    release: &Release,
+    progress: &AtomicU8,
+) -> Result<()> {
     let mut hash = Sha256::new();
     let mut buf = [0; 65536];
     let mut total = 0;
@@ -124,6 +130,7 @@ fn verify(mut stream: impl Read, mut file: File, release: &Release) -> Result<()
         }
         total += n as u64;
         ensure!(total <= release.size);
+        progress.store((total * 100 / release.size) as u8, Ordering::Relaxed);
         hash.update(&buf[..n]);
         file.write_all(&buf[..n])?;
     }
@@ -222,12 +229,17 @@ struct Staged {
     candidate: PathBuf,
 }
 
-fn prepare(target: PathBuf, release: &Release, stream: impl Read) -> Result<Staged> {
+fn prepare(
+    target: PathBuf,
+    release: &Release,
+    stream: impl Read,
+    progress: &AtomicU8,
+) -> Result<Staged> {
     let dir = tempfile::Builder::new()
         .prefix(".nileo-update-")
         .tempdir_in(target.parent().context("missing parent")?)?;
     let archive = dir.path().join("download");
-    verify(stream, File::create_new(&archive)?, release)?;
+    verify(stream, File::create_new(&archive)?, release, progress)?;
     let candidate = dir.path().canonicalize()?.join(target.file_name().unwrap());
     extract(&archive, &candidate, release)?;
     let check = Command::new(executable(&candidate))
@@ -297,7 +309,7 @@ impl Root {
                 let result = cx.background_executor().spawn(async { latest() }).await;
                 if root
                     .update(cx, |root, cx| {
-                        if !matches!(root.update, Update::Installing)
+                        if !matches!(root.update, Update::Installing(_))
                             && let Ok(release) = result
                         {
                             root.update = release.map_or(Update::Hidden, Update::Available);
@@ -338,7 +350,28 @@ impl Root {
             return;
         };
         let release = release.clone();
-        self.update = Update::Installing;
+        let progress = Arc::new(AtomicU8::new(0));
+        self.update = Update::Installing(progress.clone());
+        cx.spawn(async move |root, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(120))
+                    .await;
+                if !root
+                    .update(cx, |root, cx| {
+                        if !matches!(root.update, Update::Installing(_)) {
+                            return false;
+                        }
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false)
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
         cx.notify();
         cx.spawn(async move |root, cx| {
             let download = release.clone();
@@ -346,7 +379,7 @@ impl Root {
                 .background_executor()
                 .spawn(async move {
                     let stream = fetch(&download.url, 180, download.size)?;
-                    prepare(target, &download, stream)
+                    prepare(target, &download, stream, &progress)
                 })
                 .await;
             let _ = root.update(cx, |root, cx| {
@@ -380,10 +413,12 @@ impl Root {
             (Available(r), Es) => format!("Actualizar a {} y reiniciar", r.version),
             (Failed(r), En) => format!("Update failed. Retry {} and restart", r.version),
             (Failed(r), Es) => format!("Error al actualizar. Reintentar {} y reiniciar", r.version),
-            (Installing, En) => "Installing update…".into(),
-            (Installing, Es) => "Instalando actualización…".into(),
+            (Installing(p), En) => format!("Installing update… {}%", p.load(Ordering::Relaxed)),
+            (Installing(p), Es) => {
+                format!("Instalando actualización… {}%", p.load(Ordering::Relaxed))
+            }
         };
-        let busy = matches!(self.update, Installing);
+        let busy = matches!(self.update, Installing(_));
         Some(
             div()
                 .id("desktop-update")
@@ -397,10 +432,59 @@ impl Root {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(theme::radius_md())
-                .bg(theme::accent())
+                .relative()
+                .rounded_full()
+                .bg(theme::accent_soft())
                 .focus(|s| s.border_1().border_color(theme::rail_fg()))
-                .when(busy, |d| d.opacity(0.55))
+                .when(matches!(self.update, Available(_)), |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top(px(3.))
+                            .right(px(3.))
+                            .size(px(9.))
+                            .rounded_full()
+                            .border_2()
+                            .border_color(theme::accent_soft())
+                            .bg(theme::accent_text())
+                            .debug_selector(|| "release-dot".into()),
+                    )
+                })
+                .when_some(
+                    match &self.update {
+                        Installing(p) => Some(p.load(Ordering::Relaxed)),
+                        _ => None,
+                    },
+                    |d, percent| {
+                        d.child(
+                            div().absolute().inset_0().child(
+                                gpui::canvas(
+                                    |_, _, _| (),
+                                    move |bounds, (), window, _| {
+                                        let mut ring = gpui::PathBuilder::stroke(px(2.));
+                                        ring.translate(bounds.origin);
+                                        for i in 0..=percent.max(2) {
+                                            let angle = f32::from(i) * std::f32::consts::TAU / 100.;
+                                            let pt = gpui::point(
+                                                px(17. + 15. * angle.sin()),
+                                                px(17. - 15. * angle.cos()),
+                                            );
+                                            if i == 0 {
+                                                ring.move_to(pt)
+                                            } else {
+                                                ring.line_to(pt)
+                                            }
+                                        }
+                                        if let Ok(path) = ring.build() {
+                                            window.paint_path(path, theme::accent_text());
+                                        }
+                                    },
+                                )
+                                .size_full(),
+                            ),
+                        )
+                    },
+                )
                 .when(!busy, |d| {
                     d.cursor_pointer()
                         .tab_index(0)
@@ -411,10 +495,10 @@ impl Root {
                     if matches!(self.update, Failed(_)) {
                         ui::Icon::Alert
                     } else {
-                        ui::Icon::Sync
+                        ui::Icon::Download
                     },
                     px(18.),
-                    theme::on_accent(),
+                    theme::accent_text(),
                 )),
         )
     }
@@ -461,7 +545,9 @@ fi
         let bytes = archive.stdout;
         let mut release = select(&metadata(), "1.0.0").unwrap();
         release.size = bytes.len() as u64;
-        let stage = |release: &Release| prepare(target.clone(), release, bytes.as_slice());
+        let stage = |release: &Release| {
+            prepare(target.clone(), release, bytes.as_slice(), &AtomicU8::new(0))
+        };
         assert!(stage(&release).is_err());
         release.digest = Sha256::digest(&bytes).into();
         let staged = stage(&release)?;
@@ -525,6 +611,10 @@ fi
         });
         cx.run_until_parked();
         let button = cx.debug_bounds("desktop-update").unwrap();
+        assert!(
+            cx.debug_bounds("release-dot").is_some(),
+            "available update must show its notification dot"
+        );
         assert!(button.left() < px(60.) && button.top() > px(800.));
         root.update(cx, |root, cx| {
             root.overlay = Overlay::Blocks;
@@ -536,9 +626,9 @@ fi
         assert!(cx.debug_bounds("desktop-update").is_none());
         root.update(cx, |root, cx| {
             root.overlay = Overlay::None;
-            root.update = Update::Installing;
+            root.update = Update::Installing(Arc::new(AtomicU8::new(50)));
             root.start_update(cx);
-            assert!(matches!(root.update, Update::Installing));
+            assert!(matches!(root.update, Update::Installing(_)));
             root.update = Update::Failed(select(&metadata(), "1.0.0").unwrap());
             cx.notify();
         });

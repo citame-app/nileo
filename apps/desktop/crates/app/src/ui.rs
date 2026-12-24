@@ -66,6 +66,7 @@ icons! {
     ChevronLeft => "chevron-left",
     ChevronRight => "chevron-right",
     Sync => "refresh-cw",
+    Download => "download",
     Backups => "database-backup",
     Lock => "lock",
     Close => "x",
