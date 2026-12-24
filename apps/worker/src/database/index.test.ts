@@ -508,3 +508,20 @@ test("inventory counters honor restored rows, stale reviews, advances and rollba
   ).toEqual([{ n: 20 }, { n: 21 }]);
   expect(await status()).toEqual([{ nextNumber: 22, lastIssuedNumber: 21 }]);
 });
+
+test("joined booking identities check the user revision as text", async () => {
+  using storage = sqliteStorage();
+  storage.db.exec(tables);
+  const db = createWorkerDb(storage, () => {});
+  await db.insert(user).values(alice);
+  await db.insert(clientProfile).values({ name: alice.name, userId: alice.id });
+  const revision = sql<string>`"user".xmin::text`;
+  const matching = (value: string) =>
+    db
+      .select({ revision })
+      .from(user)
+      .innerJoin(clientProfile, eq(clientProfile.userId, user.id))
+      .where(eq(revision, value));
+  expect(await matching("1")).toEqual([{ revision: "1" }]);
+  expect(await matching("2")).toEqual([]);
+});
