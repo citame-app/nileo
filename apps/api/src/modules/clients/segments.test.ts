@@ -217,6 +217,9 @@ test("search by bookings filters by local dates, service, professional and statu
   await visit(ids.blocked!, 3, "no_show", { serviceId: f.colorId });
   expect(await listed(`serviceId=${f.colorId}`)).toEqual(["birthday", "blocked"]);
   expect(await listed(`serviceId=${f.colorId}&staffId=${f.beaId}`)).toEqual(["birthday"]);
+  expect(
+    await listed(`serviceId=${f.colorId.toUpperCase()}&staffId=${f.beaId.toUpperCase()}`),
+  ).toEqual(["birthday"]);
   expect(await listed("appointmentStatus=no_show")).toEqual(["blocked"]);
   // Cancelled bookings only match when asked for explicitly.
   expect(await listed("bookedFrom=2026-02-10&bookedTo=2026-02-10")).toEqual([]);

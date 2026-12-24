@@ -25,3 +25,7 @@ backups/
 *.[kK][eE][yY]
 
 active.enc
+
+# Local transfer archives and SQLite working copies
+*.nileo
+*.sqlite*

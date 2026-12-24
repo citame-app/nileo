@@ -9,6 +9,7 @@
 export interface ServerRequestContext {
   /** The visitor's address as the web server determined it, or null when unknown. */
   visitorIp: string | null;
+  api?: { adminOnly?: boolean; origin: string; fetch(request: Request): Promise<Response> };
   requestId: string;
   /**
    * Set when the API answered 429 to any call made for this visit. The web server uses it to turn

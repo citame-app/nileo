@@ -32,6 +32,7 @@ const JWT = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g;
 
 export function scrubString(value: string): string {
   return value
+    .replace(/Failed query:[\s\S]*?\nparams:[\s\S]*$/i, "Database query failed [redacted]")
     .replace(URL_CREDENTIALS, "$1[redacted]@")
     .replace(BEARER, "$1 [redacted]")
     .replace(JWT, "[redacted]")

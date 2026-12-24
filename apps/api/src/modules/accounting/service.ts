@@ -38,7 +38,7 @@ function ownStatement(principal: Principal, staffId: string) {
   requirePermission(principal, "commerce");
   if (
     !permissionsFor(principal.role, principal.accessPreset).financialReports &&
-    principal.staffId !== staffId
+    principal.staffId !== staffId.toLowerCase()
   )
     throw new DomainError("forbidden", "Only your own commission statement is available");
 }
@@ -151,7 +151,7 @@ export async function setPolicy(
   await requireStaff(db, staffId);
   return db.transaction(async (tx) => {
     await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`commission-policy:${staffId}`}, 0))`,
+      sql`select pg_advisory_xact_lock(hashtextextended(${`commission-policy:${staffId.toLowerCase()}`}, 0))`,
     );
     const [row] = await tx
       .select()
@@ -263,19 +263,21 @@ export async function accrueLines(
     });
   }
 }
-// Net earned commission follows retained sale money. Excess captures never earn more commission.
+const saleBasis = sql`(c.total_cents-(select coalesce(sum(pr.amount_cents),0) from pass_redemption pr where pr.checkout_id=c.id))`;
+const retained = sql`((select coalesce(sum(p.amount_cents),0) from checkout_payment p where p.checkout_id=c.id and p.status in ('succeeded','reconciliation') and p.method not in ('package','membership')) -
+ (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=c.id and r.status='succeeded' and p.method not in ('package','membership')))`;
+// Clamp before multiplication. Adding half the denominator rounds an exact
+// half-cent up without converting the retained percentage to floating point.
 const adjustedEarned = sql`case when exists(select 1 from pass_redemption pr where pr.checkout_line_id=a.checkout_line_id) then
  coalesce((select case when pr.refunded_at is null then a.earned_cents else 0 end from pass_redemption pr where pr.checkout_line_id=a.checkout_line_id order by pr.created_at desc, pr.id desc limit 1),0)::bigint
- else coalesce(round(a.earned_cents * least(1::numeric, greatest(0::numeric,
- ((select coalesce(sum(p.amount_cents),0) from checkout_payment p where p.checkout_id=c.id and p.status in ('succeeded','reconciliation') and p.method not in ('package','membership')) -
- (select coalesce(sum(r.amount_cents),0) from checkout_refund r join checkout_payment p on p.id=r.payment_id where p.checkout_id=c.id and r.status='succeeded' and p.method not in ('package','membership')))::numeric /
- nullif(c.total_cents-(select coalesce(sum(pr.amount_cents),0) from pass_redemption pr where pr.checkout_id=c.id),0)))),0)::bigint end`;
+ else coalesce((a.earned_cents::bigint * least(${saleBasis}, greatest(0, ${retained})) + ${saleBasis} / 2)
+ / nullif(${saleBasis},0),0)::bigint end`;
 async function balances(db: Connection, staffId: string) {
   const [earned] = await db.execute<{ amount: string | number }>(
-    sql`select coalesce(sum(${adjustedEarned}),0)::bigint as amount from commission_accrual a join checkout c on c.id = a.checkout_id where a.staff_id = ${staffId}`,
+    sql`select coalesce(sum(${adjustedEarned}),0)::bigint as amount from commission_accrual a join checkout c on c.id = a.checkout_id where a.staff_id = ${staffId}::uuid`,
   );
   const [paid] = await db.execute<{ amount: string | number }>(
-    sql`select coalesce(sum(amount_cents),0)::bigint as amount from commission_payout where staff_id = ${staffId}`,
+    sql`select coalesce(sum(amount_cents),0)::bigint as amount from commission_payout where staff_id = ${staffId}::uuid`,
   );
   const earnedCents = Number(earned?.amount ?? 0);
   const paidCents = Number(paid?.amount ?? 0);
@@ -319,7 +321,7 @@ export async function commissionStatement(
         adjusted_cents: string | number;
         created_at: Date;
       }>(
-        sql`select a.id, a.checkout_id, l.description, l.kind, a.basis_cents, a.rate_basis_points, a.earned_cents, ${adjustedEarned} as adjusted_cents, a.created_at from commission_accrual a join checkout c on c.id = a.checkout_id join checkout_line l on l.id = a.checkout_line_id where a.staff_id = ${staffId} order by a.created_at desc, a.id desc limit 20 offset ${(page - 1) * 20}`,
+        sql`select a.id, a.checkout_id, l.description, l.kind, a.basis_cents, a.rate_basis_points, a.earned_cents, ${adjustedEarned} as adjusted_cents, a.created_at from commission_accrual a join checkout c on c.id = a.checkout_id join checkout_line l on l.id = a.checkout_line_id where a.staff_id = ${staffId}::uuid order by a.created_at desc, a.id desc limit 20 offset ${(page - 1) * 20}`,
       );
       const payouts = await tx
         .select()
@@ -387,7 +389,7 @@ export async function recordPayout(
   await requireStaff(db, staffId);
   return db.transaction(async (tx) => {
     await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`commission-payout:${staffId}`}, 0))`,
+      sql`select pg_advisory_xact_lock(hashtextextended(${`commission-payout:${staffId.toLowerCase()}`}, 0))`,
     );
     const requestHash = createHash("sha256")
       .update(JSON.stringify({ amountCents: input.amountCents, reference: input.reference }))

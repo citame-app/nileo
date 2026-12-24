@@ -2,7 +2,7 @@ import { z } from "zod";
 import { calendarServiceBadgesSchema } from "./appointment-context";
 import { appointmentSchema } from "./appointments";
 import { externalBalanceSchema, moneyCentsSchema } from "./commerce";
-import { idSchema, instantSchema } from "./common";
+import { idSchema, instantSchema, localDateSchema } from "./common";
 import { resourceKindSchema } from "./resources";
 import { timeOffSchema } from "./staff";
 
@@ -13,7 +13,7 @@ export const calendarViewSchema = z.enum(["day", "week", "month", "list", "resou
 export type CalendarView = z.infer<typeof calendarViewSchema>;
 
 export const desktopCalendarTargetSchema = z.object({
-  date: z.iso.date(),
+  date: localDateSchema,
   view: calendarViewSchema,
   staff: z
     .string()
@@ -199,8 +199,8 @@ export const calendarResponseSchema = z.object({
     .object({
       system: z.literal("booksy"),
       capturedAt: instantSchema,
-      fromDate: z.iso.date(),
-      throughDate: z.iso.date(),
+      fromDate: localDateSchema,
+      throughDate: localDateSchema,
       readOnly: z.literal(true),
     })
     .optional(),

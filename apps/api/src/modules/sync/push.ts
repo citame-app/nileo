@@ -9,6 +9,9 @@ import {
 import { type Database, syncMutation } from "@sob/db";
 import { eq, sql } from "drizzle-orm";
 import type { Principal } from "../../auth/principal";
+import { requirePermission } from "../../auth/policy";
+import { validJsonText } from "../../http";
+import { normalizeClientPhoto } from "../clients/photo-image";
 import { rootLogger } from "../../observability/logger";
 import { resolveOperator } from "../desk/service";
 import { type ApplyContext, applyMutation, rejectionReason } from "./apply";
@@ -67,6 +70,39 @@ function toResult(
   };
 }
 
+// A Workers Images subrequest cannot finish behind a Durable Object's write
+// gate. Decode after the replay check, before entering the write transaction.
+// The service still checks the current operator and records any rejection in
+// the same transaction as the mutation receipt.
+async function preparePhoto(
+  principal: Principal,
+  mutation: SyncMutation,
+): Promise<ApplyContext["normalizePhoto"]> {
+  if (
+    mutation.kind !== "product.photo" &&
+    mutation.kind !== "inventory.brand_logo" &&
+    mutation.kind !== "portfolio.upload"
+  )
+    return;
+  const input = mutation.payload.imageBase64;
+  if (!input) return;
+  try {
+    requirePermission(
+      principal,
+      mutation.kind === "portfolio.upload" ? "editCatalog" : "writeInventory",
+    );
+    const photo = await normalizeClientPhoto(input);
+    return async (value) => {
+      if (value !== input) throw new Error("Prepared photo does not match this mutation");
+      return photo;
+    };
+  } catch (error) {
+    return async () => {
+      throw error;
+    };
+  }
+}
+
 /**
  * Processes one mutation exactly once per `mutation_id`. The write and its ledger row commit in
  * one transaction; a per-id advisory lock serializes concurrent deliveries of the same id, so the
@@ -77,7 +113,7 @@ async function processOne(
   ctx: ApplyContext & { db: Database },
   principal: Principal,
   deviceId: string,
-  raw: { mutationId: string; operatorStaffId?: unknown },
+  raw: { mutationId: string; kind?: unknown },
   parsed: ReturnType<typeof syncMutationSchema.safeParse>,
   previousAppointmentEditRejected: boolean,
 ): Promise<SyncMutationResult> {
@@ -87,10 +123,11 @@ async function processOne(
   const existing = await readStored(db, id);
   if (existing) return toResult(existing, principal, requestHash, true);
 
-  const kind = parsed.success
-    ? parsed.data.kind
-    : String((raw as { kind?: unknown }).kind ?? "unknown");
+  const kind = typeof raw.kind === "string" && validJsonText(raw.kind) ? raw.kind : "unknown";
   const entry = { mutationId: id, deviceId, userId: principal.userId, kind };
+  const validText = validJsonText(raw);
+  const normalizePhoto =
+    validText && parsed.success ? await preparePhoto(principal, parsed.data) : undefined;
 
   const created = await db.transaction(async (tx) => {
     await tx.execute(
@@ -98,18 +135,20 @@ async function processOne(
     );
     if (await readStored(tx, id)) return false;
 
-    if (!parsed.success || previousAppointmentEditRejected) {
-      const result = parsed.success
-        ? {
-            reason: "conflict",
-            message: "Review this edit after an earlier appointment change was rejected",
-          }
-        : {
-            reason: "invalid",
-            message: parsed.error.issues
-              .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
-              .join("; "),
-          };
+    if (!validText || !parsed.success || previousAppointmentEditRejected) {
+      const result = !validText
+        ? { reason: "invalid", message: "Mutation contains unsupported text" }
+        : parsed.success
+          ? {
+              reason: "conflict",
+              message: "Review this edit after an earlier appointment change was rejected",
+            }
+          : {
+              reason: "invalid",
+              message: parsed.error.issues
+                .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+                .join("; "),
+            };
       await tx.insert(syncMutation).values({ ...entry, status: "rejected", result });
       return true;
     }
@@ -126,7 +165,7 @@ async function processOne(
           changes as unknown as Database,
           operator ?? principal,
           parsed.data,
-          ctx,
+          normalizePhoto ? { ...ctx, normalizePhoto } : ctx,
         );
         await changes
           .insert(syncMutation)

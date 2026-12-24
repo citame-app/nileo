@@ -1,9 +1,4 @@
-/**
- * In-process counters of the notification pipeline, ready for the Phase 8 observability work:
- * `snapshot()` is plain data and `toPrometheus()` renders the text exposition format. They
- * count events of THIS process; the queue itself (`/admin/notifications/stats`) is the
- * cross-process truth.
- */
+/** Counters live for one server process or one active salon object. */
 export const METRIC_NAMES = [
   "claimed",
   "sent",
@@ -39,5 +34,27 @@ export function createMetrics(): Metrics {
   };
 }
 
-/** Shared by the API process and the standalone worker entrypoint. */
-export const processMetrics = createMetrics();
+export const PUSH_METRICS = [
+  "claimed",
+  "sent",
+  "skipped",
+  "retried",
+  "dead_lettered",
+  "invalid_tokens",
+  "lease_lost",
+] as const;
+export type PushMetric = (typeof PUSH_METRICS)[number];
+export interface DeliveryMetrics {
+  reminders: Metrics;
+  push: Record<PushMetric, number>;
+}
+
+export function createDeliveryMetrics(): DeliveryMetrics {
+  return {
+    reminders: createMetrics(),
+    push: Object.fromEntries(PUSH_METRICS.map((name) => [name, 0])) as Record<PushMetric, number>,
+  };
+}
+
+export const processDeliveryMetrics = createDeliveryMetrics();
+export const processMetrics = processDeliveryMetrics.reminders;

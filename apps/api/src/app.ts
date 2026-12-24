@@ -1,12 +1,11 @@
 import type { CalendarResponse, HealthResponse } from "@sob/contracts";
 import { type Database, pgErrorCode, user } from "@sob/db";
-import type { RedisClient } from "bun";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createAuth } from "./auth/auth";
 import { type AppEnv, requireAuth } from "./auth/principal";
-import { valkeySecondaryStorage } from "./auth/secondary-storage";
+import { type StateBackend, temporaryState } from "./auth/secondary-storage";
 import { verifyExistingOAuthSigningKey } from "./auth/signing-readiness";
 import type { AppConfig } from "./config";
 import { DomainError } from "./errors";
@@ -118,6 +117,7 @@ export interface AppDeps {
   turnstileFetch?: (url: string, init: RequestInit) => Promise<Response>;
   paymentGateway?: PaymentGateway | null;
   whatsappFetch?: typeof fetch;
+  whatsappWrites?: import("./notifications/whatsapp/service").WhatsAppWrites;
   /** Instagram Graph and CDN requests of the portfolio import. */
   instagramFetch?: (url: string, init?: RequestInit) => Promise<Response>;
   /** Downloads of staff members' external calendars (iCal feeds). */
@@ -126,6 +126,8 @@ export interface AppDeps {
   calendarLookup?: (host: string) => Promise<string[]>;
   /** Reads of the other centres of the chain. */
   chainFetch?: (url: string, init?: RequestInit) => Promise<Response>;
+  /** A direct transport for another configured installation on the same host platform. */
+  chainLocal?: (origin: string) => AppDeps["chainFetch"];
   /** Host name resolution used to keep chain reads on public addresses. */
   chainLookup?: (host: string) => Promise<string[]>;
   /** Requests to payment hooks and connected terminals. */
@@ -137,7 +139,7 @@ export interface AppDeps {
   /** Disables manual provider tests in an isolated local instance. */
   disableProviderTests?: boolean;
   db: Database;
-  valkey: RedisClient;
+  valkey: StateBackend;
   config: AppConfig;
   /** Epoch-ms clock for rate limit windows. */
   rateLimitNow?: () => number;
@@ -187,14 +189,16 @@ const consultationAuthWrites = new Set([
   "/api/auth/app/revoke",
 ]);
 
-export function createApp(input: AppDeps): App {
+export function createApp(input: AppDeps, initializedAuth?: ReturnType<typeof createAuth>): App {
   const metrics = input.metrics ?? createAppMetrics();
   const logger = input.logger ?? rootLogger;
   const deps: AppDeps = { ...input, metrics, logger };
   const consultation = Boolean(deps.booksyConsultation || deps.booksyNativePreview);
   registerRuntimeGauges(metrics, deps, { timeoutMs: input.readyTimeoutMs });
   const app = new Hono() as App;
-  const auth = createAuth({ ...deps, emailProvider: consultation ? null : deps.emailProvider });
+  const auth =
+    initializedAuth ??
+    createAuth({ ...deps, emailProvider: consultation ? null : deps.emailProvider });
   const verifyDesktop = createTokenVerifier({
     auth,
     db: deps.db,
@@ -223,15 +227,18 @@ export function createApp(input: AppDeps): App {
   });
   const authenticated = requireAuth(auth, deps.db, desktop.verifier, appDevices.verifier);
   const limiter = createRateLimiter({
-    storage: valkeySecondaryStorage(deps.valkey, deps.config.valkeyKeyPrefix),
+    storage: temporaryState(deps.valkey, deps.config.valkeyKeyPrefix),
     now: deps.rateLimitNow,
   });
   const { trustProxy, rateLimit: limits } = deps.config;
-  const hub = createSyncHub({
-    valkey: deps.valkey,
-    keyPrefix: deps.config.valkeyKeyPrefix,
-    readHead: () => headSeq(deps.db),
-  });
+  const hub =
+    "hub" in deps.valkey
+      ? deps.valkey.hub
+      : createSyncHub({
+          valkey: deps.valkey,
+          keyPrefix: deps.config.valkeyKeyPrefix,
+          readHead: () => headSeq(deps.db),
+        });
   let draining = false;
   const readinessInstance = crypto.randomUUID();
   app.drain = () => {
@@ -249,6 +256,13 @@ export function createApp(input: AppDeps): App {
   app.onError((error, c) => {
     if (error instanceof DomainError) return respondError(c, error);
     const sqlstate = pgErrorCode(error);
+    if (sqlstate === "22021" || sqlstate === "22P05")
+      return c.json(errorBody("validation_error", "Request contains unsupported text"), 400);
+    if (sqlstate === "22003" || sqlstate === "22008")
+      return c.json(
+        errorBody("validation_error", "Date or number outside the supported range"),
+        400,
+      );
     if (sqlstate && BUSY_SQLSTATES.has(sqlstate)) {
       // The transaction rolled back before it changed anything: tell the caller to try again.
       logger.warn("database busy", { sqlstate, err: error });

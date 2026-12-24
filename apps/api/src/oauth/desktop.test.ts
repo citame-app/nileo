@@ -151,8 +151,14 @@ test("the desktop reads messages, the working-time record and the client ranking
     `/admin/reports/client-ranking?${range}`,
     "/admin/marketing/overview",
     "/admin/marketing/templates",
-  ])
-    expect([path, (await call(path)).status]).toEqual([path, 200]);
+  ]) {
+    const response = await call(path);
+    expect([path, response.status]).toEqual([path, 200]);
+    if (path.includes("/export?")) {
+      expect(response.headers.get("content-type")).toContain("text/csv");
+      expect(await response.text()).toContain("\r\n");
+    }
+  }
   // Each of these is refused before its handler, whatever the owner may do on the web.
   for (const [path, method] of [
     ["/admin/time-clock/entries", "POST"],

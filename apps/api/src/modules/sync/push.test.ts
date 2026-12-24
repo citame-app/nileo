@@ -932,13 +932,17 @@ describe("idempotency", () => {
     expect(await t.db.select().from(appointment)).toHaveLength(1);
   });
 
-  test("replaying a mutation returns the stored result and never applies twice", async () => {
-    const m = createAppt();
+  test("replaying a mutation with an uppercase UUID returns its original sequence and applies once", async () => {
+    const m = { ...createAppt(), mutationId: "0198F5A0-7B1C-7000-8000-00000000CAFE" };
     const first = await push(t, owner, [m]);
     const second = await push(t, owner, [m]);
     const a = first.body.results[0];
     const b = second.body.results[0];
-    expect(a).toMatchObject({ status: "applied", replayed: false });
+    expect(a).toMatchObject({
+      mutationId: m.mutationId.toLowerCase(),
+      status: "applied",
+      replayed: false,
+    });
     expect(b).toMatchObject({ status: "applied", replayed: true });
     if (a?.status !== "applied" || b?.status !== "applied") throw new Error("unexpected");
     expect(b.appliedSeq).toBe(a.appliedSeq);
@@ -1300,6 +1304,27 @@ describe("clients and last-writer-wins", () => {
   }
   const clientRow = async (id: string) =>
     (await t.db.select().from(clientProfile).where(eq(clientProfile.id, id)))[0];
+
+  test("unsupported Unicode rejects only its mutation and preserves an escaped literal on replay", async () => {
+    const invalid = uuid(),
+      valid = uuid();
+    const notes = "Entrada\\u0000Salida\n🧴";
+    const edits = [
+      mutation("client.create", { id: invalid, name: "One", notes: "Entrada\0Salida" }),
+      { mutationId: mid(), kind: "client.\0create", payload: {} },
+      mutation("client.create", { id: valid, name: "Two", notes }),
+    ];
+    for (const replayed of [false, true]) {
+      const { body } = await push(t, owner, edits);
+      expect(body.results).toMatchObject([
+        { status: "rejected", reason: "invalid", replayed },
+        { status: "rejected", reason: "invalid", replayed },
+        { status: "applied", replayed },
+      ]);
+    }
+    expect(await clientRow(invalid)).toBeUndefined();
+    expect((await clientRow(valid))?.notes).toBe(notes);
+  });
 
   test("create then edit notes", async () => {
     const id = uuid();

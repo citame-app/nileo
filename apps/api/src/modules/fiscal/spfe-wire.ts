@@ -1,3 +1,5 @@
+import { fiscalPlatform } from "./context";
+import { readCappedBytes } from "../../outbound";
 import { credentials as loadCredentials } from "./vault";
 import { randomUUID } from "node:crypto";
 
@@ -370,6 +372,26 @@ export async function spfeCall(
   payload: string,
 ): Promise<string[]> {
   const message = buildSpfeRequest(action, config.nif, payload);
+  const platform = fiscalPlatform.getStore();
+  if (platform) {
+    if (!platform.spfe) throw Error("Missing SPFE mTLS binding");
+    const host = config.seal ? "prewww10.aeat.es" : HOST;
+    const response = await platform.spfe("https://" + host + message.path, {
+      method: "POST",
+      headers: message.headers,
+      body: new Uint8Array(message.body),
+      redirect: "error",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    const data = await readCappedBytes(response, MAX_RESPONSE_BYTES);
+    if (!data) throw Error("SPFE response too large");
+    return parseSpfeResponse(
+      response.status,
+      { "content-type": response.headers.get("content-type") ?? "" },
+      data,
+      message,
+    );
+  }
   const { cert, key } = await loadCredentials(config);
   return new Promise((resolve, reject) => {
     const outgoing = request(

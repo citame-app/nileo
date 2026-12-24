@@ -576,10 +576,15 @@ test("reception can inspect product history from the catalog and ledger with rea
     });
     expect(account.ok(), await account.text()).toBe(true);
     const { staffId } = await account.json();
-    const accessPath = `/api/admin/staff/${staffId}/access`;
-    const access = await (await owner.get(accessPath)).json();
+    const accessPath = `/api/admin/staff/${staffId}/access/reviewed`;
+    const reviewed = await (await owner.get(accessPath)).json();
     const role = await owner.put(accessPath, {
-      data: { preset: "receptionist", version: access.version },
+      data: {
+        preset: "receptionist",
+        accountId: reviewed.accountId,
+        generation: reviewed.generation,
+        version: reviewed.access.version,
+      },
     });
     expect(role.ok(), await role.text()).toBe(true);
     const created = await owner.post("/api/admin/inventory/products", {

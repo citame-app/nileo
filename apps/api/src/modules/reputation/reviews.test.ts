@@ -364,13 +364,12 @@ test("pending text is private; publication exposes chosen fields and optional fr
   const shared = await created((await visit()).id, { shareServices: true, rating: 3 });
   await publish(shared.review);
   await t.db.update(service).set({ name: "Changed catalog" }).where(eq(service.id, f.haircutId));
-  expect(
-    await (await json(t.app, `/reviews?serviceId=${f.haircutId}`, "GET")).json(),
-  ).toMatchObject({
-    total: 1,
-    average: 3,
-    reviews: [{ services: [{ name: "Original haircut" }] }],
-  });
+  for (const id of [f.haircutId, f.haircutId.toUpperCase()])
+    expect(await (await json(t.app, `/reviews?serviceId=${id}`, "GET")).json()).toMatchObject({
+      total: 1,
+      average: 3,
+      reviews: [{ services: [{ name: "Original haircut" }] }],
+    });
   expect(await (await json(t.app, "/reviews", "GET")).json()).toMatchObject({
     total: 2,
     average: 4,

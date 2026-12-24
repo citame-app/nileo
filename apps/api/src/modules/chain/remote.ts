@@ -24,6 +24,7 @@ export interface ChainDeps {
   /** Origin of this installation, so a centre cannot add itself. */
   ownOrigin?: string;
   fetch?: Fetch;
+  local?: (origin: string) => Fetch | undefined;
   lookup?: Lookup;
 }
 
@@ -50,11 +51,12 @@ export async function callCentre<S extends ZodType>(
   const url = publicHttpsUrl(`${origin}/api/integrations/v1/chain/${path}`);
   if (!url) return { error: "unreachable" };
   if (init.query) url.search = new URLSearchParams(init.query).toString();
-  if ((await resolvesPublic(url, deps.lookup ?? systemLookup)) !== "public")
+  const internal = deps.local?.(url.origin);
+  if (!internal && (await resolvesPublic(url, deps.lookup ?? systemLookup)) !== "public")
     return { error: "unreachable" };
   let response: Response;
   try {
-    response = await (deps.fetch ?? fetch)(url.toString(), {
+    response = await (internal ?? deps.fetch ?? fetch)(url.toString(), {
       method: init.method ?? "GET",
       redirect: "manual",
       headers: {

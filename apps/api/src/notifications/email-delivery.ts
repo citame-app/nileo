@@ -5,7 +5,7 @@ import {
   type EmailDeliverySettings,
   emailDeliveryProviderSchema,
 } from "@sob/contracts";
-import { type Database, emailDelivery } from "@sob/db";
+import { uuidv7, type Database, emailDelivery } from "@sob/db";
 import { eq, sql } from "drizzle-orm";
 import { recordAudit } from "../audit";
 import type { NotificationConfig } from "../config";
@@ -85,6 +85,11 @@ export async function updateEmailDelivery(
   input: EmailDeliveryInput,
 ) {
   const { settings } = input;
+  if (
+    config.email.smtpAvailable === false &&
+    (settings.provider === "gmail" || settings.provider === "smtp")
+  )
+    throw new DomainError("validation_error", "SMTP is unavailable on this server");
   if (settings.provider === "smtp") {
     try {
       await resolvePublicSmtp(settings.host);
@@ -115,7 +120,7 @@ export async function updateEmailDelivery(
     } else if (input.secret)
       throw new DomainError("validation_error", "This mode uses no credential");
     const change = {
-      revision: Bun.randomUUIDv7(),
+      revision: uuidv7(),
       settings,
       encryptedSecret,
       updatedAt: new Date(),
@@ -150,6 +155,8 @@ export async function resolveNotificationEmail(
   const settings = settingsFor(row);
   if (settings.provider === "inherit") return fallback;
   if (settings.provider === "disabled") return null;
+  if (config.email.smtpAvailable === false && settings.provider !== "resend")
+    throw new DomainError("validation_error", "SMTP is unavailable on this server");
   return {
     requiresDispatchMarker: settings.provider !== "resend",
     async send(message) {

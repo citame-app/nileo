@@ -426,9 +426,11 @@ export function createEndpoints(client: ApiClient) {
       },
       emailDelivery: {
         get: (signal?: AbortSignal) =>
-          client.get("/admin/email-delivery", emailDeliverySettingsSchema, { signal }),
+          client.get("/admin/email-delivery?capabilities=1", emailDeliverySettingsSchema, {
+            signal,
+          }),
         save: (input: EmailDeliveryInput) =>
-          client.put("/admin/email-delivery", input, emailDeliverySettingsSchema),
+          client.put("/admin/email-delivery?capabilities=1", input, emailDeliverySettingsSchema),
         test: (revision: EmailDeliverySettings["revision"]) =>
           client.post(
             "/admin/email-delivery/test-reviewed",

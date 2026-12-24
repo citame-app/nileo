@@ -210,8 +210,8 @@ export async function listGifts(
 export function clientGiftCondition(clientId: string) {
   return or(
     eq(giftCard.buyerClientId, clientId),
-    sql`exists (select 1 from ${giftCardMovement} m join checkout c on c.id = m.checkout_id where m.gift_card_id = ${giftCard.id} and m.kind = 'redemption' and c.client_id = ${clientId})`,
-    sql`(${giftCard.recipientEmail} is not null and lower(${giftCard.recipientEmail}) = (select lower(cp.email) from client_profile cp where cp.id = ${clientId} and cp.email is not null))`,
+    sql`exists (select 1 from ${giftCardMovement} m join checkout c on c.id = m.checkout_id where m.gift_card_id = ${giftCard.id} and m.kind = 'redemption' and c.client_id = ${clientId}::uuid)`,
+    sql`(${giftCard.recipientEmail} is not null and lower(${giftCard.recipientEmail}) = (select lower(cp.email) from client_profile cp where cp.id = ${clientId}::uuid and cp.email is not null))`,
   );
 }
 export async function giftReplicaPage(db: Database, principal: Principal, page: number) {

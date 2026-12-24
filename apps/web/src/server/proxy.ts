@@ -47,7 +47,7 @@ export interface ProxyOptions {
   trustProxy: boolean;
   /** Idle deadline while forwarding the body and waiting for response headers. */
   upstreamIdleTimeoutMs?: number;
-  fetch?: typeof fetch;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
 export function createProxy({

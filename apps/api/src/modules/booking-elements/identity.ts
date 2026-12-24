@@ -6,7 +6,7 @@ import type { AppDeps } from "../../app";
 import { createAccount } from "../../auth/accounts";
 import { type Auth, SIGN_IN_CODE_SECONDS } from "../../auth/auth";
 import type { Principal } from "../../auth/principal";
-import { valkeySecondaryStorage } from "../../auth/secondary-storage";
+import { temporaryState } from "../../auth/secondary-storage";
 import { DomainError } from "../../errors";
 import { resolveNotificationEmail } from "../../notifications/email-delivery";
 
@@ -40,11 +40,11 @@ async function store<T>(operation: () => Promise<T>) {
 // Give every address the same challenge response. Check eligibility only after proving control.
 export async function requestCode(deps: AppDeps, origin: string, input: BookingCodeRequest) {
   const email = input.email.trim().toLowerCase();
-  const storage = valkeySecondaryStorage(deps.valkey, prefix(deps));
+  const storage = temporaryState(deps.valkey, "");
   const recipient = digest(deps, "send", email);
   if (
-    (await store(() => storage.increment("minute:" + recipient, 60))) > 1 ||
-    (await store(() => storage.increment("hour:" + recipient, 3600))) > 5
+    (await store(() => storage.increment(prefix(deps) + "minute:" + recipient, 60))) > 1 ||
+    (await store(() => storage.increment(prefix(deps) + "hour:" + recipient, 3600))) > 5
   )
     throw new DomainError("rate_limited", "Too many booking codes requested");
   const provider = await resolveNotificationEmail(
@@ -61,9 +61,8 @@ export async function requestCode(deps: AppDeps, origin: string, input: BookingC
     email,
     name: input.name,
     proof: digest(deps, "otp", origin, challengeId, code),
-    attempts: MAX_ATTEMPTS,
   };
-  await store(() => deps.valkey.set(key, JSON.stringify(challenge), "EX", SIGN_IN_CODE_SECONDS));
+  await store(() => storage.set(key, JSON.stringify(challenge), SIGN_IN_CODE_SECONDS));
   const host = new URL(origin).host;
   const spanish = input.locale === "es";
   const subject = spanish ? "Código para tu reserva" : "Your booking code";
@@ -79,26 +78,11 @@ export async function requestCode(deps: AppDeps, origin: string, input: BookingC
       idempotencyKey: "booking-code-" + challengeId,
     });
   } catch {
-    await store(() => deps.valkey.del(key));
+    await store(() => storage.delete(key));
     throw unavailable();
   }
   return { challengeId };
 }
-
-// A correct code is consumed once. Concurrent wrong guesses share one attempt budget and expiry.
-const consume = `
-local raw=redis.call('GET',KEYS[1])
-if not raw then return nil end
-local item=cjson.decode(raw)
-if item.proof==ARGV[1] then
-  redis.call('DEL',KEYS[1])
-  return raw
-end
-item.attempts=item.attempts-1
-if item.attempts<=0 then redis.call('DEL',KEYS[1])
-else redis.call('SET',KEYS[1],cjson.encode(item),'KEEPTTL') end
-return nil
-`;
 
 // Even a role change followed by a reversal invalidates the previous grant.
 const revision = sql<string>`"user".xmin::text`;
@@ -135,7 +119,13 @@ export async function verifyCode(
 ) {
   const key = challengeKey(deps, origin, input.challengeId);
   const proof = digest(deps, "otp", origin, input.challengeId, input.code);
-  const raw = await store(() => deps.valkey.send("EVAL", [consume, "1", key, proof]));
+  const storage = temporaryState(deps.valkey, "");
+  const pending = await store(() => storage.get(key));
+  if (!pending) throw unauthorized();
+  // Allocate attempts atomically before checking the code. Only one caller can consume it.
+  const attempt = await store(() => storage.increment(key + ":attempts", SIGN_IN_CODE_SECONDS));
+  if (attempt > MAX_ATTEMPTS || JSON.parse(pending).proof !== proof) throw unauthorized();
+  const raw = await store(() => storage.getAndDelete(key));
   if (typeof raw !== "string") throw unauthorized();
   const { email, name } = JSON.parse(raw) as { email: string; name: string };
   const [existing] = await deps.db.select({ id: user.id }).from(user).where(eq(user.email, email));
@@ -152,7 +142,7 @@ export async function verifyCode(
   const grant = { userId, clientId: client.clientId, revision: client.revision };
   const token = randomBytes(32).toString("base64url");
   await store(() =>
-    deps.valkey.set(tokenKey(deps, origin, token), JSON.stringify(grant), "EX", SESSION_SECONDS),
+    storage.set(tokenKey(deps, origin, token), JSON.stringify(grant), SESSION_SECONDS),
   );
   return { token };
 }
@@ -162,7 +152,7 @@ export async function clientForToken(
   origin: string,
   token: string,
 ): Promise<Principal> {
-  const raw = await store(() => deps.valkey.get(tokenKey(deps, origin, token)));
+  const raw = await store(() => temporaryState(deps.valkey, "").get(tokenKey(deps, origin, token)));
   if (!raw) throw unauthorized();
   const identity = JSON.parse(raw) as { userId: string; clientId: string; revision: string };
   const { userId, clientId, email, name } = await activeClient(

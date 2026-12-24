@@ -135,11 +135,18 @@ export const careProfileInputSchema = careProfileSchema.omit({ updatedAt: true }
 });
 export type CareProfileInput = z.input<typeof careProfileInputSchema>;
 
+const coordinate = z
+  .number()
+  .refine(
+    (value) => value === 0 || Math.fround(value) !== 0,
+    "Coordinate is too close to zero to store",
+  );
+
 /** A point on the body in model metres: y up, feet on y = 0, facing +z, client's left at +x. */
 const bodyPoint = {
-  x: z.number().min(-2).max(2),
-  y: z.number().min(-1).max(3),
-  z: z.number().min(-2).max(2),
+  x: coordinate.min(-2).max(2),
+  y: coordinate.min(-1).max(3),
+  z: coordinate.min(-2).max(2),
 };
 
 export const bodyMarkSchema = z.object({

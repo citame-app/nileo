@@ -2,6 +2,8 @@
 
 Current expansion: [operational feature delivery checklist](FEATURE-EXPANSION.md). The owner has expanded the original v1 scope to include commerce and salon-growth features for a single business/location. Original v1 history below remains a record of the previous scope.
 
+The [Workers deployment decision](adr/0035-workers-sqlite.md) and [per-salon rollout checklist](plan-workers-sqlite.md) describe the optional SQLite target and the requirements for moving a live installation.
+
 ## Context
 
 Nileo needs a booking and salon-management platform in the spirit of Booksy: online booking for clients, a calendar and CRM for the salon, and reminders. It will be open source, self-hosted with Docker, and use a single modern TypeScript stack plus a **client-first, offline-capable desktop app** for the salon's front desk (GPUI, chosen by the user).

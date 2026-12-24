@@ -1,3 +1,4 @@
+import { fiscalPlatform, externalCertificate } from "./context";
 import { createHash, randomBytes } from "node:crypto";
 import { certificateInfo, importCertificate } from "./certificate";
 import { requireRole } from "../../auth/policy";
@@ -19,6 +20,7 @@ import {
   updateFiscalSettingsSchema,
 } from "@sob/contracts";
 import { Hono } from "hono";
+import { temporaryState } from "../../auth/secondary-storage";
 import type { AppDeps } from "../../app";
 import type { AppEnv } from "../../auth/principal";
 import { parseOrThrow, readJson } from "../../http";
@@ -49,8 +51,8 @@ const noStore = async (
 /** Mounted at `/admin/fiscal`. */
 export function fiscalAdminRoutes(app: AppDeps) {
   const deps = fiscalDeps(app);
+  const tickets = temporaryState(app.valkey, app.config.valkeyKeyPrefix);
   const transferKey = (userId: string, ticket: string) =>
-    app.config.valkeyKeyPrefix +
     "fiscal-transfer:" +
     createHash("sha256")
       .update(JSON.stringify([app.config.auth.baseURL, userId, ticket]))
@@ -61,7 +63,7 @@ export function fiscalAdminRoutes(app: AppDeps) {
       const owner = c.get("principal");
       requireRole(owner, "owner");
       if (!c.req.header("content-type")?.startsWith("application/json")) return c.body(null, 415);
-      if (process.env.NILEO_AEAT_CERT || process.env.NILEO_SPFE_CERT) return c.body(null, 409);
+      if (externalCertificate()) return c.body(null, 409);
       const { ticket } = parseOrThrow(
         z
           .object({
@@ -75,28 +77,24 @@ export function fiscalAdminRoutes(app: AppDeps) {
       );
       const fingerprint = (await certificateInfo())?.fingerprint ?? null;
       if (ticket) {
-        const value = await app.valkey.send("GETDEL", [transferKey(owner.userId, ticket)]);
+        const value = await tickets.getAndDelete(transferKey(owner.userId, ticket));
         if (value !== JSON.stringify(fingerprint)) return c.body(null, 410);
         return c.json({ fingerprint });
       }
       const token = randomBytes(32).toString("base64url");
-      await app.valkey.send("SET", [
-        transferKey(owner.userId, token),
-        JSON.stringify(fingerprint),
-        "EX",
-        "300",
-      ]);
+      await tickets.set(transferKey(owner.userId, token), JSON.stringify(fingerprint), 300);
       return c.json({ ticket: token, seconds: 300 });
     })
     .get("/certificate", async (c) => {
       requireRole(c.get("principal"), "owner");
       return c.json({
         current: await certificateInfo(),
-        external: !!(process.env.NILEO_AEAT_CERT || process.env.NILEO_SPFE_CERT),
+        external: externalCertificate(),
       });
     })
     .post("/certificate", async (c) => {
       requireRole(c.get("principal"), "owner");
+      if (fiscalPlatform.getStore()) return c.body(null, 409);
       if (!c.req.header("content-type")?.startsWith("application/json")) return c.body(null, 415);
       const data = parseOrThrow(
         z.object({
@@ -152,7 +150,7 @@ export function fiscalAdminRoutes(app: AppDeps) {
     .get("/b2b/spfe/:id", async (c) => {
       const mid = id(c.req.param("id"));
       return c.json(
-        await deps.db.execute(sql`select * from fiscal_spfe_pre where message_id=${mid}`),
+        await deps.db.execute(sql`select * from fiscal_spfe_pre where message_id=${mid}::uuid`),
       );
     })
     .get("/b2b/messages", async (c) => {
@@ -172,7 +170,7 @@ export function fiscalAdminRoutes(app: AppDeps) {
       return c.json(await exchange(deps.db, m, "out"));
     })
     .post("/b2b/send/:id", async (c) => {
-      const { requestId } = parseOrThrow(z.object({ requestId: z.uuid() }), await readJson(c));
+      const { requestId } = parseOrThrow(z.object({ requestId: idSchema }), await readJson(c));
       const xml = await fiscalUbl(deps, c.get("principal"), id(c.req.param("id")));
       return c.json(
         await exchange(

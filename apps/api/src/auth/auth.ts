@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import {
   APP_CLIENT_ID,
@@ -11,6 +12,7 @@ import {
   parseScopes,
 } from "@sob/contracts";
 import {
+  uuidv7,
   account,
   clientProfile,
   type Database,
@@ -30,7 +32,6 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
 import { emailOTP, jwt } from "better-auth/plugins";
-import type { RedisClient } from "bun";
 import { eq } from "drizzle-orm";
 import type { AppConfig } from "../config";
 import { localeFromRequest } from "../notifications/auth-emails";
@@ -43,14 +44,16 @@ import { type Logger, rootLogger } from "../observability/logger";
 import { desktopBrowserSession } from "./desktop-browser-session";
 import { logDevSignInCode, shouldLogDevSignInCode } from "./dev-sign-in-code";
 import { type AuthMailer, createAuthMailer } from "./mailer";
-import { valkeySecondaryStorage, withStaffInvitations } from "./secondary-storage";
+import { type StateBackend, temporaryState, withStaffInvitations } from "./secondary-storage";
 
 export interface AuthDeps {
   db: Database;
-  valkey: RedisClient;
+  valkey: StateBackend;
   config: AppConfig;
   /** Sends account emails (verification, reset, invitation). Null: they are logged as skipped. */
   emailProvider?: EmailProvider | null;
+  /** An external scheduler owns the account email outbox, including the first attempt. */
+  externalDelivery?: boolean;
   logger?: Logger;
   /** Read-only preflight disables the provider's OAuth resource provisioning. */
   seedOAuthResources?: boolean;
@@ -66,7 +69,7 @@ export const SIGN_IN_CODE_ATTEMPTS = 3;
 export const OAUTH_JWKS_GRACE_SECONDS = 30 * 24 * 60 * 60;
 
 const tokenDigest = (token: string) =>
-  new Bun.CryptoHasher("sha256").update(token).digest("hex").slice(0, 24);
+  createHash("sha256").update(token).digest("hex").slice(0, 24);
 
 /**
  * The single Better Auth instance: email/password sessions for the web app plus, since Phase 6,
@@ -79,12 +82,14 @@ export function createAuth({
   valkey,
   config,
   emailProvider = null,
+  externalDelivery = false,
   logger,
   seedOAuthResources = true,
 }: AuthDeps) {
   const log = logger ?? rootLogger;
   const mailer: AuthMailer = createAuthMailer({
     provider: emailProvider,
+    externalDelivery,
     db,
     secret: config.notifications.signingSecret,
     config: config.notifications,
@@ -113,10 +118,7 @@ export function createAuth({
         oauthClientAssertion,
       },
     }),
-    secondaryStorage: withStaffInvitations(
-      db,
-      valkeySecondaryStorage(valkey, config.valkeyKeyPrefix),
-    ),
+    secondaryStorage: withStaffInvitations(db, temporaryState(valkey, config.valkeyKeyPrefix)),
     // Required by the OAuth provider: refresh tokens reference the session that granted them.
     // Sessions are still served from Valkey; Postgres only holds the durable copy.
     session: { storeSessionInDatabase: true },
@@ -163,7 +165,7 @@ export function createAuth({
           url: `${config.notifications.publicUrl}/reset-password`,
           locale: localeFromRequest(request, defaultLocale),
           expiresInMinutes: RESET_LINK_SECONDS / 60,
-          idempotencyKey: `account_exists:${Bun.randomUUIDv7()}`,
+          idempotencyKey: `account_exists:${uuidv7()}`,
         });
       },
     },
@@ -326,7 +328,7 @@ export function createAuth({
       disableCSRFCheck: false,
       disableOriginCheck: false,
       defaultCookieAttributes: { httpOnly: true, sameSite: "lax" },
-      database: { generateId: () => Bun.randomUUIDv7() },
+      database: { generateId: () => uuidv7() },
     },
     databaseHooks: {
       verification: {

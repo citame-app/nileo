@@ -22,13 +22,20 @@ let browserEndpoints: Endpoints | undefined;
  * `requestId` is the id the web server gave this visit, so API logs line up with web logs.
  */
 export function serverEndpoints(cookie?: string | null, requestId?: string | null): Endpoints {
-  const base = (process.env.API_INTERNAL_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+  const internal = currentRequestContext()?.api;
+  const base = (
+    internal?.origin ??
+    process.env.API_INTERNAL_URL ??
+    "http://localhost:3000"
+  ).replace(/\/+$/, "");
   return createEndpoints(
     createApiClient({
       restBase: base,
       authBase: base,
       fetch: (async (...args: Parameters<typeof fetch>) => {
-        const response = await fetch(...args);
+        const response = internal
+          ? await internal.fetch(new Request(...args))
+          : await fetch(...args);
         if (response.status === 429) noteRateLimited(response.headers.get("retry-after"));
         return response;
       }) as typeof fetch,

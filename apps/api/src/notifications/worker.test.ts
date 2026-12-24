@@ -76,6 +76,7 @@ function worker(
     cfg?: Partial<NotificationConfig>;
     email?: FakeEmailProvider | null;
     sms?: SmsProvider | null;
+    metrics?: ReturnType<typeof createMetrics>;
   } = {},
 ) {
   return createNotificationWorker({
@@ -89,7 +90,7 @@ function worker(
     workerId: id,
     random: () => 0.5,
     log: () => {},
-    metrics: createMetrics(),
+    metrics: over.metrics ?? createMetrics(),
   });
 }
 
@@ -620,6 +621,41 @@ describe("leases and supersession", () => {
 });
 
 describe("concurrency", () => {
+  test("a late confirmation receipt cannot undo a cancellation or trigger a resend", async () => {
+    const appt = await book();
+    const confirmation = await byKind("confirmation");
+    if (!confirmation) throw new Error("Missing confirmation");
+    const metrics = createMetrics();
+    email.beforeDeliver = async () => {
+      email.beforeDeliver = undefined;
+      await updateAppointment(
+        t.db,
+        appt.id,
+        { version: 1, status: "cancelled" },
+        { userId: owner.userId },
+        { now: clock },
+      );
+    };
+    await worker("first", { sms: null, metrics }).runOnce();
+    expect(metrics.snapshot().lease_lost).toBe(1);
+    expect(await byKind("confirmation")).toMatchObject({
+      status: "cancelled",
+      attempts: 1,
+      lockedUntil: null,
+    });
+    clock = new Date(clock.getTime() + 120_000);
+    const next = worker("next", { sms: null });
+    await next.runOnce();
+    await next.runOnce();
+    const cancellation = await byKind("cancellation");
+    if (!cancellation) throw new Error("Missing cancellation");
+    expect(cancellation.status).toBe("sent");
+    expect(email.calls.map((call) => call.idempotencyKey)).toEqual([
+      confirmation.id,
+      cancellation.id,
+    ]);
+  });
+
   test("many workers never send the same reminder twice", async () => {
     const appt = await book();
     await t.db.delete(reminder);

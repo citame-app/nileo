@@ -24,13 +24,17 @@ const DAY_MS = 24 * 3_600_000;
 type Row = typeof staffTimeEntry.$inferSelect;
 
 const minutes = (from: Date, to: Date) => Math.floor((to.getTime() - from.getTime()) / 60_000);
-const view = (row: Row, staffName: string): TimeClockEntry => ({
+const view = (
+  row: Row,
+  staffName: string,
+  durationMinutes = row.endedAt ? minutes(row.startedAt, row.endedAt) : null,
+): TimeClockEntry => ({
   id: row.id,
   staffId: row.staffId,
   staffName,
   startedAt: row.startedAt.toISOString(),
   endedAt: row.endedAt?.toISOString() ?? null,
-  minutes: row.endedAt ? minutes(row.startedAt, row.endedAt) : null,
+  minutes: durationMinutes,
   source: row.source,
   note: row.note,
   correction: row.correction,
@@ -199,6 +203,15 @@ async function periodScope(tx: Database | Tx, query: TimeClockQuery) {
   return { timezone, where };
 }
 
+const entryMinutes = sql<number | null>`
+  floor(extract(epoch from ${staffTimeEntry.endedAt} - ${staffTimeEntry.startedAt}) / 60)::int
+`;
+const entryFields = {
+  entry: staffTimeEntry,
+  name: staffProfile.displayName,
+  minutes: entryMinutes,
+};
+
 export function listTimeClock(
   db: Database,
   p: Principal,
@@ -212,7 +225,7 @@ export function listTimeClock(
         .select({
           staffId: staffTimeEntry.staffId,
           staffName: staffProfile.displayName,
-          minutes: sql<number>`coalesce(sum(floor(extract(epoch from ${staffTimeEntry.endedAt} - ${staffTimeEntry.startedAt}) / 60)), 0)::int`,
+          minutes: sql<number>`coalesce(sum(${entryMinutes}), 0)::int`,
           days: sql<number>`count(distinct (${staffTimeEntry.startedAt} at time zone ${timezone})::date)::int`,
           open: sql<number>`(count(*) filter (where ${staffTimeEntry.endedAt} is null))::int`,
           entries: sql<number>`count(*)::int`,
@@ -225,7 +238,7 @@ export function listTimeClock(
       const total = totals.reduce((sum, row) => sum + Number(row.entries), 0);
       const page = Math.min(query.page, Math.max(1, Math.ceil(total / PAGE_SIZE)));
       const rows = await tx
-        .select({ entry: staffTimeEntry, name: staffProfile.displayName })
+        .select(entryFields)
         .from(staffTimeEntry)
         .innerJoin(staffProfile, eq(staffProfile.id, staffTimeEntry.staffId))
         .where(where)
@@ -236,7 +249,7 @@ export function listTimeClock(
         from: query.from,
         to: query.to,
         timezone,
-        entries: rows.map(({ entry, name }) => view(entry, name)),
+        entries: rows.map(({ entry, name, minutes }) => view(entry, name, minutes)),
         totals: totals.map(({ entries: _, ...row }) => ({
           ...row,
           minutes: Number(row.minutes),
@@ -352,7 +365,7 @@ export async function correctTimeEntry(
   }
 }
 
-type CsvRow = { entry: Row; name: string };
+type CsvRow = { entry: Row; name: string; minutes: number | null; startedAtUtc: string };
 export function timeClockCsv(db: Database, p: Principal, input: TimeClockQuery, headOnly: boolean) {
   const query = scopedQuery(p, input);
   let timezone = "UTC";
@@ -381,25 +394,28 @@ export function timeClockCsv(db: Database, p: Principal, input: TimeClockQuery, 
       const scope = await periodScope(tx, query);
       timezone = scope.timezone;
       return tx
-        .select({ entry: staffTimeEntry, name: staffProfile.displayName })
+        .select({
+          ...entryFields,
+          startedAtUtc: sql<string>`to_char(${staffTimeEntry.startedAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        })
         .from(staffTimeEntry)
         .innerJoin(staffProfile, eq(staffProfile.id, staffTimeEntry.staffId))
         .where(
           and(
             scope.where,
             cursor
-              ? sql`(${staffTimeEntry.startedAt}, ${staffTimeEntry.id}) > (${cursor.entry.startedAt.toISOString()}::timestamptz, ${cursor.entry.id}::uuid)`
+              ? sql`(${staffTimeEntry.startedAt}, ${staffTimeEntry.id}) > (${cursor.startedAtUtc}::timestamptz, ${cursor.entry.id}::uuid)`
               : undefined,
           ),
         )
         .orderBy(staffTimeEntry.startedAt, staffTimeEntry.id)
         .limit(limit);
     },
-    cells: ({ entry, name }) => [
+    cells: ({ entry, name, minutes }) => [
       name,
       local(entry.startedAt),
       local(entry.endedAt),
-      entry.endedAt ? minutes(entry.startedAt, entry.endedAt) : null,
+      minutes,
       entry.source,
       entry.note,
       entry.correction,

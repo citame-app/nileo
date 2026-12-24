@@ -189,17 +189,16 @@ describe("sign-in and session", () => {
   });
 });
 
-describe("Valkey session storage", () => {
-  test("sessions are served from Valkey under the configured prefix and kept durably in Postgres", async () => {
+describe("session storage", () => {
+  test("a session is cached in its namespace and saved durably", async () => {
     await signUp(t.app, "lucia@example.com");
-    const keys = (await t.valkey.client.send("KEYS", [`${t.valkey.prefix}*`])) as string[];
-    expect(keys.length).toBeGreaterThan(0);
+    expect(await t.valkey.keyCount()).toBeGreaterThan(0);
     // The OAuth provider links refresh tokens to the session row (ADR 0009), so the durable copy
     // must exist.
     expect(await t.db.select().from(session)).toHaveLength(1);
   });
 
-  test("flushing Valkey does not log anyone out: the database copy repopulates the cache", async () => {
+  test("the database copy repopulates a cleared cache without logging anyone out", async () => {
     await signUp(t.app, "lucia@example.com");
     const { cookie } = await signIn(t.app, "lucia@example.com");
     expect((await me(cookie)).status).toBe(200);

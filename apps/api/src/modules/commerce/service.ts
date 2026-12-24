@@ -13,6 +13,7 @@ import {
   type StartPaymentInput,
 } from "@sob/contracts";
 import {
+  uuidv7,
   activeAppointmentCheckout,
   appointment,
   appointmentService,
@@ -841,7 +842,7 @@ export async function createCheckoutInTransaction(
   const catalogPriceReviews = [];
   for (const line of input.lines) {
     const review = line.catalogPriceReview;
-    const id = review && Bun.randomUUIDv7();
+    const id = review && uuidv7();
     if (review && id) catalogPriceReviews.push({ checkoutLineId: id, ...review });
     if (line.kind === "service") {
       const item = services.get(line.serviceId ?? "");

@@ -1,0 +1,8 @@
+{
+  "extends": "@sob/config/tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["DOM", "DOM.Iterable", "ES2023", "ESNext.Temporal"],
+    "types": ["bun", "@cloudflare/workers-types"]
+  },
+  "include": ["src", "test", "scripts"]
+}

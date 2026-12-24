@@ -769,3 +769,20 @@ test("SMS opt-out during preparation prevents dispatch", async () => {
   await running;
   expect(sms.calls).toHaveLength(0);
 });
+
+test("marketing consent stays local to the client and channel", async () => {
+  const other = await actor(t, "client", "another-client@example.com");
+  const change = await call(owner, `/admin/clients/${other.clientId}/marketing-consent`, "PATCH", {
+    channel: "email",
+    enabled: false,
+    version: 0,
+    source: "Client declined email",
+  });
+  expect(change.status).toBe(200);
+  expect((await allow("email", true)).email.enabled).toBe(true);
+  const own = await allow("sms", false);
+  expect(own.email.enabled).toBe(true);
+  expect(own.sms.enabled).toBe(false);
+  const response = await call(owner, `/admin/clients/${other.clientId}/marketing-consent`);
+  expect(marketingConsentSchema.parse(await response.json()).email.enabled).toBe(false);
+});

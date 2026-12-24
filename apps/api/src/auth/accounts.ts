@@ -7,7 +7,15 @@ import type {
   UnlinkedAccountReview,
   UserRole,
 } from "@sob/contracts";
-import { account, clientProfile, type Database, pgErrorCode, staffProfile, user } from "@sob/db";
+import {
+  uuidv7,
+  account,
+  clientProfile,
+  type Database,
+  pgErrorCode,
+  staffProfile,
+  user,
+} from "@sob/db";
 import { and, asc, eq, getTableColumns, inArray, isNull, ne, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit";
@@ -192,12 +200,12 @@ export async function createAccount(
 
   try {
     return await db.transaction(async (tx) => {
-      const userId = Bun.randomUUIDv7();
+      const userId = uuidv7();
       await tx
         .insert(user)
         .values({ id: userId, name: input.name, email, role: input.role, emailVerified });
       await tx.insert(account).values({
-        id: Bun.randomUUIDv7(),
+        id: uuidv7(),
         accountId: userId,
         providerId: "credential",
         userId,
@@ -481,7 +489,7 @@ export async function assignRole(
  * that address through public sign-up and would otherwise inherit the owner role.
  */
 export async function bootstrapOwner(
-  deps: AccountDeps,
+  deps: { auth: Auth; db: Database | Tx },
   input: { email: string; password: string; name: string },
 ): Promise<{ created: boolean; userId: string }> {
   assertPasswordPolicy(input.password);

@@ -338,6 +338,27 @@ describe("settings", () => {
     expect(app.shows(`id:api-key-revoke-${keyId}`)).toBe(false);
   });
 
+  test("offers only supported email providers when the server disables SMTP", async () => {
+    const app = await openSettings([], {
+      [`GET ${api}/admin/email-delivery?capabilities=1`]: {
+        body: {
+          revision: null,
+          settings: { provider: "inherit" },
+          serverEmailEnabled: true,
+          hasSecret: false,
+          smtpAvailable: false,
+        },
+      },
+    });
+    await app.press("id:open-settings-notifications");
+    await app.press("id:open-settings-email");
+    await app.waitFor("id:email-provider-inherit");
+    expect(app.shows("id:email-provider-gmail")).toBe(false);
+    expect(app.shows("id:email-provider-smtp")).toBe(false);
+    expect(app.shows("id:email-provider-disabled")).toBe(true);
+    await app.press("id:email-provider-resend");
+  });
+
   test("shows the other settings pages and adds a home-visit zone", async () => {
     const calls: Call[] = [];
     const zoneId = "4d5e6f7a-8b9c-4d0e-9f1a-3b4c5d6e7f8a";
@@ -345,7 +366,7 @@ describe("settings", () => {
     const centreId = "6f7a8b9c-0d1e-4f2a-9b3c-5d6e7f8a9b0c";
     let zones: unknown[] = [];
     const app = await openSettings(calls, {
-      [`GET ${api}/admin/email-delivery`]: {
+      [`GET ${api}/admin/email-delivery?capabilities=1`]: {
         body: {
           revision: null,
           settings: { provider: "inherit" },
@@ -440,6 +461,8 @@ describe("settings", () => {
     expect(app.value("id:reminder-first")).toBe("1440");
     await app.press("id:open-settings-email");
     await app.waitFor("id:email-provider-inherit");
+    expect(app.shows("id:email-provider-gmail")).toBe(true);
+    expect(app.shows("id:email-provider-smtp")).toBe(true);
     await app.back();
     await app.press("id:open-settings-whatsapp");
     await app.waitFor("text:Sin conectar");

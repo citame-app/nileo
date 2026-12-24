@@ -23,6 +23,15 @@ describe("logger", () => {
     });
   });
 
+  test("query logs omit bound parameters including multiline client notes", () => {
+    const { logger, lines } = capture();
+    const message =
+      "Failed query: select id from client_profile where id=$1\nparams: private note\nmore sensitive details";
+    logger.error(message, { err: new Error(message) });
+    expect(lines[0]).toContain("Database query failed");
+    expect(lines[0]).not.toMatch(/private note|sensitive details|client_profile/);
+  });
+
   test("child loggers add their base fields", () => {
     const { logger, last } = capture();
     logger.child({ component: "worker" }).warn("slow");

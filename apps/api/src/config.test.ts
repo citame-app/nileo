@@ -69,6 +69,18 @@ describe("loadConfig", () => {
     ).toBe(true);
   });
 
+  test("the HTTP email provider needs its own credential", () => {
+    const options = {
+      BETTER_AUTH_SECRET: SECRET,
+      NODE_ENV: "production",
+      NOTIFY_EMAIL_PROVIDER: "resend",
+      SMTP_URL: "smtp://unused",
+    };
+    expect(() => loadConfig(options)).toThrow(/RESEND_API_KEY/);
+    const { notifications } = loadConfig({ ...options, RESEND_API_KEY: "mail-key" });
+    expect(notifications.email).toMatchObject({ provider: "resend", resendApiKey: "mail-key" });
+  });
+
   test("maintenance defaults to daily with the documented retention windows", () => {
     const base = { BETTER_AUTH_SECRET: SECRET };
     expect(loadConfig(base).maintenance).toEqual({

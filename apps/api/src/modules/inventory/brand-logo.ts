@@ -32,11 +32,12 @@ export async function saveInventoryBrandLogo(
   input: InventoryBrandLogoInput,
   principal: Principal,
   generation: string,
+  normalize = normalizeClientPhoto,
 ) {
   requirePermission(principal, "writeInventory");
   if (input.generation !== generation)
     throw new DomainError("sync_generation_changed", "Refresh the brand after a restore");
-  const photo = input.imageBase64 ? await normalizeClientPhoto(input.imageBase64) : null;
+  const photo = input.imageBase64 ? await normalize(input.imageBase64) : null;
 
   return db.transaction(async (tx) => {
     await requireCurrentInventoryWriter(tx, principal.userId);

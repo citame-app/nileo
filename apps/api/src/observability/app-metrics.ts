@@ -1,12 +1,14 @@
 import type { Database } from "@sob/db";
-import type { RedisClient } from "bun";
+import { type StateBackend, pingState } from "../auth/secondary-storage";
 import { sql } from "drizzle-orm";
 import { accountEmailQueueStats } from "../auth/outbox";
-import { processMetrics } from "../notifications/metrics";
+import { type DeliveryMetrics, processDeliveryMetrics } from "../notifications/metrics";
 import { createHttpMetrics } from "./http";
 import { createRegistry, type Registry } from "./metrics";
+import { withTimeout } from "./ready";
 
 export interface AppMetrics {
+  delivery: DeliveryMetrics;
   registry: Registry;
   http: ReturnType<typeof createHttpMetrics>;
   /** Booking attempts by entry point (`rest`, `mcp`) and outcome (`created`, `slot_taken`, ...). */
@@ -14,19 +16,14 @@ export interface AppMetrics {
   syncPush: ReturnType<Registry["counter"]>;
   syncPull: ReturnType<Registry["counter"]>;
   syncPullChanges: ReturnType<Registry["counter"]>;
-  /** Plain text of the registry plus the notification worker counters of this process. */
+  /** Plain text of the registry plus the notification counters for this application. */
   render(): Promise<string>;
 }
 
-const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> =>
-  Promise.race([
-    promise,
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), ms)),
-  ]);
-
-export function createAppMetrics(): AppMetrics {
+export function createAppMetrics(delivery = processDeliveryMetrics): AppMetrics {
   const registry = createRegistry();
   return {
+    delivery,
     registry,
     http: createHttpMetrics(registry),
     booking: registry.counter("sob_booking_total", "Booking attempts by entry point and outcome.", [
@@ -46,7 +43,7 @@ export function createAppMetrics(): AppMetrics {
     ),
     async render() {
       const own = await registry.renderAsync();
-      return `${own}${processMetrics.toPrometheus()}`;
+      return own + delivery.reminders.toPrometheus();
     },
   };
 }
@@ -54,7 +51,7 @@ export function createAppMetrics(): AppMetrics {
 /** Sampled at scrape time so a dead dependency shows up as `up 0` instead of a stale number. */
 export function registerRuntimeGauges(
   metrics: AppMetrics,
-  deps: { db: Database; valkey: RedisClient },
+  deps: { db: Database; valkey: StateBackend },
   options: { timeoutMs?: number } = {},
 ) {
   const timeoutMs = options.timeoutMs ?? 2000;
@@ -70,7 +67,7 @@ export function registerRuntimeGauges(
     },
   );
 
-  registry.gauge("sob_db_up", "1 when Postgres answered a trivial query.", [], async () => {
+  registry.gauge("sob_db_up", "1 when the database answered a trivial query.", [], async () => {
     try {
       await withTimeout(deps.db.execute(sql`select 1`), timeoutMs);
       return [{ labels: {}, value: 1 }];
@@ -78,6 +75,7 @@ export function registerRuntimeGauges(
       return [{ labels: {}, value: 0 }];
     }
   });
+  if ("state" in deps.valkey) return;
   registry.gauge(
     "sob_db_connections",
     "Server-side Postgres connections to this database, by state (all clients).",
@@ -104,7 +102,7 @@ export function registerRuntimeGauges(
   );
   registry.gauge("sob_valkey_up", "1 when Valkey answered PING.", [], async () => {
     try {
-      await withTimeout(deps.valkey.send("PING", []), timeoutMs);
+      await withTimeout(pingState(deps.valkey), timeoutMs);
       return [{ labels: {}, value: 1 }];
     } catch {
       return [{ labels: {}, value: 0 }];

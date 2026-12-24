@@ -4,6 +4,7 @@ import type {
   PublicBusinessProfile,
   PublicProfileImage,
 } from "@sob/contracts";
+import { currentRequestContext } from "./api/request-context";
 import { publicOrigin } from "./public-origin";
 
 const DAYS = [
@@ -126,7 +127,9 @@ export function jsonLd(data: unknown) {
 /** Origin for absolute links in server-rendered metadata. */
 export function documentOrigin() {
   if (typeof window !== "undefined") return window.location.origin;
-  const configured = typeof process !== "undefined" ? process.env.PUBLIC_URL : undefined;
+  const configured =
+    currentRequestContext()?.api?.origin ??
+    (typeof process !== "undefined" ? process.env.PUBLIC_URL : undefined);
   try {
     return configured ? publicOrigin(configured) : null;
   } catch {

@@ -15,7 +15,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import type { McpAuditSource } from "../audit";
 import { clientIdentityIds } from "../client-identity";
 import { DomainError } from "../errors";
-import { BearerError, type TokenVerifier } from "../mcp/verify";
+import { BearerError, type LinkedDeviceAccess, type TokenVerifier } from "../mcp/verify";
 import { resolveOperator } from "../modules/desk/service";
 import type { Tx } from "../tx";
 import type { Auth } from "./auth";
@@ -55,6 +55,8 @@ export type AppEnv = {
   Variables: {
     principal: Principal;
     desktopRequest?: boolean;
+    desktopDevice?: LinkedDeviceAccess;
+    browserSessionId?: string;
     /** Authenticated with a Nileo app device token (ADR 0033). */
     appRequest?: boolean;
     mcpAuditSource?: McpAuditSource;
@@ -348,6 +350,7 @@ export function requireAuth(
           throw new DomainError("forbidden", "A centre account is required");
         c.set("principal", await actingPrincipal(db, c, identity.principal));
         c.set("desktopRequest", true);
+        c.set("desktopDevice", identity.device);
       } catch (error) {
         if (!(error instanceof BearerError)) throw error;
         throw new DomainError("unauthorized", "Invalid desktop authorization");
@@ -358,6 +361,7 @@ export function requireAuth(
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     const principal = session ? await loadPrincipal(db, session.user.id) : null;
     if (!principal) throw new DomainError("unauthorized", "Authentication required");
+    c.set("browserSessionId", session?.session.id);
     c.set("principal", await actingPrincipal(db, c, principal));
     await next();
   };

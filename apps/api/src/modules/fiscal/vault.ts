@@ -1,8 +1,11 @@
+import { fiscalPlatform } from "./context";
 import { ml_kem1024 as kem } from "@noble/post-quantum/ml-kem.js";
 import {
   createCipheriv,
   createDecipheriv,
   createPrivateKey,
+  createPublicKey,
+  type KeyObject,
   randomBytes,
   hkdfSync,
   X509Certificate,
@@ -25,6 +28,7 @@ import { dirname, join, resolve, sep } from "node:path";
 const header = Buffer.from("NILEO-MLKEM1024-AES256GCM-V1\0");
 const encapsulationBytes = 1568; // ML-KEM-1024, FIPS 203 table 3.
 export function managedPath() {
+  if (fiscalPlatform.getStore()) return "binding:salon";
   return join(
     process.env.NILEO_CERTIFICATE_DIR || join(homedir(), ".config/nileo/certificates"),
     "active.enc",
@@ -104,6 +108,8 @@ function envelopeKey(masterKey: Buffer, encapsulation?: Buffer) {
   }
 }
 export async function readManaged() {
+  const platform = fiscalPlatform.getStore();
+  if (platform) return platform.signingPem ? Buffer.from(platform.signingPem) : null;
   let data: Buffer;
   try {
     data = await privateFile(managedPath());
@@ -137,6 +143,7 @@ export async function readManaged() {
 }
 
 export async function storeManaged(pem: Buffer, first: boolean) {
+  if (fiscalPlatform.getStore()) throw new Error("Externally managed certificate");
   const file = managedPath();
   await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   const { key, cipherText } = envelopeKey(await master(first));
@@ -193,8 +200,16 @@ export async function migrateCertificate() {
   }
 }
 
+export function matchesFiscalCertificate(cert: X509Certificate, key: KeyObject) {
+  if (!fiscalPlatform.getStore()) return cert.checkPrivateKey(key);
+  // workerd can report a mismatch for a matching PKCS#8 key. Compare both public keys as SPKI.
+  const spki = { format: "der", type: "spki" } as const;
+  return cert.publicKey.export(spki).equals(createPublicKey(key).export(spki));
+}
+
 export async function credentials(config: { cert: string; key: string }) {
   if (config.cert !== managedPath() && config.key !== managedPath()) {
+    if (fiscalPlatform.getStore()) throw new Error("File credentials unavailable");
     return { cert: await readFile(config.cert), key: await readFile(config.key) };
   }
   if (config.cert !== config.key) throw Error("Mixed fiscal credentials");
@@ -203,7 +218,7 @@ export async function credentials(config: { cert: string; key: string }) {
   try {
     const cert = new X509Certificate(pem);
     const key = createPrivateKey(pem);
-    if (!cert.checkPrivateKey(key)) throw Error("Fiscal key mismatch");
+    if (!matchesFiscalCertificate(cert, key)) throw Error("Fiscal key mismatch");
     return {
       cert: Buffer.from(cert.toString()),
       key: Buffer.from(key.export({ format: "pem", type: "pkcs8" })),

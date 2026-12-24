@@ -14,27 +14,47 @@ import {
   verifyMigrationLedger,
 } from "./migrate";
 
-import { createTestDatabase } from "./testing";
-
 test("the original Cloud migration survives the two upstream migrations", async () => {
-  const { db, close } = await createTestDatabase("cloud_ledger");
+  const url = new URL(process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL);
+  const name = `sob_test_cloud_ledger_${Bun.randomUUIDv7().replaceAll("-", "")}`;
+  const admin = createDb(url.href, NO_DB_TIMEOUTS);
+  const folder = await mkdtemp(join(tmpdir(), "citame-cloud-branch-"));
   try {
-    await db.execute(sql`drop table chain_stock_cancellation`);
-    await db.execute(sql`alter table sync_mutation drop column request_hash`);
-    await db.execute(
-      sql`delete from drizzle.__drizzle_migrations where created_at in (1798300000000,1798400000000)`,
+    // Recreate the actual fork at 0167, without later migrations from the current release.
+    const journal = await Bun.file(join(migrationsFolder, "meta", "_journal.json")).json();
+    const fork = journal.entries.findIndex(
+      ({ tag }: { tag: string }) => tag === "0167_chain_cancellation",
     );
-    await db.execute(
-      sql`update drizzle.__drizzle_migrations set created_at = 1798300000000 where created_at = 1798500000000`,
-    );
-    const original = await db.execute(sql`select 'cloud_visit'::regclass::oid as id`);
-    await runMigrations(db);
-    await runMigrations(db);
-    await verifyMigrationLedger(db);
-    expect(await db.execute(sql`select 'cloud_visit'::regclass::oid as id`)).toEqual(original);
-    await db.execute(sql`select request_hash from sync_mutation, chain_stock_cancellation limit 0`);
+    expect(fork).toBeGreaterThan(0);
+    journal.entries = journal.entries.slice(0, fork + 1);
+    journal.entries[fork].tag = "0169_cloud_visits";
+    for (const { tag } of journal.entries)
+      await cp(join(migrationsFolder, `${tag}.sql`), join(folder, `${tag}.sql`));
+    await mkdir(join(folder, "meta"));
+    await Bun.write(join(folder, "meta", "_journal.json"), JSON.stringify(journal));
+    await admin.db.execute(sql`create database ${sql.identifier(name)}`);
+    url.pathname = `/${name}`;
+    const { db, close } = createDb(url.href, NO_DB_TIMEOUTS);
+    try {
+      await migrate(db, { migrationsFolder: folder });
+      const original = await db.execute(sql`select 'cloud_visit'::regclass::oid as id`);
+      await expect(runMigrations(db, { online: true })).rejects.toThrow(
+        "requires a maintenance upgrade",
+      );
+      await runMigrations(db);
+      await runMigrations(db);
+      await verifyMigrationLedger(db);
+      expect(await db.execute(sql`select 'cloud_visit'::regclass::oid as id`)).toEqual(original);
+      await db.execute(
+        sql`select request_hash from sync_mutation, chain_stock_cancellation limit 0`,
+      );
+    } finally {
+      await close();
+    }
   } finally {
-    await close();
+    await admin.db.execute(sql`drop database if exists ${sql.identifier(name)}`);
+    await admin.close();
+    await rm(folder, { recursive: true, force: true });
   }
 }, 25000);
 

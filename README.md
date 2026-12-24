@@ -8,6 +8,8 @@ The project is built in phases. See [docs/PLAN.md](docs/PLAN.md) for scope, arch
 
 Build your own booking frontend with [@nileo/booking](packages/booking/README.md), a Lit component and typed client for hosted payments and cash bookings.
 
+Nileo also runs on [Cloudflare Workers with SQLite](docs/cloudflare-workers.md). Each salon has its own Durable Object. Run `bun run cloudflare:check` to build and test locally. For an existing salon, review the [rollout checklist](docs/plan-workers-sqlite.md) and [two-way transfer procedure](apps/worker/src/transfer/README.md) before switching. The Docker quickstart below remains unchanged.
+
 ## Quickstart
 
 Requirements: [Bun](https://bun.sh) 1.4+, Docker with Compose.
@@ -115,7 +117,7 @@ Errors look like `{ "error": { "code", "message" } }` with codes `validation_err
 | `RATE_LIMIT_AUTH_MAX`, `..._WINDOW_SECONDS`                         | `10`, `60`                              | Per client, sign-in and sign-up.                                                                                                                                                                                  |
 | `SYNC_STREAM_RATE_LIMIT_MAX`, `..._WINDOW_SECONDS`                  | `30`, `60`                              | New `/sync/stream` connections per caller.                                                                                                                                                                        |
 | `NOTIFY_WORKER_ENABLED`                                             | `false`                                 | Run the reminder worker inside the API process (or use `bun run worker`). See [docs/notifications.md](docs/notifications.md).                                                                                     |
-| `NOTIFY_EMAIL_PROVIDER` / `SMTP_URL`                                | `none` / unset                          | `smtp` sends email through `SMTP_URL`; nothing is sent while it is `none`.                                                                                                                                        |
+| `NOTIFY_EMAIL_PROVIDER` / `SMTP_URL` / `RESEND_API_KEY`             | `none` / unset                          | Choose `smtp` with `SMTP_URL`, `resend` with `RESEND_API_KEY` and a verified sender, or `none` to disable server email.                                                                                                                                        |
 | `NOTIFY_SMS_PROVIDER` / `TWILIO_*`                                  | `none` / unset                          | `twilio` enables SMS (consent required, see the regulatory notes). Other `NOTIFY_*` keys: [docs/notifications.md](docs/notifications.md).                                                                         |
 | `MCP_RESOURCE_URL`                                                  | `<BETTER_AUTH_URL>/mcp`                 | Public URL of the MCP endpoint; it is the OAuth resource and token audience.                                                                                                                                      |
 | `OAUTH_ACCESS_TOKEN_TTL_SECONDS`, `OAUTH_REFRESH_TOKEN_TTL_SECONDS` | `900`, `1209600`                        | Access (JWT) and refresh token lifetimes.                                                                                                                                                                         |
@@ -258,6 +260,7 @@ Integration tests create their own `sob_test_*` databases on the server in `DATA
 ## Layout
 
 - `apps/api`: Hono API on Bun (`src/modules/*`: services, staff, availability, appointments, clients, reports, admin, me; `src/auth`: Better Auth, principal, policy, accounts)
+- `apps/worker` runs the web and API together on Cloudflare. It includes the SQLite schema, job scheduler, migration tools and [operator guide](docs/cloudflare-workers.md).
 - `apps/web`: TanStack Start web app (`src/routes`, `src/features/{booking,account,auth,admin}`, `src/components/ui`, `src/i18n`, `src/server` BFF proxy and web server, `e2e`)
 - `apps/desktop`: Rust workspace, not part of the Bun workspaces or Turborepo (`crates/core` store, outbox, sync, auth; `crates/app` GPUI shell)
 - `packages/contracts`: shared Zod schemas and the error shape

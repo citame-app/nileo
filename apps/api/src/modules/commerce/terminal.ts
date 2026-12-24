@@ -9,7 +9,7 @@ import {
   type UpdateTerminalConnection,
   type VisitPaymentInput,
 } from "@sob/contracts";
-import { checkout, checkoutPayment, counterPaymentMethod, terminalCharge } from "@sob/db";
+import { uuidv7, checkout, checkoutPayment, counterPaymentMethod, terminalCharge } from "@sob/db";
 import { and, asc, desc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { requirePermission } from "../../auth/policy";
@@ -142,7 +142,7 @@ export async function testTerminal(deps: HookDeps, methodId: string, principal: 
     await sendHook(
       deps,
       { url: method.terminalUrl, sealedSecret: method.terminalSecret },
-      { id: Bun.randomUUIDv7(), type: "ping", createdAt: new Date(), data: {} },
+      { id: uuidv7(), type: "ping", createdAt: new Date(), data: {} },
       10_000,
     ),
   );
@@ -610,7 +610,7 @@ export async function cancelTerminalCharge(deps: HookDeps, id: string, principal
       deps,
       to,
       {
-        id: Bun.randomUUIDv7(),
+        id: uuidv7(),
         type: "payment.cancelled",
         createdAt: new Date(),
         data: { chargeId: id, amountCents: result.charge.amountCents, currency: "EUR" },

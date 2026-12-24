@@ -567,7 +567,7 @@ export async function publicReviews(
     query.serviceId
       ? and(
           eq(review.shareServices, true),
-          sql`exists(select 1 from ${appointmentService} where ${appointmentService.appointmentId}=${review.appointmentId} and ${appointmentService.serviceId}=${query.serviceId})`,
+          sql`exists(select 1 from ${appointmentService} where ${appointmentService.appointmentId}=${review.appointmentId} and ${eq(appointmentService.serviceId, query.serviceId)})`,
         )
       : undefined,
   );

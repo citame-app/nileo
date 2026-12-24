@@ -15,13 +15,14 @@ import type { Tx } from "../../tx";
 import { searchFilter } from "../clients/admin";
 import { clientFilterConditions } from "../clients/segments";
 import { getSalonSettings } from "../settings/service";
+import { hasEmailProvider } from "../../notifications/providers";
 import { commercialPermissionSql } from "./consent";
 
 type Connection = Database | Tx;
 export const MAX_CAMPAIGN_RECIPIENTS = 10000;
 export function marketingCapabilities(config: NotificationConfig) {
   return {
-    email: config.email.provider === "smtp" && Boolean(config.email.smtpUrl),
+    email: hasEmailProvider(config.email),
     sms:
       config.sms.provider === "twilio" &&
       Boolean(config.sms.accountSid && config.sms.authToken && config.sms.from),

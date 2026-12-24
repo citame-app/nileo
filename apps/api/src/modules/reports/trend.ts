@@ -46,7 +46,7 @@ export async function reportTrend(
   const fromAt = bounds[0] as Date;
   const endAt = bounds[12] as Date;
   const toAt = endAt > now ? now : endAt;
-  const onlyStaff = query.staffId ? sql`and a.staff_id = ${query.staffId}` : sql``;
+  const onlyStaff = query.staffId ? sql`and a.staff_id = ${query.staffId}::uuid` : sql``;
   const scope = checkoutReportScope(query.staffId);
   return db.transaction(
     async (tx) => {

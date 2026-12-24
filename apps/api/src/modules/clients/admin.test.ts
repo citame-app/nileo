@@ -70,6 +70,16 @@ const list = async (who: Actor, query = "") =>
 const audit = (action: string) =>
   t.db.select().from(auditLog).where(eq(auditLog.action, action)).orderBy(asc(auditLog.createdAt));
 
+test("unsupported Unicode never leaves a partial contact", async () => {
+  for (const name of ["Entrada\0Salida", "Test\ud800", "\udfff"]) {
+    const id = crypto.randomUUID();
+    const response = await call(owner, "POST", "/admin/clients", { id, name });
+    expect(response.status).toBe(400);
+    expect(await errorCode(response)).toBe("validation_error");
+    expect(await t.db.select().from(clientProfile).where(eq(clientProfile.id, id))).toHaveLength(0);
+  }
+});
+
 async function book(clientId: string, startsAt = MONDAY_0900, staffId = f.anaId) {
   const res = await call(owner, "POST", "/appointments", {
     staffId,

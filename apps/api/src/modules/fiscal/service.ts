@@ -1,3 +1,4 @@
+import { fiscalEnvironment, externalCertificate } from "./context";
 import { certificateInfo } from "./certificate";
 import { fiscalDeclaration } from "./declaration";
 import { journal } from "./journal";
@@ -66,8 +67,8 @@ type SettingsRow = typeof fiscalSettings.$inferSelect;
 type InvoiceRow = typeof fiscalInvoice.$inferSelect;
 
 /** Simplified invoices are allowed up to 3,000 € in hairdressing and beauty (RD 1619/2012). */
-export const SIMPLIFIED_LIMIT_CENTS =
-  process.env.NILEO_SIMPLIFIED_LIMIT_EUR === "3000" ? 300_000 : 40_000;
+export const simplifiedLimitCents = () =>
+  fiscalEnvironment().NILEO_SIMPLIFIED_LIMIT_EUR === "3000" ? 300_000 : 40_000;
 const PAGE = 50;
 
 async function settingsOf(db: Db): Promise<SettingsRow> {
@@ -116,7 +117,7 @@ export async function getFiscalSettings(deps: FiscalDeps, p: Principal): Promise
     ...(p.role === "owner"
       ? {
           certificate: await certificateInfo(),
-          certificateExternal: !!(process.env.NILEO_AEAT_CERT || process.env.NILEO_SPFE_CERT),
+          certificateExternal: externalCertificate(),
         }
       : {}),
   };
@@ -429,7 +430,7 @@ async function issueOriginal(deps: FiscalDeps, checkoutId: string, createdBy: st
       const [row] = await tx.select().from(checkout).where(eq(checkout.id, checkoutId));
       if (!row || !invoiceable(row, settings)) return null;
       if (await originalOf(tx, checkoutId)) return null;
-      if (row.totalCents - row.tipCents > SIMPLIFIED_LIMIT_CENTS) return null;
+      if (row.totalCents - row.tipCents > simplifiedLimitCents()) return null;
       return issue(tx, settings, deps.now(), {
         kind: "F2",
         checkoutId,
@@ -570,7 +571,7 @@ export async function issuePendingInvoices(deps: FiscalDeps, batch = 50) {
   const receipts = await deps.db.execute<{ id: string }>(sql`
     select c.id from checkout c
     where c.fulfilled_at >= ${since}::timestamptz and c.status <> 'void'
-      and c.total_cents - c.tip_cents between 1 and ${SIMPLIFIED_LIMIT_CENTS}
+      and c.total_cents - c.tip_cents between 1 and ${simplifiedLimitCents()}
       and not exists (select 1 from fiscal_invoice i where i.checkout_id = c.id and i.kind in ('F1', 'F2'))
     order by c.fulfilled_at, c.id limit ${batch}`);
   const refunds = await deps.db.execute<{ id: string }>(sql`
@@ -661,7 +662,7 @@ async function receiptView(
   return {
     enabled: settings.enabled,
     pending:
-      eligibleLater && (!row.fulfilledAt || row.totalCents - row.tipCents > SIMPLIFIED_LIMIT_CENTS),
+      eligibleLater && (!row.fulfilledAt || row.totalCents - row.tipCents > simplifiedLimitCents()),
     invoices: await present(deps.db, rows),
     canIssueFull:
       canIssue &&

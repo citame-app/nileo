@@ -11,6 +11,7 @@ import {
   reminder,
   salonSettings,
   service,
+  waitlistEntry,
   waitlistOffer,
 } from "@sob/db";
 import { eq, sql } from "drizzle-orm";
@@ -155,6 +156,31 @@ test("paused online booking leaves waitlist requests and offers intact until reo
 
   expect((await setOpen(true)).status).toBe(200);
   expect((await call(client, `/me/waitlist/${entry.id}/accept`, "POST", request)).status).toBe(201);
+});
+
+test("paused expiry finds an elapsed request behind a full batch of open dates", async () => {
+  const { id } = await join();
+  const [entry] = await t.db.select().from(waitlistEntry);
+  await t.db.insert(waitlistEntry).values(
+    Array.from({ length: 20 }, (_, i) => ({
+      ...entry!,
+      id: crypto.randomUUID(),
+      selectionHash: `future-${i}`,
+      idempotencyKey: `future-${i}`,
+      toDate: "2026-03-11",
+      createdAt: new Date(entry!.createdAt.getTime() - 60000),
+    })),
+  );
+  await t.db.update(salonSettings).set({ onlineBookingEnabled: false });
+  const midnight = new Date("2026-03-10T03:00:00Z");
+  expect(await runWaitlist(t.db, { now: midnight })).toMatchObject({
+    entriesScanned: 1,
+    offersCreated: 0,
+  });
+  const entries = await t.db.select().from(waitlistEntry);
+  expect(entries.find((row) => row.id === id)?.state).toBe("expired");
+  expect(entries.filter((row) => row.state === "waiting" && !row.lastScannedAt)).toHaveLength(20);
+  expect((await runWaitlist(t.db, { now: midnight })).entriesScanned).toBe(0);
 });
 
 test("expired offers release capacity, reject late acceptance and pass the same scarce slot to the next customer", async () => {

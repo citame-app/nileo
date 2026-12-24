@@ -185,7 +185,7 @@ test.each([true, false])(
     await setStatus(first, "completed");
     await setStatus(second, "completed");
     expect(await balances()).toEqual([0, 1, 0, 1]);
-    await setStatus(oldestFirst ? first : second, "no_show");
+    await setStatus((oldestFirst ? first : second).toUpperCase(), "no_show");
     expect(await balances()).toEqual(oldestFirst ? [0, 1, 0, 2] : [0, 1, 1, 3]);
     await setStatus(oldestFirst ? second : first, "no_show");
     expect(await balances()).toEqual([0, 1, 1, 3]);

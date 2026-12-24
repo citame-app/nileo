@@ -27,12 +27,10 @@ export function hasClassificationChanges(fields: ProductFields) {
 
 async function legacyClassificationId(tx: Tx, kind: "category" | "brand", name: string | null) {
   if (!name?.trim()) return null;
-  await tx
-    .insert(inventoryClassification)
-    .values({ kind, name: name.trim() })
-    .onConflictDoNothing();
+  // The caller holds the catalogue lock across this lookup and insert. Reuse an
+  // inactive label as well, so importing a product cannot reactivate it.
   const [entry] = await tx
-    .select()
+    .select({ id: inventoryClassification.id, active: inventoryClassification.active })
     .from(inventoryClassification)
     .where(
       and(
@@ -41,7 +39,12 @@ async function legacyClassificationId(tx: Tx, kind: "category" | "brand", name: 
         sql`lower(${inventoryClassification.name}) = lower(${name.trim()})`,
       ),
     );
-  return entry?.active ? entry.id : null;
+  if (entry) return entry.active ? entry.id : null;
+  const [created] = await tx
+    .insert(inventoryClassification)
+    .values({ kind, name: name.trim() })
+    .returning({ id: inventoryClassification.id });
+  return created!.id;
 }
 
 export async function classificationFields(

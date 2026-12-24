@@ -19,6 +19,7 @@ import { OfflineBanner } from "~/components/ui/states";
 import { ToastHost } from "~/components/ui/toast";
 import { createTranslator, DEFAULT_LOCALE, type Locale } from "~/i18n";
 import { I18nProvider } from "~/i18n/react";
+import { currentRequestContext } from "~/lib/api/request-context";
 import { adminOnlyRedirect, isPaymentReturn } from "~/lib/auth/access";
 import { buildCsp, isWhatsAppSettingsPath } from "~/lib/csp";
 import { salonQuery } from "~/lib/queries";
@@ -50,7 +51,12 @@ export const Route = createRootRouteWithContext<{
       ? {
           "Content-Security-Policy": buildCsp({
             nonce: ssr.nonce,
-            https: (process.env.PUBLIC_URL ?? "").startsWith("https://"),
+            https: (
+              currentRequestContext()?.api?.origin ??
+              process.env.PUBLIC_URL ??
+              ""
+            ).startsWith("https://"),
+            socketOrigin: currentRequestContext()?.api?.origin,
           }),
         }
       : {}),

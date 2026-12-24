@@ -32,7 +32,8 @@ export function whatsappAdminRoutes({
   config,
   now = () => new Date(),
   whatsappFetch,
-}: Pick<AppDeps, "db" | "config" | "now" | "whatsappFetch">) {
+  whatsappWrites,
+}: Pick<AppDeps, "db" | "config" | "now" | "whatsappFetch" | "whatsappWrites">) {
   const notifications = config.notifications;
   return new Hono<AppEnv>()
     .use("*", async (c, next) => {
@@ -45,15 +46,31 @@ export function whatsappAdminRoutes({
     )
     .post("/connect", bodyLimit({ maxSize: 8192 }), async (c) => {
       const input = parseOrThrow(whatsappCompleteSchema, await readJson(c));
-      const connection = await connectWhatsApp(db, notifications, input, now, whatsappFetch);
+      const connection = await connectWhatsApp(
+        db,
+        notifications,
+        input,
+        now,
+        whatsappFetch,
+        undefined,
+        whatsappWrites,
+      );
       return c.json(whatsappSettings(notifications, connection));
     })
     .post("/connect/reviewed", bodyLimit({ maxSize: 8192 }), async (c) => {
       const { revision, ...input } = parseOrThrow(whatsappReviewedConnectSchema, await readJson(c));
-      const connection = await connectWhatsApp(db, notifications, input, now, whatsappFetch, {
-        revision,
-        generation: config.syncReplicaGeneration,
-      });
+      const connection = await connectWhatsApp(
+        db,
+        notifications,
+        input,
+        now,
+        whatsappFetch,
+        {
+          revision,
+          generation: config.syncReplicaGeneration,
+        },
+        whatsappWrites,
+      );
       return c.json(whatsappSettings(notifications, connection));
     })
     .get("/deliveries", async (c) => c.json(await listDeliveries(db)))
@@ -66,7 +83,15 @@ export function whatsappAdminRoutes({
     })
     .patch("/rules", bodyLimit({ maxSize: 8192 }), async (c) => {
       const rules = parseOrThrow(whatsappRulesSchema, await readJson(c));
-      const saved = await updateWhatsAppRules(db, notifications, rules, now(), whatsappFetch);
+      const saved = await updateWhatsAppRules(
+        db,
+        notifications,
+        rules,
+        now(),
+        whatsappFetch,
+        undefined,
+        whatsappWrites,
+      );
       return c.json(whatsappSettings(notifications, saved));
     })
     .patch("/rules/reviewed", bodyLimit({ maxSize: 8192 }), async (c) => {
@@ -78,19 +103,24 @@ export function whatsappAdminRoutes({
         now(),
         whatsappFetch,
         revision,
+        whatsappWrites,
       );
       return c.json(whatsappSettings(notifications, saved));
     })
     .delete("/", async (c) => {
-      await disconnectWhatsApp(db);
+      await disconnectWhatsApp(db, undefined, whatsappWrites);
       return c.json(whatsappSettings(notifications, undefined));
     })
     .post("/disconnect/reviewed", bodyLimit({ maxSize: 1024 }), async (c) => {
       const { revision } = parseOrThrow(whatsappReviewedDisconnectSchema, await readJson(c));
-      const signupRevision = await disconnectWhatsApp(db, {
-        revision,
-        signupGeneration: notifications.whatsapp ? config.syncReplicaGeneration : undefined,
-      });
+      const signupRevision = await disconnectWhatsApp(
+        db,
+        {
+          revision,
+          signupGeneration: notifications.whatsapp ? config.syncReplicaGeneration : undefined,
+        },
+        whatsappWrites,
+      );
       return c.json({ ...whatsappSettings(notifications, undefined), signupRevision });
     });
 }

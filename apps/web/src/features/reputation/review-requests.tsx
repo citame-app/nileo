@@ -129,20 +129,14 @@ function ReviewRequest({ visit }: { visit: Visit }) {
 
 const automaticKey = ["reviews", "automatic"] as const;
 
-function AutomaticRequests() {
+function AutomaticRequests({ delayHours }: { delayHours: number | null }) {
   const { t } = useI18n();
   const cache = useQueryClient();
-  const query = useQuery({
-    queryKey: automaticKey,
-    queryFn: () => api().reviews.automatic(),
-    retry: (failures, error) => !isAccessDenied(error) && failures < 3,
-  });
   const save = useMutation({
     mutationFn: (delayHours: number | null) => api().reviews.setAutomatic({ delayHours }),
     onSuccess: (state) => cache.setQueryData(automaticKey, state),
   });
-  if (!query.data?.emailEnabled) return null;
-  const value = save.isPending ? save.variables : query.data.delayHours;
+  const value = save.isPending ? save.variables : delayHours;
   return (
     <div className="max-w-sm space-y-1">
       <SelectField
@@ -175,6 +169,11 @@ export function ReviewRequests() {
   const live = useCalendarLive();
   const [draft, setDraft] = useState("");
   const [filters, setFilters] = useState({ search: "", page: 1 });
+  const automatic = useQuery({
+    queryKey: automaticKey,
+    queryFn: () => api().reviews.automatic(),
+    retry: (failures, error) => !isAccessDenied(error) && failures < 3,
+  });
   const query = useQuery({
     queryKey: [...reviewRequestQueryKey, filters],
     queryFn: () => api().reviews.requests(filters),
@@ -192,12 +191,14 @@ export function ReviewRequests() {
         : false,
   });
   const data = isAccessDenied(query.error) ? undefined : query.data;
+  const settings = isAccessDenied(automatic.error) ? undefined : automatic.data;
+  if (automatic.isLoading && !automatic.failureCount) return <Skeleton className="h-40" />;
 
   return (
     <section className="space-y-4">
       <p className="max-w-prose text-sm text-muted">{t("reviews.request.lead")}</p>
-      <AutomaticRequests />
-      {data?.emailEnabled && (
+      {settings?.emailEnabled && <AutomaticRequests delayHours={settings.delayHours} />}
+      {(data?.emailEnabled ?? settings?.emailEnabled) && (
         <p className="max-w-prose text-sm text-muted">{t("reviews.request.emailEligibility")}</p>
       )}
       <form

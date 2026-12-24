@@ -1,5 +1,22 @@
 import { expect, test } from "bun:test";
-import { cashAdjustmentSchema, createCheckoutSchema, startPaymentSchema } from "./commerce";
+import {
+  cashAdjustmentSchema,
+  checkoutListQuerySchema,
+  createCheckoutSchema,
+  startPaymentSchema,
+} from "./commerce";
+
+test("checkout bounds respect the PostgreSQL timestamp input limit with either offset", () => {
+  for (const zone of ["Z", "+02:00"]) {
+    const time = "2026-03-01T04:05:06.";
+    const fraction = "3".repeat(149 - time.length - zone.length);
+    const from = time + fraction + zone;
+    expect(checkoutListQuerySchema.parse({ from }).from).toBe(from);
+    expect(checkoutListQuerySchema.safeParse({ from: time + fraction + "3" + zone }).success).toBe(
+      false,
+    );
+  }
+});
 
 const key = "checkout-test-key";
 test("retail checkout accepts priced custom lines but never a client-supplied catalog price", () => {

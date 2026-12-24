@@ -1,8 +1,9 @@
 import { permissionsFor } from "@sob/contracts";
-import { type Database, desktopDevice, pushDevice, pushJob, pushPreference } from "@sob/db";
+import { uuidv7, type Database, desktopDevice, pushDevice, pushJob, pushPreference } from "@sob/db";
 import { and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { loadPrincipal } from "../../auth/principal";
 import type { NotificationConfig } from "../../config";
+import { processDeliveryMetrics, type PushMetric } from "../../notifications/metrics";
 import { PermanentProviderError } from "../../notifications/providers/types";
 import { backoffMs } from "../../notifications/queue";
 import type { NotificationWorker } from "../../notifications/worker";
@@ -21,21 +22,8 @@ type Outcome =
   | { status: "failed"; error: string }
   | { status: "pending"; error: string; retryAt: Date };
 
-export const PUSH_METRICS = [
-  "claimed",
-  "sent",
-  "skipped",
-  "retried",
-  "dead_lettered",
-  "invalid_tokens",
-  "lease_lost",
-] as const;
-type PushMetric = (typeof PUSH_METRICS)[number];
-/** In-process counters of push deliveries (this process only; the queue is the shared truth). */
-export const pushMetrics = Object.fromEntries(PUSH_METRICS.map((name) => [name, 0])) as Record<
-  PushMetric,
-  number
->;
+export { PUSH_METRICS } from "../../notifications/metrics";
+export const pushMetrics = processDeliveryMetrics.push;
 
 export async function pushQueueStats(db: Database): Promise<Record<string, number>> {
   const stats: Record<string, number> = {
@@ -67,6 +55,7 @@ export function createPushWorker(options: {
   db: Database;
   config: NotificationConfig;
   senders?: Partial<Record<"fcm" | "apns", PushSender>>;
+  metrics?: Record<PushMetric, number>;
   transports?: PushTransports;
   now?: () => Date;
   workerId?: string;
@@ -74,10 +63,11 @@ export function createPushWorker(options: {
   log?: (entry: Record<string, unknown>) => void;
 }): NotificationWorker & { close(): Promise<void> } {
   const { db, config } = options;
+  const metrics = options.metrics ?? pushMetrics;
   const clock = options.now ?? (() => new Date());
   const senders =
     options.senders ?? createPushSenders(config.push, options.transports, options.now);
-  const workerId = options.workerId ?? `push-${Bun.randomUUIDv7()}`;
+  const workerId = options.workerId ?? `push-${uuidv7()}`;
   const log =
     options.log ?? ((entry: Record<string, unknown>) => console.log(JSON.stringify(entry)));
   const leaseEnd = () => new Date(clock().getTime() + config.visibilityTimeoutSeconds * 1000);
@@ -167,7 +157,7 @@ export function createPushWorker(options: {
       .set(changes)
       .where(fence(row))
       .returning({ id: pushJob.id });
-    if (!updated.length) pushMetrics.lease_lost++;
+    if (!updated.length) metrics.lease_lost++;
     return updated.length === 1;
   }
 
@@ -220,7 +210,7 @@ export function createPushWorker(options: {
           .update(pushDevice)
           .set({ disabledAt: clock(), disabledReason: reason })
           .where(and(eq(pushDevice.id, device.id), eq(pushDevice.token, device.token)));
-        pushMetrics.invalid_tokens++;
+        metrics.invalid_tokens++;
         return { status: "failed", error: reason };
       }
       if (error instanceof PermanentProviderError || row.attempts >= config.maxAttempts)
@@ -245,7 +235,7 @@ export function createPushWorker(options: {
   async function batch(): Promise<number> {
     if (draining) return 0;
     const claimed = await claim();
-    pushMetrics.claimed += claimed.length;
+    metrics.claimed += claimed.length;
     for (const [index, row] of claimed.entries()) {
       if (draining) {
         await db
@@ -275,7 +265,7 @@ export function createPushWorker(options: {
         .where(fence(row))
         .returning({ id: pushJob.id });
       if (!owned.length) {
-        pushMetrics.lease_lost++;
+        metrics.lease_lost++;
         continue;
       }
       let outcome: Outcome;
@@ -300,7 +290,7 @@ export function createPushWorker(options: {
               : outcome.status === "pending"
                 ? "retried"
                 : "dead_lettered";
-        pushMetrics[metric]++;
+        metrics[metric]++;
         log({
           event: `push.${outcome.status}`,
           jobId: row.id,

@@ -1,5 +1,5 @@
 import { type Database, giftCard } from "@sob/db";
-import { and, asc, eq, gt, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { recordAudit } from "../../audit";
 import { enqueueAccountEmail } from "../../auth/outbox";
 import type { AppConfig } from "../../config";
@@ -43,7 +43,7 @@ function lines(locale: Locale, card: Card, code: string): string[] {
  * Emails paid gifts to their recipient on the chosen date. Rows are claimed with SKIP LOCKED and
  * marked in the same transaction as the queued email, so each gift is sent once.
  */
-export async function sendDueGifts(deps: GiftDeliveryDeps): Promise<number> {
+export async function sendDueGifts(deps: GiftDeliveryDeps, ids?: string[]): Promise<number> {
   const now = deps.now?.() ?? new Date();
   const { notifications, auth } = deps.config;
   return deps.db.transaction(async (tx) => {
@@ -52,6 +52,7 @@ export async function sendDueGifts(deps: GiftDeliveryDeps): Promise<number> {
       .from(giftCard)
       .where(
         and(
+          ids === undefined ? undefined : inArray(giftCard.id, ids),
           isNotNull(giftCard.recipientEmail),
           isNull(giftCard.recipientNotifiedAt),
           eq(giftCard.status, "active"),

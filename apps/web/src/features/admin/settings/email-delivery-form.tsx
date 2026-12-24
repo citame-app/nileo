@@ -218,8 +218,12 @@ function DeliveryFields({
             value={provider}
             options={[
               { value: "inherit", label: t("emailDelivery.inherit") },
-              { value: "smtp", label: "SMTP" },
-              { value: "gmail", label: "Gmail / Google Workspace" },
+              ...(initial.smtpAvailable === false
+                ? []
+                : [
+                    { value: "smtp", label: "SMTP" },
+                    { value: "gmail", label: "Gmail / Google Workspace" },
+                  ]),
               { value: "resend", label: "Resend" },
               { value: "disabled", label: t("emailDelivery.disabled") },
             ]}

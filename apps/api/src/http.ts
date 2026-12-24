@@ -23,10 +23,35 @@ export function parseOrThrow<T extends ZodType>(schema: T, data: unknown): z.inf
   return result.data;
 }
 
-export async function readJson(c: Context): Promise<unknown> {
+const validText = (value: string) => !value.includes("\0") && !/\p{Surrogate}/u.test(value);
+
+/** PostgreSQL text and jsonb cannot represent NUL or unpaired surrogates. */
+export function validJsonText(value: unknown): boolean {
+  const remaining = [value];
+  while (remaining.length) {
+    const item = remaining.pop();
+    if (typeof item === "string" && !validText(item)) return false;
+    if (item && typeof item === "object") {
+      for (const [key, child] of Object.entries(item)) {
+        if (!validText(key)) return false;
+        remaining.push(child);
+      }
+    }
+  }
+  return true;
+}
+
+export async function readJsonBatch(c: Context): Promise<unknown> {
   try {
     return await c.req.json();
   } catch {
     throw new DomainError("validation_error", "Request body must be valid JSON");
   }
+}
+
+export async function readJson(c: Context): Promise<unknown> {
+  const data = await readJsonBatch(c);
+  if (!validJsonText(data))
+    throw new DomainError("validation_error", "Request contains unsupported text");
+  return data;
 }

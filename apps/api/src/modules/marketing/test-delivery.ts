@@ -12,7 +12,7 @@ import { recordAudit } from "../../audit";
 import { requireRole } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
-import { createSmtpProvider } from "../../notifications/providers/smtp";
+import { createEmailProvider, hasEmailProvider } from "../../notifications/providers";
 import { createTwilioProvider } from "../../notifications/providers/twilio";
 import { PermanentProviderError } from "../../notifications/providers/types";
 import type { Tx } from "../../tx";
@@ -55,7 +55,7 @@ function campaignTestSmsConfig({ config, disableProviderTests }: AppDeps) {
 
 function campaignTestEmailAvailable({ config, disableProviderTests }: AppDeps) {
   const { email } = config.notifications;
-  return !disableProviderTests && email.provider === "smtp" && Boolean(email.smtpUrl);
+  return !disableProviderTests && hasEmailProvider(email);
 }
 
 async function verifiedCampaignEmailRecipient(db: Database | Tx, userId: string, lock = false) {
@@ -324,8 +324,9 @@ export async function requestCampaignTest(
   });
   let status: Status;
   try {
-    if (channel === "email" && email.smtpUrl) {
-      const provider = createSmtpProvider({ url: email.smtpUrl, from: email.from });
+    if (channel === "email") {
+      const provider = createEmailProvider(email);
+      if (!provider) throw new Error("Campaign test provider missing");
       try {
         await provider.send({
           to: recipient.email,

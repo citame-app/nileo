@@ -91,13 +91,18 @@ export async function resolvesPublic(
 
 /** The body as text, or null once it grows past `maxBytes`. */
 export async function readCapped(response: Response, maxBytes: number) {
+  const bytes = await readCappedBytes(response, maxBytes);
+  return bytes === null ? null : new TextDecoder().decode(bytes);
+}
+
+export async function readCappedBytes(response: Response, maxBytes: number) {
   const declared = Number(response.headers.get("content-length") ?? 0);
   if (declared > maxBytes) {
     await response.body?.cancel();
     return null;
   }
   const reader = response.body?.getReader();
-  if (!reader) return "";
+  if (!reader) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -110,7 +115,7 @@ export async function readCapped(response: Response, maxBytes: number) {
     }
     chunks.push(value);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
 }
 
 /** A key of its own per use, derived from the auth secret. */

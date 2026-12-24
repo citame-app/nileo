@@ -78,7 +78,7 @@ export async function campaignAttribution(
 ): Promise<CampaignAttribution> {
   requirePermission(p, "editCatalog");
   await campaignRow(db, id);
-  const [row] = await attributionRows(db, days, sql`d.campaign_id = ${id}`);
+  const [row] = await attributionRows(db, days, sql`d.campaign_id = ${id}::uuid`);
   return view(row, id, days);
 }
 

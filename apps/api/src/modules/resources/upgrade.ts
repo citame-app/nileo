@@ -4,6 +4,7 @@ import type { Tx } from "../../tx";
 import {
   IMPORTED_RESOURCE_UNIT_START,
   repackFutureResources,
+  reservationBatches,
   reserveResources,
   type TimedService,
 } from "./reservations";
@@ -59,12 +60,12 @@ export async function reconfigureScheduledResources(tx: Tx, serviceId: string, n
   for (const offer of offers)
     for (const [position, s] of offer.services.entries())
       if (s.id === serviceId) changed.push({ offerId: offer.id, position });
-  if (changed.length)
+  for (const batch of reservationBatches(tx, changed))
     await tx
       .delete(resourceReservation)
       .where(
         or(
-          ...changed.map((c) =>
+          ...batch.map((c) =>
             and(
               c.appointmentId
                 ? eq(resourceReservation.appointmentId, c.appointmentId)

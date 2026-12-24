@@ -146,7 +146,7 @@ export async function reportAppointmentProfitability(
                 (
                   await readProfitabilityRows(
                     tx,
-                    sql`${eligible} and c.appointment_id = ${query.reviewAppointmentId}`,
+                    sql`${eligible} and c.appointment_id = ${query.reviewAppointmentId}::uuid`,
                     1,
                   )
                 )[0] ?? null,
@@ -299,7 +299,7 @@ export async function exportAppointmentProfitability(
       eligible ??= (await profitabilityScope(tx, query)).eligible;
       const position = cursor
         ? sql`and (c.fulfilled_at, c.id) < (select prior.fulfilled_at, prior.id
-            from checkout prior where prior.id = ${cursor.checkoutId})`
+            from checkout prior where prior.id = ${cursor.checkoutId}::uuid)`
         : sql``;
       return readProfitabilityRows(tx, sql`${eligible} ${position}`, limit);
     },

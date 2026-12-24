@@ -23,3 +23,9 @@ skills-lock.json
 **/*.[pP][eE][mM]
 **/*.[kK][eE][yY]
 **/active.enc
+**/.wrangler
+**/.dev.vars*
+.audit
+
+**/*.nileo
+**/*.sqlite*

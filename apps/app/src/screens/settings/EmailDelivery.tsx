@@ -34,6 +34,7 @@ import {
 
 type Provider = EmailDeliveryProvider["provider"];
 const PROVIDERS: Provider[] = ["inherit", "gmail", "resend", "smtp", "disabled"];
+const HTTP_PROVIDERS = PROVIDERS.filter((provider) => provider !== "smtp" && provider !== "gmail");
 
 interface Form {
   provider: Provider;
@@ -183,7 +184,7 @@ export function EmailDelivery() {
             <View>
               <SectionTitle>{t("settings.email.how")}</SectionTitle>
               <Card>
-                <Each of={PROVIDERS}>
+                <Each of={data().smtpAvailable === false ? HTTP_PROVIDERS : PROVIDERS}>
                   {(provider, index) => (
                     <View>
                       <If when={index() > 0}>

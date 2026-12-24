@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   type ApiKey,
   type ApiKeyInput,
@@ -18,7 +19,7 @@ export interface IntegrationKey {
   createdBy: string;
 }
 
-const hashOf = (secret: string) => new Bun.CryptoHasher("sha256").update(secret).digest("hex");
+const hashOf = (secret: string) => createHash("sha256").update(secret).digest("hex");
 
 const toApiKey = (row: typeof integrationApiKey.$inferSelect): ApiKey => ({
   id: row.id,

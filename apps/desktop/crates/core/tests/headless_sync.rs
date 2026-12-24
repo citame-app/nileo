@@ -1914,6 +1914,9 @@ fn native_email_delivery_uses_the_owner_revision_through_the_proxy() {
     browser.sync();
     let observed = browser.store.live_view_revision(LIVE_TOPIC).unwrap();
     let original = device.transport.email_delivery().unwrap();
+    let capabilities = browser.rest_get("/admin/email-delivery?capabilities=1");
+    let smtp = capabilities["smtpAvailable"].as_bool();
+    assert_eq!(original.smtp_available, smtp);
     assert_eq!(original.settings, EmailProvider::Inherit);
     assert!(!original.has_secret);
     let synthetic_secret = "re_smoke_provider_credential";
@@ -1926,9 +1929,11 @@ fn native_email_delivery_uses_the_owner_revision_through_the_proxy() {
         secret: Some(synthetic_secret.into()),
     };
     let saved = device.transport.save_email_delivery(&change).unwrap();
+    assert_eq!(saved.smtp_available, smtp);
     assert_eq!(saved.settings, change.settings);
     assert!(saved.has_secret);
     let web = browser.rest_get("/admin/email-delivery");
+    assert!(web.get("smtpAvailable").is_none());
     assert_eq!(web["settings"]["provider"], "resend");
     assert_eq!(web["revision"], json!(saved.revision));
     assert!(!web.to_string().contains(synthetic_secret));
@@ -2180,7 +2185,7 @@ fn native_service_assignments_replay_and_keep_concurrent_cloud_changes_through_t
         .unwrap();
 
     let connected_path = directory.path().join("connected.sqlite");
-    let connected_replica = Store::open(&connected_path).unwrap();
+    let mut connected_replica = Store::open(&connected_path).unwrap();
     let status: SharedStatus = Default::default();
     let runner = SyncRunner::spawn(RunnerCore::new(
         Store::open(&connected_path).unwrap(),
@@ -2203,6 +2208,9 @@ fn native_service_assignments_replay_and_keep_concurrent_cloud_changes_through_t
                 && live.load(Ordering::SeqCst)
         },
     );
+    // The UI opened before the runner learned the restored server's generation.
+    // Review its first snapshot before observing subsequent assignment changes.
+    connected_replica.refresh_reviewed_generation().unwrap();
     let prefix = std::env::var("SOB_TEST_REST_PREFIX").unwrap_or_default();
     ureq::put(&format!(
         "{}{prefix}/admin/services/{id}/staff",
@@ -6423,7 +6431,7 @@ fn resending_a_mutation_is_idempotent_and_deletes_arrive_as_tombstones() {
     // Idempotent replay of the exact same wire mutation.
     let id = uuid::Uuid::now_v7().to_string();
     let req = PushRequest {
-        generation: None,
+        generation: Some(a.store.verified_reviewed_generation().unwrap()),
         device_id: a.store.device_id().unwrap(),
         mutations: vec![WireMutation {
             mutation_id: uuid::Uuid::now_v7().to_string(),
