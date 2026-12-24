@@ -11,7 +11,35 @@ const folded = [...capitals].reduce(
   (sql, c) => `replace(${sql}, '${c}', '${c === "İ" ? "i" : c.toLowerCase()}')`,
   "lower(name)",
 );
-const v2 = schemaDDL.filter((ddl) => !ddl.includes('"payment_settings"'));
+const v3 = schemaDDL.filter((ddl) => !ddl.includes('"booking_access_settings"'));
+const v2 = v3.filter((ddl) => !ddl.includes('"payment_settings"'));
+test("v3 adds booking access once and preserves payment credentials", () => {
+  const db = new Database(":memory:", { strict: true });
+  try {
+    for (const statement of v3) db.run(statement);
+    db.run("CREATE TABLE _nileo_schema(version INTEGER PRIMARY KEY,digest TEXT NOT NULL)");
+    db.run("INSERT INTO _nileo_schema VALUES (3,?)", [
+      createHash("sha256").update(JSON.stringify(v3)).digest("hex"),
+    ]);
+    db.run(
+      "INSERT INTO payment_settings(revision,ciphertext,updated_by) VALUES(2,'original','owner')",
+    );
+    const storage = bunStorage(db);
+    const upgrade = () => storage.transactionSync(() => installSchema(storage.sql));
+    upgrade();
+    db.run(
+      "INSERT INTO booking_access_settings(revision,ciphertext,updated_by) VALUES(1,'sealed','owner')",
+    );
+    upgrade();
+    expect(db.query("SELECT ciphertext FROM booking_access_settings").values()).toEqual([
+      ["sealed"],
+    ]);
+    expect(db.query("SELECT ciphertext FROM payment_settings").values()).toEqual([["original"]]);
+  } finally {
+    db.close();
+  }
+});
+
 test("v2 adds payment settings without replacing existing tables", () => {
   const db = new Database(":memory:", { strict: true });
   try {
@@ -30,6 +58,7 @@ test("v2 adds payment settings without replacing existing tables", () => {
     expect(db.query("SELECT name FROM inventory_warehouse WHERE id='w'").get()).toEqual({
       name: "Existing",
     });
+    expect(db.query("SELECT revision FROM booking_access_settings").values()).toEqual([]);
     expect(db.query("SELECT revision FROM payment_settings").get()).toEqual({ revision: 1 });
   } finally {
     db.close();
@@ -91,6 +120,7 @@ test("v1 upgrades keep pending deliveries, defaults, versions, Unicode keys and 
   try {
     upgrade();
     upgrade();
+    expect(db.query("SELECT revision FROM booking_access_settings").values()).toEqual([]);
     expect(db.query("SELECT max(version) FROM _nileo_schema").values()[0]).toEqual([schemaVersion]);
     expect(db.query("SELECT id FROM _nileo_account_dispatch").values()).toEqual([["a"]]);
     expect(db.query("SELECT expires_at, scheduled_for FROM account_email_outbox").values()).toEqual(

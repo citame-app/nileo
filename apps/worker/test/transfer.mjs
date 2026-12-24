@@ -73,10 +73,16 @@ test("the release CLI restores a locked live salon to fresh storage", async (t) 
   const id = randomUUIDv7();
   const generation = "restored-2";
   const product = "/api/admin/inventory/products/" + id;
+  const access = "/api/admin/settings/booking-access";
+  const origins = ["https://shop.example"];
   const live = start({ persist: source });
   try {
     const a = live.centre("madrid");
     await a.login();
+    await a.json(access, {
+      method: "PUT",
+      body: { revision: 0, origins, enabled: true, siteKey: "shop", secret: "fixture_secret" },
+    });
     const batch = await a.json("/api/sync/push", {
       method: "POST",
       body: {
@@ -112,7 +118,7 @@ test("the release CLI restores a locked live salon to fresh storage", async (t) 
     const run = await operator(origin, "initial", key);
     assert.deepEqual(await run("status-worker"), { phase: "idle" });
     exported = await run("export-worker", archive);
-    assert.equal(exported.tables, 161);
+    assert.equal(exported.tables, 162);
     assert.ok(exported.rows > 0);
     assert.equal((await run("verify", archive)).digest, exported.digest);
     assert.equal((await run("status-worker")).phase, "export");
@@ -165,6 +171,10 @@ test("the release CLI restores a locked live salon to fresh storage", async (t) 
     const a = restored.centre("madrid");
     await a.login();
     assert.equal((await a.json(product)).stockOnHand, 8);
+    const settings = await a.json(access);
+    assert.deepEqual(settings.origins, origins);
+    assert.equal(settings.enabled, true);
+    assert.equal(settings.hasSecret, true);
     assert.equal((await a.json("/api/sync/pull?since=0")).generation, generation);
   } finally {
     await restored.mf.dispose();

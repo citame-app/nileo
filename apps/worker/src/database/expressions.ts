@@ -84,7 +84,7 @@ export function translate(source: string, params: Value[], sql: WorkerSql, now: 
     .replace(/\bjsonb_typeof\(/gi, "json_type(")
     .replace(/->>'version' = (\$\d+)/gi, "->>'version' = cast($1 as integer)")
     .replace(/\bexists \(select from /gi, "exists (select 1 from ")
-    .replace(/\bxmin::text\b/g, "cast(_nileo_xmin as text)")
+    .replace(/((?:"\w+"|\w+)\.)?\bxmin::text\b/g, "cast($1_nileo_xmin as text)")
     .replace(/(coalesce\(max\([\w".]+\), 0\))::text/gi, "cast($1 as text)")
     .replace(/(\([\w".]+ - [\w".]+\))::text/gi, "cast($1 as text)")
     .replace(/\$(\d+)::uuid\b/gi, (token, index) => {
