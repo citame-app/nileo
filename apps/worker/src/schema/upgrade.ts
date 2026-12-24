@@ -24,14 +24,23 @@ function upgradeTables(sql: Sql) {
   return tables;
 }
 
-export function installPaymentSettings(sql: Sql) {
+const settingsIntroduced = new Map([
+  ["payment_settings", 3],
+  ["booking_access_settings", 4],
+]);
+
+export function installSettingsTables(sql: Sql, fromVersion: 2 | 3) {
   const tables = upgradeTables(sql);
-  const statement = schemaDDL.find((ddl) =>
-    ddl.startsWith('CREATE TABLE IF NOT EXISTS "payment_settings"'),
-  );
-  if (!statement || tables.has("payment_settings"))
-    throw new Error("Unexpected payment settings schema");
-  sql.exec(statement);
+  for (const [name, version] of settingsIntroduced) {
+    const alreadyInstalled = fromVersion >= version;
+    if (tables.has(name) !== alreadyInstalled) throw new Error(`Unexpected ${name} schema`);
+    if (alreadyInstalled) continue;
+    const statement = schemaDDL.find((ddl) =>
+      ddl.startsWith(`CREATE TABLE IF NOT EXISTS ${quote(name)}`),
+    );
+    if (!statement) throw new Error(`Missing ${name} schema`);
+    sql.exec(statement);
+  }
 }
 
 // SQLite cannot change a DEFAULT in place. Copy all rows before dropping any
@@ -57,7 +66,10 @@ export function upgradePilot(sql: Sql) {
       visit(String(row.table));
     order.add(table);
   }
-  for (const name of Object.keys(columnTypes)) if (name !== "payment_settings") visit(name);
+  for (const name of Object.keys(columnTypes)) {
+    if (!settingsIntroduced.has(name)) visit(name);
+    else if (tables.has(name)) throw new Error(`Unexpected ${name} schema`);
+  }
   const counters = [
     ...sql.exec(
       "SELECT name, seq FROM sqlite_sequence WHERE name IN ('sync_change','service_price_history')",
