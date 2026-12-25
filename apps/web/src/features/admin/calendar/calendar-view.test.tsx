@@ -39,6 +39,7 @@ const lucia: CalendarAppointment = {
 let patchReply: { status: number; body: unknown };
 let stored: CalendarAppointment;
 let additionalAppointments: CalendarAppointment[];
+let preferences: Record<string, unknown>;
 let requests: string[];
 let patches: unknown[];
 let holdPatch: Promise<void> | undefined;
@@ -47,6 +48,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 beforeEach(() => {
+  preferences = { defaultView: "day", density: "compact" };
   requests = [];
   patches = [];
   holdPatch = undefined;
@@ -65,6 +67,10 @@ beforeEach(() => {
   globalThis.fetch = mock(async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     requests.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`);
+    if (url.pathname === "/api/me/calendar-preferences") {
+      if (init?.method === "PUT") preferences = JSON.parse(String(init.body));
+      return json(preferences);
+    }
     if (url.pathname === "/api/appointments/calendar") {
       await holdCalendar;
       return json({
@@ -264,11 +270,26 @@ describe("CalendarView", () => {
     );
   });
 
+  test("restores saved payment filters after reopening and persists reset", async () => {
+    open();
+    fireEvent.change(await screen.findByRole("combobox", { name: "Payment" }), {
+      target: { value: "paid" },
+    });
+    await waitFor(() => expect(preferences.filters).toMatchObject({ payment: "paid" }));
+    cleanup();
+    open();
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Payment" })).toHaveValue("paid"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(preferences.filters).toMatchObject({ payment: "all" }));
+  });
+
   test("calendar preferences are saved for the person", async () => {
     open();
     await screen.findByRole("group", { name: /Schedule for Ana/ });
     fireEvent.change(screen.getByRole("combobox", { name: "Row density" }), {
-      target: { value: "compact" },
+      target: { value: "normal" },
     });
     await waitFor(() => expect(requests).toContain("PUT /api/me/calendar-preferences"));
   });

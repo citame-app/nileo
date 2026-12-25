@@ -11,8 +11,35 @@ const folded = [...capitals].reduce(
   (sql, c) => `replace(${sql}, '${c}', '${c === "İ" ? "i" : c.toLowerCase()}')`,
   "lower(name)",
 );
-const v3 = schemaDDL.filter((ddl) => !ddl.includes('"booking_access_settings"'));
+const v4 = schemaDDL.map((ddl) =>
+  ddl.startsWith('CREATE TABLE IF NOT EXISTS "user_calendar_preference"')
+    ? ddl.replace('  "filters" TEXT,\n', "")
+    : ddl,
+);
+const v3 = v4.filter((ddl) => !ddl.includes('"booking_access_settings"'));
 const v2 = v3.filter((ddl) => !ddl.includes('"payment_settings"'));
+test("v4 upgrades calendar preferences once without losing layout", () => {
+  const db = new Database(":memory:", { strict: true });
+  try {
+    for (const statement of v4) db.run(statement);
+    db.run("CREATE TABLE _nileo_schema(version INTEGER PRIMARY KEY,digest TEXT NOT NULL)");
+    db.run("INSERT INTO _nileo_schema VALUES (4,?)", [
+      createHash("sha256").update(JSON.stringify(v4)).digest("hex"),
+    ]);
+    db.run("PRAGMA foreign_keys=OFF");
+    db.run(
+      "INSERT INTO user_calendar_preference(user_id,default_view,density) VALUES('u','week','normal')",
+    );
+    const storage = bunStorage(db);
+    storage.transactionSync(() => installSchema(storage.sql));
+    storage.transactionSync(() => installSchema(storage.sql));
+    expect(
+      db.query("SELECT default_view,density,filters FROM user_calendar_preference").values(),
+    ).toEqual([["week", "normal", null]]);
+  } finally {
+    db.close();
+  }
+});
 test("v3 adds booking access once and preserves payment credentials", () => {
   const db = new Database(":memory:", { strict: true });
   try {

@@ -34,6 +34,17 @@ export type CalendarDensity = z.infer<typeof calendarDensitySchema>;
 export const calendarPreferencesSchema = z.strictObject({
   defaultView: calendarViewSchema,
   density: calendarDensitySchema,
+  filters: z
+    .strictObject({
+      statuses: z.array(z.enum(["booked", "completed", "no_show", "cancelled"])).max(4),
+      showCancelled: z.boolean(),
+      payment: z.enum(["all", "paid", "unpaid"]),
+      staffChoice: z.enum(["all", "requested", "automatic"]),
+      working: z.boolean().optional(),
+      staff: z.union([z.literal("all"), z.array(idSchema).max(200)]).optional(),
+      resource: z.strictObject({ id: idSchema, name: z.string().max(512) }).optional(),
+    })
+    .optional(),
 });
 export type CalendarPreferences = z.infer<typeof calendarPreferencesSchema>;
 export const DEFAULT_CALENDAR_PREFERENCES: CalendarPreferences = {

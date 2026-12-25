@@ -123,6 +123,26 @@ describe("/me/calendar-preferences", () => {
   const read = async (cookie?: string) =>
     json(t.app, "/me/calendar-preferences", "GET", undefined, cookie);
 
+  test("calendar filters survive a reload and stay private to the account", async () => {
+    const filters = {
+      statuses: ["booked"],
+      showCancelled: false,
+      payment: "paid",
+      staffChoice: "requested",
+      working: true,
+    };
+    const saved = await json(
+      t.app,
+      "/me/calendar-preferences",
+      "PUT",
+      { defaultView: "week", density: "normal", filters },
+      owner.cookie,
+    );
+    expect(saved.status).toBe(200);
+    expect((await (await read(owner.cookie)).json()).filters).toEqual(filters);
+    expect((await (await read(client.cookie)).json()).filters).toBeUndefined();
+  });
+
   test("starts on the day view at compact density and remembers each person's choice", async () => {
     expect(await (await read(owner.cookie)).json()).toEqual({
       defaultView: "day",

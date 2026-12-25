@@ -82,11 +82,12 @@ export const calendarEntryQuery = (id: string, accessScope?: string) =>
   });
 
 /** How the signed-in person likes the calendar to open (`/me/calendar-preferences`). */
-export const calendarPreferencesQuery = queryOptions({
-  queryKey: ["me", "calendar-preferences"] as const,
-  queryFn: ({ signal }) => api().calendarPreferences.get(signal),
-  staleTime: 5 * 60_000,
-});
+export const calendarPreferencesQuery = (userId: string) =>
+  queryOptions({
+    queryKey: ["me", "calendar-preferences", userId] as const,
+    queryFn: ({ signal }) => api().calendarPreferences.get(signal),
+    staleTime: 5 * 60_000,
+  });
 
 export const staffQuery = (endpoints = api) =>
   queryOptions({

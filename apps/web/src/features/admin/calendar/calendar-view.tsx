@@ -123,15 +123,51 @@ export function CalendarView({
   const queryClient = useQueryClient();
   const salon = useQuery(salonQuery);
   const allStaff = useQuery(adminStaffQuery);
+  const toast = useToast();
+  const preferences = useQuery(calendarPreferencesQuery(userId));
+  type SavedFilters = NonNullable<CalendarPreferences["filters"]>;
+  const [draft, setDraft] = useState<SavedFilters>();
+  const savePreferences = useMutation({
+    scope: { id: "calendar-preferences-" + userId },
+    mutationFn: (next: CalendarPreferences) => api().calendarPreferences.save(next),
+    onSuccess: (saved, sent) => {
+      queryClient.setQueryData(calendarPreferencesQuery(userId).queryKey, saved);
+      if (
+        sent.defaultView !== preferences.data?.defaultView ||
+        sent.density !== preferences.data?.density
+      )
+        toast.success(t("calendar.prefs.saved"));
+      setDraft((current) => (current === sent.filters ? undefined : current));
+    },
+    onError: () => toast.error(t("calendar.prefs.failed")),
+  });
+  const currentPreferences = preferences.data ?? DEFAULT_CALENDAR_PREFERENCES;
+  const filters: SavedFilters = draft ?? currentPreferences.filters ?? DEFAULT_APPOINTMENT_FILTERS;
+  const saveFilters = (next: SavedFilters) => {
+    setDraft(next);
+    savePreferences.mutate({ ...currentPreferences, filters: next });
+  };
+  const filter = (patch: Partial<SavedFilters>) => saveFilters({ ...filters, ...patch });
+  const resource = filters.resource;
+  const showCancelled = filters.showCancelled || filters.statuses.includes("cancelled");
+  const working = search.working ?? (role === "owner" && filters.working);
+  const preferredStaff = role === "owner" ? filters.staff : undefined;
   // Professionals marked "not visible in the agenda" start unticked until someone shows them.
   const selectedIds = useMemo(() => {
     if (search.staff === "all") return [];
     if (search.staff) return search.staff.split(",");
     const active = (allStaff.data ?? []).filter((member) => member.active);
+    if (preferredStaff === "all") return [];
+    if (preferredStaff?.length) {
+      const visible = preferredStaff.filter(
+        (id) => !allStaff.data || active.some((member) => member.id === id),
+      );
+      if (visible.length) return visible;
+    }
     return active.some((member) => member.calendarVisible === false)
       ? active.filter((member) => member.calendarVisible !== false).map((member) => member.id)
       : [];
-  }, [search.staff, allStaff.data]);
+  }, [search.staff, preferredStaff, allStaff.data]);
   const hasHiddenStaff = (allStaff.data ?? []).some(
     (member) => member.active && member.calendarVisible === false,
   );
@@ -169,21 +205,6 @@ export function CalendarView({
     role === "owner" && !consultation
       ? calendarViews
       : calendarViews.filter((view) => view !== "resources");
-  const [filters, setFilters] = useState<AppointmentFilters>(DEFAULT_APPOINTMENT_FILTERS);
-  const filter = (patch: Partial<AppointmentFilters>) =>
-    setFilters((current) => ({ ...current, ...patch }));
-  const showCancelled = filters.showCancelled || filters.statuses.includes("cancelled");
-  const toast = useToast();
-  const preferences = useQuery(calendarPreferencesQuery);
-  const savePreferences = useMutation({
-    mutationFn: (next: CalendarPreferences) => api().calendarPreferences.save(next),
-    onSuccess: (saved) => {
-      queryClient.setQueryData(calendarPreferencesQuery.queryKey, saved);
-      toast.success(t("calendar.prefs.saved"));
-    },
-  });
-  const currentPreferences = preferences.data ?? DEFAULT_CALENDAR_PREFERENCES;
-  const [resource, setResource] = useState<{ id: string; name: string } | null>(null);
   const [text, setText] = useState("");
   const deferredText = useDeferredValue(text);
   const [openId, setOpenId] = useState<string | null>(search.appointment ?? null);
@@ -206,7 +227,7 @@ export function CalendarView({
     () =>
       (calendar?.staff ?? []).filter((member) => {
         if (selectedIds.length && !selectedIds.includes(member.id)) return false;
-        if (!search.working) return true;
+        if (!working) return true;
         return calendar?.workingWindows.some(
           (window) =>
             window.staffId === member.id &&
@@ -214,7 +235,7 @@ export function CalendarView({
             window.endsAt > range.from,
         );
       }),
-    [calendar?.staff, calendar?.workingWindows, search.working, selectedIds, range.from, range.to],
+    [calendar?.staff, calendar?.workingWindows, working, selectedIds, range.from, range.to],
   );
   const staffIds = useMemo(() => new Set(staff.map((member) => member.id)), [staff]);
   const resourceOptions = useMemo(() => {
@@ -698,15 +719,22 @@ export function CalendarView({
               <summary>{t("calendar.staffFilter")}</summary>
               <label className="calendar-filter-check">
                 <Checkbox
-                  checked={!!search.working}
-                  onChange={(event) => go({ working: event.target.checked || undefined })}
+                  checked={!!working}
+                  onChange={(event) => {
+                    filter({ working: event.target.checked });
+                    go({ working: event.target.checked || undefined });
+                  }}
                 />
                 {t("calendar.workingOnly")}
               </label>
               <label className="calendar-filter-check">
                 <Checkbox
                   checked={selectedIds.length === 0}
-                  onChange={() => go({ staff: hasHiddenStaff ? "all" : undefined })}
+                  onChange={() => {
+                    const staff = hasHiddenStaff ? "all" : undefined;
+                    filter({ staff });
+                    go({ staff });
+                  }}
                 />
                 {t("calendar.staffFilter.all")}
               </label>
@@ -726,7 +754,10 @@ export function CalendarView({
                           ? [...new Set([...current, member.id])]
                           : current.filter((id) => id !== member.id);
                         // An empty API filter means everyone. Keep the last visible member selected.
-                        if (next.length) go({ staff: next.join(",") });
+                        if (next.length) {
+                          filter({ staff: next });
+                          go({ staff: next.join(",") });
+                        }
                       }}
                     />
                     <span
@@ -801,9 +832,9 @@ export function CalendarView({
               type="button"
               className="calendar-reset"
               onClick={() => {
-                setFilters(DEFAULT_APPOINTMENT_FILTERS);
+                saveFilters(DEFAULT_APPOINTMENT_FILTERS);
                 setText("");
-                setResource(null);
+
                 go({ staff: undefined, working: undefined });
               }}
             >
@@ -820,9 +851,8 @@ export function CalendarView({
                 className="calendar-filter-select"
                 value={resource?.id ?? ""}
                 onChange={(event) => {
-                  setResource(
-                    resourceOptions.find((option) => option.id === event.target.value) ?? null,
-                  );
+                  const option = resourceOptions.find((item) => item.id === event.target.value);
+                  filter({ resource: option ? { id: option.id, name: option.name } : undefined });
                 }}
               >
                 <option value="">{t("calendar.allResources")}</option>
@@ -862,6 +892,7 @@ export function CalendarView({
               onChange={(event) =>
                 savePreferences.mutate({
                   ...currentPreferences,
+                  filters,
                   defaultView: event.target.value as CalendarPreferences["defaultView"],
                 })
               }
@@ -881,6 +912,7 @@ export function CalendarView({
               onChange={(event) =>
                 savePreferences.mutate({
                   ...currentPreferences,
+                  filters,
                   density: event.target.value as CalendarPreferences["density"],
                 })
               }

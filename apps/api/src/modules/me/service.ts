@@ -1,6 +1,7 @@
 import {
   type Appearance,
   type CalendarPreferences,
+  calendarPreferencesSchema,
   DEFAULT_CALENDAR_PREFERENCES,
   DEFAULT_THEME_ID,
   findTheme,
@@ -89,10 +90,15 @@ export async function getCalendarPreferences(
     .select({
       defaultView: userCalendarPreference.defaultView,
       density: userCalendarPreference.density,
+      filters: userCalendarPreference.filters,
     })
     .from(userCalendarPreference)
     .where(eq(userCalendarPreference.userId, principal.userId));
-  return row ?? DEFAULT_CALENDAR_PREFERENCES;
+  if (!row) return DEFAULT_CALENDAR_PREFERENCES;
+  const { filters, ...layout } = row;
+  return filters
+    ? calendarPreferencesSchema.parse({ ...layout, filters: JSON.parse(filters) })
+    : layout;
 }
 
 export async function saveCalendarPreferences(
@@ -100,11 +106,12 @@ export async function saveCalendarPreferences(
   principal: Principal,
   preferences: CalendarPreferences,
 ): Promise<void> {
+  const values = { ...preferences, filters: JSON.stringify(preferences.filters) };
   await db
     .insert(userCalendarPreference)
-    .values({ userId: principal.userId, ...preferences })
+    .values({ userId: principal.userId, ...values })
     .onConflictDoUpdate({
       target: userCalendarPreference.userId,
-      set: { ...preferences, updatedAt: new Date() },
+      set: { ...values, updatedAt: new Date() },
     });
 }

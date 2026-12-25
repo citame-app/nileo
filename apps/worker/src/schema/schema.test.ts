@@ -48,7 +48,7 @@ test("the release migrations, Drizzle and installed SQLite schema agree", () => 
       Object.keys(cols).map((field) => ({ name, field })),
     ),
   );
-  expect(fields).toHaveLength(1722);
+  expect(fields).toHaveLength(1723);
   expect(Object.keys(columnTypes)).toHaveLength(162);
   const patterns = Array.from(
     schemaDDL.join("\n").matchAll(/\bGLOB '([^']*)'/g),

@@ -32,6 +32,7 @@ export const agendaEn = {
   "calendar.prefs.compact": "Compact",
   "calendar.prefs.normal": "Normal",
   "calendar.prefs.saved": "Preferences saved",
+  "calendar.prefs.failed": "Could not save calendar preferences.",
 } as const;
 
 export const agendaEsES: Record<keyof typeof agendaEn, string> = {
@@ -68,4 +69,5 @@ export const agendaEsES: Record<keyof typeof agendaEn, string> = {
   "calendar.prefs.compact": "Compacta",
   "calendar.prefs.normal": "Normal",
   "calendar.prefs.saved": "Preferencias guardadas",
+  "calendar.prefs.failed": "No se pudieron guardar las preferencias de la agenda.",
 };

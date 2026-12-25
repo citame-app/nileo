@@ -83,7 +83,10 @@ function CalendarPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   // Without a view in the URL the calendar opens on the person's saved default.
-  const preferences = useQuery({ ...calendarPreferencesQuery, enabled: Boolean(session) });
+  const preferences = useQuery({
+    ...calendarPreferencesQuery(session?.user.id ?? ""),
+    enabled: Boolean(session),
+  });
   if (!session) return null;
   const permissions = permissionsFor(session.user.role, session.accessPreset);
   const accessScope = calendarScope(session);

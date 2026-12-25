@@ -1247,6 +1247,13 @@
       "when": 1798800006000,
       "tag": "0178_booking_access_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1798800007000,
+      "tag": "0179_calendar_filters",
+      "breakpoints": true
     }
   ]
 }

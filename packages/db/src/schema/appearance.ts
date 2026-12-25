@@ -28,6 +28,7 @@ export const userCalendarPreference = pgTable(
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),
+    filters: text(),
   },
   (t) => [
     check(
