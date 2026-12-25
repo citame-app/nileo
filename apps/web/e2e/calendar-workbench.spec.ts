@@ -5,6 +5,7 @@ import {
 } from "../../api/test/recurring-values";
 import { expectNoHorizontalScroll } from "./admin-helpers";
 import { expectNoSeriousA11yViolations, signInThroughUi, switchLocale } from "./helpers";
+import { openCommerceSection } from "./pos-helpers";
 
 const path = "/admin/calendar?date=2026-11-17";
 async function selectCalendarView(page: Page, value: "day" | "week" | "month" | "list") {
@@ -707,7 +708,7 @@ test("the owner confirms a missing Booksy payment before collecting", async ({ p
 
 test("client search opens a new appointment with the client selected", async ({ page }) => {
   await signInThroughUi(page, fixture.ownerEmail, "/admin/commerce");
-  await expect(page.getByRole("button", { name: "New sale", exact: true })).toBeVisible();
+  await openCommerceSection(page, "New sale");
   await page.keyboard.press("Control+k");
   await page.getByRole("combobox", { name: "Search", exact: true }).fill("Cliente de demostración");
   const book = page.getByRole("option", { name: /New appointment · Cliente de demostración/ });

@@ -8,6 +8,7 @@ import {
   signInThroughUi,
   switchLocale,
 } from "./helpers";
+import { openCommerceSection } from "./pos-helpers";
 
 for (const priceType of ["variable", "from"] as const)
   for (const scheme of ["light", "dark"] as const)
@@ -92,7 +93,7 @@ for (const priceType of ["variable", "from"] as const)
             data: {},
           });
           await signInThroughUi(page, fixture.ownerEmail, "/admin/commerce");
-          await page.getByRole("button", { name: "Transactions", exact: true }).click();
+          await openCommerceSection(page, "Transactions");
           await page
             .getByRole("listitem")
             .filter({ has: page.getByText(name, { exact: true }) })
