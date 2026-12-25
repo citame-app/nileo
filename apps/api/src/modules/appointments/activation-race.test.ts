@@ -32,7 +32,8 @@ beforeEach(async () => {
 async function waitForBlockedWriter() {
   for (let i = 0; i < 100; i++) {
     const rows = await t.db.execute<{ n: number }>(
-      sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`,
+      sql`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted
+        and database = (select oid from pg_database where datname = current_database())`,
     );
     if ((rows[0]?.n ?? 0) > 0) return;
     await Bun.sleep(50);
