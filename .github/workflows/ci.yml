@@ -129,9 +129,15 @@ jobs:
       - name: Production deployment smoke test
         run: env ${{ matrix.flags }} bash scripts/smoke-prod.sh
 
+  # Independent checks of the Worker build, one runner each.
   cloudflare:
+    name: cloudflare (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [api-1, api-2, workerd, web-mobile, web-desktop, native]
     services:
       postgres:
         image: postgres:18-alpine
@@ -159,12 +165,18 @@ jobs:
         with:
           node-version: "26"
       - run: bun install --frozen-lockfile
-      - run: bun run db:migrate
+      - if: matrix.part == 'workerd'
+        run: bun run db:migrate
       - name: Compare SQLite with a freshly migrated PostgreSQL instance
+        if: matrix.part == 'workerd'
         run: NILEO_SCHEMA_DATABASE_URL="$DATABASE_URL" bun run --cwd apps/worker schema:check
       - name: Run the shared API contracts on SQLite
-        run: bun run --cwd apps/worker test:api
+        if: startsWith(matrix.part, 'api')
+        run: bun run --cwd apps/worker test:api --shard="${PART#api-}/2"
+        env:
+          PART: ${{ matrix.part }}
       - name: Verify clean Worker rebuilds, exercise workerd and check the upload offline
+        if: matrix.part == 'workerd'
         run: |
           worker_manifest() {
             (cd apps/worker/dist && find entry web -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
@@ -177,15 +189,24 @@ jobs:
           bun run cloudflare:check
           worker_manifest | diff -u "$RUNNER_TEMP/nileo-worker.sha256" -
       - name: Rehearse a transfer with fiscal, payment and stock records
+        if: matrix.part == 'workerd'
         run: bun run --cwd apps/worker transfer:rehearse
-      - name: Test mobile and desktop web clients on workerd and verify the return to PostgreSQL
+      - name: Build the Worker and its web client
+        if: startsWith(matrix.part, 'web') || matrix.part == 'native'
+        run: bun run cloudflare:build
+      - name: Test a web client on workerd and verify the return to PostgreSQL
+        if: startsWith(matrix.part, 'web')
         run: |
           (cd apps/web && bunx playwright install --with-deps chromium)
-          bun run --cwd apps/worker test:web
+          bun run --cwd apps/worker test:web "--project=${PART#web-}"
+        env:
+          PART: ${{ matrix.part }}
       - name: Install the pinned Rust toolchain
+        if: matrix.part == 'native'
         working-directory: apps/desktop
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: matrix.part == 'native'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -193,6 +214,7 @@ jobs:
             apps/desktop/target
           key: desktop-worker-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/desktop/Cargo.lock', 'apps/desktop/rust-toolchain.toml') }}
       - name: Test native clients on workerd and return the salon to PostgreSQL
+        if: matrix.part == 'native'
         run: bun run --cwd apps/worker test:desktop
 
   # Every part has its own runner, database and rate limiter: the tests of one part share them and
