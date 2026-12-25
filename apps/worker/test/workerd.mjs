@@ -53,7 +53,9 @@ test("an invalid initial salon setting cannot leave a partial installation", asy
 });
 
 test("the public Worker preserves SSR, origin isolation and access controls", async (t) => {
-  const { mf, centre } = start();
+  const secrets = structuredClone(credentials);
+  secrets.sevilla.HTTP_MAX_BODY_BYTES = "4096";
+  const { mf, centre } = start({ secrets });
   t.after(() => mf.dispose());
   const a = centre("madrid"),
     b = centre("sevilla");
@@ -105,15 +107,25 @@ test("the public Worker preserves SSR, origin isolation and access controls", as
     ).status,
     403,
   );
+  // A declared length over the limit is refused before the body is read. The body is small, so it is
+  // already sent by then; with a large one the client could fail writing to the closed connection.
   assert.equal(
     (
-      await a.request("/api/admin/clients", {
+      await b.request("/api/admin/clients", {
         method: "POST",
-        body: { notes: "x".repeat(1048576) },
+        body: { notes: "x".repeat(4096) },
       })
     ).status,
     413,
   );
+  // Without a declared length the body is counted while it is read. The default limit is 1 MiB.
+  const streamed = await mf.dispatchFetch(a.origin + "/api/admin/clients", {
+    method: "POST",
+    headers: { origin: a.origin, "content-type": "application/json" },
+    body: new Blob(["x".repeat(1048577)]).stream(),
+    duplex: "half",
+  });
+  assert.equal(streamed.status, 413);
   assert.equal(
     (await a.request("/api/sync/stream", { headers: { origin: b.origin, upgrade: "websocket" } }))
       .status,
