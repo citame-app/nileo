@@ -47,6 +47,11 @@ jobs:
     defaults:
       run:
         working-directory: apps/app
+    env:
+      # One build directory for the headless runner and the app's crates, so the cache below holds
+      # their compiled dependencies: building them is nearly all of this job.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.nsh-target
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -61,11 +66,10 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ~/.nsh/builds
             ~/.nsh/nshms
-            apps/app/ext/*/target
-          key: app-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ hashFiles('apps/app/nsh.lock', 'apps/app/ext/*/Cargo.lock') }}
-          restore-keys: app-${{ runner.os }}-${{ env.NSH_VERSION }}-
+            .nsh-target
+          key: app-target-${{ runner.os }}-${{ env.NSH_VERSION }}-${{ hashFiles('apps/app/nsh.lock', 'apps/app/ext/*/Cargo.lock') }}
+          restore-keys: app-target-${{ runner.os }}-${{ env.NSH_VERSION }}-
       - run: nsh --version
       - run: bun scripts/theme.ts --check
       # The Android libraries ext/citame-fcm lists are what its script resolves (POMs only).
@@ -138,8 +142,8 @@ jobs:
           path: package/
           if-no-files-found: error
 
+  # Test packages, kept for a week. They build next to the checks instead of after them.
   package:
-    needs: check
     if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
@@ -153,6 +157,11 @@ jobs:
           - { target: ios, runner: macos-15, file: Nileo.app.zip }
           - { target: ios-simulator, runner: macos-15, file: Nileo.app.zip }
           - { target: macos, runner: macos-15, file: Nileo.app.zip }
+    env:
+      # NSH links its release runner with fat LTO over one codegen unit, which only pays off in
+      # what users install: the signed bundle above and releases keep it.
+      CARGO_PROFILE_RUNNER_LTO: "off"
+      CARGO_PROFILE_RUNNER_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
