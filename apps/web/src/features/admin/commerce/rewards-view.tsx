@@ -26,7 +26,8 @@ export function RewardsView(props: {
     { value: "gift", label: t("gift.title") },
     { value: "packages", label: t("pos.packages") },
     { value: "memberships", label: t("pos.memberships") },
-    { value: "loyalty", label: t("loyalty.title") },
+    // The team runs points from Marketing and each client's record.
+    ...(props.mode === "client" ? [{ value: "loyalty" as const, label: t("loyalty.title") }] : []),
     { value: "stamps", label: t("stamps.title") },
   ];
   const choose = (value: RewardsTab) => {

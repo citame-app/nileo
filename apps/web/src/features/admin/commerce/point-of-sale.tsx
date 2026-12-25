@@ -65,7 +65,6 @@ export function PointOfSale({
   viewerScope,
   sales,
   onCreated,
-  onBenefits,
   preset,
   onManageInventory,
 }: {
@@ -74,7 +73,6 @@ export function PointOfSale({
   viewerScope?: string;
   sales: Checkout[];
   onCreated: (id: string) => void;
-  onBenefits: (tab: "gift" | "packages" | "memberships") => void;
   /** A product to put in the basket once, for example from "Sell" on the product detail. */
   preset?: PosPreset;
   /** Opens inventory, offered when no product is for sale yet. */
@@ -90,6 +88,15 @@ export function PointOfSale({
   const [productPage, setProductPage] = useState(1);
   const [category, setCategory] = useState<string | null>(null);
   const receiptElement = useRef<HTMLElement | null>(null);
+  const basketButton = useRef<HTMLButtonElement | null>(null);
+  // On phones the receipt only exists on screen once opened, so focus moves after the render.
+  useEffect(() => {
+    if (basketOpen) receiptElement.current?.focus();
+  }, [basketOpen]);
+  const closeBasket = () => {
+    setBasketOpen(false);
+    basketButton.current?.focus();
+  };
   const term = useDebounced(search.trim(), 200);
   const catalog = useQuery(servicesQuery);
   const products = useQuery({
@@ -152,6 +159,7 @@ export function PointOfSale({
     onSuccess: (order) => {
       setUncertain(false);
       setItems([]);
+      setBasketOpen(false);
       setCustomer(null);
       setDiscount("0");
       setUsingClientDiscount(false);
@@ -266,7 +274,8 @@ export function PointOfSale({
               type="button"
               key={value}
               aria-pressed={value === tab}
-              onClick={() => {
+              onClick={(e) => {
+                e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "center" });
                 setTab(value);
                 setSearch("");
                 setProductPage(1);
@@ -274,12 +283,6 @@ export function PointOfSale({
               }}
             >
               {t(`pos.${value}`)}
-            </button>
-          ))}
-          <div className="pos-category-divider" />
-          {(["gift", "packages", "memberships"] as const).map((value) => (
-            <button type="button" key={value} onClick={() => onBenefits(value)}>
-              {t(value === "gift" ? "pos.gifts" : `pos.${value}`)}
             </button>
           ))}
         </nav>
@@ -327,20 +330,22 @@ export function PointOfSale({
                   ))}
                 </fieldset>
               )}
-              <h2 className="pos-catalog-heading">
-                {t(
-                  tab === "quick" && frequencies.size
-                    ? "pos.popular"
-                    : `pos.${tab === "quick" ? "services" : tab}`,
-                )}
-              </h2>
+              {!(tab === "quick" && catalog.isSuccess && visibleServices.length === 0) && (
+                <h2 className="pos-catalog-heading">
+                  {t(
+                    tab === "quick" && frequencies.size
+                      ? "pos.popular"
+                      : `pos.${tab === "quick" ? "services" : tab}`,
+                  )}
+                </h2>
+              )}
               {catalog.isError && tab !== "products" ? (
                 <ErrorState error={catalog.error} onRetry={() => void catalog.refetch()} />
               ) : null}
               <div className="pos-catalog-list">
                 {(catalog.isPending && tab !== "products") ||
                 (products.isPending && (tab === "quick" || tab === "products")) ? (
-                  <div className="pos-item-grid pos-item-grid-loading" aria-hidden="true">
+                  <div className="pos-item-grid" aria-hidden="true">
                     {Array.from({ length: 6 }, (_, index) => (
                       // a fixed row of placeholders
                       <Skeleton key={index} className="pos-catalog-item" />
@@ -437,6 +442,27 @@ export function PointOfSale({
                           )}
                         </div>
                       ))}
+                    {tab === "quick" &&
+                      catalog.isSuccess &&
+                      products.isSuccess &&
+                      visibleServices.length === 0 &&
+                      products.data.products.length === 0 &&
+                      (term ? (
+                        <p className="pos-catalog-empty">{t("pos.noItems")}</p>
+                      ) : (
+                        <div className="pos-catalog-empty space-y-3">
+                          <p className="font-medium text-fg">{t("pos.noCatalog")}</p>
+                          <p className="text-sm">{t("pos.noCatalogHelp")}</p>
+                          {permissions.editCatalog && (
+                            <Link
+                              to="/admin/services"
+                              className={buttonClasses({ variant: "secondary" })}
+                            >
+                              {t("pos.manageServices")}
+                            </Link>
+                          )}
+                        </div>
+                      ))}
                     {tab !== "quick" &&
                       tab !== "products" &&
                       catalog.isSuccess &&
@@ -450,14 +476,12 @@ export function PointOfSale({
           )}
         </section>
         <button
+          ref={basketButton}
           type="button"
           className="pos-mobile-basket"
           data-empty={items.length === 0 || undefined}
           aria-expanded={basketOpen}
-          onClick={() => {
-            setBasketOpen(true);
-            receiptElement.current?.focus();
-          }}
+          onClick={() => setBasketOpen(true)}
         >
           <span>
             {t("pos.basket")} ({items.length}) ·{" "}
@@ -467,22 +491,28 @@ export function PointOfSale({
         </button>
         {basketOpen && (
           // the close button is the keyboard path
-          <div className="pos-mobile-scrim" onClick={() => setBasketOpen(false)} />
+          <div className="pos-mobile-scrim" onClick={closeBasket} />
         )}
         <aside
           ref={receiptElement}
           tabIndex={-1}
           className={cn("pos-receipt", basketOpen && "is-open")}
           aria-label={t("pos.basket")}
+          onKeyDown={(e) => {
+            if (basketOpen && e.key === "Escape") closeBasket();
+          }}
         >
-          <button
-            type="button"
-            className="pos-mobile-basket-close calendar-icon-button"
-            aria-label={t("sheet.close")}
-            onClick={() => setBasketOpen(false)}
-          >
-            <CloseIcon />
-          </button>
+          <div className="pos-mobile-basket-head">
+            <h2>{t("pos.basket")}</h2>
+            <button
+              type="button"
+              className="calendar-icon-button"
+              aria-label={t("sheet.close")}
+              onClick={closeBasket}
+            >
+              <CloseIcon />
+            </button>
+          </div>
           <div className="pos-customer">
             <button
               type="button"

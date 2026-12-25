@@ -1,6 +1,6 @@
 # Sales reports and staff commissions
 
-Open **Sales & register → Financial reports & commissions**. The owner or a manager sees the salon's financial summary and can choose a professional. A staff member opens **My commissions** to see only their own earnings and payout history. Clients cannot access these records.
+The owner or a manager opens **Reports → Financial reports** for the salon's financial summary and **Team → Commissions** to choose a professional. A staff member opens **Team → Commissions** to see only their own earnings and payout history. Clients cannot access these records.
 
 Use **Sales & register → Unpaid appointments** in the web or desktop app to collect by appointment date. Authorized cashiers can still collect or reconcile an appointment assigned to an inactive professional. The appointment and receipt retain that professional's attribution.
 

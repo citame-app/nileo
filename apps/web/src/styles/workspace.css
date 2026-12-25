@@ -49,6 +49,25 @@
   box-shadow: inset 2px 0 0 var(--accent);
   color: var(--fg);
 }
+/* Laid out as a strip, the categories are underlined tabs: quieter than the section switcher. */
+@media (max-width: 1200px) {
+  .pos-categories > button {
+    border-radius: 0;
+    color: var(--fg-muted);
+  }
+  .pos-categories > button:hover {
+    background: transparent;
+    color: var(--fg);
+  }
+  .pos-categories > button:focus-visible {
+    outline-offset: -3px;
+  }
+  .pos-categories > button[aria-pressed="true"] {
+    background: transparent;
+    box-shadow: inset 0 -2px 0 var(--accent);
+    color: var(--fg);
+  }
+}
 .pos-service-categories button[aria-pressed="true"] {
   border-color: var(--fg);
   background: var(--fg);
