@@ -11,7 +11,7 @@
     "typecheck": "bun --bun tsc --noEmit",
     "lint": "bun lint --no-script '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**' && bun fmt --no-script --print-width=100 --check '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**'",
     "format": "bun fmt --no-script --print-width=100 '**/*.{ts,tsx,js,mjs}' '!**/routeTree.gen.ts' '!public/**' '!dist/**' '!node_modules/**' '!test-results/**' '!playwright-report/**'",
-    "test": "bun test --timeout 20000",
+    "test": "bun test --timeout 20000 --parallel=4",
     "bootstrap:owner": "bun src/scripts/bootstrap-owner.ts",
     "maintenance": "bun src/scripts/maintenance.ts"
   },
