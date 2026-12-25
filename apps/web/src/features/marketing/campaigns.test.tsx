@@ -6,7 +6,7 @@ import type {
   CampaignTestRequest,
 } from "@sob/contracts";
 import { onlineManager } from "@tanstack/react-query";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { renderApp } from "../../../test/render";
 import { CampaignsView } from "./campaigns";
@@ -186,6 +186,8 @@ test.each(["email", "sms"] as const)(
       updatedAt: "2026-11-22T08:00:00.000Z",
     };
     const attempts: CampaignTestRequest[] = [];
+    let previews = 0;
+    let recount = Promise.resolve();
     globalThis.fetch = mock(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input), "http://localhost").pathname;
       if (path.endsWith("/campaigns"))
@@ -200,7 +202,9 @@ test.each(["email", "sms"] as const)(
           worker: false,
           canTestEmail: true,
         });
-      if (path.endsWith("/preview"))
+      if (path.endsWith("/preview")) {
+        previews += 1;
+        await recount;
         return Response.json({
           campaignId: campaign.id,
           version: campaign.version,
@@ -219,6 +223,7 @@ test.each(["email", "sms"] as const)(
             },
           }),
         });
+      }
       if (path.endsWith(`/test-${channel}`)) {
         if (sms)
           expect(new Headers(init?.headers).get("x-citame-generation")).toBe("reviewed-generation");
@@ -244,7 +249,19 @@ test.each(["email", "sms"] as const)(
     fireEvent.click(await screen.findByRole("button", { name: /Salon news/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save and review recipients" }));
     const label = sms ? "Send test SMS" : "Send test to my email";
-    fireEvent.click(await screen.findByRole("button", { name: label }));
+    const testButton = await screen.findByRole("button", { name: label });
+    // While the audience is counted again, only the SMS test waits: it needs the reviewed text.
+    let finishRecount = () => {};
+    recount = new Promise((resolve) => (finishRecount = resolve));
+    act(() => void view.queryClient.invalidateQueries({ queryKey: ["marketing", "preview"] }));
+    if (sms) await waitFor(() => expect(testButton).toBeDisabled());
+    else {
+      await waitFor(() => expect(previews).toBe(2));
+      expect(testButton).toBeEnabled();
+    }
+    finishRecount();
+    await waitFor(() => expect(testButton).toBeEnabled());
+    fireEvent.click(testButton);
     if (sms) {
       expect(screen.getByText("Test SMS recipient ends in 0006")).toBeVisible();
       expect(screen.getByText("Saved SMS text")).toBeVisible();

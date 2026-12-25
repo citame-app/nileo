@@ -150,6 +150,8 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 
 ### Fixed
 
+- The button that sends a campaign's test email no longer goes disabled for a moment while the audience is counted again, which could swallow the click.
+
 - Desktop keeps the confirmed appointment visible if a pending offline edit targets an older version. Dependent edits remain available for conflict review.
 - Desktop waits for the saved appointment before reviewing a rejected scheduling change. Each review preserves the original move, cancellation or attendance action.
 
