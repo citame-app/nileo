@@ -330,6 +330,9 @@ jobs:
       BETTER_AUTH_SECRET: ci-only-secret-ci-only-secret-0123456789
       OWNER_EMAIL: ci-owner@example.com
       OWNER_PASSWORD: ci-only-owner-password
+      # Debug information was most of the 2 GB build cache; panics still name their file and line.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -350,7 +353,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             apps/desktop/target
-          key: desktop-${{ runner.os }}-${{ hashFiles('apps/desktop/Cargo.lock', 'apps/desktop/rust-toolchain.toml') }}
+          key: desktop-nodebug-${{ runner.os }}-${{ hashFiles('apps/desktop/Cargo.lock', 'apps/desktop/rust-toolchain.toml') }}
       - run: cargo fmt --check
         working-directory: apps/desktop
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
