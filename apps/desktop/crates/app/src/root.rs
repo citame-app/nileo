@@ -293,6 +293,9 @@ struct NewForm {
     date: NaiveDate,
     minutes: i64,
     start: start_fields::StartFields,
+    checkout: Entity<TextField>,
+    _checkout_sub: Subscription,
+    checkout_basis: Option<(DateTime<Utc>, Vec<String>, String)>,
     selected_end: Option<i64>,
     staff_id: Option<String>,
     services: Vec<String>,
@@ -322,6 +325,40 @@ struct NewForm {
 }
 
 impl NewForm {
+    fn editable_checkout(&self) -> bool {
+        self.combination.is_none() && self.recurrence.is_none() && self.visit_parts.is_empty()
+    }
+
+    fn adjusted_minutes(&self, services: &[Service], tz: Tz, cx: &App) -> Result<Option<i64>, Key> {
+        if !self.editable_checkout() || self.services.is_empty() {
+            return Ok(None);
+        }
+        let Some((expected, ids, automatic)) = &self.checkout_basis else {
+            return Ok(None);
+        };
+        let text = self.checkout.read(cx).text();
+        if ids != &self.services || text == automatic {
+            return Ok(None);
+        }
+        let clock = sob_core::dates::parse_clock(text).ok_or(Key::CheckoutInvalid)?;
+        let instant = salon_local_instant(tz, expected.with_timezone(&tz).date_naive(), clock)
+            .ok_or(Key::CheckoutInvalid)?;
+        let last = services
+            .iter()
+            .find(|s| Some(&s.id) == ids.last())
+            .ok_or(Key::ErrRefreshCatalog)?;
+        let minutes = last.duration_minutes + (instant - *expected).num_minutes();
+        if !(1..=1440).contains(&minutes)
+            || last
+                .processing
+                .as_ref()
+                .is_some_and(|p| minutes <= p.starts_after_minutes + p.minutes)
+        {
+            return Err(Key::CheckoutInvalid);
+        }
+        Ok(Some(minutes))
+    }
+
     fn set_start(&mut self, date: NaiveDate, minutes: i64) {
         if (self.date, self.minutes) == (date, minutes) {
             return;
@@ -1459,6 +1496,25 @@ impl Root {
         });
         let service_search = cx.new(|cx| TextField::new(t(Key::SearchServices), false, cx));
         let service_search_sub = cx.subscribe(&service_search, |this, _, event, cx| {
+            if matches!(event, FieldEvent::Submit) {
+                let Overlay::New(form) = &this.overlay else {
+                    return;
+                };
+                let query = form.service_search.read(cx).text().trim();
+                if query.is_empty() {
+                    return;
+                }
+                let results = this.matching_services(form, query);
+                let [service] = results.as_slice() else {
+                    return;
+                };
+                if !form.services.contains(&service.id) {
+                    let id = service.id.clone();
+                    let quote = service.quote_hash.clone();
+                    this.toggle_booking_service(&id, quote.as_deref(), cx);
+                }
+                return;
+            }
             if matches!(event, FieldEvent::Changed) {
                 if let Overlay::New(form) = &this.overlay {
                     form.service_scroll.set_offset(gpui::point(px(0.), px(0.)));
@@ -1468,7 +1524,12 @@ impl Root {
         });
         // Reception usually books by name or phone first, so the search is ready for typing.
         client_search.read(cx).handle().focus(window, cx);
+        let checkout = cx.new(|cx| TextField::new("HH:MM", false, cx));
+        let checkout_sub = cx.subscribe(&checkout, |_, _, _: &FieldEvent, cx| cx.notify());
         self.overlay = Overlay::New(Box::new(NewForm {
+            checkout,
+            _checkout_sub: checkout_sub,
+            checkout_basis: None,
             start: start_fields::StartFields::new(
                 self.t(Key::ShiftDatePlaceholder),
                 Self::type_new_start,
@@ -1545,7 +1606,33 @@ impl Root {
     fn show_typed_start(&mut self, cx: &mut Context<Self>) {
         let (locale, tz) = (self.locale, self.tz);
         match &mut self.overlay {
-            Overlay::New(form) => form.start.show(locale, (form.date, form.minutes), cx),
+            Overlay::New(form) => {
+                form.start.show(locale, (form.date, form.minutes), cx);
+                if !form.editable_checkout() {
+                    form.checkout_basis = None;
+                    return;
+                }
+                let Some(start) = salon_local_instant(tz, form.date, form.minutes) else {
+                    return;
+                };
+                let durations = form
+                    .services
+                    .iter()
+                    .filter_map(|id| self.services.iter().find(|s| &s.id == id))
+                    .map(|s| (s.duration_minutes, s.buffer_minutes));
+                let minutes = calendar::visit_end_minutes(durations).map_or(15, |t| t.0);
+                let expected = start + Span::minutes(minutes);
+                let basis = (
+                    expected,
+                    form.services.clone(),
+                    expected.with_timezone(&tz).format("%H:%M").to_string(),
+                );
+                if form.checkout_basis.as_ref() != Some(&basis) {
+                    form.checkout
+                        .update(cx, |field, cx| field.set_text(&basis.2, cx));
+                    form.checkout_basis = Some(basis);
+                }
+            }
             Overlay::Details(d) => {
                 let wall = d.start.with_timezone(&tz);
                 let minutes = i64::from(wall.hour() * 60 + wall.minute());
@@ -1664,6 +1751,14 @@ impl Root {
             cx.notify();
             return;
         };
+        let last_service_minutes = match form.adjusted_minutes(&self.services, self.tz, cx) {
+            Ok(value) => value,
+            Err(error) => {
+                form.error = Some(error);
+                cx.notify();
+                return;
+            }
+        };
         if let Some(end) = form.selected_end {
             let Some(end) =
                 salon_local_instant(self.tz, form.date, end).filter(|end| *end > starts_at)
@@ -1676,7 +1771,14 @@ impl Root {
                 .services
                 .iter()
                 .filter(|service| form.services.contains(&service.id))
-                .map(|service| service.duration_minutes + service.buffer_minutes)
+                .map(|service| {
+                    if Some(&service.id) == form.services.last() {
+                        last_service_minutes.unwrap_or(service.duration_minutes)
+                            + service.buffer_minutes
+                    } else {
+                        service.duration_minutes + service.buffer_minutes
+                    }
+                })
                 .sum();
             if end.signed_duration_since(starts_at).num_minutes() < duration {
                 form.error = Some(Key::SelectedSlotTooShort);
@@ -1695,6 +1797,7 @@ impl Root {
         let inline =
             (!has_client).then_some((name.as_str(), (!phone.is_empty()).then_some(phone.as_str())));
         let booking = NewAppointment {
+            last_service_minutes,
             overbook: form.overbook,
             staff_id,
             service_ids: services,
@@ -3915,6 +4018,16 @@ impl Root {
                         },
                         cx,
                     ))
+                    .when(f.editable_checkout(), |section| {
+                        section.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(self.t(Key::CheckoutTime))
+                                .child(div().w(px(110.)).child(f.checkout.clone())),
+                        )
+                    })
                     .children(self.render_combination_slots(f, cx))
                     .when_some(f.selected_end, |section, end| {
                         section.child(div().text_sm().text_color(theme::muted()).child(i18n::fill(
@@ -3947,41 +4060,65 @@ impl Root {
                 fields.child(self.render_visit_parts(f, cx))
             });
 
-        let performed: std::collections::HashSet<_> =
-            ops::performed_services(&self.svc.store, staff)
-                .unwrap_or_default()
-                .into_iter()
-                .collect();
         let search = calendar::fold_search(f.service_search.read(cx).text().trim());
         let combination_picker = self.render_booking_combinations(f, &search, cx);
-        let offered: Vec<_> = self
-            .services
-            .iter()
-            .filter(|service| {
-                service.active
-                    && f.combination.is_none()
-                    && performed.contains(&service.id)
-                    && calendar::fold_search(&service.name).contains(&search)
-                    && !f
-                        .visit_parts
-                        .iter()
-                        .any(|part| part.service_ids.contains(&service.id))
-                    && (f.services.contains(&service.id)
-                        || ops::validate_catalogue_selection(
-                            &self.services,
-                            f.services
-                                .iter()
-                                .map(String::as_str)
-                                .chain(std::iter::once(service.id.as_str())),
-                        )
-                        .is_ok())
-            })
-            .collect();
+        let offered = self.matching_services(f, &search);
+        let adjustment = f.adjusted_minutes(&self.services, self.tz, cx);
+        let visit_times = (|| {
+            let last_minutes = adjustment.ok()?;
+            let start = f
+                .combination
+                .as_ref()
+                .and_then(|c| c.selected_start)
+                .or_else(|| salon_local_instant(self.tz, f.date, f.minutes))?;
+            let ordered = f
+                .visit_parts
+                .iter()
+                .flat_map(|part| &part.service_ids)
+                .chain(&f.services)
+                .map(|id| {
+                    let service = self.services.iter().find(|s| &s.id == id)?;
+                    Some((
+                        if Some(id) == f.services.last() {
+                            last_minutes.unwrap_or(service.duration_minutes)
+                        } else {
+                            service.duration_minutes
+                        },
+                        service.buffer_minutes,
+                    ))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let (checkout, free) = calendar::visit_end_minutes(ordered)?;
+            let label = |key, minutes| {
+                let local = (start + Span::minutes(minutes)).with_timezone(&self.tz);
+                let pattern = if local.date_naive() == f.date {
+                    "%H:%M"
+                } else {
+                    "%d/%m %H:%M"
+                };
+                i18n::fill(self.t(key), &[("time", &local.format(pattern).to_string())])
+            };
+            let mut summary = label(Key::VisitCheckoutTime, checkout);
+            if free != checkout {
+                summary.push_str(" · ");
+                summary.push_str(&label(Key::VisitFreeTime, free));
+            }
+            Some(summary)
+        })();
         let selected_minutes: i64 = self
             .services
             .iter()
             .filter(|service| f.services.contains(&service.id))
-            .map(|service| service.duration_minutes)
+            .map(|service| {
+                if Some(&service.id) == f.services.last() {
+                    adjustment
+                        .ok()
+                        .flatten()
+                        .unwrap_or(service.duration_minutes)
+                } else {
+                    service.duration_minutes
+                }
+            })
             .sum();
         // The price of the selection with this professional, so the client hears it before
         // confirming. Hidden prices or mixed currencies show nothing rather than a misleading
@@ -4125,6 +4262,14 @@ impl Root {
                     ("duration", &i18n::minutes_label(selected_minutes)),
                 ],
             )))
+            .when_some(visit_times, |row, times| {
+                row.child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(times),
+                )
+            })
             .when_some(selected_price, |row, price| {
                 row.child(
                     div()
@@ -4268,6 +4413,64 @@ impl Root {
             .or((!can_edit).then_some(Key::BookingIntakeAccessChanged))
     }
 
+    fn matching_services(&self, f: &NewForm, search: &str) -> Vec<&Service> {
+        let staff = f.staff_id.as_deref().unwrap_or_default();
+        let performed: std::collections::HashSet<_> =
+            ops::performed_services(&self.svc.store, staff)
+                .unwrap_or_default()
+                .into_iter()
+                .collect();
+        self.services
+            .iter()
+            .filter(|service| {
+                service.active
+                    && f.combination.is_none()
+                    && performed.contains(&service.id)
+                    && calendar::matches_booking_service(
+                        &service.name,
+                        service.category.as_deref(),
+                        search,
+                    )
+                    && !f
+                        .visit_parts
+                        .iter()
+                        .any(|part| part.service_ids.contains(&service.id))
+                    && (f.services.contains(&service.id)
+                        || ops::validate_catalogue_selection(
+                            &self.services,
+                            f.services
+                                .iter()
+                                .map(String::as_str)
+                                .chain(std::iter::once(service.id.as_str())),
+                        )
+                        .is_ok())
+            })
+            .collect()
+    }
+
+    fn toggle_booking_service(
+        &mut self,
+        id: &str,
+        displayed_quote: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Overlay::New(form) = &mut self.overlay {
+            if let Some(index) = form.services.iter().position(|service| service == id) {
+                form.services.remove(index);
+                form.selected_quotes.remove(id);
+            } else {
+                form.services.push(id.to_owned());
+                form.service_search
+                    .update(cx, |field, cx| field.set_text("", cx));
+                if let Some(quote) = displayed_quote {
+                    form.selected_quotes.insert(id.to_owned(), quote.to_owned());
+                }
+            }
+            form.error = None;
+        }
+        cx.notify();
+    }
+
     fn new_service_row(
         &self,
         form: &NewForm,
@@ -4311,19 +4514,7 @@ impl Root {
             .hover(|row| row.bg(theme::accent_soft()))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| {
-                if let Overlay::New(form) = &mut this.overlay {
-                    if let Some(index) = form.services.iter().position(|service| *service == id) {
-                        form.services.remove(index);
-                        form.selected_quotes.remove(&id);
-                    } else {
-                        form.services.push(id.clone());
-                        if let Some(quote) = &displayed_quote {
-                            form.selected_quotes.insert(id.clone(), quote.clone());
-                        }
-                    }
-                    form.error = None;
-                }
-                cx.notify();
+                this.toggle_booking_service(&id, displayed_quote.as_deref(), cx);
             }))
             .child(
                 div()
@@ -4364,7 +4555,10 @@ impl Root {
                     .flex_none()
                     .text_xs()
                     .text_color(theme::muted())
-                    .child(self.amount_label(service.price_cents, &service.currency)),
+                    .child(self.amount_label(
+                        service.price_with(form.staff_id.as_deref()),
+                        &service.currency,
+                    )),
             )
     }
 
@@ -7033,6 +7227,61 @@ mod tests {
         win.update(cx, |root, _, _| {
             assert!(matches!(root.overlay, Overlay::None));
             assert_eq!(root.date, Utc::now().with_timezone(&root.tz).date_naive());
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
+    async fn booking_checkout_tracks_services_and_allows_an_edit(cx: &mut TestAppContext) {
+        let (_dir, win) = open(cx);
+        win.update(cx, |root, window, cx| {
+            root.open_new(window, cx);
+            root.pick_new_staff(ANA.into(), cx);
+            let Overlay::New(form) = &mut root.overlay else {
+                panic!()
+            };
+            form.minutes = 600;
+            root.show_typed_start(cx);
+            let Overlay::New(form) = &mut root.overlay else {
+                panic!()
+            };
+            assert_eq!(form.checkout.read(cx).text(), "10:15");
+            form.services.push(CUT.into());
+            root.show_typed_start(cx);
+            let Overlay::New(form) = &mut root.overlay else {
+                panic!()
+            };
+            assert_eq!(form.checkout.read(cx).text(), "10:45");
+            form.checkout
+                .update(cx, |field, cx| field.set_text("11:00", cx));
+            assert_eq!(
+                form.adjusted_minutes(&root.services, root.tz, cx).unwrap(),
+                Some(60)
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
+    async fn booking_search_enter_adds_the_unique_match(cx: &mut TestAppContext) {
+        let (_dir, win) = open(cx);
+        win.update(cx, |root, window, cx| {
+            root.open_new(window, cx);
+            root.pick_new_staff(ANA.into(), cx);
+            let Overlay::New(form) = &root.overlay else {
+                panic!()
+            };
+            form.service_search.read(cx).handle().focus(window, cx);
+        })
+        .unwrap();
+        cx.simulate_keystrokes(win.into(), "h a i r enter");
+        win.update(cx, |root, _, cx| {
+            let Overlay::New(form) = &root.overlay else {
+                panic!()
+            };
+            assert_eq!(form.services, [CUT]);
+            assert!(form.service_search.read(cx).text().is_empty());
+            assert!(outbox_kinds(root).is_empty());
         })
         .unwrap();
     }

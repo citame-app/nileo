@@ -132,6 +132,7 @@ impl VisitTerms {
                 BookingTerms::prepare(
                     store,
                     NewAppointment {
+                        last_service_minutes: None,
                         overbook: false,
                         staff_id: part.staff_id.clone(),
                         service_ids: part.service_ids.clone(),

@@ -557,6 +557,25 @@ pub fn fold_search(value: &str) -> String {
         .collect()
 }
 
+pub fn matches_booking_service(name: &str, category: Option<&str>, query: &str) -> bool {
+    let text = fold_search(&format!("{} {name}", category.unwrap_or_default()));
+    fold_search(query)
+        .split_whitespace()
+        .all(|word| text.contains(word))
+}
+
+/// Elapsed minutes to client checkout and calendar release, in booking order.
+pub fn visit_end_minutes(services: impl IntoIterator<Item = (i64, i64)>) -> Option<(i64, i64)> {
+    let mut result = None;
+    let mut elapsed = 0;
+    for (duration, cleanup) in services {
+        let checkout = elapsed + duration;
+        elapsed = checkout + cleanup;
+        result = Some((checkout, elapsed));
+    }
+    result
+}
+
 /// The text a booking search looks through for one client: name, email and phone digits.
 pub fn client_search_key(name: &str, phone: Option<&str>, email: Option<&str>) -> String {
     let digits: String = phone
@@ -1014,5 +1033,21 @@ mod client_search_tests {
             &client_search_key("Ana", None, None),
             "12"
         ));
+    }
+
+    #[test]
+    fn booking_preview_includes_intermediate_cleanup() {
+        assert_eq!(visit_end_minutes([(45, 15), (90, 10)]), Some((150, 160)));
+        assert_eq!(visit_end_minutes([(30, 0)]), Some((30, 30)));
+        assert_eq!(visit_end_minutes([]), None);
+    }
+    #[test]
+    fn booking_search_combines_category_and_name() {
+        assert!(matches_booking_service(
+            "Manicura",
+            Some("Uñas"),
+            "unas mani"
+        ));
+        assert!(!matches_booking_service("Manicura", None, "unas mani"));
     }
 }

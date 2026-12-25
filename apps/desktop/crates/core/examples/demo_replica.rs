@@ -80,6 +80,7 @@ fn main() {
             .with_timezone(&Utc)
     };
     let booking = |staff: &str, services: &[String], when| NewAppointment {
+        last_service_minutes: None,
         overbook: false,
         staff_id: staff.into(),
         service_ids: services.to_vec(),

@@ -21,7 +21,7 @@ import { SelectField, TextAreaField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
 import { ErrorState } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
-import { CatalogChoices } from "~/features/booking/catalog-choices";
+import { ServiceAutocomplete } from "./service-autocomplete";
 import {
   fixedCombinationServices,
   matchesFixedCombinationQuote,
@@ -30,6 +30,7 @@ import { HomeAddressField, PlacePicker } from "~/features/booking/home-visit";
 import { createBookingIntent } from "~/features/booking/intent";
 import { BookingPeakPrice, useBookingPeakPrice } from "~/features/booking/peak-price";
 import { acceptedServiceQuotes } from "~/features/booking/quotes";
+import { appointmentClientEnd } from "~/features/booking/review-card";
 import { AttendeePicker } from "~/features/family/family";
 import { BookingForms, useBookingForms } from "~/features/intake/booking-forms";
 import { useI18n } from "~/i18n/react";
@@ -130,6 +131,7 @@ function AppointmentDraft({
   });
   const [combinationId, setCombinationId] = useState("");
   const granularity = salon.data?.slotGranularityMinutes ?? 15;
+  const servicesRef = useRef<HTMLInputElement>(null);
   const timeRef = useRef<HTMLInputElement>(null);
   const formId = useId();
   const submitting = useRef(false);
@@ -189,7 +191,20 @@ function AppointmentDraft({
     data: AppointmentSeriesPreview;
     key: string;
   } | null>(null);
+  const [manualEnd, setManualEnd] = useState<{ key: string; time: string }>();
+  const endKey = JSON.stringify([
+    date,
+    time,
+    values.staffId,
+    values.serviceIds,
+    combinationId,
+    cadence,
+    groupMode,
+  ]);
+  const editableEnd = !combinationId && cadence === "none" && !groupMode;
+  const editedEnd = editableEnd && manualEnd?.key === endKey ? manualEnd.time : undefined;
   const signature = JSON.stringify({
+    editedEnd,
     intake: intake.payload,
     values,
     date,
@@ -255,7 +270,7 @@ function AppointmentDraft({
     if (next) setCadence("none");
   }
   const chosen = combinationId ? listed : withStaffPrices(listed, chosenStaff?.id);
-  const totalMinutes = chosen.reduce((sum, s) => sum + s.durationMinutes, 0);
+  const listedMinutes = chosen.reduce((sum, s) => sum + s.durationMinutes, 0);
   const offeredTimes = useQuery({
     ...availabilityQuery({
       date,
@@ -268,6 +283,41 @@ function AppointmentDraft({
   });
   const comboSlots = offeredTimes.data?.slots ?? [];
   const startsAt = resolveStart(date, time, timeZone);
+  const last = chosen.at(-1);
+  const automatic =
+    chosen.reduce((sum, service) => sum + service.bufferMinutes, listedMinutes) -
+      (last?.bufferMinutes ?? 0) || 15;
+  const estimatedEnd = startsAt
+    ? new Date(Date.parse(startsAt) + automatic * 60000).toISOString()
+    : "";
+  const endTime =
+    editedEnd ?? (estimatedEnd ? hhmm(minutesIntoLocalDay(estimatedEnd, timeZone)) : "");
+  const editedInstant =
+    editedEnd !== undefined && estimatedEnd
+      ? resolveStart(localDateOf(estimatedEnd, timeZone), endTime, timeZone)
+      : "";
+  const delta =
+    editedEnd === undefined ? 0 : (Date.parse(editedInstant) - Date.parse(estimatedEnd)) / 60000;
+  const adjusted = (last?.durationMinutes ?? 15) + delta;
+  const invalidEnd =
+    !Number.isInteger(adjusted) ||
+    adjusted <= 0 ||
+    adjusted > 1440 ||
+    !!(
+      last?.processing && adjusted <= last.processing.startsAfterMinutes + last.processing.minutes
+    );
+  const totalMinutes = listedMinutes + (invalidEnd || !last ? 0 : delta);
+  const blockMinutes = chosen.reduce((sum, service) => sum + service.bufferMinutes, totalMinutes);
+  const endsAt =
+    !invalidEnd && startsAt && chosen.length && chosen.length === values.serviceIds.length
+      ? new Date(Date.parse(startsAt) + blockMinutes * 60_000).toISOString()
+      : "";
+  const checkout = endsAt && appointmentClientEnd({ startsAt, endsAt, services: chosen });
+  function displayEnd(instant: string) {
+    const day = localDateOf(instant, timeZone);
+    const clock = formatTime(instant, timeZone, locale);
+    return day === date ? clock : `${formatDateLong(day, locale)} · ${clock}`;
+  }
   const peak = useBookingPeakPrice(
     chosen.map((service) => service.id),
     cadence === "none" ? startsAt : undefined,
@@ -370,6 +420,7 @@ function AppointmentDraft({
         ...(homePostcode && !combinationId
           ? { homeVisit: { address: homeAddress.trim(), postcode: homePostcode } }
           : {}),
+        ...(delta ? { lastServiceMinutes: adjusted } : {}),
         serviceQuotes: acceptedServiceQuotes(chosen),
         ...(waiver.trim() ? { protectionWaiverReason: waiver.trim() } : {}),
         ...(overbook ? { overbook: true } : {}),
@@ -421,7 +472,7 @@ function AppointmentDraft({
       setFailure(problem);
       setTakenBy(
         error instanceof ApiError && error.code === "slot_taken"
-          ? occupiedBy(queryClient, values.staffId, startsAt, totalMinutes, values.clientId)
+          ? occupiedBy(queryClient, values.staffId, startsAt, blockMinutes, values.clientId)
           : null,
       );
       if (problem.recovery === "reload") {
@@ -453,7 +504,7 @@ function AppointmentDraft({
   }
 
   function submit() {
-    if (submitting.current || unavailableVisit) return;
+    if (invalidEnd || submitting.current || unavailableVisit) return;
     if (requests.current.has(signature)) {
       void runSubmission(() => create.mutateAsync({ startsAt, draft: signature }));
       return;
@@ -528,13 +579,39 @@ function AppointmentDraft({
       footer={
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
           <p className="text-sm sm:mr-auto" aria-live="polite">
-            <span className="text-muted">{t("walkin.footerTotal")} </span>
-            <span className="font-semibold tabular-nums">
-              {t("walkin.total", {
-                duration: formatDuration(totalMinutes, locale),
-                price: formatMoney(totalCents, chosen[0]?.currency ?? "EUR", locale),
-              })}
-            </span>
+            {chosen.length === 0 && chosenStaff && offered.length > 0 ? (
+              <button
+                type="button"
+                className="min-h-11 font-medium underline underline-offset-4"
+                onClick={() => {
+                  servicesRef.current?.focus();
+                  servicesRef.current?.scrollIntoView?.({ block: "start" });
+                }}
+              >
+                {t("walkin.selectServices")}
+              </button>
+            ) : (
+              <>
+                {checkout && (
+                  <span className="block tabular-nums">
+                    <strong>{t("walkin.checkout", { time: displayEnd(checkout) })}</strong>
+                    {endsAt !== checkout && (
+                      <span className="text-muted">
+                        {" "}
+                        · <span>{t("walkin.freeAt", { time: displayEnd(endsAt) })}</span>
+                      </span>
+                    )}
+                  </span>
+                )}
+                <span className="text-muted">{t("walkin.footerTotal")} </span>
+                <span className="font-semibold tabular-nums">
+                  {t("walkin.total", {
+                    duration: formatDuration(totalMinutes, locale),
+                    price: formatMoney(totalCents, chosen[0]?.currency ?? "EUR", locale),
+                  })}
+                </span>
+              </>
+            )}
           </p>
           <Button
             variant="secondary"
@@ -546,14 +623,15 @@ function AppointmentDraft({
           <Button
             loading={create.isPending || preview.isPending}
             disabled={
-              !recoverable &&
-              (!intake.ready ||
-                unavailableVisit ||
-                (cadence === "none" && peak.isFetching) ||
-                (cadence === "none" &&
-                  !combinationId &&
-                  Boolean(homePostcode) &&
-                  homeAddress.trim().length < 5))
+              invalidEnd ||
+              (!recoverable &&
+                (!intake.ready ||
+                  unavailableVisit ||
+                  (cadence === "none" && peak.isFetching) ||
+                  (cadence === "none" &&
+                    !combinationId &&
+                    Boolean(homePostcode) &&
+                    homeAddress.trim().length < 5)))
             }
             type="submit"
             form={formId}
@@ -714,6 +792,15 @@ function AppointmentDraft({
             onChange={(e) => setTime(e.target.value)}
             hint={t("walkin.timeHint", { minutes: granularity })}
           />
+          <TextField
+            type="time"
+            label={t("walkin.endTime")}
+            value={endTime}
+            readOnly={!editableEnd}
+            disabled={!startsAt}
+            onChange={(e) => setManualEnd({ key: endKey, time: e.target.value })}
+            error={invalidEnd ? t("walkin.endInvalid") : undefined}
+          />
         </div>
 
         <SelectField
@@ -755,9 +842,11 @@ function AppointmentDraft({
           {!combinationId && chosenStaff && offered.length === 0 && (
             <p className="text-sm text-muted">{t("walkin.services.none")}</p>
           )}
-          {!combinationId && (
-            <CatalogChoices
-              dense
+          {!combinationId && chosenStaff && offered.length > 0 && (
+            <ServiceAutocomplete
+              key={chosenStaff.id}
+              staffId={chosenStaff.id}
+              inputRef={servicesRef}
               catalog={offered}
               allCatalog={services.data ?? []}
               selected={values.serviceIds}

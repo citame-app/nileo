@@ -1208,6 +1208,7 @@ fn offline_create_then_reconnect_applies_and_clears_the_pending_flag() {
     let id = create_appointment(
         &mut s,
         NewAppointment {
+            last_service_minutes: None,
             overbook: false,
             staff_id: ana.into(),
             service_ids: vec![cut.into()],

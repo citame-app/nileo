@@ -438,6 +438,7 @@ fn ensure_local_slot_with(
 
 #[derive(Debug, Clone)]
 pub struct NewAppointment {
+    pub last_service_minutes: Option<i64>,
     pub staff_id: String,
     pub service_ids: Vec<String>,
     pub starts_at: DateTime<Utc>,
@@ -601,6 +602,9 @@ fn queue_appointment(
         p.insert("peakPriceReview".into(), json!(review));
     }
     p.insert("_reviewedServices".into(), json!(services));
+    if let Some(minutes) = new.last_service_minutes {
+        p.insert("lastServiceMinutes".into(), json!(minutes));
+    }
     p.insert("startsAt".into(), json!(iso(new.starts_at)));
     p.insert("clientId".into(), json!(new.client_id));
     p.insert("_clientName".into(), json!(client_name));
@@ -798,6 +802,21 @@ pub(crate) fn reviewed_service_terms(
             currency: source.currency.clone(),
             processing: source.processing.clone(),
         });
+    }
+    if let Some(minutes) = new.last_service_minutes {
+        let last = reviewed
+            .last_mut()
+            .ok_or_else(|| CoreError::Invalid("Missing service".into()))?;
+        if combination.is_some()
+            || !(1..=1440).contains(&minutes)
+            || last
+                .processing
+                .as_ref()
+                .is_some_and(|p| p.starts_after_minutes + p.minutes >= minutes)
+        {
+            return Err(CoreError::Invalid("Invalid checkout".into()));
+        }
+        last.duration_minutes = minutes;
     }
     let duration: i64 = reviewed
         .iter()
@@ -1555,6 +1574,9 @@ fn resolve_conflict_in_transaction(
                                 })
                         };
                         let new = NewAppointment {
+                            last_service_minutes: p
+                                .get("lastServiceMinutes")
+                                .and_then(Value::as_i64),
                             overbook: p.get("overbook").and_then(Value::as_bool).unwrap_or(false),
                             staff_id: fields("staffId")?,
                             service_ids: serde_json::from_value(p["serviceIds"].clone())?,

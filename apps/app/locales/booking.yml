@@ -252,3 +252,14 @@ booking.overbook.body:
 booking.overbook.confirm:
   en: "Book anyway"
   es: "Reservar igualmente"
+
+booking.checkout:
+  en: Checkout %{time}
+  es: Salida %{time}
+booking.freeAt:
+  en: Free at %{time}
+  es: Libre a las %{time}
+
+booking.endTime:
+  en: Checkout time
+  es: Hora de salida

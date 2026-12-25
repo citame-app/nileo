@@ -958,6 +958,7 @@ mod tests {
             let staff_id = root.staff[0].id.clone();
             let service_id = ops::performed_services(&root.svc.store, &staff_id).unwrap().remove(0);
             let terms = BookingTerms::prepare(&root.svc.store, NewAppointment {
+last_service_minutes: None,
                 overbook: false,
                 staff_id, service_ids: vec![service_id], client_id: root.clients[0].0.clone(),
                 starts_at: "2026-03-09T13:00:00Z".parse().unwrap(), notes: None, override_notice: false, client_message: None,

@@ -267,6 +267,7 @@ describe("new booking", () => {
     await app.waitFor("id:change-client");
 
     await app.waitFor(`id:service-${serviceId}`);
+    await app.type("id:service-filter", "sémi mani");
     await app.press(`id:service-${serviceId}`);
     // The agenda's professional comes chosen; another one is offered.
     await app.waitFor(`id:staff-${otherStaffId}`);
@@ -276,11 +277,17 @@ describe("new booking", () => {
     await app.waitFor("text:Con Ana");
     expect(app.texts()).toContain("25,00\u00a0€");
     expect(app.texts()).toContain("1 h en total");
+    expect(app.texts()).toContain("Salida 15:00");
+    await app.waitFor("id:checkout-time");
+    await app.clear("id:checkout-time");
+    await app.type("id:checkout-time", "15:15");
+    await app.waitFor("text:Salida 15:15");
 
     await app.waitUntil(() => app.enabled("id:book"));
     await app.press("id:book");
     await app.waitFor("id:appointment");
     expect(JSON.parse(posts[0] ?? "{}")).toEqual({
+      lastServiceMinutes: 75,
       staffId,
       serviceIds: [serviceId],
       startsAt: "2026-12-09T13:00:00.000Z",

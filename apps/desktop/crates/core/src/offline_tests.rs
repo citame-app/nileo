@@ -1006,6 +1006,7 @@ fn seed(s: &mut Store) {
 
 fn new_appt(start: &str) -> NewAppointment {
     NewAppointment {
+        last_service_minutes: None,
         overbook: false,
         staff_id: BEA.into(),
         service_ids: vec![CUT.into(), DRY.into()],
@@ -2390,6 +2391,7 @@ fn free_text_beyond_the_server_limits_is_rejected_before_it_is_queued() {
     assert!(create_client(&mut s, "Ana", Some(&"1".repeat(33))).is_err());
 
     let booking = |notes: String| NewAppointment {
+        last_service_minutes: None,
         overbook: false,
         staff_id: ANA.into(),
         service_ids: vec![CUT.into()],
@@ -2900,5 +2902,22 @@ fn overview_status_selection_overrides_the_cancelled_toggle() {
         !OverviewFilter::new("", None, false)
             .with_agenda(agenda)
             .matches(item)
+    );
+}
+
+#[test]
+fn adjusted_checkout_survives_offline_booking() {
+    let mut store = seeded();
+    let mut booking = new_appt("2026-03-10T13:00:00Z");
+    booking.last_service_minutes = Some(45);
+    create_appointment(&mut store, booking).unwrap();
+    let view = day_view(&store, day("2026-03-10")).unwrap();
+    assert_eq!(
+        column(&view, "Bea").items[0].appointment.ends_at,
+        at("2026-03-10T14:45:00Z")
+    );
+    assert_eq!(
+        store.outbox(1).unwrap()[0].payload["lastServiceMinutes"],
+        json!(45)
     );
 }

@@ -25,6 +25,7 @@ import { displayLocale } from "../../data/preferences";
 import { me, permissions, timeZone } from "../../data/workspace";
 import {
   addDays,
+  dateIn,
   formatDateTime,
   formatDay,
   formatMoney,
@@ -211,10 +212,12 @@ export function NewBooking(props: {
     return mine ? all.filter((service) => mine.serviceIds.includes(service.id)) : [];
   });
   const shownServices = computed(() => {
-    const filter = serviceFilter().trim().toLocaleLowerCase();
-    const list = filter
-      ? services().filter((s) => s.name.toLocaleLowerCase().includes(filter))
-      : services();
+    const fold = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    const words = fold(serviceFilter().trim()).split(/\s+/);
+    const list = services().filter((service) => {
+      const text = fold([service.category, service.name].join(" "));
+      return words.every((word) => text.includes(word));
+    });
     return [...list].sort(
       (a, b) =>
         (a.category ?? "").localeCompare(b.category ?? "") ||
@@ -317,7 +320,7 @@ export function NewBooking(props: {
     () => {
       const chosen = slot();
       const id = staffId();
-      return chosen && id && !repeating()
+      return chosen && id && serviceIds().length > 0 && !repeating()
         ? { ids: serviceIds(), startsAt: chosen.startsAt, staffId: id, combinationId: comboId() }
         : null;
     },
@@ -337,9 +340,70 @@ export function NewBooking(props: {
   const surcharge = () =>
     peak()?.startsAt === slot()?.startsAt &&
     (peak()?.services.some((line) => line.surchargeCents > 0) ?? false);
-  const totalMinutes = computed(() =>
-    chosenServices().reduce((sum, s) => sum + s.durationMinutes, 0),
+  const manualEnd = signal<{ key: string; value: string } | null>(null);
+  const endKey = () =>
+    JSON.stringify([
+      slot()?.startsAt,
+      staffId(),
+      serviceIds(),
+      comboId(),
+      repeat(),
+      guests().length,
+    ]);
+  const editableEnd = () => !comboId() && !repeat() && guests().length === 0;
+  const checkout = computed(() => {
+    const start = slot()?.startsAt;
+    const items = chosenServices();
+    if (!start) return null;
+    const last = items[items.length - 1];
+    const buffer = last?.bufferMinutes ?? 0;
+    const estimated = new Date(
+      Date.parse(start) +
+        (items.reduce((sum, item) => sum + item.durationMinutes + item.bufferMinutes, 0) - buffer ||
+          15) *
+          60000,
+    );
+    const automatic = new Intl.DateTimeFormat("es-ES", {
+      timeZone: timeZone(),
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(estimated);
+    const edit = manualEnd();
+    const value = editableEnd() && edit?.key === endKey() ? edit.value : automatic;
+    const instant =
+      value === automatic
+        ? estimated.toISOString()
+        : zonedStart(dateIn(estimated, timeZone()), value, timeZone());
+    const delta = instant ? (Date.parse(instant) - estimated.getTime()) / 60000 : NaN;
+    const minutes = (last?.durationMinutes ?? 15) + delta;
+    const invalid =
+      !Number.isInteger(minutes) ||
+      minutes <= 0 ||
+      minutes > 1440 ||
+      !!(
+        last?.processing && minutes <= last.processing.startsAfterMinutes + last.processing.minutes
+      );
+    return { value, instant, buffer, delta, minutes, invalid };
+  });
+  const totalMinutes = computed(
+    () =>
+      chosenServices().reduce((sum, s) => sum + s.durationMinutes, 0) + (checkout()?.delta || 0),
   );
+  const visitTimes = computed(() => {
+    const end = checkout();
+    if (!end?.instant || end.invalid) return "";
+    const clock = (ms: number) => {
+      const instant = new Date(ms);
+      const format = dateIn(instant, timeZone()) === date() ? formatTime : formatDateTime;
+      return format(instant.toISOString(), displayLocale(), timeZone());
+    };
+    const ms = Date.parse(end.instant);
+    const label = t("booking.checkout", { time: clock(ms) });
+    return end.buffer
+      ? label + " · " + t("booking.freeAt", { time: clock(ms + end.buffer * 60000) })
+      : label;
+  });
 
   const failure = signal<string | null>(null);
   const busy = signal(false);
@@ -456,6 +520,7 @@ export function NewBooking(props: {
   );
 
   const ready = () =>
+    !checkout()?.invalid &&
     clientReady() &&
     (!grouped() || guestsReady()) &&
     serviceIds().length > 0 &&
@@ -556,7 +621,9 @@ export function NewBooking(props: {
     const note = notes().trim();
     const message = clientMessage().trim();
     const quote = peak()?.startsAt === chosen.startsAt ? peak() : undefined;
+    const end = checkout();
     const request: CreateAppointmentRequest = {
+      ...(end?.delta ? { lastServiceMinutes: end.minutes } : {}),
       staffId: id,
       serviceIds: serviceIds(),
       startsAt: chosen.startsAt,
@@ -825,7 +892,7 @@ export function NewBooking(props: {
               {t("booking.orServices")}
             </Text>
           </If>
-          <If when={services().length > 8}>
+          <If when={services().length > 0}>
             <Input
               testID="service-filter"
               class={INPUT}
@@ -860,6 +927,7 @@ export function NewBooking(props: {
                       selected={!comboId() && serviceIds().includes(service().id)}
                       onPress={() => {
                         toggleService(service().id);
+                        serviceFilter.set("");
                         Haptics.selection();
                       }}
                     />
@@ -903,7 +971,7 @@ export function NewBooking(props: {
   );
 
   const timeSection = (
-    <If when={serviceIds().length > 0}>
+    <If when={serviceIds().length > 0 || staffId()}>
       <SectionTitle>{t("booking.when")}</SectionTitle>
       <DayStrip value={date()} onChange={pickDay} />
       <If
@@ -949,6 +1017,18 @@ export function NewBooking(props: {
             </Text>
           </View>
         </If>
+        <If when={slot() && editableEnd()}>
+          <Text class="text-sm font-semibold text-foreground">{t("booking.endTime")}</Text>
+          <Input
+            testID="checkout-time"
+            class={INPUT}
+            value={checkout()?.value ?? ""}
+            onChange={(e) => manualEnd.set({ key: endKey(), value: e.value })}
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+            accessibilityLabel={t("booking.endTime")}
+          />
+        </If>
         <If when={!comboId()}>
           <View class="items-start pt-2">
             <Button
@@ -971,7 +1051,7 @@ export function NewBooking(props: {
   );
 
   const repeatSection = (
-    <If when={slot() && !comboId()}>
+    <If when={serviceIds().length > 0 && slot() && !comboId()}>
       <SectionTitle>{t("booking.repeat")}</SectionTitle>
       <Card>
         <Row
@@ -1078,7 +1158,7 @@ export function NewBooking(props: {
   );
 
   const summary = (
-    <If when={slot()}>
+    <If when={serviceIds().length > 0 ? slot() : null}>
       {(chosen) => (
         <View>
           <SectionTitle>{t("booking.notes")}</SectionTitle>
@@ -1121,6 +1201,11 @@ export function NewBooking(props: {
                 }),
               )}
             </Text>
+            <If when={visitTimes()}>
+              <Text testID="visit-times" class="text-base font-semibold text-foreground">
+                {visitTimes()}
+              </Text>
+            </If>
             <Text class="text-sm text-muted-foreground">
               {chosenServices()
                 .map((s) => s.name)
@@ -1329,6 +1414,7 @@ export function NewBooking(props: {
 
   /** What is still missing before "Book" works. */
   function missingHint(): string {
+    if (checkout()?.invalid) return t("booking.otherTimeInvalid");
     if (!clientReady()) return t("booking.missingClient");
     if (serviceIds().length === 0) return t("booking.missingServices");
     if (!staffId()) return t("booking.missingStaff");

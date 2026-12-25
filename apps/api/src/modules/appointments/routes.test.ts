@@ -357,3 +357,12 @@ describe("concurrency", () => {
     expect(statuses.filter((s) => s === 409)).toHaveLength(7);
   });
 });
+
+test("staff checkout changes the final snapshot and reserves cleanup", async () => {
+  const res = await book({ lastServiceMinutes: 60 });
+  expect(res.status).toBe(201);
+  const saved = appointmentSchema.parse(await res.json());
+  expect(saved.endsAt).toBe("2026-03-09T13:15:00.000Z");
+  expect(saved.services[0]?.durationMinutes).toBe(60);
+  expect((await book({ startsAt: "2026-03-09T13:00:00.000Z" })).status).toBe(409);
+});

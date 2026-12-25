@@ -31,6 +31,8 @@ pub struct BookingTerms {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BookingFields {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_service_minutes: Option<i64>,
     staff_id: String,
     service_ids: Vec<String>,
     service_quotes: BTreeMap<String, String>,
@@ -422,6 +424,7 @@ impl BookingTerms {
             reviewed_services: reviewed.services,
             fields: BookingFields {
                 staff_id: new.staff_id,
+                last_service_minutes: new.last_service_minutes,
                 service_ids: new.service_ids,
                 service_quotes: reviewed.quotes,
                 combination: combination.cloned(),

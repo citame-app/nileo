@@ -141,6 +141,65 @@ function CalendarSelection({
 }
 
 describe("NewAppointmentSheet", () => {
+  test("updates checkout and calendar release when services or start change", async () => {
+    open();
+    const cut = await screen.findByRole("checkbox", { name: /Haircut/ });
+    fireEvent.click(screen.getByRole("button", { name: "Select services" }));
+    expect(screen.getByRole("combobox", { name: "Search services" })).toHaveFocus();
+    fireEvent.click(cut);
+    expect(screen.getByText("Checkout 9:45 AM")).toBeInTheDocument();
+    expect(screen.getByText("Free at 10:00 AM")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Hair color/ }));
+    expect(screen.getByText("Checkout 11:30 AM")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "10:30" } });
+    expect(screen.getByText("Checkout 1:00 PM")).toBeInTheDocument();
+    fireEvent.click(cut);
+    expect(screen.getByText("Checkout 12:00 PM")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "" } });
+    expect(screen.queryByText(/^Checkout (?!time$)/)).toBeNull();
+  });
+
+  test("shows the next day for a late visit and clears the time after deselection", async () => {
+    open({
+      initial: { date: "2026-03-09", minutesOfDay: 23 * 60 + 30, staffId: ANA, serviceIds: [CUT] },
+    });
+    expect(await screen.findByText(/Checkout Tuesday, March 10 · 12:15 AM/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Haircut/ }));
+    expect(screen.queryByText(/^Checkout (?!time$)/)).toBeNull();
+    expect(screen.queryByText(/^Free at /)).toBeNull();
+  });
+
+  test("autocomplete adds services by keyboard and touch without submitting the form", async () => {
+    open();
+    const search = await screen.findByRole("combobox", { name: "Search services" });
+    fireEvent.change(search, { target: { value: "háir" } });
+    expect(screen.getAllByRole("option", { name: /Hair/ })).toHaveLength(2);
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(screen.getByRole("checkbox", { name: /Hair color/ })).toBeChecked();
+    expect(search).toHaveValue("");
+    fireEvent.change(search, { target: { value: "cut" } });
+    fireEvent.click(screen.getByRole("option", { name: /Haircut/ }));
+    expect(screen.getByText("Checkout 11:30 AM")).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "nothing" } });
+    expect(screen.getByText("No matching services")).toBeInTheDocument();
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    expect(posts).toHaveLength(0);
+  });
+
+  test("checkout defaults to fifteen minutes and can be adjusted", async () => {
+    open();
+    const end = screen.getByLabelText("Checkout time");
+    expect(end).toHaveValue("09:15");
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Haircut/ }));
+    expect(end).toHaveValue("09:45");
+    fireEvent.change(end, { target: { value: "10:00" } });
+    expect(screen.getByText("Free at 10:15 AM")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Start time"), { target: { value: "10:30" } });
+    expect(end).toHaveValue("11:15");
+  });
+
   test("is prefilled from the clicked slot", async () => {
     open();
     expect(await screen.findByRole("dialog", { name: "New appointment" })).toBeInTheDocument();
@@ -251,9 +310,11 @@ describe("NewAppointmentSheet", () => {
       target: { value: "+54 9 11 4444-1111" },
     });
     fireEvent.click(await screen.findByRole("checkbox", { name: /Hair color/ }));
+    fireEvent.change(screen.getByLabelText("Checkout time"), { target: { value: "10:15" } });
     await clickReady("Create appointment");
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toMatchObject({
+      lastServiceMinutes: 75,
       client: { name: "Nora Diaz", phone: "+54 9 11 4444-1111" },
       serviceIds: [COLOR],
     });

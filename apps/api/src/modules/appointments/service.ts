@@ -340,6 +340,21 @@ export async function createAppointment(
         if (!availability.slots.some((slot) => Date.parse(slot.startsAt) === startsAt.getTime()))
           throw new DomainError("validation_error", "Choose a start time offered for this service");
       }
+      if (request.lastServiceMinutes !== undefined) {
+        if (!actor || actor.role === "client" || options.onlineIntegration)
+          throw new DomainError("forbidden", "Only the salon can adjust checkout");
+        const last = services.at(-1);
+        if (
+          !last ||
+          fixed ||
+          options.groupBookingId ||
+          (last.processing &&
+            last.processing.startsAfterMinutes + last.processing.minutes >=
+              request.lastServiceMinutes)
+        )
+          throw new DomainError("validation_error", "Invalid checkout for these services");
+        services[services.length - 1] = { ...last, durationMinutes: request.lastServiceMinutes };
+      }
       const endsAt = new Date(startsAt.getTime() + totalBlockMinutes(services) * MS_PER_MINUTE);
       if (request.homeVisit && (request.promotion || fixed))
         throw new DomainError(
