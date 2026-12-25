@@ -11,7 +11,14 @@ import {
   salonDate,
 } from "./admin-helpers";
 import { expectNoSeriousA11yViolations, signInThroughUi } from "./helpers";
-import { addCustomItem, closeReceipt, reviewReceipt } from "./pos-helpers";
+import {
+  addCustomItem,
+  closeBasket,
+  closeReceipt,
+  openBasket,
+  openCommerceSection,
+  reviewReceipt,
+} from "./pos-helpers";
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`point of sale — ${scheme}`, () => {
@@ -32,12 +39,17 @@ for (const scheme of ["light", "dark"] as const) {
       // Choosing catalog items is a local draft; no sale is created until payment review.
       await page.getByRole("button", { name: "Services", exact: true }).click();
       await page.getByRole("button", { name: /^Corte de pelo / }).click();
+      await openBasket(page);
       await basket.getByLabel("Quantity", { exact: true }).fill("2");
-      await page.getByRole("button", { name: "Transactions", exact: true }).click();
+      await closeBasket(page);
+      await openCommerceSection(page, "Transactions");
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      await page.getByRole("button", { name: "New sale", exact: true }).click();
+      await openCommerceSection(page, "New sale");
+      await openBasket(page);
       await expect(basket.getByLabel("Quantity", { exact: true })).toHaveValue("2");
+      await closeBasket(page);
       await addCustomItem(page, label, "12.50");
+      await openBasket(page);
       await basket.locator("summary").click();
       await basket.getByLabel("Discount type", { exact: true }).selectOption("percent");
       await basket.getByLabel("Discount", { exact: true }).fill("10");
@@ -79,8 +91,10 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(receipt.getByRole("status").filter({ hasText: /^Paid$/ })).toBeVisible();
       await expectNoSeriousA11yViolations(page, `POS receipt ${scheme}`);
       await closeReceipt(page);
+      await openBasket(page);
       await expect(basket.getByRole("heading", { name: "Your basket is empty" })).toBeVisible();
-      await page.getByRole("button", { name: "Transactions", exact: true }).click();
+      await closeBasket(page);
+      await openCommerceSection(page, "Transactions");
       await page.getByLabel("Search by item or receipt number", { exact: true }).fill(label);
       await page.getByRole("button").filter({ hasText: label }).click();
       await expect(page).toHaveURL(new RegExp(`checkout=${checkout.id}`));
@@ -104,6 +118,7 @@ test("reviews a catalog line price and retries the same receipt after a lost res
   const edit = basket.getByRole("button", { name: "Change price for Corte de pelo" });
   await page.getByRole("button", { name: "Services", exact: true }).click();
   await page.getByRole("button", { name: /^Corte de pelo / }).click();
+  await openBasket(page);
   await edit.click();
   const editor = basket.getByRole("form", { name: "Change price for Corte de pelo" });
   const amount = editor.getByLabel("Unit price for this sale");
@@ -416,7 +431,7 @@ test("quick actions open low stock without loading the till", async ({ page }) =
   );
   await expect(page.getByLabel("Search products", { exact: true })).toBeVisible();
   expect(checkoutRequests).toEqual([]);
-  await page.getByRole("button", { name: "New sale", exact: true }).click();
+  await openCommerceSection(page, "New sale");
   await expect(page.getByText("Your basket is empty")).toBeAttached();
   await expect.poll(() => checkoutRequests.length).toBeGreaterThan(0);
 });

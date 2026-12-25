@@ -1,5 +1,5 @@
-import { idSchema } from "@sob/contracts";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { idSchema, permissionsFor } from "@sob/contracts";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { PageHeading } from "~/components/pages";
 import {
   COMMERCE_REWARDS_TABS,
@@ -18,16 +18,17 @@ export const Route = createFileRoute("/admin/commerce")({
   validateSearch: (
     search: Record<string, unknown>,
   ): InventoryNavigation & {
-    view: CommerceViewName;
+    view: CommerceViewName | "accounting";
     checkout?: string;
     bankPayment?: string;
     rewardClient?: string;
     giftCard?: string;
     rewardsTab?: CommerceRewardsTab;
   } => ({
-    view: COMMERCE_VIEWS.includes(search.view as CommerceViewName)
-      ? (search.view as CommerceViewName)
-      : "sale",
+    view:
+      search.view === "accounting" || COMMERCE_VIEWS.includes(search.view as CommerceViewName)
+        ? (search.view as CommerceViewName | "accounting")
+        : "sale",
     ...(idSchema.safeParse(search.checkout).success
       ? {
           checkout: String(search.checkout),
@@ -47,6 +48,22 @@ export const Route = createFileRoute("/admin/commerce")({
       : {}),
     ...(search.view === "inventory" ? parseInventoryNavigation(search) : {}),
   }),
+  // Financial reports and commissions live in Reports and Team; old links go straight there.
+  beforeLoad: ({ search, context }) => {
+    if (search.view !== "accounting" || !context.session) return;
+    const { user, accessPreset } = context.session;
+    if (permissionsFor(user.role, accessPreset).financialReports)
+      throw redirect({
+        to: "/admin/reports",
+        search: { preset: "last30", section: "financial" },
+        replace: true,
+      });
+    throw redirect({
+      to: "/admin/staff",
+      search: { section: "commissions", tab: "hours" },
+      replace: true,
+    });
+  },
   head: adminHead("commerce.title"),
   component: SalesPage,
 });
@@ -64,7 +81,7 @@ function SalesPage() {
         userId={session.user.id}
         staffId={session.staffId}
         accessPreset={session.accessPreset}
-        view={search.view}
+        view={search.view === "accounting" ? "sale" : search.view}
         checkoutId={search.checkout}
         bankPaymentId={search.bankPayment}
         rewardClientId={search.rewardClient}

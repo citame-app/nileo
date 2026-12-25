@@ -122,6 +122,8 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 
 ### Changed
 
+- Sales & register has one way into each section on the web. Financial reports and commissions are only in Reports and Team (old links redirect there), and the sale no longer repeats the gift card, package and membership shortcuts. Phones choose the section from a select, show the sale categories as the only tab strip and open the receipt from the bottom bar. An empty catalog explains how to add services. The points program is only in Marketing and in each client's record; clients still see their points under Gifts and passes.
+
 - CI preserves browser traces from failed attempts even when the retry passes.
 
 - The web proxy bounds the wait for API response headers and keeps established sync streams open.

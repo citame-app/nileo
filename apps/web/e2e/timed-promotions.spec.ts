@@ -87,9 +87,7 @@ for (const scheme of ["light", "dark"] as const)
         });
         expect(created.status(), await created.text()).toBe(201);
         const bill = await created.json();
-        await signInThroughUi(page, fixture.ownerEmail, "/admin/commerce");
-        await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
-        await page.getByRole("button", { name: "Loyalty & promotions", exact: true }).click();
+        await signInThroughUi(page, fixture.ownerEmail, "/admin/marketing?tab=promotions");
         await page.getByRole("button", { name: "New promotion", exact: true }).click();
         await page.getByLabel("Offer name", { exact: true }).fill(name);
         await page
@@ -132,12 +130,12 @@ for (const scheme of ["light", "dark"] as const)
             exact: true,
           }),
         ).toBeVisible();
-        await page.getByRole("button", { name: "Transactions", exact: true }).click();
+        await page.goto("/admin/commerce?view=transactions");
         const transactions = page.getByRole("region", { name: "Transactions", exact: true });
         await transactions.getByLabel("Search by item or receipt number").fill(name);
         await transactions.getByRole("button").filter({ hasText: name }).click();
         const receipt = page.getByRole("region", { name: "Receipt", exact: true });
-        await receipt.locator("summary").filter({ hasText: "Loyalty & promotions" }).click();
+        await receipt.locator("summary").filter({ hasText: "Loyalty" }).click();
         await receipt.getByLabel("Promotion code", { exact: true }).fill(code);
         await receipt.getByRole("button", { name: "Preview discount", exact: true }).click();
         await expect(receipt.getByText("Save €10 · New total €90", { exact: true })).toBeVisible();

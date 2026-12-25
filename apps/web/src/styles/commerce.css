@@ -19,6 +19,15 @@
   font-size: 0.8125rem;
   font-weight: 650;
 }
+.commerce-section-select {
+  display: none;
+}
+/* Touch screens scroll the strip directly; a permanent scrollbar reads as a second underline. */
+@media (pointer: coarse) {
+  .commerce-section-nav {
+    scrollbar-width: none;
+  }
+}
 .commerce-section-nav > button:hover {
   background: var(--surface-sunken);
   color: var(--fg);
@@ -64,10 +73,6 @@
 .pos-categories > button[aria-pressed="true"] {
   background: var(--accent-soft);
   color: var(--accent-soft-fg);
-}
-.pos-category-divider {
-  margin: var(--space-sm) 0;
-  border-top: 1px solid var(--border);
 }
 .pos-catalog {
   display: flex;
@@ -210,6 +215,9 @@
   padding: var(--space-sm) 0;
   border-bottom: 1px solid var(--border);
   font-size: 0.8125rem;
+}
+.pos-receipt-line:last-child {
+  border-bottom: 0;
 }
 .pos-receipt-line strong {
   font-weight: 650;
@@ -373,6 +381,7 @@
 @media (max-width: 1200px) {
   .pos-workspace {
     grid-template-columns: minmax(0, 1fr) 20rem;
+    grid-template-rows: auto minmax(0, 1fr);
     height: calc(100dvh - 12.5rem);
     min-height: 37rem;
   }
@@ -380,7 +389,8 @@
     grid-column: 1 / -1;
     display: flex;
     overflow-x: auto;
-    padding: var(--space-xs);
+    padding: 0 var(--space-xs);
+    scrollbar-width: none;
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
@@ -391,14 +401,18 @@
     text-align: center;
     white-space: nowrap;
   }
-  .pos-category-divider {
-    display: none;
-  }
   .commerce-transaction-filters {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 767px) {
+  .commerce-sections > .commerce-section-nav {
+    display: none;
+  }
+  .commerce-section-select {
+    display: block;
+    margin-bottom: var(--space-md);
+  }
   /* A fixed bar above the bottom navigation: the basket is one tap away from any tile. */
   .pos-mobile-basket {
     position: fixed;
@@ -440,6 +454,10 @@
     z-index: 40;
     background: var(--scrim, rgb(0 0 0 / 0.4));
   }
+  /* The bar above is the only way to the receipt: it is not repeated under the catalogue. */
+  .pos-receipt:not(.is-open) {
+    display: none;
+  }
   .pos-receipt.is-open {
     position: fixed;
     inset-inline: 0;
@@ -452,9 +470,6 @@
     border-radius: calc(1rem * var(--radius-scale, 1)) calc(1rem * var(--radius-scale, 1)) 0 0;
     background: var(--surface);
     padding-bottom: calc(var(--space-md) + env(safe-area-inset-bottom));
-  }
-  .pos-mobile-basket-close {
-    align-self: flex-end;
   }
   .pos-workspace {
     display: flex;
@@ -479,12 +494,6 @@
   .pos-item-grid {
     gap: var(--space-xs);
   }
-  /* On phones the receipt follows the catalogue. While the tiles load, keep it below the fold:
-     otherwise it peeks in and then jumps away when the (much longer) catalogue arrives. */
-  .pos-item-grid-loading {
-    min-height: 100dvh;
-    align-content: start;
-  }
   .pos-catalog-item {
     min-height: 7.5rem;
     padding: var(--space-sm);
@@ -495,7 +504,9 @@
     border-top: 1px solid var(--border);
     padding: var(--space-md);
   }
+  /* The sheet scrolls as a whole: lines keep their height instead of covering the total. */
   .pos-receipt-lines {
+    flex: 1 0 auto;
     overflow: visible;
   }
   .pos-empty-basket {
@@ -548,12 +559,18 @@
   border-color: var(--accent);
 }
 
-.pos-mobile-basket-close {
+.pos-mobile-basket-head {
   display: none;
 }
 @media (max-width: 767px) {
-  .pos-mobile-basket-close {
-    display: inline-flex;
+  .pos-mobile-basket-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .pos-mobile-basket-head h2 {
+    font-size: 1.125rem;
+    font-weight: 700;
   }
 }
 .pos-due-segments {

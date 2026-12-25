@@ -1,10 +1,10 @@
 import { permissionsFor, type StaffAccessPreset, type UserRole } from "@sob/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { SelectField } from "~/components/ui/select-field";
 import { Sheet } from "~/components/ui/sheet";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
-import { AccountingView } from "./accounting-view";
 import { CashRegister } from "./cash-drawers";
 import { CheckoutPanel } from "./checkout-panel";
 import type { InventoryNavigation } from "./inventory-navigation";
@@ -15,7 +15,7 @@ import { RewardsView } from "./rewards-view";
 import { Transactions } from "./transactions";
 
 /** Sections of "Gifts and passes" a link can open directly. */
-export const COMMERCE_REWARDS_TABS = ["gift", "packages", "memberships", "loyalty"] as const;
+export const COMMERCE_REWARDS_TABS = ["gift", "packages", "memberships"] as const;
 export type CommerceRewardsTab = (typeof COMMERCE_REWARDS_TABS)[number];
 
 export const COMMERCE_VIEWS = [
@@ -23,7 +23,6 @@ export const COMMERCE_VIEWS = [
   "transactions",
   "cash",
   "inventory",
-  "accounting",
   "payouts",
   "rewards",
 ] as const;
@@ -67,8 +66,7 @@ export function CommerceView({
   const viewerScope = JSON.stringify([userId, staffId, role, accessPreset]);
   const [localView, setLocalView] = useState<CommerceViewName>("sale");
   const [localSelected, setLocalSelected] = useState<string | null>(null);
-  const [chosenBenefitsTab, setBenefitsTab] = useState<CommerceRewardsTab>("gift");
-  const benefitsTab = giftCardId ? "gift" : (rewardsTab ?? chosenBenefitsTab);
+  const benefitsTab = giftCardId ? "gift" : (rewardsTab ?? "gift");
   const [salePreset, setSalePreset] = useState<PosPreset>();
   const requested = view ?? localView;
   const unavailable =
@@ -103,10 +101,6 @@ export function CommerceView({
     ...(permissions.readInventory
       ? [{ value: "inventory" as const, label: t("inventory.title") }]
       : []),
-    {
-      value: "accounting",
-      label: t(permissions.financialReports ? "accounting.title" : "accounting.own"),
-    },
     ...(permissions.financialReports
       ? [{ value: "payouts" as const, label: t("payouts.title") }]
       : []),
@@ -114,17 +108,28 @@ export function CommerceView({
   ];
   return (
     <div className="commerce-workbench">
-      <nav className="commerce-section-nav" aria-label={t("commerce.title")}>
-        {entries.map((entry) => (
-          <button
-            type="button"
-            key={entry.value}
-            aria-pressed={active === entry.value}
-            onClick={() => navigate(entry.value)}
-          >
-            {entry.label}
-          </button>
-        ))}
+      {/* Phones pick the section from a select: the only tab strip left is the one of the section. */}
+      <nav className="commerce-sections" aria-label={t("commerce.title")}>
+        <div className="commerce-section-nav">
+          {entries.map((entry) => (
+            <button
+              type="button"
+              key={entry.value}
+              aria-pressed={active === entry.value}
+              onClick={() => navigate(entry.value)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+        <SelectField
+          className="commerce-section-select"
+          label={t("commerce.title")}
+          hideLabel
+          value={active}
+          options={entries}
+          onChange={(value) => navigate(value as CommerceViewName)}
+        />
       </nav>
       {mountSale && (
         <div hidden={active !== "sale"}>
@@ -135,10 +140,6 @@ export function CommerceView({
             sales={sales.data?.checkouts ?? []}
             onCreated={(id) => open(id)}
             preset={salePreset}
-            onBenefits={(tab) => {
-              setBenefitsTab(tab);
-              navigate("rewards");
-            }}
             onManageInventory={permissions.readInventory ? () => navigate("inventory") : undefined}
           />
         </div>
@@ -158,9 +159,6 @@ export function CommerceView({
             navigate("sale");
           }}
         />
-      )}
-      {active === "accounting" && (
-        <AccountingView role={permissions.financialReports ? "owner" : role} />
       )}
       {active === "rewards" && (
         <RewardsView
