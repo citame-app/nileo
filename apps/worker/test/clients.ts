@@ -20,6 +20,8 @@ import { consume } from "../src/transfer/stream";
 const client = process.argv[2];
 assert(client === "desktop" || client === "web" || client === "load");
 const history = process.argv[3] === "--history";
+/** One Playwright project (`mobile` or `desktop`); both when omitted. */
+const project = process.argv.find((arg) => arg.startsWith("--project="));
 
 await withRehearsalPostgres(async (url, signal) => {
   const root = await mkdtemp(join(tmpdir(), `nileo-${client}-`));
@@ -70,7 +72,7 @@ await withRehearsalPostgres(async (url, signal) => {
       });
     }
     signal.throwIfAborted();
-    const run = Bun.spawn(["node", "test/clients.mjs", client], {
+    const run = Bun.spawn(["node", "test/clients.mjs", client, ...(project ? [project] : [])], {
       detached: true,
       cwd: join(import.meta.dir, ".."),
       env: {

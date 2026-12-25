@@ -171,6 +171,7 @@ function launchClient(url) {
         ...webSuites.map((name) => `e2e/${name}.spec.ts`),
         "--output=../worker/dist/web-results",
         "--retries=0",
+        ...process.argv.slice(3),
         "--reporter=list",
       ],
       {

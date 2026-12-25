@@ -69,10 +69,13 @@ const suite = Bun.spawn(
     "--no-env-file",
     "--preload",
     "./apps/worker/test/sqlite-api.preload.ts",
+    "--parallel=4",
     "--timeout",
     "20000",
     "-t",
     "^(?!.*(?:" + alternatives + ")$)",
+    // For example `--shard=1/2` when CI spreads the suite over several runners.
+    ...process.argv.slice(2),
     ...files.sort(),
   ],
   {

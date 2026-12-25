@@ -23,19 +23,26 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: desktop-macos-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Tests and the release executable share no build output, so each gets a runner.
   package:
-    name: macOS package (${{ matrix.architecture }})
+    name: macOS ${{ matrix.task }} (${{ matrix.architecture }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
+        task: [test, package]
+        architecture: [x86_64, arm64]
         include:
-          - runner: macos-15-intel
-            architecture: x86_64
-          - runner: macos-15
-            architecture: arm64
+          - architecture: x86_64
+            runner: macos-15-intel
+          - architecture: arm64
+            runner: macos-15
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -51,12 +58,15 @@ jobs:
           test "$(uname -m)" = "$EXPECTED_ARCH"
           xcrun --find metal
       - name: Test desktop
+        if: matrix.task == 'test'
         working-directory: apps/desktop
         run: cargo test --workspace --locked
       - name: Build release executable
+        if: matrix.task == 'package'
         working-directory: apps/desktop
         run: cargo build --release --locked -p sob-desktop
       - name: Package and verify the local signature and executable
+        if: matrix.task == 'package'
         timeout-minutes: 5
         env:
           RELEASE_REVISION: ${{ github.sha }}
@@ -66,7 +76,8 @@ jobs:
           bash scripts/package-desktop-macos.sh
           cd .release/desktop
           shasum -a 256 -c ./*.sha256
-      - uses: actions/upload-artifact@v7
+      - if: matrix.task == 'package'
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-macos-test-${{ matrix.architecture }}
           path: .release/desktop/*
