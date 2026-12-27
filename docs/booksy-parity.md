@@ -8,17 +8,17 @@ El alcance acordado es la gestión del centro. Se excluyen Boost, la suscripció
 
 Comparación en solo lectura con una sesión real de Booksy, a 1568 × 696 px. Se excluye la suscripción del centro a Booksy.
 
-| Diferencia encontrada | Estado en Nileo (web) |
-| --- | --- |
-| La agenda del día enseñaba menos horas a la vez | Casi nueve horas a la vista con la densidad compacta, que es la predeterminada, y cabeceras más bajas en escritorio. La densidad se elige en las preferencias de la agenda. |
-| El nombre se cortaba en las citas cortas | El nombre va primero y el servicio cede el espacio. En citas solapadas muy cortas todavía puede cortarse. |
-| Los servicios quedaban al final de «Nueva cita» | El orden es persona, profesional, servicios y hora, con el total siempre a la vista. |
-| Cita sin cliente | Resuelto: «Sin cliente» en «Nueva cita». Se cobra igual, se puede identificar después y no aparece en listados, campañas, fidelidad ni informes de clientela. |
-| El panel de la cita oscurecía la agenda | La agenda se sigue leyendo con el panel abierto. |
-| Inventario y regalos estaban dentro de Ventas | Tienen su propia entrada en el menú. |
-| El índice de informes estaba plegado y sin comisiones, caja ni existencias | Se abre solo en escritorio y los incluye. |
-| Ingresos por profesional y método de pago | Resuelto, con CSV. |
-| Reserva integrada dentro de Google o Facebook | Requiere un acuerdo de socio con cada plataforma. Se mantiene el enlace de reserva. |
+| Diferencia encontrada | Web | Escritorio y móvil |
+| --- | --- | --- |
+| La agenda del día enseñaba menos horas a la vez | Casi nueve horas a la vista con la densidad compacta, que es la predeterminada, y cabeceras más bajas en escritorio. La densidad se elige en las preferencias de la agenda. | El escritorio ya tenía densidad compacta. La agenda del móvil es una lista, sin rejilla horaria. |
+| El nombre se cortaba en las citas cortas | El nombre va primero y el servicio cede el espacio. En citas solapadas muy cortas todavía puede cortarse. | El nombre ya iba primero en ambas. |
+| Los servicios quedaban al final de «Nueva cita» | El orden es persona, profesional, servicios y hora, con el total siempre a la vista. | En el móvil, el total y «Reservar» quedan fijos abajo desde el primer servicio. El escritorio ya mostraba servicios y total sin desplazarse. |
+| Cita sin cliente | Resuelto: «Sin cliente» en «Nueva cita». Se cobra igual, se puede identificar después y no aparece en listados, campañas, fidelidad ni informes de clientela. | Resuelto en ambas. En el escritorio también sin conexión. |
+| El panel de la cita oscurecía la agenda | La agenda se sigue leyendo con el panel abierto. | No aplica: en el móvil la cita es una página. En el escritorio sigue siendo un cuadro sobre la agenda. |
+| Inventario y regalos estaban dentro de Ventas | Tienen su propia entrada en el menú. | El inventario ya tenía entrada propia en ambas. En el móvil, también las tarjetas regalo y los bonos; en el escritorio se abren desde Caja. |
+| El índice de informes estaba plegado y sin comisiones, caja ni existencias | Se abre solo en escritorio y los incluye. | Los informes del móvil y del escritorio ya enlazan las comisiones. |
+| Ingresos por profesional y método de pago | Resuelto, con CSV. | Resuelto en ambas, con CSV. |
+| Reserva integrada dentro de Google o Facebook | Requiere un acuerdo de socio con cada plataforma. Se mantiene el enlace de reserva. | Igual que en la web. |
 
 ## Revisión del 22/12/2026: cobro de una cita
 

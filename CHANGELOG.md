@@ -36,8 +36,9 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 
 ### Added
 
-- Staff can book an appointment without a client. It is charged like any other, the person can be named later from the appointment, and these visits stay out of client lists, exports, campaigns, loyalty and client reports.
-- Reports include income by professional and payment method, with CSV export (`GET /admin/reports/staff-methods`).
+- Staff can book an appointment without a client in Web, Desktop (also offline) and the mobile app. It is charged like any other, the person can be named later from the appointment, and these visits stay out of client lists, exports, campaigns, loyalty and client reports.
+- Reports include income by professional and payment method in Web, Desktop and the mobile app, with CSV export (`GET /admin/reports/staff-methods`).
+- The mobile booking form keeps the total and the button to book at the bottom of the screen from the first chosen service.
 - Inventory and "Gifts and passes" have their own entries in the web admin navigation. Links to the previous addresses keep working.
 
 - Web and Desktop campaigns support an optional header image with a description. Campaign and test emails include the image through SMTP.
