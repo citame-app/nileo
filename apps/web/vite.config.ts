@@ -21,5 +21,8 @@ export default defineConfig({
   // Redact (docs/adr/0029) replaces the React runtime; server dependencies are bundled so their
   // React imports are redirected too.
   ssr: { noExternal: true },
+  // The Content Security Policy only allows fonts from our own files (`font-src 'self'`), so small
+  // ones must not be inlined as data URLs.
+  build: { assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined) },
   plugins: [tailwindcss(), tanstackStart(), viteReact(), redact()],
 });
