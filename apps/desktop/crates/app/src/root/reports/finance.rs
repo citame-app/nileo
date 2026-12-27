@@ -4,13 +4,15 @@
 use super::*;
 use sob_core::http::HttpTransport;
 use sob_core::reports::finance::{
-    ClientsAtRisk, DiscountsReport, FiscalReport, ReceivablesReport, ReportTrend, TipsReport,
-    change_label, percent_change, previous_range, vat_rate_label,
+    ClientsAtRisk, DiscountsReport, FiscalReport, ReceivablesReport, ReportTrend,
+    StaffMethodsReport, TipsReport, change_label, percent_change, previous_range, vat_rate_label,
 };
 use sob_core::reports::financial::CURRENCY;
 
 pub(super) struct FinanceData {
     pub fiscal: FiscalReport,
+    /// Missing from servers that do not offer it yet.
+    pub income: Option<StaffMethodsReport>,
     pub tips: Option<TipsReport>,
     pub discounts: Option<DiscountsReport>,
     pub receivables: Option<ReceivablesReport>,
@@ -20,6 +22,7 @@ pub(super) struct FinanceData {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum FinanceExport {
     Fiscal,
+    Income,
     Tips,
     Discounts,
     Receivables,
@@ -39,6 +42,7 @@ pub(super) fn load_finance(
     };
     Ok(FinanceData {
         fiscal,
+        income: transport.staff_methods_report(query).ok(),
         tips: transport.tips_report(query).ok(),
         discounts: transport.discounts_report(query).ok(),
         receivables: transport.receivables_report(&year).ok(),
@@ -88,6 +92,13 @@ impl Root {
                 format!("fiscal-vat-{}-{}.csv", data.fiscal.from, data.fiscal.to),
                 data.fiscal.to_csv(),
             ),
+            FinanceExport::Income => match &data.income {
+                Some(r) => (
+                    format!("income-by-professional-{}-{}.csv", r.from, r.to),
+                    r.to_csv(),
+                ),
+                None => return,
+            },
             FinanceExport::Tips => match &data.tips {
                 Some(r) => (format!("tips-{}-{}.csv", r.from, r.to), r.to_csv()),
                 None => return,
@@ -227,6 +238,51 @@ impl Root {
                     &[("count", &fiscal.replacements.to_string())],
                 )))
             });
+
+        if let Some(income) = &data.income {
+            view = view
+                .child(
+                    self.finance_heading(
+                        Key::StaffMethodsTitle,
+                        Key::StaffMethodsHelp,
+                        (!income.rows.is_empty())
+                            .then_some(("finance-export-income", FinanceExport::Income)),
+                        desk,
+                        cx,
+                    ),
+                )
+                .when(income.rows.is_empty(), |view| {
+                    view.child(self.finance_note(self.t(Key::StaffMethodsEmpty).to_string()))
+                })
+                .children(income.rows.iter().enumerate().map(|(index, row)| {
+                    self.financial_row(
+                        row.display_name
+                            .as_deref()
+                            .unwrap_or_else(|| self.t(Key::ReportNoProfessional)),
+                        [(Key::StaffMethodsTotal, amount(row.total_cents))],
+                    )
+                    .child(
+                        div().flex().flex_wrap().gap_3().text_sm().children(
+                            income
+                                .methods
+                                .iter()
+                                .zip(&row.net_cents)
+                                .filter(|(_, cents)| **cents != 0)
+                                .map(|(method, cents)| {
+                                    let label = i18n::payment_method_label(
+                                        self.locale,
+                                        &method.method,
+                                        method.method_label.as_deref(),
+                                    );
+                                    div()
+                                        .child(div().text_color(theme::muted()).child(label))
+                                        .child(amount(*cents))
+                                }),
+                        ),
+                    )
+                    .debug_selector(move || format!("income-row-{index}"))
+                }));
+        }
 
         if let Some(tips) = &data.tips {
             view = view
@@ -592,6 +648,13 @@ mod tests {
                 "replacements": 0
             }))
             .unwrap(),
+            income: serde_json::from_value(serde_json::json!({
+                "from": "2026-02-01", "to": "2026-02-28", "totalCents": 1500,
+                "methods": [{"method": "cash", "methodLabel": null, "netCents": 1500}],
+                "rows": [{"staffId": null, "displayName": "Ana", "totalCents": 1500,
+                    "netCents": [1500]}]
+            }))
+            .ok(),
             tips: None,
             discounts: None,
             receivables: serde_json::from_value(serde_json::json!({
@@ -706,6 +769,7 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("finance-reports").is_some());
         assert!(cx.debug_bounds("fiscal-rate-2100").is_some());
+        assert!(cx.debug_bounds("income-row-0").is_some());
         assert!(cx.debug_bounds("receivables-0_30").is_some());
         let export = dir.path().join("receivables.csv");
         root.update(cx, |root, cx| {

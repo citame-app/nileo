@@ -460,6 +460,9 @@ pub struct Client {
     pub controls_version: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_names: Option<Vec<String>>,
+    /// Stands for a visit booked without a client; the directory and the pickers leave it out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub anonymous: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
