@@ -8,6 +8,7 @@ import {
   percentChange,
   previousRange,
   receivablesCsv,
+  staffMethodsCsv,
   tipsCsv,
   trendPoints,
 } from "./finance-logic";
@@ -147,4 +148,23 @@ test("trend points bridge the forecast from the previous month", () => {
     forecastAppointments: 30,
     forecastNetCollected: 90,
   });
+});
+
+test("income by method exports one line per professional and method", () => {
+  const rows = staffMethodsCsv(
+    {
+      from: "2026-02-01",
+      to: "2026-02-28",
+      totalCents: 700,
+      methods: [
+        { method: "cash", methodLabel: null, netCents: 900 },
+        { method: "external_other", methodLabel: "Bizum", netCents: -200 },
+      ],
+      rows: [{ staffId: null, displayName: "=Ana", totalCents: 700, netCents: [900, -200] }],
+    },
+    (method) => method.methodLabel ?? "Cash",
+  );
+  expect(rows).toHaveLength(3);
+  expect(toCsv(rows)).toContain(`"'=Ana","Cash","900","EUR"`);
+  expect(toCsv(rows)).toContain(`"Bizum","-200","EUR"`);
 });

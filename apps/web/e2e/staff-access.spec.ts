@@ -109,7 +109,14 @@ for (const scheme of ["light", "dark"] as const) {
         ).toBeVisible();
         await page.keyboard.press("Escape");
         await page.goto("/admin/commerce");
-        await openCommerceSection(page, "Inventory");
+        // On a phone the entry is in the More menu.
+        const inventory = page.getByRole("link", { name: "Inventory", exact: true }).first();
+        const more = page.getByRole("button", { name: "More", exact: true });
+        await expect(inventory.or(more).first()).toBeVisible();
+        const inMenu = await more.isVisible();
+        if (inMenu) await more.click();
+        await expect(inventory).toBeVisible();
+        if (inMenu) await page.keyboard.press("Escape");
         await expectNoHorizontalScroll(page);
         await expectNoSeriousA11yViolations(page, `manager sales ${scheme}`);
         // The old address of the reports leads to the ones a manager can now read.

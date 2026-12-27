@@ -379,6 +379,43 @@ describe("NewAppointmentSheet", () => {
     expect(posts[1]).toMatchObject({ overbook: true, client: { name: "Nora" } });
   });
 
+  test("asks for the services right after the client, before the date", async () => {
+    open();
+    const services = await screen.findByRole("combobox", { name: "Search services" });
+    const client = screen.getByRole("searchbox", { name: "Search by name, phone or email" });
+    const date = screen.getByLabelText("Date");
+    const follows = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(client, services)).toBe(true);
+    expect(follows(services, date)).toBe(true);
+  });
+
+  test("the footer shows the total before and after choosing services", async () => {
+    open();
+    const cut = await screen.findByRole("checkbox", { name: /Haircut/ });
+    expect(screen.getByRole("button", { name: "Select services" })).toBeInTheDocument();
+    expect(screen.getByText("Total")).toBeInTheDocument();
+    fireEvent.click(cut);
+    expect(screen.getByText("Total")).toBeInTheDocument();
+  });
+
+  test("the calendar stays readable behind the form", async () => {
+    open();
+    await screen.findByRole("dialog");
+    expect(document.querySelector(".bg-scrim")).toBeNull();
+  });
+
+  test("books without a client", async () => {
+    open();
+    fireEvent.click(screen.getByRole("radio", { name: "No client" }));
+    expect(screen.queryByRole("searchbox", { name: "Search by name, phone or email" })).toBeNull();
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Haircut/ }));
+    await clickReady("Create appointment");
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ client: { name: "No client", anonymous: true } });
+    expect(posts[0]).not.toHaveProperty("clientId");
+  });
+
   test("staff book only into their own calendar", async () => {
     open({ role: "staff", ownStaffId: ANA });
     expect(await screen.findByLabelText("Team member")).toBeDisabled();

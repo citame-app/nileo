@@ -4,6 +4,9 @@ export const walkinEn = {
   "walkin.client": "Client",
   "walkin.client.existing": "Existing client",
   "walkin.client.new": "New client",
+  "walkin.client.anonymous": "No client",
+  "walkin.client.anonymousHint":
+    "The visit is booked and charged as usual. You can add who came later, from the appointment.",
   "walkin.client.search": "Search by name, phone or email",
   "walkin.client.results": "Matching clients",
   "walkin.client.none": 'No client matches. Switch to "New client" to add them.',
@@ -47,6 +50,9 @@ export const walkinEsES: Record<keyof typeof walkinEn, string> = {
   "walkin.client": "Cliente",
   "walkin.client.existing": "Cliente existente",
   "walkin.client.new": "Cliente nuevo",
+  "walkin.client.anonymous": "Sin cliente",
+  "walkin.client.anonymousHint":
+    "La cita se reserva y se cobra igual. Puedes apuntar quién vino más tarde, desde la cita.",
   "walkin.client.search": "Buscar por nombre, teléfono o correo",
   "walkin.client.results": "Clientes coincidentes",
   "walkin.client.none": 'Ningún cliente coincide. Cambia a "Cliente nuevo" para agregarlo.',

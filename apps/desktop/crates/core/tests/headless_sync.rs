@@ -7908,7 +7908,7 @@ fn native_reviews_a_recurring_series_and_retries_the_same_request_through_the_pr
                     override_notice: false,
                     client_message: None,
                 },
-                Some(("Synthetic recurring client", None)),
+                Some(ops::InlineClient::new("Synthetic recurring client", None)),
             )
             .unwrap();
             let intake = device
@@ -8024,7 +8024,7 @@ fn native_books_with_current_intake_and_an_inline_client_through_the_proxy() {
             override_notice: false,
             client_message: None,
         },
-        Some((
+        Some(ops::InlineClient::new(
             "Synthetic client with reviewed intake",
             Some("+34 600 000 222"),
         )),

@@ -7,6 +7,7 @@ import type { Database } from "@sob/db";
 import { sql } from "drizzle-orm";
 import { streamCsv } from "../../csv";
 import type { Tx } from "../../tx";
+import { identifiedClient } from "../clients/anonymous";
 import {
   checkoutReportScope,
   externallyCollectedMovement,
@@ -57,7 +58,8 @@ async function rankingSource(tx: Tx | Database, query: ReportClientRankingQuery)
         then round(combined.net_cents::numeric / combined.visits)::bigint end as "averageCents",
       (combined.last_at at time zone ${timezone})::date::text as "lastVisit"
     from combined join client_profile profile on profile.id = combined.profile_id
-    where profile.deleted_at is null and (combined.visits > 0 or combined.net_cents <> 0)
+    where profile.deleted_at is null and ${identifiedClient(sql`profile.contact_details`)}
+      and (combined.visits > 0 or combined.net_cents <> 0)
     order by ${order}`;
 }
 

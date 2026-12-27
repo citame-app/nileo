@@ -36,6 +36,11 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 
 ### Added
 
+- Staff can book an appointment without a client in Web, Desktop (also offline) and the mobile app. It is charged like any other, the person can be named later from the appointment, and these visits stay out of client lists, exports, campaigns, loyalty and client reports.
+- Reports include income by professional and payment method in Web, Desktop and the mobile app, with CSV export (`GET /admin/reports/staff-methods`).
+- The mobile booking form keeps the total and the button to book at the bottom of the screen from the first chosen service.
+- Inventory and "Gifts and passes" have their own entries in the web admin navigation. Links to the previous addresses keep working.
+
 - Web and Desktop campaigns support an optional header image with a description. Campaign and test emails include the image through SMTP.
 
 - Campañas de correo con cabecera, texto para la bandeja de entrada, bloques reordenables y botón de reserva en Nileo Web y Desktop. Nileo genera una versión de texto plano para cada mensaje.
@@ -122,7 +127,9 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 
 ### Changed
 
-- Sales & register has one way into each section on the web. Financial reports and commissions are only in Reports and Team (old links redirect there), and the sale no longer repeats the gift card, package and membership shortcuts. Phones choose the section from a select, show the sale categories as the only tab strip and open the receipt from the bottom bar. An empty catalog explains how to add services. The points program is only in Marketing and in each client's record; clients still see their points under Gifts and passes.
+- The web day calendar shows almost nine hours on a laptop screen at the default compact density. Short cards put the client's name first, and appointment panels no longer dim the calendar.
+- "New appointment" asks for the services right after the client and professional, with the total always visible. The report index opens by itself on larger screens and includes commissions, cash and stock.
+- Sales & register has one way into each section on the web. Financial reports and commissions are only in Reports and Team (old links redirect there). Phones choose the section from a select, show the sale categories as the only tab strip and open the receipt from the bottom bar. An empty catalog explains how to add services. The points program is only in Marketing and in each client's record; clients still see their points under Gifts and passes.
 
 - CI preserves browser traces from failed attempts even when the retry passes.
 
@@ -151,6 +158,8 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 - This expansion remains in development. [The delivery checklist](docs/FEATURE-EXPANSION.md) tracks unfinished marketing, mobile and additional single-business features. Vendor credentials, a production domain and verified salon content remain external activation steps; no deployment or bank activation is implied.
 
 ### Fixed
+
+- The button that sends a campaign's test email no longer goes disabled for a moment while the audience is counted again, which could swallow the click.
 
 - Desktop keeps the confirmed appointment visible if a pending offline edit targets an older version. Dependent edits remain available for conflict review.
 - Desktop waits for the saved appointment before reviewing a rejected scheduling change. Each review preserves the original move, cancellation or attendance action.

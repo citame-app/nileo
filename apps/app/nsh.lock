@@ -15,13 +15,13 @@
     },
     {
       "name": "nsh-extra",
-      "version": "0.10.1",
+      "version": "0.11.1",
       "path": "ext/nsh-extra",
       "module": "nsh-extra"
     },
     {
       "name": "nsh-oauth2",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "path": "ext/nsh-oauth2",
       "module": "nsh-oauth2"
     }

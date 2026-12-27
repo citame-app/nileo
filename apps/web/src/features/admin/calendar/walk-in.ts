@@ -1,7 +1,8 @@
 import { type CreateAppointmentRequest, phoneSchema } from "@sob/contracts";
 
 export interface WalkInValues {
-  clientMode: "existing" | "new";
+  /** "none" books the visit without writing down who comes. */
+  clientMode: "existing" | "new" | "none";
   clientId: string;
   newName: string;
   newPhone: string;
@@ -21,7 +22,10 @@ export type WalkInErrors = Partial<
 
 export function validateWalkIn(values: WalkInValues): WalkInErrors {
   const errors: WalkInErrors = {};
-  if (values.clientMode === "existing" ? values.clientId === "" : values.newName.trim() === "") {
+  if (
+    (values.clientMode === "existing" && values.clientId === "") ||
+    (values.clientMode === "new" && values.newName.trim() === "")
+  ) {
     errors.client = "required";
   }
   if (
@@ -37,7 +41,11 @@ export function validateWalkIn(values: WalkInValues): WalkInErrors {
   return errors;
 }
 
-export function buildWalkInRequest(values: WalkInValues): CreateAppointmentRequest {
+/** `anonymousName` is what the calendar shows when the visit has no client. */
+export function buildWalkInRequest(
+  values: WalkInValues,
+  anonymousName = "",
+): CreateAppointmentRequest {
   const phone = values.newPhone.trim();
   const notes = values.notes.trim();
   const clientMessage = values.clientMessage?.trim();
@@ -47,7 +55,9 @@ export function buildWalkInRequest(values: WalkInValues): CreateAppointmentReque
     startsAt: values.startsAt,
     ...(values.clientMode === "existing"
       ? { clientId: values.clientId }
-      : { client: { name: values.newName.trim(), ...(phone ? { phone } : {}) } }),
+      : values.clientMode === "none"
+        ? { client: { name: anonymousName, anonymous: true as const } }
+        : { client: { name: values.newName.trim(), ...(phone ? { phone } : {}) } }),
     ...(notes ? { notes } : {}),
     ...(clientMessage ? { clientMessage } : {}),
     ...(values.override ? { override: true } : {}),

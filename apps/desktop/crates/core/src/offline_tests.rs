@@ -2023,6 +2023,62 @@ fn offline_clients_can_be_created_and_booked_in_order() {
 }
 
 #[test]
+fn a_visit_without_a_client_is_queued_and_stays_out_of_the_directory() {
+    let mut s = seeded();
+    s.set_meta("client_directory", "allowed").unwrap();
+    let before = known_clients(&s).unwrap();
+    create_appointment_for_new_client_reviewed(
+        &mut s,
+        new_appt("2026-03-10T13:00:00Z"),
+        InlineClient::anonymous("No client"),
+        None,
+    )
+    .unwrap();
+    let q = s.outbox(10).unwrap();
+    assert_eq!(q[0].kind, "client.create");
+    assert_eq!(q[0].payload["anonymous"], json!(true));
+    let view = day_view(&s, day("2026-03-10")).unwrap();
+    assert_eq!(column(&view, "Bea").items[0].client_name, "No client");
+    assert_eq!(known_clients(&s).unwrap(), before);
+    assert_eq!(directory_clients(&s).unwrap().clients.len(), before.len());
+
+    // The same once the server has sent the profile back.
+    let id = "01a1d81e-0000-7000-8000-0000000000c3";
+    s.apply_page(
+        &[up(8, "client", id, json!({"id": id, "name": "No client", "phone": null, "email": null, "notes": null, "anonymous": true, "createdAt": T0, "updatedAt": T0}))],
+        8,
+    )
+    .unwrap();
+    assert_eq!(known_clients(&s).unwrap(), before);
+    assert_eq!(directory_clients(&s).unwrap().clients.len(), before.len());
+}
+
+#[test]
+fn a_reviewed_booking_without_a_client_says_so() {
+    use crate::booking::BookingTerms;
+    use crate::intake::IntakeSelection;
+
+    let store = seeded();
+    let sent = |inline| {
+        let terms =
+            BookingTerms::prepare(&store, new_appt("2026-03-09T18:00:00Z"), Some(inline)).unwrap();
+        let selection = IntakeSelection {
+            saved: Default::default(),
+            inline: Default::default(),
+        };
+        serde_json::to_value(terms.reviewed("intake".into(), selection)).unwrap()["client"].clone()
+    };
+    assert_eq!(
+        sent(InlineClient::anonymous("No client")),
+        json!({"name": "No client", "anonymous": true})
+    );
+    assert_eq!(
+        sent(InlineClient::new("Marta", Some("600111222"))),
+        json!({"name": "Marta", "phone": "600111222"})
+    );
+}
+
+#[test]
 fn merged_aliases_leave_the_picker_without_erasing_history_or_queued_proposals() {
     let mut s = seeded();
     create_appointment(&mut s, new_appt("2026-03-10T13:00:00Z")).unwrap();

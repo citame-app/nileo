@@ -129,6 +129,7 @@ function ReportsPage() {
       </nav>
       <ReportCatalog
         sections={sections}
+        access={permissions}
         onOpen={(target, anchor) => {
           setVisited((current) => new Set([...current, section]));
           void navigate({ search: (current) => ({ ...current, section: target }) }).then(() => {
@@ -141,9 +142,9 @@ function ReportsPage() {
           });
         }}
       />
-      {permissions.commerce && (
-        <p className="my-3 text-sm text-muted">
-          {t("reportsUx.commissionsMoved")}{" "}
+      {commissionsMoved && (
+        <p role="status" className="rounded-lg border border-line bg-sunken p-3 text-sm">
+          {t("reportsUx.commissionsMovedNotice")}{" "}
           <Link
             to="/admin/staff"
             search={{ section: "commissions", tab: "hours" }}
@@ -151,11 +152,6 @@ function ReportsPage() {
           >
             {t("reportsUx.commissionsLink")}
           </Link>
-        </p>
-      )}
-      {commissionsMoved && (
-        <p role="status" className="rounded-lg border border-line bg-sunken p-3 text-sm">
-          {t("reportsUx.commissionsMovedNotice")}
         </p>
       )}
       <div

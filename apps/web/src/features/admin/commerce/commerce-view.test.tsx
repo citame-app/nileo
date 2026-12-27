@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { renderApp } from "../../../../test/render";
-import { CommerceView } from "./commerce-view";
+import { CommerceView, type CommerceViewName } from "./commerce-view";
 import { PointOfSale } from "./point-of-sale";
 
 const realFetch = globalThis.fetch;
@@ -184,7 +185,7 @@ test.each([false, true])(
   async (partial) => {
     if (partial) externalBalance = { paidInBooksyCents: 3500, dueInCitameCents: 6500 };
     const onCreated = mock(() => {});
-    renderApp(<PointOfSale role="owner" sales={[]} onCreated={onCreated} />);
+    renderApp(<PointOfSale role="owner" sales={[]} onCreated={onCreated} onBenefits={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "To collect" }));
     fireEvent.click(
       await screen.findByRole("button", { name: partial ? "Collect €65" : "Collect payment" }),
@@ -205,7 +206,13 @@ test("selling from a product detail opens the sale with that product in the bask
     available: 4,
   };
   renderApp(
-    <PointOfSale role="owner" sales={[]} onCreated={() => {}} preset={{ key: "first", product }} />,
+    <PointOfSale
+      role="owner"
+      sales={[]}
+      onCreated={() => {}}
+      onBenefits={() => {}}
+      preset={{ key: "first", product }}
+    />,
   );
   const basket = screen.getByRole("complementary", { name: "Current receipt" });
   expect(await within(basket).findByText("Repair shampoo")).toBeInTheDocument();
@@ -216,7 +223,9 @@ test("selling from a product detail opens the sale with that product in the bask
 test("the open till creates a new checkout for a corrected Booksy balance", async () => {
   externalBalance = { paidInBooksyCents: 3500, dueInCitameCents: 6500 };
   const onCreated = mock(() => {});
-  const { queryClient } = renderApp(<PointOfSale role="owner" sales={[]} onCreated={onCreated} />);
+  const { queryClient } = renderApp(
+    <PointOfSale role="owner" sales={[]} onCreated={onCreated} onBenefits={() => {}} />,
+  );
   fireEvent.click(screen.getByRole("button", { name: "To collect" }));
   fireEvent.click(await screen.findByRole("button", { name: "Collect €65" }));
   await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
@@ -242,7 +251,7 @@ test("the unpaid desk identifies the existing receipt and its confirmed balance 
     pricePending: false,
   };
   const onCreated = mock(() => {});
-  renderApp(<PointOfSale role="owner" sales={[]} onCreated={onCreated} />);
+  renderApp(<PointOfSale role="owner" sales={[]} onCreated={onCreated} onBenefits={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: "To collect" }));
   expect(await screen.findByText("Confirmed payments")).toBeVisible();
   expect(screen.getByText("€24")).toBeVisible();
@@ -261,7 +270,7 @@ test("a payment to verify shows its status without a collectible amount", async 
     paymentInProgress: true,
     pricePending: false,
   };
-  renderApp(<PointOfSale role="owner" sales={[]} onCreated={() => {}} />);
+  renderApp(<PointOfSale role="owner" sales={[]} onCreated={() => {}} onBenefits={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: "To collect" }));
   expect(await screen.findByText("Payment to verify")).toBeVisible();
   expect(screen.queryByText("Final price pending")).toBeNull();
@@ -347,33 +356,54 @@ test("owner can attribute a retail or custom sale to a professional", async () =
   await screen.findByRole("alert");
   expect(calls[0]?.body.staffId).toBe(id);
 });
-test("opening rewards and returning to sales preserves a valid render lifecycle", async () => {
-  renderApp(<CommerceView role="owner" />);
+/** The page: the admin navigation switches sections while the sale stays mounted. */
+function Sections() {
+  const [view, setView] = useState<CommerceViewName>("sale");
+  return (
+    <>
+      {(["sale", "inventory", "rewards"] as const).map((name) => (
+        <button type="button" key={name} onClick={() => setView(name)}>
+          {`Go to ${name}`}
+        </button>
+      ))}
+      <CommerceView role="owner" view={view} onViewChange={setView} />
+    </>
+  );
+}
+
+test("inventory and gifts open without the sales tabs around them", async () => {
+  renderApp(<Sections />);
   await screen.findByText("Your basket is empty");
-  fireEvent.click(screen.getByRole("button", { name: "Gifts and passes" }));
+  const tabs = screen.getByRole("navigation", { name: "Sales & register" });
+  expect(within(tabs).queryByRole("button", { name: "Inventory" })).toBeNull();
+  expect(within(tabs).queryByRole("button", { name: "Gifts and passes" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Go to inventory" }));
+  await screen.findByRole("navigation", { name: "Inventory" });
+  expect(screen.queryByRole("navigation", { name: "Sales & register" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Go to rewards" }));
+  await screen.findByLabelText("Show");
+  expect(screen.queryByRole("navigation", { name: "Sales & register" })).toBeNull();
+});
+
+test("opening rewards and returning to sales preserves a valid render lifecycle", async () => {
+  renderApp(<Sections />);
+  await screen.findByText("Your basket is empty");
+  fireEvent.click(screen.getByRole("button", { name: "Go to rewards" }));
   await screen.findByLabelText("Show");
   // Points are run from Marketing and the client's record.
   const benefits = screen.getByRole("group", { name: "Gifts and passes" });
   expect(within(benefits).queryByRole("button", { name: "Loyalty" })).toBeNull();
-  fireEvent.click(
-    within(screen.getByRole("navigation", { name: "Sales & register" })).getByRole("button", {
-      name: "New sale",
-    }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Go to sale" }));
   await screen.findByText("Your basket is empty");
 });
 
 test("catalog selection stays local until payment review and preserves the basket between sections", async () => {
-  renderApp(<CommerceView role="owner" />);
+  renderApp(<Sections />);
   fireEvent.click(await screen.findByRole("button", { name: /Catalog treatment/ }));
   expect(calls).toHaveLength(0);
-  fireEvent.click(screen.getByRole("button", { name: "Inventory" }));
-  await screen.findByRole("heading", { name: "Inventory" });
-  fireEvent.click(
-    within(screen.getByRole("navigation", { name: "Sales & register" })).getByRole("button", {
-      name: "New sale",
-    }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Go to inventory" }));
+  await screen.findByRole("navigation", { name: "Inventory" });
+  fireEvent.click(screen.getByRole("button", { name: "Go to sale" }));
   const receipt = screen.getByRole("complementary", { name: "Current receipt" });
   expect(within(receipt).getByText("Catalog treatment")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Select payment method" }));
@@ -408,14 +438,19 @@ test("closing a reopened register sends the reopening reviewed with the count", 
   });
 });
 
-test("each destination has a single way in: no shortcuts repeated inside the sale", async () => {
+test("the sale opens gift cards, packages and memberships, but not the financial reports", async () => {
   renderApp(<CommerceView role="owner" />);
   await screen.findByText("Your basket is empty");
   const catalog = screen.getByRole("navigation", { name: "Sales catalog" });
-  expect(within(catalog).getAllByRole("button")).toHaveLength(6);
-  for (const name of ["Gift cards", "Packages", "Memberships"])
-    expect(within(catalog).queryByRole("button", { name })).toBeNull();
+  for (const name of ["Gift cards", "Memberships"])
+    expect(within(catalog).getByRole("button", { name })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Financial reports & commissions" })).toBeNull();
+  fireEvent.click(within(catalog).getByRole("button", { name: "Packages" }));
+  const benefits = await screen.findByRole("group", { name: "Gifts and passes" });
+  expect(within(benefits).getByRole("button", { name: "Packages" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 test("the section select opens the same sections as the tabs", async () => {
@@ -431,7 +466,7 @@ test("the section select opens the same sections as the tabs", async () => {
 });
 
 test("the receipt opened from the phone bar closes with Escape and returns focus to the bar", async () => {
-  renderApp(<PointOfSale role="owner" sales={[]} onCreated={() => {}} />);
+  renderApp(<PointOfSale role="owner" sales={[]} onCreated={() => {}} onBenefits={() => {}} />);
   const bar = screen.getByRole("button", { name: /Current receipt \(0\)/ });
   const receipt = screen.getByRole("complementary", { name: "Current receipt" });
   fireEvent.click(bar);

@@ -2039,6 +2039,13 @@ impl HttpTransport {
         self.read_json(&query.finance_path("fiscal"))
     }
 
+    pub fn staff_methods_report(
+        &self,
+        query: &ReportQuery,
+    ) -> Result<crate::reports::finance::StaffMethodsReport, TransportError> {
+        self.read_json(&query.finance_path("staff-methods"))
+    }
+
     pub fn tips_report(
         &self,
         query: &ReportQuery,

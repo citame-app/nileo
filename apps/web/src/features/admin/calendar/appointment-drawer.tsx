@@ -81,6 +81,8 @@ export function AppointmentDrawer({
       onOpenChange={(open) => !open && onClose()}
       title={appointment?.clientName ?? t("drawer.title")}
       size="lg"
+      // The rest of the day stays readable while an appointment is open.
+      dimBackground={false}
     >
       {appointment && (
         <DrawerBody

@@ -473,8 +473,8 @@ test("drag and keyboard moves keep conflict rollback and read the committed serv
   if (!box) throw new Error("Missing drag block");
   await page.mouse.move(box.x + 30, box.y + 10);
   await page.mouse.down();
-  // One hour down at the default compact density (1.15 px per minute).
-  await page.mouse.move(box.x + 30, box.y + 10 + 60 * 1.15, { steps: 15 });
+  // One hour down at the default compact density (1 px per minute).
+  await page.mouse.move(box.x + 30, box.y + 10 + 60, { steps: 15 });
   await page.mouse.up();
   await expect(page.getByText("Appointment moved", { exact: true }).last()).toBeVisible();
   await expect(block).toContainText("11:00 AM");

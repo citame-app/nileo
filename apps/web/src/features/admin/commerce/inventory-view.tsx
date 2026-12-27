@@ -307,17 +307,6 @@ export function InventoryView({
       aria-label={t("inventory.title")}
       className="space-y-5"
     >
-      <div className="flex flex-wrap justify-between gap-3">
-        <div>
-          <h2 className="text-heading">{t("inventory.title")}</h2>
-          <p className="text-muted">{t("inventory.lead")}</p>
-        </div>
-        {writeInventory && catalogueVisible && (
-          <Button disabled={open.isPending} onClick={() => setSelected("new")}>
-            {t("inventory.new")}
-          </Button>
-        )}
-      </div>
       {(() => {
         const visibleTab = (value: InventoryTab) =>
           ((value !== "suppliers" && value !== "count") || writeInventory) &&
@@ -555,88 +544,6 @@ export function InventoryView({
               </Button>
             )}
           </div>
-          <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-line bg-surface p-4">
-            <div className="min-w-0">
-              <h3 className="font-semibold">{t("inventory.report.title")}</h3>
-              {report.isPending ? (
-                <p role="status" className="mt-1 text-sm text-muted">
-                  {t("admin.loading")}
-                </p>
-              ) : report.isError ? (
-                <ErrorState error={report.error} onRetry={() => void report.refetch()} />
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="mt-1 flex min-h-11 w-full items-center text-left text-sm text-muted underline-offset-2 hover:underline sm:hidden"
-                    aria-expanded={kpisOpen}
-                    aria-controls={kpisId}
-                    onClick={() => setKpisOpen((open) => !open)}
-                  >
-                    {t("inventory.report.oneLine", {
-                      products: t("inventory.report.oneLine.products", {
-                        count: report.data.products,
-                        value: report.data.products.toLocaleString(locale),
-                      }),
-                      available: t("inventory.report.oneLine.available", {
-                        count: report.data.onHand - report.data.reserved,
-                        value: (report.data.onHand - report.data.reserved).toLocaleString(locale),
-                      }),
-                      low: t("inventory.report.oneLine.low", {
-                        count: report.data.lowStockProducts,
-                        value: report.data.lowStockProducts.toLocaleString(locale),
-                      }),
-                    })}
-                  </button>
-                  <dl
-                    id={kpisId}
-                    data-open={kpisOpen || undefined}
-                    className="inventory-kpis mt-3 flex flex-wrap gap-x-6 gap-y-3 text-sm"
-                  >
-                    {[
-                      { label: t("inventory.report.products"), value: report.data.products },
-                      { label: t("inventory.report.onHand"), value: report.data.onHand },
-                      { label: t("inventory.report.reserved"), value: report.data.reserved },
-                      {
-                        label: t("inventory.report.available"),
-                        value: report.data.onHand - report.data.reserved,
-                      },
-                      { label: t("inventory.report.low"), value: report.data.lowStockProducts },
-                    ].map(({ label, value }) => (
-                      <div key={label}>
-                        <dt className="text-muted">{label}</dt>
-                        <dd className="font-semibold tabular-nums">
-                          {value.toLocaleString(locale)}
-                        </dd>
-                      </div>
-                    ))}
-                    {readCosts && report.data.valuation && (
-                      <div>
-                        <dt className="text-muted">{t("inventory.report.knownValue")}</dt>
-                        <dd className="font-semibold tabular-nums">
-                          {stockValue(report.data.valuation.knownCostCents, locale)}
-                        </dd>
-                      </div>
-                    )}
-                  </dl>
-                  {readCosts && !!report.data.valuation?.productsMissingCost && (
-                    <p className="mt-3 text-sm text-muted">
-                      {t("inventory.report.missingCost", {
-                        count: report.data.valuation.productsMissingCost,
-                      })}
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
-            <a
-              className={buttonClasses({ variant: "secondary" })}
-              href={inventoryExportHref({ ...filters, sort })}
-              download
-            >
-              {t("inventory.report.export")}
-            </a>
-          </div>
           <div className="flex flex-wrap items-end gap-3">
             <SelectField
               label={t("inventory.sort")}
@@ -676,6 +583,15 @@ export function InventoryView({
                 </Button>
               ))}
             </fieldset>
+            {writeInventory && catalogueVisible && (
+              <Button
+                className="ml-auto"
+                disabled={open.isPending}
+                onClick={() => setSelected("new")}
+              >
+                {t("inventory.new")}
+              </Button>
+            )}
           </div>
           {writeInventory && layout === "table" && (
             <ProductBulkActions
@@ -801,6 +717,88 @@ export function InventoryView({
               </Button>
             </div>
           )}
+          <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-line bg-surface p-4">
+            <div className="min-w-0">
+              <h3 className="font-semibold">{t("inventory.report.title")}</h3>
+              {report.isPending ? (
+                <p role="status" className="mt-1 text-sm text-muted">
+                  {t("admin.loading")}
+                </p>
+              ) : report.isError ? (
+                <ErrorState error={report.error} onRetry={() => void report.refetch()} />
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="mt-1 flex min-h-11 w-full items-center text-left text-sm text-muted underline-offset-2 hover:underline sm:hidden"
+                    aria-expanded={kpisOpen}
+                    aria-controls={kpisId}
+                    onClick={() => setKpisOpen((open) => !open)}
+                  >
+                    {t("inventory.report.oneLine", {
+                      products: t("inventory.report.oneLine.products", {
+                        count: report.data.products,
+                        value: report.data.products.toLocaleString(locale),
+                      }),
+                      available: t("inventory.report.oneLine.available", {
+                        count: report.data.onHand - report.data.reserved,
+                        value: (report.data.onHand - report.data.reserved).toLocaleString(locale),
+                      }),
+                      low: t("inventory.report.oneLine.low", {
+                        count: report.data.lowStockProducts,
+                        value: report.data.lowStockProducts.toLocaleString(locale),
+                      }),
+                    })}
+                  </button>
+                  <dl
+                    id={kpisId}
+                    data-open={kpisOpen || undefined}
+                    className="inventory-kpis mt-3 flex flex-wrap gap-x-6 gap-y-3 text-sm"
+                  >
+                    {[
+                      { label: t("inventory.report.products"), value: report.data.products },
+                      { label: t("inventory.report.onHand"), value: report.data.onHand },
+                      { label: t("inventory.report.reserved"), value: report.data.reserved },
+                      {
+                        label: t("inventory.report.available"),
+                        value: report.data.onHand - report.data.reserved,
+                      },
+                      { label: t("inventory.report.low"), value: report.data.lowStockProducts },
+                    ].map(({ label, value }) => (
+                      <div key={label}>
+                        <dt className="text-muted">{label}</dt>
+                        <dd className="font-semibold tabular-nums">
+                          {value.toLocaleString(locale)}
+                        </dd>
+                      </div>
+                    ))}
+                    {readCosts && report.data.valuation && (
+                      <div>
+                        <dt className="text-muted">{t("inventory.report.knownValue")}</dt>
+                        <dd className="font-semibold tabular-nums">
+                          {stockValue(report.data.valuation.knownCostCents, locale)}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                  {readCosts && !!report.data.valuation?.productsMissingCost && (
+                    <p className="mt-3 text-sm text-muted">
+                      {t("inventory.report.missingCost", {
+                        count: report.data.valuation.productsMissingCost,
+                      })}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+            <a
+              className={buttonClasses({ variant: "secondary" })}
+              href={inventoryExportHref({ ...filters, sort })}
+              download
+            >
+              {t("inventory.report.export")}
+            </a>
+          </div>
         </>
       )}
     </section>

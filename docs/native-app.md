@@ -238,7 +238,7 @@ in a package (`nsh package --target android --run`).
 
 ### Android: APK and App Bundle
 
-Needs the Android SDK (`ANDROID_HOME`, build tools and `platforms;android-35`), the NDK
+Needs the Android SDK (`ANDROID_HOME`, build tools and `platforms;android-36`), the NDK
 (`ANDROID_NDK_HOME`, the app has Rust crates), JDK 17 or newer (`javac --release`; with Java 8 on the
 `PATH` packaging fails compiling the libraries' `R` classes, so set `JAVA_HOME` and put its `bin` first) and
 `rustup target add aarch64-linux-android armv7-linux-androideabi`.

@@ -27,6 +27,8 @@ export const clientProfile = pgTable(
       address?: string;
       birthday?: { month: number; day: number; year?: number | null } | null;
       discountBasisPoints?: number;
+      /** Stands for a visit booked without a client. */
+      anonymous?: true;
     }>()
       .notNull()
       .default(sql`'{}'::jsonb`),

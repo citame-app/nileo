@@ -37,7 +37,7 @@ concurrency:
 
 env:
   # The NSH release the app is written for (nsh.json dependencies, nsh.lock).
-  NSH_VERSION: v0.10.1
+  NSH_VERSION: v0.11.1
 
 jobs:
   check:

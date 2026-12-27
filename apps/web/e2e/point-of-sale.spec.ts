@@ -431,7 +431,7 @@ test("quick actions open low stock without loading the till", async ({ page }) =
   );
   await expect(page.getByLabel("Search products", { exact: true })).toBeVisible();
   expect(checkoutRequests).toEqual([]);
-  await openCommerceSection(page, "New sale");
+  await page.locator('nav a[href="/admin/commerce"]').filter({ visible: true }).first().click();
   await expect(page.getByText("Your basket is empty")).toBeAttached();
   await expect.poll(() => checkoutRequests.length).toBeGreaterThan(0);
 });

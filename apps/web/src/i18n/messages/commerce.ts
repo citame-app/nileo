@@ -1,5 +1,7 @@
 export const commerceEn = {
   "admin.nav.commerce": "Sales & register",
+  "admin.nav.inventory": "Inventory",
+  "admin.nav.rewards": "Gifts and passes",
   "commerce.title": "Sales & register",
   "commerce.lead": "Collect payments, issue receipts and reconcile the cash register.",
   "commerce.receipt": "Receipt",
@@ -179,6 +181,8 @@ export const commerceEn = {
 } as const;
 export const commerceEsES: Record<keyof typeof commerceEn, string> = {
   "admin.nav.commerce": "Ventas y caja",
+  "admin.nav.inventory": "Inventario",
+  "admin.nav.rewards": "Regalos y bonos",
   "commerce.title": "Ventas y caja",
   "commerce.lead": "Gestiona cobros, comprobantes y el cierre de caja.",
   "commerce.receipt": "Comprobante",

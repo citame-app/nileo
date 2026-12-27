@@ -4,6 +4,7 @@ import {
   reportDiscountsSchema,
   reportFiscalSchema,
   reportReceivablesSchema,
+  reportStaffMethodsSchema,
   reportTipsSchema,
   reportTrendSchema,
 } from "@sob/contracts";
@@ -154,13 +155,14 @@ async function invoice(
   return row.id;
 }
 
-async function pay(checkoutId: string, amount: number, at: string) {
+type Method = typeof checkoutPayment.$inferInsert.method;
+async function pay(checkoutId: string, amount: number, at: string, method: Method = "cash") {
   const [row] = await t.db
     .insert(checkoutPayment)
     .values({
       checkoutId,
       amountCents: amount,
-      method: "cash",
+      method,
       status: "succeeded",
       updatedAt: new Date(at),
       idempotencyKey: crypto.randomUUID(),
@@ -317,6 +319,61 @@ test("tips are credited to the receipt's professional", async () => {
   );
   expect(bea.totalCents).toBe(200);
   expect((await get(ana, `/admin/reports/tips?${FEB}`)).status).toBe(403);
+});
+
+test("income is split by professional and payment method, net of refunds", async () => {
+  // Ana sold the ticket and earned the tip; Bea did a third of the work.
+  const shared = await receipt({
+    at: "2026-02-10T15:00:00Z",
+    tip: 500,
+    lines: [{ amount: 6000 }, { amount: 3000, staffId: f.beaId }],
+  });
+  await pay(shared, 9500, "2026-02-10T15:00:00Z", "cash");
+  const card = await receipt({
+    at: "2026-02-11T15:00:00Z",
+    staffId: f.beaId,
+    lines: [{ amount: 4000 }],
+  });
+  const payment = await pay(card, 4000, "2026-02-11T15:00:00Z", "external_card");
+  await refund(payment, 1000, "2026-02-12T15:00:00Z");
+  // Stored value was income when it was sold, and March is another period.
+  const gift = await receipt({ at: "2026-02-13T15:00:00Z", lines: [{ amount: 700 }] });
+  await pay(gift, 700, "2026-02-13T15:00:00Z", "gift_card");
+  const march = await receipt({ at: "2026-03-01T15:00:00Z", lines: [{ amount: 900 }] });
+  await pay(march, 900, "2026-03-01T15:00:00Z", "cash");
+
+  const report = reportStaffMethodsSchema.parse(
+    await (await get(owner, `/admin/reports/staff-methods?${FEB}`)).json(),
+  );
+  expect(report.totalCents).toBe(12500);
+  expect(report.methods).toEqual([
+    { method: "cash", methodLabel: null, netCents: 9500 },
+    { method: "external_card", methodLabel: null, netCents: 3000 },
+  ]);
+  expect(report.rows).toEqual([
+    { staffId: f.anaId, displayName: "Ana", totalCents: 6500, netCents: [6500, 0] },
+    { staffId: f.beaId, displayName: "Bea", totalCents: 6000, netCents: [3000, 3000] },
+  ]);
+
+  const bea = reportStaffMethodsSchema.parse(
+    await (await get(owner, `/admin/reports/staff-methods?${FEB}&staffId=${f.beaId}`)).json(),
+  );
+  expect(bea.totalCents).toBe(6000);
+  expect(bea.rows.map((row) => row.displayName)).toEqual(["Bea"]);
+  expect((await get(ana, `/admin/reports/staff-methods?${FEB}`)).status).toBe(403);
+});
+
+test("a payment that does not divide evenly still adds up", async () => {
+  const id = await receipt({
+    at: "2026-02-10T15:00:00Z",
+    lines: [{ amount: 1000 }, { amount: 1000, staffId: f.beaId }],
+  });
+  await pay(id, 333, "2026-02-10T15:00:00Z", "cash");
+  const report = reportStaffMethodsSchema.parse(
+    await (await get(owner, `/admin/reports/staff-methods?${FEB}`)).json(),
+  );
+  expect(report.totalCents).toBe(333);
+  expect(report.rows.map((row) => row.totalCents).sort()).toEqual([166, 167]);
 });
 
 test("discounts split between rewards and manual amounts per professional and item", async () => {

@@ -45,6 +45,12 @@ export const reportsFinanceEn = {
   "reports.fiscal.replacements":
     "{count} full invoices replacing simplified ones are not added again.",
   "reports.fiscal.export": "Export fiscal CSV",
+  "reports.staffMethods.title": "Income by professional and payment method",
+  "reports.staffMethods.help":
+    "Payments minus refunds recorded in the period. A shared receipt is split by what each professional sold; its tip goes to the receipt's professional. Gift cards and passes count when they are sold, not when they are used.",
+  "reports.staffMethods.total": "Total",
+  "reports.staffMethods.empty": "No payments in this period",
+  "reports.staffMethods.export": "Export income CSV",
   "reports.tips.title": "Tips per professional",
   "reports.tips.help":
     "Tips on receipts settled in the period, credited to the receipt's professional.",
@@ -172,6 +178,12 @@ export const reportsFinanceEsES: Record<keyof typeof reportsFinanceEn, string> =
   "reports.fiscal.replacements":
     "{count} facturas completas que sustituyen a simplificadas no se suman de nuevo.",
   "reports.fiscal.export": "Exportar CSV fiscal",
+  "reports.staffMethods.title": "Ingresos por profesional y método de pago",
+  "reports.staffMethods.help":
+    "Cobros menos devoluciones registrados en el periodo. Un tique compartido se reparte según lo que vendió cada profesional; la propina va a quien figura en el tique. Las tarjetas regalo y los bonos cuentan cuando se venden, no cuando se usan.",
+  "reports.staffMethods.total": "Total",
+  "reports.staffMethods.empty": "No hay cobros en este periodo",
+  "reports.staffMethods.export": "Exportar CSV de ingresos",
   "reports.tips.title": "Propinas por profesional",
   "reports.tips.help":
     "Propinas de los tiques cobrados en el periodo, asignadas al equipo según el profesional del tique.",

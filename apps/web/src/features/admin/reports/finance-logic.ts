@@ -3,6 +3,7 @@ import type {
   ReportDiscounts,
   ReportFiscal,
   ReportReceivables,
+  ReportStaffMethods,
   ReportTips,
   ReportTrend,
 } from "@sob/contracts";
@@ -71,6 +72,27 @@ export function fiscalCsv(report: ReportFiscal): Rows {
       "EUR",
     ]),
     ["replacement_invoices_not_added", "", "", "", report.replacements, ""],
+  ];
+}
+
+/** One line per professional and method, which spreadsheets can pivot either way. */
+export function staffMethodsCsv(
+  report: ReportStaffMethods,
+  methodName: (method: ReportStaffMethods["methods"][number]) => string,
+): Rows {
+  return [
+    ["from", "to", "staff_id", "professional", "method", "net_cents", "currency"],
+    ...report.rows.flatMap((row) =>
+      report.methods.map((method, index) => [
+        report.from,
+        report.to,
+        row.staffId,
+        row.displayName,
+        methodName(method),
+        row.netCents[index] ?? 0,
+        "EUR",
+      ]),
+    ),
   ];
 }
 

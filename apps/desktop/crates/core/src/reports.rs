@@ -648,41 +648,6 @@ impl ReportSummary {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exports_booking_promotion_outcomes_and_accepts_older_reports() {
-        let mut response = serde_json::json!({
-            "from": "2026-03-09",
-            "to": "2026-03-09",
-            "totals": {
-                "appointments": 3,
-                "byStatus": {"booked": 0, "completed": 2, "cancelled": 0, "no_show": 1},
-                "revenueCents": 0
-            },
-            "series": [],
-            "perStaff": [],
-            "topServices": [],
-            "appointmentBreakdown": {"hour": [], "service": [], "category": [], "addon": []}
-        });
-        let older: ReportSummary = serde_json::from_value(response.clone()).unwrap();
-        assert!(older.promotion_breakdown.is_none());
-        response["promotionBreakdown"] = serde_json::json!([{
-            "label": "March offer (MARCH10)",
-            "appointments": 3,
-            "byStatus": {"booked": 0, "completed": 2, "cancelled": 0, "no_show": 1}
-        }]);
-        let report: ReportSummary = serde_json::from_value(response).unwrap();
-        assert!(
-            report
-                .to_csv()
-                .contains("promotion,March offer (MARCH10),3,0,2,0,1\r\n")
-        );
-    }
-}
-
 /// One centre of the chain for the report dates; `summary` is empty when it did not answer.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -755,5 +720,40 @@ impl ChainReport {
     /// Only a centre linked to at least one other has a chain to show.
     pub fn has_other_centres(&self) -> bool {
         self.overview.centres.len() > 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exports_booking_promotion_outcomes_and_accepts_older_reports() {
+        let mut response = serde_json::json!({
+            "from": "2026-03-09",
+            "to": "2026-03-09",
+            "totals": {
+                "appointments": 3,
+                "byStatus": {"booked": 0, "completed": 2, "cancelled": 0, "no_show": 1},
+                "revenueCents": 0
+            },
+            "series": [],
+            "perStaff": [],
+            "topServices": [],
+            "appointmentBreakdown": {"hour": [], "service": [], "category": [], "addon": []}
+        });
+        let older: ReportSummary = serde_json::from_value(response.clone()).unwrap();
+        assert!(older.promotion_breakdown.is_none());
+        response["promotionBreakdown"] = serde_json::json!([{
+            "label": "March offer (MARCH10)",
+            "appointments": 3,
+            "byStatus": {"booked": 0, "completed": 2, "cancelled": 0, "no_show": 1}
+        }]);
+        let report: ReportSummary = serde_json::from_value(response).unwrap();
+        assert!(
+            report
+                .to_csv()
+                .contains("promotion,March offer (MARCH10),3,0,2,0,1\r\n")
+        );
     }
 }

@@ -396,6 +396,46 @@ describe("new booking", () => {
     });
   });
 
+  test("books a visit without a client", async () => {
+    const posts: string[] = [];
+    const app = await open("../../../App.tsx", options(network("receptionist", { posts })));
+    await app.waitFor("id:new-booking");
+    await app.press("id:new-booking");
+    await app.waitFor("text:Sin cliente");
+    await app.press("text:Sin cliente");
+    await app.waitFor(
+      "text:La cita se reserva y se cobra igual. Puedes apuntar quién vino más tarde, desde la cita.",
+    );
+    expect(app.shows("id:client-search")).toBe(false);
+    expect(app.shows("id:client-name")).toBe(false);
+    await app.waitFor(`id:service-${serviceId}`);
+    await app.press(`id:service-${serviceId}`);
+    await app.waitFor("id:slot-14:00");
+    await app.press("id:slot-14:00");
+    await app.waitUntil(() => app.enabled("id:book"));
+    await app.press("id:book");
+    await app.waitFor("id:appointment");
+    expect(JSON.parse(posts[0] ?? "{}")).toEqual({
+      staffId,
+      serviceIds: [serviceId],
+      startsAt: "2026-12-09T13:00:00.000Z",
+      client: { name: "Sin cliente", anonymous: true },
+    });
+  });
+
+  test("shows the total as soon as a service is chosen, before the time", async () => {
+    const app = await open("../../../App.tsx", options(network("receptionist")));
+    await app.waitFor("id:new-booking");
+    await app.press("id:new-booking");
+    await app.waitFor(`id:service-${serviceId}`);
+    expect(app.shows("id:total")).toBe(false);
+    await app.press(`id:service-${serviceId}`);
+    await app.waitFor("id:total");
+    expect(app.texts("id:total")).toEqual(["25,00\u00a0€"]);
+    // The button to book stays beside it, waiting for the rest.
+    expect(app.enabled("id:book")).toBe(false);
+  });
+
   test("a taken time refreshes the free times and says so", async () => {
     const posts: string[] = [];
     let availabilityCalls = 0;

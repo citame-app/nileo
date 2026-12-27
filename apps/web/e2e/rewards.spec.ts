@@ -10,6 +10,14 @@ import {
   reviewReceipt,
 } from "./pos-helpers";
 
+/** Buttons on wide screens, a "Section" select on phones. */
+async function openLoyalty(page: Page) {
+  const button = page.getByRole("button", { name: "Loyalty", exact: true });
+  const select = page.getByRole("combobox", { name: "Section", exact: true });
+  await expect(button.or(select).filter({ visible: true }).first()).toBeVisible();
+  if (await select.isVisible()) await select.selectOption({ label: "Loyalty" });
+  else await button.click();
+}
 async function newCustomerSale(page: Page, description: string, clientId: string) {
   await openCommerceSection(page, "New sale");
   await openBasket(page);
@@ -100,7 +108,10 @@ for (const scheme of ["light", "dark"] as const) {
         const saleId = await newCustomerSale(page, description, client.id);
         created.push(saleId);
         const receipt = page.getByRole("region", { name: "Receipt", exact: true });
-        await receipt.locator("summary").filter({ hasText: "Loyalty" }).click();
+        await receipt
+          .locator("summary")
+          .filter({ hasText: /^Loyalty$/ })
+          .click();
         await receipt.getByLabel("Reward type", { exact: true }).selectOption("points");
         await receipt.getByLabel("Points to use", { exact: true }).fill("100");
         await receipt.getByRole("button", { name: "Preview discount", exact: true }).click();
@@ -117,11 +128,7 @@ for (const scheme of ["light", "dark"] as const) {
           data: {},
         });
         await signInThroughUi(page, fixture.clientEmail, "/account/rewards");
-        const section = page.getByRole("combobox", { name: "Section", exact: true });
-        const loyalty = page.getByRole("button", { name: "Loyalty", exact: true });
-        await expect(section.or(loyalty).filter({ visible: true }).first()).toBeVisible();
-        if (await section.isVisible()) await section.selectOption({ label: "Loyalty" });
-        else await loyalty.click();
+        await openLoyalty(page);
         const available = page
           .locator("dl > div")
           .filter({ has: page.getByText("Available points", { exact: true }) })
@@ -181,7 +188,10 @@ for (const scheme of ["light", "dark"] as const) {
           client.id,
         );
         created.push(promoSale);
-        await receipt.locator("summary").filter({ hasText: "Loyalty" }).click();
+        await receipt
+          .locator("summary")
+          .filter({ hasText: /^Loyalty$/ })
+          .click();
         await receipt.getByLabel("Promotion code", { exact: true }).fill(code);
         await receipt.getByRole("button", { name: "Preview discount", exact: true }).click();
         await expect(receipt.getByText("Save €10 · New total €90", { exact: true })).toBeVisible();

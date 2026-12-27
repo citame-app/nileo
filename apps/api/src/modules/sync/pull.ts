@@ -182,6 +182,7 @@ async function loadVisible(
           notes: r.notes,
           controlsVersion: r.controlsVersion,
           ...(r.groupNames ? { groupNames: r.groupNames } : {}),
+          ...(r.contactDetails.anonymous ? { anonymous: true } : {}),
           createdAt: r.createdAt.toISOString(),
           updatedAt: r.updatedAt.toISOString(),
         });

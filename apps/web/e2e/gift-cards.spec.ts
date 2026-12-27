@@ -11,7 +11,7 @@ for (const scheme of ["light", "dark"] as const) {
     }) => {
       const label = `Birthday ${crypto.randomUUID()}`;
       await signInAs(page, OWNER_EMAIL, "/admin/commerce");
-      await openCommerceSection(page, "Gifts and passes");
+      await page.goto("/admin/commerce?view=rewards");
       await page.getByRole("button", { name: "New gift card", exact: true }).first().click();
       await page.getByLabel("Gift value (EUR)", { exact: true }).fill("50");
       await page.getByLabel("Recipient or reference", { exact: true }).fill(label);
@@ -57,6 +57,7 @@ for (const scheme of ["light", "dark"] as const) {
       expect(printed).not.toContain("Record payment");
       await expectNoHorizontalScroll(page);
       await expectNoSeriousA11yViolations(page, `gift voucher ${scheme}`);
+      await page.goto("/admin/commerce");
       await openCommerceSection(page, "New sale");
       await addCustomItem(page, `Gift redemption ${label}`, "20");
       await reviewReceipt(page);
@@ -75,7 +76,7 @@ for (const scheme of ["light", "dark"] as const) {
         receipt.getByRole("status").filter({ hasText: /^Partially refunded$/ }),
       ).toBeVisible();
       await closeReceipt(page);
-      await openCommerceSection(page, "Gifts and passes");
+      await page.goto("/admin/commerce?view=rewards");
       await page.getByLabel("Gift card code", { exact: true }).fill(code);
       await page.getByRole("button", { name: "Check gift balance", exact: true }).click();
       const checker = page

@@ -65,6 +65,7 @@ export function PointOfSale({
   viewerScope,
   sales,
   onCreated,
+  onBenefits,
   preset,
   onManageInventory,
 }: {
@@ -73,6 +74,7 @@ export function PointOfSale({
   viewerScope?: string;
   sales: Checkout[];
   onCreated: (id: string) => void;
+  onBenefits: (tab: "gift" | "packages" | "memberships") => void;
   /** A product to put in the basket once, for example from "Sell" on the product detail. */
   preset?: PosPreset;
   /** Opens inventory, offered when no product is for sale yet. */
@@ -283,6 +285,12 @@ export function PointOfSale({
               }}
             >
               {t(`pos.${value}`)}
+            </button>
+          ))}
+          <div className="pos-category-divider" />
+          {(["gift", "packages", "memberships"] as const).map((value) => (
+            <button type="button" key={value} onClick={() => onBenefits(value)}>
+              {t(value === "gift" ? "pos.gifts" : `pos.${value}`)}
             </button>
           ))}
         </nav>

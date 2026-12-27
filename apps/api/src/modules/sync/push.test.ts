@@ -1444,6 +1444,23 @@ describe("clients and last-writer-wins", () => {
     expect((await clientRow(id))?.deletedAt).not.toBeNull();
   });
 
+  test("a profile for a visit without a client keeps its mark, also when replayed", async () => {
+    const id = uuid();
+    const payload = { id, name: "No client", anonymous: true as const };
+    await push(t, ana, [mutation("client.create", payload)]);
+    expect((await clientRow(id))?.contactDetails).toMatchObject({ anonymous: true });
+    const again = await push(t, ana, [
+      mutation("client.create", payload, { createdAt: new Date(Date.now() + 5).toISOString() }),
+    ]);
+    expect(again.body.results[0]?.status).toBe("applied");
+    expect((await clientRow(id))?.contactDetails).toMatchObject({ anonymous: true });
+    const body = await pull(t, owner, { since: 0 });
+    const sent = body.changes.find((change) => change.id === id);
+    expect(sent).toMatchObject({ entity: "client", data: { name: "No client", anonymous: true } });
+    const known = body.changes.find((change) => change.id === f.clientId);
+    expect(known).not.toHaveProperty("data.anonymous");
+  });
+
   test("a client create with an invalid email is rejected as invalid", async () => {
     const { body } = await push(t, ana, [
       mutation("client.create", { id: uuid(), name: "X", email: "nope" }),

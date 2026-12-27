@@ -15,6 +15,12 @@ booking.existingClient:
 booking.newClient:
   en: New client
   es: Ficha nueva
+booking.noClient:
+  en: No client
+  es: Sin cliente
+booking.noClientHint:
+  en: The visit is booked and charged as usual. You can add who came later, from the appointment.
+  es: La cita se reserva y se cobra igual. Puedes apuntar quién vino más tarde, desde la cita.
 booking.searchClient:
   en: Search by name, phone or email
   es: Busca por nombre, teléfono o email
@@ -87,6 +93,9 @@ booking.with:
 booking.duration:
   en: "%{duration} in total"
   es: "%{duration} en total"
+booking.total:
+  en: Total
+  es: Total
 booking.peakIncluded:
   en: Includes the peak-hour price
   es: Incluye el precio de hora punta

@@ -7,6 +7,7 @@ import type {
   ReportDiscounts,
   ReportFiscal,
   ReportReceivables,
+  ReportStaffMethods,
   ReportTips,
 } from "@sob/contracts";
 
@@ -48,6 +49,22 @@ export function fiscalCsv(report: ReportFiscal): string {
       csvAmount(report.totals.totalCents),
       report.totals.documents,
     ],
+  ]);
+}
+
+/** One row per professional, one column per payment method. */
+export function staffMethodsCsv(
+  report: ReportStaffMethods,
+  unassigned: string,
+  label: (method: ReportStaffMethods["methods"][number]) => string,
+): string {
+  return csv([
+    ["professional", ...report.methods.map(label), "total"],
+    ...report.rows.map((row) => [
+      row.displayName ?? unassigned,
+      ...row.netCents.map(csvAmount),
+      csvAmount(row.totalCents),
+    ]),
   ]);
 }
 

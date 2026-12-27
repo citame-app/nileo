@@ -13,6 +13,7 @@ import type { NotificationConfig } from "../../config";
 import { DomainError } from "../../errors";
 import type { Tx } from "../../tx";
 import { searchFilter } from "../clients/admin";
+import { identifiedClient } from "../clients/anonymous";
 import { clientFilterConditions } from "../clients/segments";
 import { getSalonSettings } from "../settings/service";
 import { hasEmailProvider } from "../../notifications/providers";
@@ -106,6 +107,7 @@ export async function campaignAudience(
       (${commercialPermissionSql(sql`c.id`, "sms")}) as sms_allowed
     from client_profile c left join visits v on v.client_id=c.id
     where c.deleted_at is null and c.merged_into_id is null
+      and ${identifiedClient(sql`c.contact_details`)}
       ${
         selectedIds
           ? sql`and c.id in (${sql.join(

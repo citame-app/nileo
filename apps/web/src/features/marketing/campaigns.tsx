@@ -1347,7 +1347,8 @@ function CampaignReview({
                 <CampaignTestButton
                   test={testEmail}
                   version={campaign.version}
-                  disabled={!online || audience.isFetching || testing || queue.isPending}
+                  // The test only depends on the saved version, so a recount doesn't block it.
+                  disabled={!online || testing || queue.isPending}
                 />
               )}
               {smsReview && campaign.channel !== "email" && (

@@ -166,7 +166,7 @@ for (const scheme of ["light", "dark"] as const)
         if (path === "/admin/commerce") {
           // CSS decorations must never become part of a destination's accessible name.
           const sections = page.getByRole("navigation", { name: "Sales & register", exact: true });
-          for (const name of ["Inventory", "Gifts and passes"]) {
+          for (const name of ["New sale", "Transactions"]) {
             if (info.project.name === "mobile")
               await expect(sections.getByRole("option", { name, exact: true })).toBeAttached();
             else await expect(sections.getByRole("button", { name, exact: true })).toBeVisible();

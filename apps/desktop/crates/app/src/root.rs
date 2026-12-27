@@ -302,6 +302,8 @@ struct NewForm {
     selected_quotes: std::collections::BTreeMap<String, String>,
     combination: Option<combination_booking::BookingCombination>,
     client_id: Option<String>,
+    /// Booked without a client: a walk-in who gives no details.
+    no_client: bool,
     client_search: Entity<TextField>,
     _client_search_sub: Subscription,
     service_search: Entity<TextField>,
@@ -1556,6 +1558,7 @@ impl Root {
             selected_quotes: Default::default(),
             combination: None,
             client_id: None,
+            no_client: false,
             client_search,
             _client_search_sub: client_search_sub,
             service_search,
@@ -1575,6 +1578,16 @@ impl Root {
             overbook: false,
             group: None,
         }));
+        cx.notify();
+    }
+
+    /// A visit without a client, or back to choosing one.
+    fn toggle_no_client(&mut self, cx: &mut Context<Self>) {
+        if let Overlay::New(form) = &mut self.overlay {
+            form.no_client = !form.no_client;
+            form.client_id = None;
+            form.error = None;
+        }
         cx.notify();
     }
 
@@ -1712,7 +1725,11 @@ impl Root {
             cx.notify();
             return;
         }
-        let name = form.new_client.read(cx).text().trim().to_owned();
+        let name = if form.no_client {
+            i18n::t(self.locale, Key::NoClient).to_owned()
+        } else {
+            form.new_client.read(cx).text().trim().to_owned()
+        };
         let phone = form.new_client_phone.read(cx).text().trim().to_owned();
         let notes = form.notes.read(cx).text().trim().to_owned();
         let Ok(client_message) = ops::client_message(form.client_message.read(cx).text()) else {
@@ -1794,8 +1811,12 @@ impl Root {
         let (services, chosen) = (form.services.clone(), form.client_id.clone());
         let has_client = chosen.is_some();
         let combination = form.combination.as_ref().map(|selection| &selection.review);
-        let inline =
-            (!has_client).then_some((name.as_str(), (!phone.is_empty()).then_some(phone.as_str())));
+        let new_client = if form.no_client {
+            ops::InlineClient::anonymous(&name)
+        } else {
+            ops::InlineClient::new(&name, (!phone.is_empty()).then_some(phone.as_str()))
+        };
+        let inline = (!has_client).then_some(new_client);
         let booking = NewAppointment {
             last_service_minutes,
             overbook: form.overbook,
@@ -1844,8 +1865,7 @@ impl Root {
             ops::create_appointment_for_new_client_reviewed(
                 &mut self.svc.store,
                 booking,
-                &name,
-                (!phone.is_empty()).then_some(phone.as_str()),
+                new_client,
                 peak_review,
             )
         };
@@ -3960,18 +3980,51 @@ impl Root {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(self.label(Key::Client))
-                    .child(f.client_search.clone())
-                    .when(!candidates.is_empty(), |section| section.child(clients))
-                    .when(candidates.is_empty() && !search.is_empty(), |section| {
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(self.label(Key::Client))
+                            .child(
+                                self.chip(
+                                    "new-no-client",
+                                    self.t(Key::NoClient),
+                                    f.no_client,
+                                    cx.listener(|this, _, _, cx| this.toggle_no_client(cx)),
+                                )
+                                .debug_selector(|| "new-no-client".into())
+                                .tab_index(0)
+                                .flex_none(),
+                            ),
+                    )
+                    .when(f.no_client, |section| {
                         section.child(
                             div()
                                 .text_sm()
                                 .text_color(theme::muted())
-                                .child(self.t(Key::NoMatchingClients)),
+                                .child(self.t(Key::NoClientHelp)),
                         )
                     })
-                    .when(has_more, |section| {
+                    .when(!f.no_client, |section| {
+                        section.child(f.client_search.clone())
+                    })
+                    .when(!f.no_client && !candidates.is_empty(), |section| {
+                        section.child(clients)
+                    })
+                    .when(
+                        !f.no_client && candidates.is_empty() && !search.is_empty(),
+                        |section| {
+                            section.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme::muted())
+                                    .child(self.t(Key::NoMatchingClients)),
+                            )
+                        },
+                    )
+                    .when(!f.no_client && has_more, |section| {
                         section.child(
                             div()
                                 .text_sm()
@@ -3979,7 +4032,7 @@ impl Root {
                                 .child(self.t(Key::RefineClientSearch)),
                         )
                     })
-                    .when(f.client_id.is_none(), |section| {
+                    .when(!f.no_client && f.client_id.is_none(), |section| {
                         section.child(self.label(Key::NewClient)).child(
                             div()
                                 .flex()
@@ -8017,6 +8070,51 @@ mod tests {
             };
             assert_eq!(f.staff_id.as_deref(), Some(BEA));
             assert_eq!(f.services, vec![NAILS.to_string()]);
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
+    async fn a_visit_can_be_booked_without_a_client(cx: &mut TestAppContext) {
+        let (_d, win) = open(cx);
+        win.update(cx, |root, window, cx| {
+            let known = root.clients.clone();
+            root.open_new(window, cx);
+            let Overlay::New(f) = &mut root.overlay else {
+                panic!()
+            };
+            f.staff_id = Some(BEA.into());
+            f.services = vec![NAILS.into()];
+            root.toggle_no_client(cx);
+            root.book(cx);
+            assert_eq!(outbox_kinds(root), ["client.create", "appointment.create"]);
+            let queued = root.svc.store.outbox(2).unwrap();
+            assert_eq!(queued[0].payload["anonymous"], true);
+            assert_eq!(
+                root.view.as_ref().unwrap().columns[1].items[0].client_name,
+                root.t(Key::NoClient)
+            );
+            assert_eq!(root.clients, known);
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
+    async fn choosing_no_client_lets_go_of_the_chosen_one(cx: &mut TestAppContext) {
+        let (_d, win) = open(cx);
+        win.update(cx, |root, window, cx| {
+            root.open_new(window, cx);
+            let Overlay::New(f) = &mut root.overlay else {
+                panic!()
+            };
+            f.client_id = Some("someone".into());
+            root.toggle_no_client(cx);
+            let Overlay::New(f) = &root.overlay else {
+                panic!()
+            };
+            assert!(f.no_client && f.client_id.is_none());
+            root.toggle_no_client(cx);
+            assert!(matches!(&root.overlay, Overlay::New(f) if !f.no_client));
         })
         .unwrap();
     }

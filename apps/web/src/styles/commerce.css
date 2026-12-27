@@ -74,6 +74,10 @@
   background: var(--accent-soft);
   color: var(--accent-soft-fg);
 }
+.pos-category-divider {
+  margin: var(--space-sm) 0;
+  border-top: 1px solid var(--border);
+}
 .pos-catalog {
   display: flex;
   min-width: 0;
@@ -400,6 +404,9 @@
     margin: 0;
     text-align: center;
     white-space: nowrap;
+  }
+  .pos-category-divider {
+    display: none;
   }
   .commerce-transaction-filters {
     grid-template-columns: repeat(3, minmax(0, 1fr));

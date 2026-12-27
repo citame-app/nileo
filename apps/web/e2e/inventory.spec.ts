@@ -422,7 +422,7 @@ for (const scheme of ["light", "dark"] as const) {
         .getByRole("listitem")
         .filter({ has: page.getByText(name, { exact: true }) });
       await signInAs(page, OWNER_EMAIL, "/admin/commerce");
-      await openCommerceSection(page, "Inventory");
+      await page.goto("/admin/commerce?view=inventory");
       await page.getByRole("button", { name: "New product", exact: true }).click();
       await page.getByLabel("Product name", { exact: true }).fill(name);
       await page.getByLabel("SKU (optional)", { exact: true }).fill(`SH-${unique}`);
@@ -524,6 +524,7 @@ for (const scheme of ["light", "dark"] as const) {
       );
       await expectNoHorizontalScroll(page);
       await expectNoSeriousA11yViolations(page, `inventory catalog ${scheme}`);
+      await page.goto("/admin/commerce");
       await openCommerceSection(page, "New sale");
       await addCatalogProduct(page, name, unique);
       await openBasket(page);

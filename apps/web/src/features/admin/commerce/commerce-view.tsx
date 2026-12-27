@@ -66,7 +66,8 @@ export function CommerceView({
   const viewerScope = JSON.stringify([userId, staffId, role, accessPreset]);
   const [localView, setLocalView] = useState<CommerceViewName>("sale");
   const [localSelected, setLocalSelected] = useState<string | null>(null);
-  const benefitsTab = giftCardId ? "gift" : (rewardsTab ?? "gift");
+  const [chosenBenefitsTab, setBenefitsTab] = useState<CommerceRewardsTab>("gift");
+  const benefitsTab = giftCardId ? "gift" : (rewardsTab ?? chosenBenefitsTab);
   const [salePreset, setSalePreset] = useState<PosPreset>();
   const requested = view ?? localView;
   const unavailable =
@@ -98,39 +99,38 @@ export function CommerceView({
     { value: "sale", label: t("pos.sale") },
     { value: "transactions", label: t("pos.transactions") },
     ...(permissions.manageCash ? [{ value: "cash" as const, label: t("pos.registers") }] : []),
-    ...(permissions.readInventory
-      ? [{ value: "inventory" as const, label: t("inventory.title") }]
-      : []),
     ...(permissions.financialReports
       ? [{ value: "payouts" as const, label: t("payouts.title") }]
       : []),
-    { value: "rewards", label: t("rewards.title") },
   ];
   return (
     <div className="commerce-workbench">
-      {/* Phones pick the section from a select: the only tab strip left is the one of the section. */}
-      <nav className="commerce-sections" aria-label={t("commerce.title")}>
-        <div className="commerce-section-nav">
-          {entries.map((entry) => (
-            <button
-              type="button"
-              key={entry.value}
-              aria-pressed={active === entry.value}
-              onClick={() => navigate(entry.value)}
-            >
-              {entry.label}
-            </button>
-          ))}
-        </div>
-        <SelectField
-          className="commerce-section-select"
-          label={t("commerce.title")}
-          hideLabel
-          value={active}
-          options={entries}
-          onChange={(value) => navigate(value as CommerceViewName)}
-        />
-      </nav>
+      {/* Inventory and gifts have their own entry in the main navigation and their own tabs. */}
+      {active !== "inventory" && active !== "rewards" && (
+        // Phones pick the section from a select: the only tab strip left is the one of the section.
+        <nav className="commerce-sections" aria-label={t("commerce.title")}>
+          <div className="commerce-section-nav">
+            {entries.map((entry) => (
+              <button
+                type="button"
+                key={entry.value}
+                aria-pressed={active === entry.value}
+                onClick={() => navigate(entry.value)}
+              >
+                {entry.label}
+              </button>
+            ))}
+          </div>
+          <SelectField
+            className="commerce-section-select"
+            label={t("commerce.title")}
+            hideLabel
+            value={active}
+            options={entries}
+            onChange={(value) => navigate(value as CommerceViewName)}
+          />
+        </nav>
+      )}
       {mountSale && (
         <div hidden={active !== "sale"}>
           <PointOfSale
@@ -140,6 +140,10 @@ export function CommerceView({
             sales={sales.data?.checkouts ?? []}
             onCreated={(id) => open(id)}
             preset={salePreset}
+            onBenefits={(tab) => {
+              setBenefitsTab(tab);
+              navigate("rewards");
+            }}
             onManageInventory={permissions.readInventory ? () => navigate("inventory") : undefined}
           />
         </div>

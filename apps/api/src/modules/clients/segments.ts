@@ -18,6 +18,7 @@ import {
   recordedCheckoutMovements,
 } from "../commerce/report-movements";
 import { getSalonSettings } from "../settings/service";
+import { identifiedClient } from "./anonymous";
 import { groupName } from "./groups";
 
 type Connection = Database | Tx;
@@ -120,6 +121,7 @@ export function clientFilterConditions(
   return [
     isNull(clientProfile.deletedAt),
     isNull(clientProfile.mergedIntoId),
+    identifiedClient(clientProfile.contactDetails),
     search(filter.search),
     filter.tag
       ? sql`exists (select 1 from unnest(${clientProfile.tags}) as client_tag(name)
@@ -149,7 +151,8 @@ export async function clientSegmentCounts(
   );
   const [row] = await db.execute<Record<ClientSegment, number>>(
     sql`select ${columns} from ${clientProfile}
-      where ${clientProfile.deletedAt} is null and ${clientProfile.mergedIntoId} is null`,
+      where ${clientProfile.deletedAt} is null and ${clientProfile.mergedIntoId} is null
+        and ${identifiedClient(clientProfile.contactDetails)}`,
   );
   return {
     lapsedDays,

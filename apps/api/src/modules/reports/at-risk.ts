@@ -7,6 +7,7 @@ import {
 } from "@sob/contracts";
 import type { Database } from "@sob/db";
 import { sql } from "drizzle-orm";
+import { identifiedClient } from "../clients/anonymous";
 import { getSalonSettings } from "../settings/service";
 
 const day = (value: Date | string) =>
@@ -62,7 +63,8 @@ export async function reportClientsAtRisk(db: Database, now: Date): Promise<Repo
           ceil(s.since - s.average * ${CLIENT_AT_RISK_FACTOR}) as overdue,
           count(*) over ()::int as total
         from scored s join client_profile cp on cp.id = s.client_id
-        where cp.deleted_at is null and s.since > s.average * ${CLIENT_AT_RISK_FACTOR}
+        where cp.deleted_at is null and ${identifiedClient(sql`cp.contact_details`)}
+          and s.since > s.average * ${CLIENT_AT_RISK_FACTOR}
         order by s.since - s.average * ${CLIENT_AT_RISK_FACTOR} desc, cp.name, s.client_id
         limit ${REPORT_AT_RISK_LIMIT}
       `);

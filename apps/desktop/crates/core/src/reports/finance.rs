@@ -240,6 +240,64 @@ impl TipsReport {
     }
 }
 
+/* Income per professional and payment method ------------------------------------------------ */
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffMethod {
+    pub method: String,
+    /// Name of a counter method the salon added; none for the built-in ones.
+    pub method_label: Option<String>,
+    pub net_cents: i64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffMethodsRow {
+    pub staff_id: Option<String>,
+    pub display_name: Option<String>,
+    pub total_cents: i64,
+    /// Collected minus refunded, one amount per entry of `methods`, in the same order.
+    pub net_cents: Vec<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StaffMethodsReport {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    pub total_cents: i64,
+    pub methods: Vec<StaffMethod>,
+    pub rows: Vec<StaffMethodsRow>,
+}
+
+impl StaffMethodsReport {
+    /// One row per professional and method that brought something in.
+    pub fn to_csv(&self) -> String {
+        let mut csv = csv_start(
+            "\"from\",\"to\",\"staff_id\",\"professional\",\"method\",\"method_label\",\"net_cents\",\"currency\"",
+        );
+        for row in &self.rows {
+            for (method, cents) in self.methods.iter().zip(&row.net_cents) {
+                if *cents == 0 {
+                    continue;
+                }
+                let _ = write!(
+                    csv,
+                    "\"{}\",\"{}\",\"{}\",{},{},{},\"{cents}\",\"{CURRENCY}\"\r\n",
+                    self.from,
+                    self.to,
+                    row.staff_id.as_deref().unwrap_or_default(),
+                    csv_text(row.display_name.as_deref().unwrap_or_default()),
+                    csv_text(&method.method),
+                    csv_text(method.method_label.as_deref().unwrap_or_default()),
+                );
+            }
+        }
+        csv
+    }
+}
+
 /* Discounts -------------------------------------------------------------------------------- */
 
 #[derive(Debug, Deserialize)]
@@ -574,6 +632,21 @@ mod tests {
             tips.to_csv()
                 .contains(",\"'=Ana\",\"500\",\"1\",\"500\",\"EUR\"")
         );
+
+        let income: StaffMethodsReport = serde_json::from_value(serde_json::json!({
+            "from": "2026-02-01", "to": "2026-02-28", "totalCents": 1500,
+            "methods": [
+                {"method": "cash", "methodLabel": null, "netCents": 1000},
+                {"method": "external_other", "methodLabel": "Bizum", "netCents": 500}
+            ],
+            "rows": [{"staffId": null, "displayName": "Ana", "totalCents": 500,
+                "netCents": [0, 500]}]
+        }))
+        .unwrap();
+        let csv = income.to_csv();
+        assert!(csv.contains("\"Ana\",\"external_other\",\"Bizum\",\"500\",\"EUR\""));
+        // A method that brought nothing has no row.
+        assert!(!csv.contains("\"cash\""));
 
         let discounts: DiscountsReport = serde_json::from_value(serde_json::json!({
             "from": "2026-02-01", "to": "2026-02-28", "totalCents": 900, "receipts": 1,
