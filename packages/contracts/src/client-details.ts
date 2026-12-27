@@ -21,6 +21,8 @@ export const clientContactDetailsSchema = z
       )
       .nullable()
       .optional(),
+    /** The profile stands for a visit booked without a client; the directory leaves it out. */
+    anonymous: z.literal(true).optional(),
     discountBasisPoints: z.number().int().min(0).max(10000).optional(),
   })
   .strict();

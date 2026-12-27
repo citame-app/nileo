@@ -4,6 +4,7 @@ import { and, asc, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { requirePermission } from "../../auth/policy";
 import type { Principal } from "../../auth/principal";
 import { clientIdentityIds, clientRoot } from "../../client-identity";
+import { identifiedClient } from "./anonymous";
 
 const text = (value: string | null) => value?.normalize("NFKC").trim().toLowerCase() ?? "";
 const phone = (value: string | null) => value?.replace(/\D/g, "") ?? "";
@@ -34,6 +35,7 @@ export async function clientDuplicates(
         .where(
           and(
             isNull(clientProfile.deletedAt),
+            identifiedClient(clientProfile.contactDetails),
             ne(sql`client_root_id(${clientProfile.id})`, root.id),
             or(
               emails.length

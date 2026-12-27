@@ -31,6 +31,7 @@ import { clientIdentityIds, clientRoot, requireClientRoot } from "../../client-i
 import { DomainError } from "../../errors";
 import { listClientAppointments } from "../appointments/service";
 import { withdrawContactEmailConsent } from "../marketing/consent";
+import { detailsAfterEdit } from "./anonymous";
 import { groupName } from "./groups";
 import { clientFilterConditions, filterContext } from "./segments";
 
@@ -281,8 +282,23 @@ export async function updateClient(
     if (input.contactDetails !== undefined) {
       if (current.detailsVersion !== input.detailsVersion)
         throw new DomainError("version_conflict", "Contact details changed; reload before saving");
-      changes.contactDetails = input.contactDetails;
+      // The mark for a visit without a client is the server's; nobody sets it by hand.
+      const { anonymous: _anonymous, ...details } = input.contactDetails;
+      changes.contactDetails = details;
       changes.detailsVersion = current.detailsVersion + 1;
+    }
+    if (current.contactDetails.anonymous) {
+      const identified = Boolean(changes.name || changes.phone || changes.email);
+      const edited = changes.contactDetails;
+      const details = detailsAfterEdit(
+        current.contactDetails,
+        edited ?? current.contactDetails,
+        identified,
+      );
+      if (edited || !details.anonymous) {
+        changes.contactDetails = details;
+        changes.detailsVersion = current.detailsVersion + 1;
+      }
     }
     const changed = Object.keys(changes).sort();
     if (changed.length > 0) {
@@ -348,10 +364,11 @@ export async function deleteClient(
 
 export async function createClient(db: Database, input: CreateClientRequest, principal: Principal) {
   requirePermission(principal, "editClients");
+  const { anonymous: _anonymous, ...contactDetails } = input.contactDetails ?? {};
   const fields = {
     name: input.name,
     tags: input.tags ?? [],
-    contactDetails: input.contactDetails ?? {},
+    contactDetails,
     phone: input.phone ?? null,
     email: input.email ?? null,
     notes: input.notes ?? null,

@@ -9,6 +9,7 @@ import { clientIdentityIds, clientRoot, lockClientRoot } from "../../client-iden
 import { DomainError } from "../../errors";
 import type { Tx } from "../../tx";
 import { searchFilter } from "../clients/admin";
+import { identifiedClient } from "../clients/anonymous";
 
 export type RewardConnection = Database | Tx;
 function canonical(value: unknown): unknown {
@@ -120,6 +121,7 @@ export async function findLoyaltyClients(db: Database, principal: Principal, sea
       and(
         isNull(clientProfile.deletedAt),
         isNull(clientProfile.mergedIntoId),
+        identifiedClient(clientProfile.contactDetails),
         searchFilter(search),
       ),
     )

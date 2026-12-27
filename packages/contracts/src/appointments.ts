@@ -131,11 +131,18 @@ export const appointmentSchema = z.object({
 
 export type Appointment = z.infer<typeof appointmentSchema>;
 
-export const inlineClientSchema = z.object({
-  name: z.string().min(1).max(LIMITS.name),
-  phone: z.string().min(3).max(LIMITS.phone).optional(),
-  email: z.email().max(LIMITS.email).optional(),
-});
+export const inlineClientSchema = z
+  .object({
+    name: z.string().min(1).max(LIMITS.name),
+    phone: z.string().min(3).max(LIMITS.phone).optional(),
+    email: z.email().max(LIMITS.email).optional(),
+    /** Nobody was written down. `name` is only the label the calendar shows. */
+    anonymous: z.literal(true).optional(),
+  })
+  .refine((client) => !client.anonymous || (!client.phone && !client.email), {
+    message: "A booking without a client carries no contact data",
+    path: ["anonymous"],
+  });
 
 /**
  * Booking fields without the client identity. Clients book for themselves, so the server pins
