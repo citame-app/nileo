@@ -98,6 +98,9 @@ All need `financialReports`; each is mirrored by the web "Informes" page, the na
   `replacements` because the F2 they replace is already included. Settled receipts without an F1/F2
   invoice count by settlement date, grouped by line rate. Their completed refunds subtract from their
   rates as `receipt_refund`. `source` says whether the figures come from invoices, receipts or both.
+- `GET /admin/reports/staff-methods`: payments minus refunds recorded in the period, by professional
+  and payment method. A shared receipt is split by what each professional sold; the tip goes to the
+  receipt's professional. Gift cards and passes count when sold, not when redeemed.
 - `GET /admin/reports/tips`: tips on non-void receipts, credited to the receipt's professional.
   Refunded tips are not subtracted.
 - `GET /admin/reports/discounts`: line discounts split by origin. Lines linked to a membership period

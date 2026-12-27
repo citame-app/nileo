@@ -161,6 +161,7 @@ GET /admin/reports/fiscal
 GET /admin/reports/outcomes
 GET /admin/reports/outcomes/export
 GET /admin/reports/receivables
+GET /admin/reports/staff-methods
 GET /admin/reports/staff-work
 GET /admin/reports/summary
 GET /admin/reports/tips

@@ -16,7 +16,7 @@ import { parseOrThrow } from "../../http";
 import { reportClientsAtRisk } from "./at-risk";
 import { reportClientRanking, reportClientRankingCsv } from "./client-ranking";
 import { reportClients } from "./clients";
-import { reportDiscounts, reportFiscal, reportTips } from "./finance";
+import { reportDiscounts, reportFiscal, reportStaffMethods, reportTips } from "./finance";
 import { reportOutcomes, reportOutcomesCsv } from "./outcomes";
 import { reportReceivables } from "./receivables";
 import { reportSummary } from "./service";
@@ -72,6 +72,10 @@ export function reportRoutes({ db, now = () => new Date() }: AppDeps) {
     .get("/tips", async (c) => {
       const query = financialQuery(c.get("principal"), c.req.query());
       return c.json(await reportTips(db, query), 200, noStore);
+    })
+    .get("/staff-methods", async (c) => {
+      const query = financialQuery(c.get("principal"), c.req.query());
+      return c.json(await reportStaffMethods(db, query), 200, noStore);
     })
     .get("/discounts", async (c) => {
       const query = financialQuery(c.get("principal"), c.req.query());
