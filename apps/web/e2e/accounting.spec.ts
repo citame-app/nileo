@@ -2,7 +2,13 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { asOwner, expectNoHorizontalScroll, OWNER_EMAIL, signInAs } from "./admin-helpers";
 import { expectNoSeriousA11yViolations, PASSWORD } from "./helpers";
-import { addCatalogProduct, closeReceipt, reviewReceipt } from "./pos-helpers";
+import {
+  addCatalogProduct,
+  closeBasket,
+  closeReceipt,
+  openBasket,
+  reviewReceipt,
+} from "./pos-helpers";
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`commissions and financial reports — ${scheme}`, () => {
@@ -41,10 +47,7 @@ for (const scheme of ["light", "dark"] as const) {
       } finally {
         await owner.dispose();
       }
-      await signInAs(page, OWNER_EMAIL, "/admin/commerce");
-      await page
-        .getByRole("button", { name: "Financial reports & commissions", exact: true })
-        .click();
+      await signInAs(page, OWNER_EMAIL, "/admin/staff?section=commissions");
       await page
         .getByRole("region", { name: "Financial reports & commissions", exact: true })
         .getByLabel("Professional for commissions", { exact: true })
@@ -61,15 +64,13 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(commissions.getByLabel("Product commission (%)", { exact: true })).toHaveValue(
         "10.00",
       );
-      await page
-        .getByRole("navigation", { name: "Sales & register" })
-        .getByRole("button", { name: "New sale", exact: true })
-        .click();
-      await page.getByRole("button", { name: "New sale", exact: true }).click();
+      await page.goto("/admin/commerce");
+      await openBasket(page);
       await page
         .getByRole("complementary", { name: "Current receipt", exact: true })
         .getByLabel("Professional", { exact: true })
         .selectOption(staffId);
+      await closeBasket(page);
       await addCatalogProduct(page, name, unique);
       await reviewReceipt(page);
       const receipt = page.getByRole("region", { name: "Receipt", exact: true });
@@ -80,9 +81,7 @@ for (const scheme of ["light", "dark"] as const) {
       await receipt.getByRole("button", { name: /^Charge / }).click();
       await expect(receipt.getByRole("status").filter({ hasText: /^Paid$/ })).toBeVisible();
       await closeReceipt(page);
-      await page
-        .getByRole("button", { name: "Financial reports & commissions", exact: true })
-        .click();
+      await page.goto("/admin/staff?section=commissions");
       await page
         .getByRole("region", { name: "Financial reports & commissions", exact: true })
         .getByLabel("Professional for commissions", { exact: true })

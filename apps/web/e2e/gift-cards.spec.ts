@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { expectNoHorizontalScroll, OWNER_EMAIL, signInAs } from "./admin-helpers";
 import { expectNoSeriousA11yViolations } from "./helpers";
-import { addCustomItem, closeReceipt, reviewReceipt } from "./pos-helpers";
+import { addCustomItem, closeReceipt, openCommerceSection, reviewReceipt } from "./pos-helpers";
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`gift cards — ${scheme}`, () => {
@@ -58,7 +58,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expectNoHorizontalScroll(page);
       await expectNoSeriousA11yViolations(page, `gift voucher ${scheme}`);
       await page.goto("/admin/commerce");
-      await page.getByRole("button", { name: "New sale", exact: true }).click();
+      await openCommerceSection(page, "New sale");
       await addCustomItem(page, `Gift redemption ${label}`, "20");
       await reviewReceipt(page);
       const receipt = page.getByRole("region", { name: "Receipt", exact: true });

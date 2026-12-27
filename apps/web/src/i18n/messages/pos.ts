@@ -128,6 +128,10 @@ export const posEn = {
   "pos.amountHelp": "Enter an amount and a description, then add it to the receipt.",
   "pos.keypad": "Amount keypad",
   "pos.backspace": "Delete last digit",
+  "pos.noCatalog": "Your catalog is empty",
+  "pos.noCatalogHelp":
+    "Add services, or products for sale, to charge them with one tap. You can still charge a custom amount.",
+  "pos.manageServices": "Manage services",
   "pos.noProducts": "No products for sale yet",
   "pos.noProductsHelp": "Mark products as “for sale” in inventory to sell them here.",
   "pos.manageInventory": "Manage inventory",
@@ -366,6 +370,10 @@ export const posEs: Record<keyof typeof posEn, string> = {
   "pos.amountHelp": "Introduce un importe y una descripción y añádelos al recibo.",
   "pos.keypad": "Teclado de importes",
   "pos.backspace": "Borrar último dígito",
+  "pos.noCatalog": "Tu catálogo está vacío",
+  "pos.noCatalogHelp":
+    "Añade servicios o productos a la venta para cobrarlos con un toque. Mientras tanto, puedes cobrar una cantidad personalizada.",
+  "pos.manageServices": "Gestionar servicios",
   "pos.noProducts": "No hay productos a la venta",
   "pos.noProductsHelp": "Marca productos como «a la venta» en el inventario para venderlos aquí.",
   "pos.manageInventory": "Gestionar inventario",

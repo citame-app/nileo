@@ -390,6 +390,9 @@ test("opening rewards and returning to sales preserves a valid render lifecycle"
   await screen.findByText("Your basket is empty");
   fireEvent.click(screen.getByRole("button", { name: "Go to rewards" }));
   await screen.findByLabelText("Show");
+  // Points are run from Marketing and the client's record.
+  const benefits = screen.getByRole("group", { name: "Gifts and passes" });
+  expect(within(benefits).queryByRole("button", { name: "Loyalty" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Go to sale" }));
   await screen.findByText("Your basket is empty");
 });
@@ -433,4 +436,43 @@ test("closing a reopened register sends the reopening reviewed with the count", 
     reviewedExpectedCents: 5000,
     reopenCount: 2,
   });
+});
+
+test("the sale opens gift cards, packages and memberships, but not the financial reports", async () => {
+  renderApp(<CommerceView role="owner" />);
+  await screen.findByText("Your basket is empty");
+  const catalog = screen.getByRole("navigation", { name: "Sales catalog" });
+  for (const name of ["Gift cards", "Memberships"])
+    expect(within(catalog).getByRole("button", { name })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Financial reports & commissions" })).toBeNull();
+  fireEvent.click(within(catalog).getByRole("button", { name: "Packages" }));
+  const benefits = await screen.findByRole("group", { name: "Gifts and passes" });
+  expect(within(benefits).getByRole("button", { name: "Packages" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("the section select opens the same sections as the tabs", async () => {
+  renderApp(<CommerceView role="owner" />);
+  const sections = screen.getByRole("navigation", { name: "Sales & register" });
+  const select = within(sections).getByRole("combobox", { name: "Sales & register" });
+  expect(within(select).getAllByRole("option")).toHaveLength(
+    within(sections).getAllByRole("button").length,
+  );
+  fireEvent.change(select, { target: { value: "cash" } });
+  await screen.findByText("The cash register is closed");
+  expect(select).toHaveValue("cash");
+});
+
+test("the receipt opened from the phone bar closes with Escape and returns focus to the bar", async () => {
+  renderApp(<PointOfSale role="owner" sales={[]} onCreated={() => {}} onBenefits={() => {}} />);
+  const bar = screen.getByRole("button", { name: /Current receipt \(0\)/ });
+  const receipt = screen.getByRole("complementary", { name: "Current receipt" });
+  fireEvent.click(bar);
+  expect(receipt).toHaveClass("is-open");
+  expect(receipt).toHaveFocus();
+  fireEvent.keyDown(receipt, { key: "Escape" });
+  expect(receipt).not.toHaveClass("is-open");
+  expect(bar).toHaveFocus();
 });

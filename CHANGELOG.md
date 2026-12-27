@@ -129,6 +129,7 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 
 - The web day calendar shows almost nine hours on a laptop screen at the default compact density. Short cards put the client's name first, and appointment panels no longer dim the calendar.
 - "New appointment" asks for the services right after the client and professional, with the total always visible. The report index opens by itself on larger screens and includes commissions, cash and stock.
+- Sales & register has one way into each section on the web. Financial reports and commissions are only in Reports and Team (old links redirect there). Phones choose the section from a select, show the sale categories as the only tab strip and open the receipt from the bottom bar. An empty catalog explains how to add services. The points program is only in Marketing and in each client's record; clients still see their points under Gifts and passes.
 
 - CI preserves browser traces from failed attempts even when the retry passes.
 

@@ -10,6 +10,7 @@ import {
   signInAs,
 } from "./admin-helpers";
 import { expectNoSeriousA11yViolations } from "./helpers";
+import { openCommerceSection } from "./pos-helpers";
 
 /** Gifts and passes sections: buttons on wide screens, a "Section" select on phones. */
 async function openPassSection(page: Page, name: string) {

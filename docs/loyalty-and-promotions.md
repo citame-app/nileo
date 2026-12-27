@@ -1,6 +1,6 @@
 # Loyalty points and promotion codes
 
-The points program starts disabled. Under Sales & register → Gift cards & rewards → Loyalty & promotions, an owner can configure earning steps, point value, redemption percentage and expiry. Owners/managers can create promotion codes and record reasoned point adjustments. No external provider or message delivery is required for these local operations.
+The points program starts disabled. Under Marketing → Loyalty (web), an owner can configure earning steps, point value, redemption percentage and expiry. Owners/managers can create promotion codes and record reasoned point adjustments. No external provider or message delivery is required for these local operations.
 
 ## Points
 

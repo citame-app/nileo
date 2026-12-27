@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { clientPhotoFixture } from "../../api/test/client-photo-fixture";
 import { asOwner, expectNoHorizontalScroll, OWNER_EMAIL, signInAs } from "./admin-helpers";
 import { expectNoSeriousA11yViolations, PASSWORD } from "./helpers";
-import { addCatalogProduct, reviewReceipt } from "./pos-helpers";
+import { addCatalogProduct, openBasket, openCommerceSection, reviewReceipt } from "./pos-helpers";
 
 test("a numbered stock receipt survives an interrupted response without recording the delivery twice", async ({
   page,
@@ -525,8 +525,9 @@ for (const scheme of ["light", "dark"] as const) {
       await expectNoHorizontalScroll(page);
       await expectNoSeriousA11yViolations(page, `inventory catalog ${scheme}`);
       await page.goto("/admin/commerce");
-      await page.getByRole("button", { name: "New sale", exact: true }).click();
+      await openCommerceSection(page, "New sale");
       await addCatalogProduct(page, name, unique);
+      await openBasket(page);
       await page.getByLabel("Quantity", { exact: true }).fill("2");
       await reviewReceipt(page);
       const receipt = page.getByRole("region", { name: "Receipt", exact: true });

@@ -165,9 +165,12 @@ for (const scheme of ["light", "dark"] as const)
         await expectNoHorizontalScroll(page);
         if (path === "/admin/commerce") {
           // CSS decorations must never become part of a destination's accessible name.
-          await expect(
-            page.getByRole("button", { name: "Financial reports & commissions", exact: true }),
-          ).toBeVisible();
+          const sections = page.getByRole("navigation", { name: "Sales & register", exact: true });
+          for (const name of ["New sale", "Transactions"]) {
+            if (info.project.name === "mobile")
+              await expect(sections.getByRole("option", { name, exact: true })).toBeAttached();
+            else await expect(sections.getByRole("button", { name, exact: true })).toBeVisible();
+          }
         }
         await expectNoSeriousA11yViolations(page, `${path} ${scheme}`);
       }

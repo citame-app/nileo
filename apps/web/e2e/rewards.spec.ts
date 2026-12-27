@@ -2,7 +2,13 @@ import { expect, type Page, request as playwrightRequest, test } from "@playwrig
 import { RECURRING_FIXTURE as fixture } from "../../api/test/recurring-values";
 import { expectNoHorizontalScroll } from "./admin-helpers";
 import { expectNoSeriousA11yViolations, signInThroughUi } from "./helpers";
-import { addCustomItem, reviewReceipt } from "./pos-helpers";
+import {
+  addCustomItem,
+  closeBasket,
+  openBasket,
+  openCommerceSection,
+  reviewReceipt,
+} from "./pos-helpers";
 
 /** Buttons on wide screens, a "Section" select on phones. */
 async function openLoyalty(page: Page) {
@@ -13,7 +19,8 @@ async function openLoyalty(page: Page) {
   else await button.click();
 }
 async function newCustomerSale(page: Page, description: string, clientId: string) {
-  await page.getByRole("button", { name: "New sale", exact: true }).click();
+  await openCommerceSection(page, "New sale");
+  await openBasket(page);
   await page.getByRole("button", { name: "Select a customer or leave blank", exact: true }).click();
   await page
     .getByLabel("Search by name, phone or email", { exact: true })
@@ -23,6 +30,7 @@ async function newCustomerSale(page: Page, description: string, clientId: string
     .getByRole("button")
     .filter({ hasText: fixture.clientEmail })
     .click();
+  await closeBasket(page);
   await addCustomItem(page, description, "100.00");
   const created = page.waitForResponse(
     (r) => r.url().endsWith("/api/admin/commerce/checkouts") && r.request().method() === "POST",
@@ -78,8 +86,7 @@ for (const scheme of ["light", "dark"] as const) {
             })
           ).ok(),
         ).toBe(true);
-        await signInThroughUi(page, fixture.ownerEmail, "/admin/commerce?view=rewards");
-        await openLoyalty(page);
+        await signInThroughUi(page, fixture.ownerEmail, "/admin/marketing?tab=loyalty");
         await page.getByLabel("Discount value per point (EUR)", { exact: true }).fill("0.10");
         await page
           .getByRole("checkbox", { name: "Enable earning and redeeming points", exact: true })

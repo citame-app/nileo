@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { reviewedStaffAccessSchema } from "@sob/contracts";
 import { asOwner, expectNoHorizontalScroll, OWNER_EMAIL, signInAs } from "./admin-helpers";
 import { expectNoSeriousA11yViolations, PASSWORD } from "./helpers";
+import { openCommerceSection } from "./pos-helpers";
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`staff access profiles — ${scheme}`, () => {
@@ -108,9 +109,6 @@ for (const scheme of ["light", "dark"] as const) {
         ).toBeVisible();
         await page.keyboard.press("Escape");
         await page.goto("/admin/commerce");
-        await expect(
-          page.getByRole("button", { name: "Financial reports & commissions", exact: true }),
-        ).toBeVisible();
         // On a phone the entry is in the More menu.
         const inventory = page.getByRole("link", { name: "Inventory", exact: true }).first();
         const more = page.getByRole("button", { name: "More", exact: true });
@@ -121,6 +119,12 @@ for (const scheme of ["light", "dark"] as const) {
         if (inMenu) await page.keyboard.press("Escape");
         await expectNoHorizontalScroll(page);
         await expectNoSeriousA11yViolations(page, `manager sales ${scheme}`);
+        // The old address of the reports leads to the ones a manager can now read.
+        await page.goto("/admin/commerce?view=accounting");
+        await expect(page).toHaveURL(/\/admin\/reports\?.*section=financial/);
+        await expect(
+          page.getByRole("region", { name: "Financial reports & commissions", exact: true }),
+        ).toBeVisible();
         expect((await page.request.post("/api/admin/staff-accounts", { data: {} })).status()).toBe(
           403,
         );
