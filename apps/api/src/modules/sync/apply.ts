@@ -187,7 +187,9 @@ export async function applyMutation(
       if (existing) {
         if (existing.deletedAt) throw new DomainError("invalid_state", "This client was deleted");
         assertNewer(existing.updatedAt, at);
-        await updateClient(db, p.id, { name: p.name, phone: p.phone, notes: p.notes }, actor);
+        // The placeholder name of a visit without a client must not identify its profile.
+        if (!p.anonymous)
+          await updateClient(db, p.id, { name: p.name, phone: p.phone, notes: p.notes }, actor);
         await db.update(clientProfile).set({ updatedAt: at }).where(eq(clientProfile.id, p.id));
         return;
       }
@@ -197,6 +199,7 @@ export async function applyMutation(
         phone: p.phone,
         email: p.email,
         notes: p.notes,
+        ...(p.anonymous ? { contactDetails: { anonymous: true as const } } : {}),
         createdAt: at,
         updatedAt: at,
       });
