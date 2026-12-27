@@ -1,7 +1,13 @@
 import { ApiError } from "@sob/api-client";
 import type { MeResponse } from "@sob/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Outlet,
+  redirect,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router";
 import { useCallback } from "react";
 import { DeskLock } from "~/features/admin/desk-lock";
 import { adminGuard, sectionOfPath } from "~/features/admin/nav";
@@ -42,6 +48,10 @@ export const Route = createFileRoute("/admin")({
 function AdminLayout() {
   const { session } = Route.useRouteContext();
   const pathname = useRenderedPathname();
+  // Inventory and gifts share the sales page and differ only in its view.
+  const view = useRouterState({
+    select: (state) => (state.matches.at(-1)?.search as { view?: unknown } | undefined)?.view,
+  });
   const accountId = session?.user.id;
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -81,7 +91,7 @@ function AdminLayout() {
         accessPreset={session.accessPreset}
         staffId={session.staffId}
         refreshAccess={refreshAccess}
-        active={sectionOfPath(pathname)}
+        active={sectionOfPath(pathname, { view })}
       >
         <Outlet />
       </AdminShell>

@@ -1,6 +1,6 @@
 # Retail inventory
 
-Open **Sales & register → Inventory**. The owner and managers can create/edit/archive products, record supplier deliveries, salon consumption and physical counts, and inspect stock history. Reception and professionals can read the catalog and availability; unit costs are excluded from their API responses. Clients have no inventory access.
+Open **Inventory** in the admin navigation. The owner and managers can create/edit/archive products, record supplier deliveries, salon consumption and physical counts, and inspect stock history. Reception and professionals can read the catalog and availability; unit costs are excluded from their API responses. Clients have no inventory access.
 
 Catalog prices are EUR amounts including the configured tax percentage. An empty unit cost means unknown, not zero. SKU values are normalized to uppercase and unique; optional barcodes are also unique. Archived products remain in historical receipts and movements.
 

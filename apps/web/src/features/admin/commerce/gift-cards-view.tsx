@@ -173,7 +173,7 @@ export function GiftCardsView({
       )}
       <GiftBalanceChecker mode={mode} />
       {!nothingToFilter && (
-        <>
+        <div className="grid gap-4 sm:grid-cols-2">
           <TextField
             label={t("gift.search")}
             value={searchInput}
@@ -208,7 +208,7 @@ export function GiftCardsView({
               setPage(1);
             }}
           />
-        </>
+        </div>
       )}
       {cards.isPending ? (
         <Skeleton className="h-48" />

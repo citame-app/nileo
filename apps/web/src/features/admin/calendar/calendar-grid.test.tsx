@@ -187,6 +187,42 @@ describe("CalendarGrid", () => {
     expect(screen.getAllByText("12:20 PM").length).toBeGreaterThan(0);
   });
 
+  test("the time-off label moves to the first stretch no appointment covers", () => {
+    // Bea is off 13:00-15:00 local; an appointment takes 13:00-14:00.
+    const covering = appt("0198f5a0-7b1c-7000-8000-0000000000a3", BEA, "16:00");
+    const { container } = renderApp(
+      <CalendarGrid {...base} appointments={[covering]} density="compact" />,
+    );
+    const label = container.querySelector<HTMLElement>(".calendar-time-off-label");
+    expect(label?.textContent).toBe("Time off: Dentist");
+    expect(label?.style.marginTop).toBe("60px");
+  });
+
+  test("compact density fits almost nine hours in a laptop-high grid", () => {
+    const { container } = renderApp(<CalendarGrid {...base} density="compact" />);
+    const quarter = container.querySelector<HTMLElement>("[style*='--quarter']");
+    const hour = Number.parseFloat(quarter?.style.getPropertyValue("--quarter") ?? "") * 4;
+    expect(520 / hour).toBeGreaterThan(8.5);
+  });
+
+  test("a short visit and the next one 25 minutes later share the full column", () => {
+    const first = appt("0198f5a0-7b1c-7000-8000-0000000000a4", ANA, "14:00");
+    first.endsAt = "2026-03-09T14:10:00.000Z";
+    const next = appt("0198f5a0-7b1c-7000-8000-0000000000a5", ANA, "14:25");
+    const { container } = renderApp(
+      <CalendarGrid {...base} appointments={[first, next]} density="compact" />,
+    );
+    const cards = [...container.querySelectorAll<HTMLElement>(".calendar-card")];
+    expect(cards).toHaveLength(2);
+    expect(cards.map((card) => card.parentElement?.style.width)).toEqual(["100%", "100%"]);
+  });
+
+  test("the time-off label stays at the top when nothing covers it", () => {
+    const { container } = renderApp(<CalendarGrid {...base} />);
+    const label = container.querySelector<HTMLElement>(".calendar-time-off-label");
+    expect(label?.style.marginTop).toBe("");
+  });
+
   test("the now marker is absent on another day", () => {
     const { container } = renderApp(
       <CalendarGrid {...base} now={new Date("2026-03-12T15:00:00.000Z")} />,

@@ -391,7 +391,7 @@ describe("CalendarView", () => {
   test("clicking an empty spot opens the new-appointment sheet for that column and time", async () => {
     open();
     const column = await screen.findByRole("group", { name: /Schedule for Bea/ });
-    fireEvent.click(within(column).getByTestId("slot-surface"), { clientY: 115 });
+    fireEvent.click(within(column).getByTestId("slot-surface"), { clientY: 100 });
     expect(await screen.findByRole("dialog", { name: "New appointment" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Team member")).toHaveValue(BEA);
     expect(screen.getByLabelText("Start time")).toHaveValue("09:45");

@@ -36,6 +36,10 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 
 ### Added
 
+- Staff can book an appointment without a client. It is charged like any other, the person can be named later from the appointment, and these visits stay out of client lists, exports, campaigns, loyalty and client reports.
+- Reports include income by professional and payment method, with CSV export (`GET /admin/reports/staff-methods`).
+- Inventory and "Gifts and passes" have their own entries in the web admin navigation. Links to the previous addresses keep working.
+
 - Web and Desktop campaigns support an optional header image with a description. Campaign and test emails include the image through SMTP.
 
 - Campañas de correo con cabecera, texto para la bandeja de entrada, bloques reordenables y botón de reserva en Nileo Web y Desktop. Nileo genera una versión de texto plano para cada mensaje.
@@ -121,6 +125,9 @@ Reviewed client identity links now join duplicate salon profiles while preservin
 - Native stock history, deliveries, consumption and physical counts per product. Submitted movements survive a lost connection or app restart and retry against the original server generation.
 
 ### Changed
+
+- The web day calendar shows almost nine hours on a laptop screen at the default compact density. Short cards put the client's name first, and appointment panels no longer dim the calendar.
+- "New appointment" asks for the services right after the client and professional, with the total always visible. The report index opens by itself on larger screens and includes commissions, cash and stock.
 
 - CI preserves browser traces from failed attempts even when the retry passes.
 

@@ -13,7 +13,7 @@ import {
 } from "~/lib/format";
 import { AppointmentBadges } from "./appointment-badges";
 import { type CalendarView, statusAppearance } from "./logic";
-import { type indexCalendar, localMinuteRange, serviceHue } from "./presentation";
+import { type indexCalendar, localMinuteRange, personInitials, serviceHue } from "./presentation";
 
 function Entry({
   appointment,
@@ -262,8 +262,12 @@ function WeekRow({
   return (
     <>
       <div className="calendar-week-person">
-        <span className="calendar-avatar" aria-hidden="true">
-          {member.displayName.slice(0, 2)}
+        <span
+          className="calendar-avatar"
+          aria-hidden="true"
+          style={{ "--person-hue": serviceHue(member.displayName) } as CSSProperties}
+        >
+          {personInitials(member.displayName)}
         </span>
         <strong>{member.displayName}</strong>
       </div>

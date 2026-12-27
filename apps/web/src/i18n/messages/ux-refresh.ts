@@ -49,7 +49,6 @@ export const uxRefreshEn = {
   // Reports
   "reportsUx.currency": "Currency",
   "reportsUx.revenueHint": "Price of the appointments completed in the period",
-  "reportsUx.commissionsMoved": "Commissions are now set and reviewed in one place:",
   "reportsUx.commissionsLink": "Team → Commissions",
   "reportsUx.commissionsMovedNotice":
     "Commissions have moved to Team → Commissions. Use the link above to open them.",
@@ -72,7 +71,12 @@ export const uxRefreshEn = {
   "reportsUx.catalog.atRisk": "Clients at risk",
   "reportsUx.catalog.sales": "Sales summary",
   "reportsUx.catalog.fiscal": "Tax (VAT) report",
+  "reportsUx.catalog.staffMethods": "Income by professional and method",
   "reportsUx.catalog.tips": "Tips",
+  "reportsUx.catalog.elsewhere": "Team, cash and stock",
+  "reportsUx.catalog.commissions": "Commissions",
+  "reportsUx.catalog.cash": "Cash register",
+  "reportsUx.catalog.stock": "Stock and value",
   "reportsUx.catalog.discounts": "Discounts",
   "reportsUx.catalog.receivables": "Outstanding payments",
   "reportsUx.catalog.chain": "Chain summary",
@@ -190,7 +194,6 @@ export const uxRefreshEsES: Record<keyof typeof uxRefreshEn, string> = {
   // Informes
   "reportsUx.currency": "Moneda",
   "reportsUx.revenueHint": "Precio de las citas completadas en el periodo",
-  "reportsUx.commissionsMoved": "Las comisiones se configuran y consultan ahora en un solo sitio:",
   "reportsUx.commissionsLink": "Equipo → Comisiones",
   "reportsUx.commissionsMovedNotice":
     "Las comisiones se han movido a Equipo → Comisiones. Usa el enlace de arriba para abrirlas.",
@@ -213,7 +216,12 @@ export const uxRefreshEsES: Record<keyof typeof uxRefreshEn, string> = {
   "reportsUx.catalog.atRisk": "Clientela en riesgo",
   "reportsUx.catalog.sales": "Resumen de ventas",
   "reportsUx.catalog.fiscal": "Informe fiscal (IVA)",
+  "reportsUx.catalog.staffMethods": "Ingresos por profesional y método",
   "reportsUx.catalog.tips": "Propinas",
+  "reportsUx.catalog.elsewhere": "Equipo, caja y almacén",
+  "reportsUx.catalog.commissions": "Comisiones",
+  "reportsUx.catalog.cash": "Caja registradora",
+  "reportsUx.catalog.stock": "Existencias y valor",
   "reportsUx.catalog.discounts": "Descuentos",
   "reportsUx.catalog.receivables": "Pagos pendientes",
   "reportsUx.catalog.chain": "Resumen de la cadena",

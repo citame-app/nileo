@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { renderApp } from "../../../../test/render";
-import { CommerceView } from "./commerce-view";
+import { CommerceView, type CommerceViewName } from "./commerce-view";
 import { PointOfSale } from "./point-of-sale";
 
 const realFetch = globalThis.fetch;
@@ -355,30 +356,51 @@ test("owner can attribute a retail or custom sale to a professional", async () =
   await screen.findByRole("alert");
   expect(calls[0]?.body.staffId).toBe(id);
 });
-test("opening rewards and returning to sales preserves a valid render lifecycle", async () => {
-  renderApp(<CommerceView role="owner" />);
-  await screen.findByText("Your basket is empty");
-  fireEvent.click(screen.getByRole("button", { name: "Gifts and passes" }));
-  await screen.findByLabelText("Show");
-  fireEvent.click(
-    within(screen.getByRole("navigation", { name: "Sales & register" })).getByRole("button", {
-      name: "New sale",
-    }),
+/** The page: the admin navigation switches sections while the sale stays mounted. */
+function Sections() {
+  const [view, setView] = useState<CommerceViewName>("sale");
+  return (
+    <>
+      {(["sale", "inventory", "rewards"] as const).map((name) => (
+        <button type="button" key={name} onClick={() => setView(name)}>
+          {`Go to ${name}`}
+        </button>
+      ))}
+      <CommerceView role="owner" view={view} onViewChange={setView} />
+    </>
   );
+}
+
+test("inventory and gifts open without the sales tabs around them", async () => {
+  renderApp(<Sections />);
+  await screen.findByText("Your basket is empty");
+  const tabs = screen.getByRole("navigation", { name: "Sales & register" });
+  expect(within(tabs).queryByRole("button", { name: "Inventory" })).toBeNull();
+  expect(within(tabs).queryByRole("button", { name: "Gifts and passes" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Go to inventory" }));
+  await screen.findByRole("navigation", { name: "Inventory" });
+  expect(screen.queryByRole("navigation", { name: "Sales & register" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Go to rewards" }));
+  await screen.findByLabelText("Show");
+  expect(screen.queryByRole("navigation", { name: "Sales & register" })).toBeNull();
+});
+
+test("opening rewards and returning to sales preserves a valid render lifecycle", async () => {
+  renderApp(<Sections />);
+  await screen.findByText("Your basket is empty");
+  fireEvent.click(screen.getByRole("button", { name: "Go to rewards" }));
+  await screen.findByLabelText("Show");
+  fireEvent.click(screen.getByRole("button", { name: "Go to sale" }));
   await screen.findByText("Your basket is empty");
 });
 
 test("catalog selection stays local until payment review and preserves the basket between sections", async () => {
-  renderApp(<CommerceView role="owner" />);
+  renderApp(<Sections />);
   fireEvent.click(await screen.findByRole("button", { name: /Catalog treatment/ }));
   expect(calls).toHaveLength(0);
-  fireEvent.click(screen.getByRole("button", { name: "Inventory" }));
-  await screen.findByRole("heading", { name: "Inventory" });
-  fireEvent.click(
-    within(screen.getByRole("navigation", { name: "Sales & register" })).getByRole("button", {
-      name: "New sale",
-    }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Go to inventory" }));
+  await screen.findByRole("navigation", { name: "Inventory" });
+  fireEvent.click(screen.getByRole("button", { name: "Go to sale" }));
   const receipt = screen.getByRole("complementary", { name: "Current receipt" });
   expect(within(receipt).getByText("Catalog treatment")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Select payment method" }));

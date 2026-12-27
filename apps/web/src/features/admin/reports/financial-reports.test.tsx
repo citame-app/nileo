@@ -43,6 +43,20 @@ beforeEach(() => {
           totals: { baseCents: 10500, taxCents: 2100, totalCents: 12600, documents: 4 },
           replacements: 1,
         });
+      case "/api/admin/reports/staff-methods":
+        return json({
+          from: "2026-02-01",
+          to: "2026-02-28",
+          totalCents: 12500,
+          methods: [
+            { method: "cash", methodLabel: null, netCents: 9500 },
+            { method: "external_other", methodLabel: "Bizum", netCents: 3000 },
+          ],
+          rows: [
+            { staffId: ANA, displayName: "Ana", totalCents: 6500, netCents: [6500, 0] },
+            { staffId: null, displayName: null, totalCents: 6000, netCents: [3000, 3000] },
+          ],
+        });
       case "/api/admin/reports/tips":
         return json({
           from: "2026-02-01",
@@ -138,6 +152,16 @@ test("shows VAT by rate, tips, discounts and aged receivables for the chosen dat
   ).toBeVisible();
   expect(await screen.findByRole("table", { name: "Propinas por profesional" })).toBeVisible();
   expect(screen.getByText(/Total de propinas: 8/)).toBeVisible();
+  const methods = await screen.findByRole("table", {
+    name: "Ingresos por profesional y método de pago",
+  });
+  expect(within(methods).getByRole("columnheader", { name: "Bizum" })).toBeVisible();
+  const cells = (name: RegExp) =>
+    within(within(methods).getByRole("row", { name }))
+      .getAllByRole("cell")
+      .map((c) => c.textContent?.replace(/\s/g, " "));
+  expect(cells(/^Ana/)).toEqual(["65 €", "0 €", "65 €"]);
+  expect(cells(/^Total/)).toEqual(["95 €", "30 €", "125 €"]);
   const promotions = await screen.findByRole("table", { name: "Por promoción" });
   expect(within(promotions).getByText("Primavera (SPRING)")).toBeVisible();
   const detail = await screen.findByRole("table", { name: "Detalle" });

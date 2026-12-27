@@ -3,11 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ComponentType, type ReactNode, useEffect, useState } from "react";
 import {
+  BoxIcon,
   CalendarIcon,
   ChartIcon,
   ChatIcon,
   ClockIcon,
   CreditCardIcon,
+  GiftIcon,
   MegaphoneIcon,
   MenuIcon,
   ScissorsIcon,
@@ -30,6 +32,8 @@ const ICONS: Record<AdminSection, ComponentType<{ width?: number; height?: numbe
   calendar: CalendarIcon,
   waitlist: ClockIcon,
   commerce: CreditCardIcon,
+  inventory: BoxIcon,
+  rewards: GiftIcon,
   clients: UserIcon,
   messages: ChatIcon,
   services: ScissorsIcon,
@@ -115,6 +119,7 @@ export function AdminShell({
                 <Link
                   key={item.section}
                   to={item.to}
+                  search={item.search}
                   activeOptions={{ exact: true }}
                   title={label(item.section, role)}
                   aria-current={current ? "page" : undefined}
@@ -159,6 +164,7 @@ export function AdminShell({
                 <li key={item.section} className="flex-1">
                   <Link
                     to={item.to}
+                    search={item.search}
                     activeOptions={{ exact: true }}
                     aria-current={current ? "page" : undefined}
                     className={cn(
@@ -209,6 +215,7 @@ export function AdminShell({
                 <li key={item.section}>
                   <Link
                     to={item.to}
+                    search={item.search}
                     activeOptions={{ exact: true }}
                     onClick={() => setMoreOpen(false)}
                     aria-current={item.section === active ? "page" : undefined}

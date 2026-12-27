@@ -15,8 +15,8 @@ const future = runDays(8);
 const past = runDays(1, -1);
 const day = (k: number) => future[k] as string;
 const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
-/** Compact density, the default calendar preference: 1.15px per minute. */
-const PX_PER_MINUTE = 1.15;
+/** Compact density, the default calendar preference: 1px per minute. */
+const PX_PER_MINUTE = 1;
 const label = (h: number, m = 0) =>
   `${h > 12 ? h - 12 : h}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
 

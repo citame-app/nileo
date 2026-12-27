@@ -211,7 +211,6 @@ export const inventoryEn = {
   "inventory.report.knownValue": "Stock value at recorded cost",
   "inventory.report.missingCost": "Products in stock without a recorded cost: {count}",
   "inventory.report.export": "Download stock CSV",
-  "inventory.lead": "Track retail products, salon consumption and stock reservations.",
   "inventory.new": "New product",
   "inventory.manage": "Manage product",
   "inventory.detailChanged": "This product changed. Load the latest details before saving.",
@@ -729,7 +728,6 @@ export const inventoryEsES: Record<keyof typeof inventoryEn, string> = {
   "inventory.report.knownValue": "Valor del stock con coste registrado",
   "inventory.report.missingCost": "Productos con existencias y sin coste registrado: {count}",
   "inventory.report.export": "Descargar existencias en CSV",
-  "inventory.lead": "Controla productos, consumo del salón y unidades reservadas.",
   "inventory.new": "Nuevo producto",
   "inventory.manage": "Gestionar producto",
   "inventory.detailChanged":
