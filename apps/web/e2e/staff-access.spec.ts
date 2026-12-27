@@ -111,9 +111,14 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(
           page.getByRole("button", { name: "Financial reports & commissions", exact: true }),
         ).toBeVisible();
-        await expect(
-          page.getByRole("link", { name: "Inventory", exact: true }).first(),
-        ).toBeVisible();
+        // On a phone the entry is in the More menu.
+        const inventory = page.getByRole("link", { name: "Inventory", exact: true }).first();
+        const more = page.getByRole("button", { name: "More", exact: true });
+        await expect(inventory.or(more).first()).toBeVisible();
+        const inMenu = await more.isVisible();
+        if (inMenu) await more.click();
+        await expect(inventory).toBeVisible();
+        if (inMenu) await page.keyboard.press("Escape");
         await expectNoHorizontalScroll(page);
         await expectNoSeriousA11yViolations(page, `manager sales ${scheme}`);
         expect((await page.request.post("/api/admin/staff-accounts", { data: {} })).status()).toBe(
