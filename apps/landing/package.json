@@ -12,8 +12,8 @@
     "format": "bun fmt --no-script --print-width=100 e2e playwright.config.ts"
   },
   "dependencies": {
-    "@fontsource-variable/alegreya": "5.3.1",
-    "@fontsource-variable/commissioner": "5.3.1",
+    "@fontsource-variable/alegreya": "6.0.1",
+    "@fontsource-variable/commissioner": "6.0.1",
     "astro": "7.5.3"
   },
   "devDependencies": {
