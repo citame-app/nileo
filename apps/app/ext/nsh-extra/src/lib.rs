@@ -1,4 +1,4 @@
-//! Keep the upstream Push implementation shared with citame-fcm. The published 0.10.1
+//! Keep the upstream Push implementation shared with citame-fcm. The published 0.11.1
 //! module omits the nsh-engine dev dependency required by its registry test.
 use nsh_core::prelude::*;
 use upstream::parts;
