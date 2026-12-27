@@ -651,42 +651,48 @@
   flex-shrink: 0;
   margin-left: auto;
 }
-/* Short cards (about 30-60 minutes) use two lines: time and price, then
-   "Client · Service" with an ellipsis, so neither the service nor the amount is cut off. */
+/* Short cards (about 30-60 minutes): time and price on the first line, then the client's name with
+   the whole width available and the service in what is left, on a third line when the card has room for
+   it (data-stacked). The desk looks people up by name, so the service gives way first. */
 .calendar-card[data-short] {
-  display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
-  grid-auto-rows: min-content;
-  align-content: start;
-  column-gap: 0.3rem;
-  row-gap: 0;
+  flex-flow: row wrap;
+  align-content: flex-start;
+  gap: 0 0.3rem;
 }
 .calendar-card[data-short] > * {
-  grid-column: 1 / -1;
+  order: 5;
   min-width: 0;
 }
+.calendar-card[data-short]::before {
+  content: "";
+  order: 2;
+  flex: 0 0 100%;
+}
 .calendar-card[data-short] > .calendar-card-time {
-  grid-column: 1 / 3;
-  grid-row: 1;
+  order: 0;
 }
 .calendar-card[data-short] > .calendar-card-billing {
-  grid-column: 3;
-  grid-row: 1;
-  justify-self: end;
+  order: 1;
+  margin-left: auto;
   flex-wrap: nowrap;
 }
 .calendar-card[data-short] > .calendar-card-client {
-  grid-column: 1;
-  grid-row: 2;
+  order: 3;
+  flex: 0 1 auto;
+  /* Leaves the gap free, so a long name never pushes the service onto a clipped line. */
+  max-width: calc(100% - 0.3rem);
 }
 .calendar-card[data-short] > .calendar-card-services {
+  order: 4;
   display: block;
-  grid-column: 2 / -1;
-  grid-row: 2;
+  flex: 1 1 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--fg);
+}
+.calendar-card[data-stacked] > .calendar-card-services {
+  flex-basis: 100%;
 }
 .calendar-card[data-short]:has(> .calendar-card-status) {
   padding-right: 1rem;
@@ -1096,7 +1102,40 @@
     height: 100dvh;
   }
 }
+/* Desktop: the schedule is the page. Slim headers leave almost nine hours on a laptop screen. */
 @media (min-width: 1024px) {
+  .calendar-page-header {
+    min-height: 3.5rem;
+    padding: var(--space-2xs) var(--space-md);
+  }
+  .calendar-page-heading h1 {
+    font-size: 1.25rem;
+  }
+  .calendar-page-heading p {
+    display: none;
+  }
+  body:has(.calendar-workbench) .admin-account-tools {
+    top: 0.375rem;
+  }
+  .calendar-main {
+    margin: var(--space-xs);
+  }
+  .calendar-toolbar {
+    min-height: 0;
+    padding: var(--space-3xs) var(--space-xs);
+  }
+  .calendar-workbench .salon-calendar .calendar-grid-head > div {
+    min-height: 2.75rem;
+    padding: var(--space-3xs) var(--space-xs);
+  }
+  .calendar-column-heading .calendar-avatar {
+    width: 1.75rem;
+    height: 1.75rem;
+    font-size: 0.75rem;
+  }
+  .calendar-column-heading p + p {
+    margin-top: 0;
+  }
   .calendar-toggle-desktop {
     display: inline-flex;
   }
@@ -1262,11 +1301,17 @@
 }
 
 .calendar-time-off-label {
+  /* A block, so it can be pushed below the appointments that cover the absence. */
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   background: var(--surface);
   color: var(--fg);
-  box-decoration-break: clone;
-  padding: var(--space-3xs) var(--space-2xs);
-  line-height: 1.6;
+  padding: 0 var(--space-2xs);
+  line-height: 0.9375rem;
 }
 .calendar-now-label {
   transform: translateX(calc(-100% - 0.25rem));

@@ -20,6 +20,7 @@ import type { Principal } from "../../auth/principal";
 import { DomainError } from "../../errors";
 import { lockScheduling, type Tx } from "../../tx";
 import { searchFilter } from "./admin";
+import { identifiedClient } from "./anonymous";
 import { readClientCsv, writeClientCsv } from "./transfer-csv";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -246,6 +247,7 @@ export async function exportClients(
         and(
           isNull(clientProfile.deletedAt),
           isNull(clientProfile.mergedIntoId),
+          identifiedClient(clientProfile.contactDetails),
           searchFilter(search),
         ),
       )

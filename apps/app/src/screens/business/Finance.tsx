@@ -1,14 +1,16 @@
 /**
- * Financial reports over a period, read only: tax by rate (base, tax, total and documents), tips
- * by professional, discounts by source and promotion, and what is still to be collected by age.
+ * Financial reports over a period, read only: tax by rate (base, tax, total and documents), income
+ * by professional and payment method, tips by professional, discounts by source and promotion, and what is still to be collected by age.
  * "Copiar CSV" copies the report shown to paste it in a spreadsheet.
  */
 import {
+  type PaymentMethod,
   type ReceivableBucket,
   type ReportDiscountSource,
   type ReportDiscounts,
   type ReportFiscal,
   type ReportReceivables,
+  type ReportStaffMethods,
   type ReportTips,
   TAX_NAMES,
   type TaxRegime,
@@ -30,17 +32,19 @@ import {
   Loading,
   Row,
   SectionTitle,
-  Segmented,
   HeaderActions,
 } from "../../ui/kit";
-import { discountsCsv, fiscalCsv, receivablesCsv, tipsCsv } from "./finance-csv";
+import { Chip } from "../booking/parts";
+import { methodLabel } from "../money/method";
+import { discountsCsv, fiscalCsv, receivablesCsv, staffMethodsCsv, tipsCsv } from "./finance-csv";
 import { formatCount, HeaderButton, Kpi, KpiGrid, Notice, Page, PeriodPicker } from "./parts";
 import { type Period, presetRange, rangeProblem } from "./period";
 
-export type FinanceTab = "tax" | "tips" | "discounts" | "receivables";
+export type FinanceTab = "tax" | "income" | "tips" | "discounts" | "receivables";
 
 type Loaded =
   | { tab: "tax"; report: ReportFiscal }
+  | { tab: "income"; report: ReportStaffMethods }
   | { tab: "tips"; report: ReportTips }
   | { tab: "discounts"; report: ReportDiscounts }
   | { tab: "receivables"; report: ReportReceivables };
@@ -94,6 +98,8 @@ export function Finance(props: { tab?: FinanceTab }) {
       switch (query.tab) {
         case "tax":
           return { tab: "tax", report: await api.fiscalReport(range) };
+        case "income":
+          return { tab: "income", report: await api.staffMethodsReport(range) };
         case "tips":
           return { tab: "tips", report: await api.tipsReport(range) };
         case "discounts":
@@ -103,6 +109,15 @@ export function Finance(props: { tab?: FinanceTab }) {
       }
     },
   );
+  const tabs = (): { value: FinanceTab; label: string }[] => [
+    { value: "tax", label: taxName() },
+    { value: "income", label: t("business.finance.income") },
+    { value: "tips", label: t("business.finance.tips") },
+    { value: "discounts", label: t("business.finance.discounts") },
+    ...(canReceivables()
+      ? [{ value: "receivables" as const, label: t("business.finance.receivables") }]
+      : []),
+  ];
   /** The report of the tab shown, never the one still on screen from another tab. */
   const shown = () => {
     const current = data();
@@ -115,11 +130,13 @@ export function Finance(props: { tab?: FinanceTab }) {
     const text =
       current.tab === "tax"
         ? fiscalCsv(current.report)
-        : current.tab === "tips"
-          ? tipsCsv(current.report, t("business.finance.noStaff"))
-          : current.tab === "discounts"
-            ? discountsCsv(current.report)
-            : receivablesCsv(current.report);
+        : current.tab === "income"
+          ? staffMethodsCsv(current.report, t("business.finance.noStaff"), incomeMethod)
+          : current.tab === "tips"
+            ? tipsCsv(current.report, t("business.finance.noStaff"))
+            : current.tab === "discounts"
+              ? discountsCsv(current.report)
+              : receivablesCsv(current.report);
     try {
       const result = await Clipboard.writeText(text);
       if (result === "failed") throw new Error("Clipboard");
@@ -164,21 +181,26 @@ export function Finance(props: { tab?: FinanceTab }) {
               period.set(next);
             }}
           />
-          <Segmented<FinanceTab>
-            options={[
-              { value: "tax", label: taxName() },
-              { value: "tips", label: t("business.finance.tips") },
-              { value: "discounts", label: t("business.finance.discounts") },
-              ...(canReceivables()
-                ? [{ value: "receivables" as const, label: t("business.finance.receivables") }]
-                : []),
-            ]}
-            value={tab()}
-            onChange={(value) => {
-              copied.set(null);
-              tab.set(value);
-            }}
-          />
+          <View class="flex-row flex-wrap gap-2" role="radiogroup">
+            <Each of={tabs()}>
+              {(option) => (
+                <Chip
+                  testID={`finance-tab-${option().value}`}
+                  selected={tab() === option().value}
+                  onPress={() => {
+                    copied.set(null);
+                    tab.set(option().value);
+                  }}
+                >
+                  <Text
+                    class={`text-sm ${tab() === option().value ? "font-semibold text-primary-foreground" : "text-foreground"}`}
+                  >
+                    {option().label}
+                  </Text>
+                </Chip>
+              )}
+            </Each>
+          </View>
           <If when={copied()}>
             {(message) => <Notice tone={message().tone} text={message().text} />}
           </If>
@@ -202,6 +224,9 @@ export function Finance(props: { tab?: FinanceTab }) {
                 <View>
                   <If when={loaded().tab === "tax" ? loaded().report : null}>
                     {(report) => <TaxReport report={report() as ReportFiscal} name={taxName()} />}
+                  </If>
+                  <If when={loaded().tab === "income" ? loaded().report : null}>
+                    {(report) => <IncomeReport report={report() as ReportStaffMethods} />}
                   </If>
                   <If when={loaded().tab === "tips" ? loaded().report : null}>
                     {(report) => <TipsReport report={report() as ReportTips} />}
@@ -298,6 +323,79 @@ function TaxReport(props: { report: ReportFiscal; name: string }) {
             count: formatCount(props.report.replacements, locale()),
           })}
         </Text>
+      </If>
+    </View>
+  );
+}
+
+function incomeMethod(method: ReportStaffMethods["methods"][number]): string {
+  return methodLabel(method.method as PaymentMethod, method.methodLabel);
+}
+
+/** What each professional brought in, split by how it was paid. */
+function IncomeReport(props: { report: ReportStaffMethods }) {
+  /** "Cash 40.00 € · Bizum 50.00 €", without the methods that brought nothing. */
+  const split = (row: ReportStaffMethods["rows"][number]) =>
+    props.report.methods
+      .flatMap((method, index) => {
+        const cents = row.netCents[index] ?? 0;
+        return cents === 0 ? [] : [`${incomeMethod(method)} ${money(cents)}`];
+      })
+      .join(" · ");
+  return (
+    <View class="gap-3">
+      <KpiGrid>
+        <Kpi
+          testID="finance-income-total"
+          label={t("business.finance.incomeTotal")}
+          value={money(props.report.totalCents)}
+        />
+      </KpiGrid>
+      <If
+        when={props.report.rows.length > 0}
+        else={<EmptyState title={t("business.finance.empty")} />}
+      >
+        <SectionTitle>{t("business.finance.byStaff")}</SectionTitle>
+        <Card>
+          <Each of={props.report.rows}>
+            {(row, index) => (
+              <View>
+                <If when={index() > 0}>
+                  <Divider />
+                </If>
+                <Row
+                  title={row().displayName ?? t("business.finance.noStaff")}
+                  subtitle={split(row())}
+                  trailing={
+                    <Text class="text-base font-semibold text-foreground">
+                      {money(row().totalCents)}
+                    </Text>
+                  }
+                />
+              </View>
+            )}
+          </Each>
+        </Card>
+        <SectionTitle>{t("business.finance.byMethod")}</SectionTitle>
+        <Card>
+          <Each of={props.report.methods}>
+            {(method, index) => (
+              <View>
+                <If when={index() > 0}>
+                  <Divider />
+                </If>
+                <Row
+                  title={incomeMethod(method())}
+                  trailing={
+                    <Text class="text-base font-semibold text-foreground">
+                      {money(method().netCents)}
+                    </Text>
+                  }
+                />
+              </View>
+            )}
+          </Each>
+        </Card>
       </If>
     </View>
   );

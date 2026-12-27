@@ -6,8 +6,8 @@ use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde_json::{Map, Value, json};
 
 use crate::calendar::{
-    effective_appointment, effective_appointments_between, effective_time_off, known_clients,
-    service_work_windows,
+    bookable_client_name, effective_appointment, effective_appointments_between,
+    effective_time_off, service_work_windows,
 };
 use crate::combinations::{FixedCombinationReview, booking_calendar_allows};
 use crate::error::{CoreError, Result};
@@ -515,12 +515,12 @@ pub fn create_appointment_reviewed(
 pub fn create_combination_appointment(
     store: &mut Store,
     mut new: NewAppointment,
-    inline: Option<(&str, Option<&str>)>,
+    inline: Option<InlineClient>,
     combination: &FixedCombinationReview,
 ) -> Result<String> {
     store.write_transaction(|store| {
-        if let Some((name, phone)) = inline {
-            new.client_id = create_client(store, name, phone)?;
+        if let Some(client) = inline {
+            new.client_id = create_inline_client(store, client)?;
         }
         queue_appointment(store, new, None, Some(combination))
     })
@@ -559,10 +559,7 @@ fn queue_appointment(
     review: Option<&str>,
     combination: Option<&FixedCombinationReview>,
 ) -> Result<String> {
-    let Some((_, client_name)) = known_clients(store)?
-        .into_iter()
-        .find(|(id, _)| *id == new.client_id)
-    else {
+    let Some(client_name) = bookable_client_name(store, &new.client_id)? else {
         return Err(CoreError::Invalid(format!(
             "unknown client {}",
             new.client_id
@@ -838,24 +835,61 @@ pub(crate) fn reviewed_service_terms(
     })
 }
 
+/// Who a visit is for when they are not in the directory: a new client, or nobody in particular.
+#[derive(Clone, Copy, Debug)]
+pub struct InlineClient<'a> {
+    pub name: &'a str,
+    pub phone: Option<&'a str>,
+    /// Booked without a client: `name` is only what the calendar shows.
+    pub anonymous: bool,
+}
+
+impl<'a> InlineClient<'a> {
+    pub fn new(name: &'a str, phone: Option<&'a str>) -> Self {
+        Self {
+            name,
+            phone,
+            anonymous: false,
+        }
+    }
+
+    pub fn anonymous(name: &'a str) -> Self {
+        Self {
+            name,
+            phone: None,
+            anonymous: true,
+        }
+    }
+}
+
+fn create_inline_client(store: &mut Store, client: InlineClient) -> Result<String> {
+    enqueue_client(
+        store,
+        client.name,
+        client.phone,
+        None,
+        None,
+        client.anonymous,
+    )
+}
+
 pub fn create_appointment_for_new_client(
     store: &mut Store,
     new: NewAppointment,
     name: &str,
     phone: Option<&str>,
 ) -> Result<String> {
-    create_appointment_for_new_client_reviewed(store, new, name, phone, None)
+    create_appointment_for_new_client_reviewed(store, new, InlineClient::new(name, phone), None)
 }
 
 pub fn create_appointment_for_new_client_reviewed(
     store: &mut Store,
     mut new: NewAppointment,
-    name: &str,
-    phone: Option<&str>,
+    client: InlineClient,
     review: Option<&str>,
 ) -> Result<String> {
     store.write_transaction(|store| {
-        new.client_id = create_client(store, name, phone)?;
+        new.client_id = create_inline_client(store, client)?;
         queue_appointment(store, new, review, None)
     })
 }
@@ -1286,7 +1320,7 @@ fn queue_appointment_status(
 
 /// Returns the new client id.
 pub fn create_client(store: &mut Store, name: &str, phone: Option<&str>) -> Result<String> {
-    enqueue_client(store, name, phone, None, None)
+    enqueue_client(store, name, phone, None, None, false)
 }
 
 pub fn create_directory_client(
@@ -1299,7 +1333,7 @@ pub fn create_directory_client(
     require_directory(store)?;
     let email = validate_directory_email(email)?;
     check_len("notes", notes, MAX_NOTES)?;
-    enqueue_client(store, name, Some(phone), email, Some(notes))
+    enqueue_client(store, name, Some(phone), email, Some(notes), false)
 }
 
 fn validate_directory_email(email: &str) -> Result<Option<&str>> {
@@ -1391,6 +1425,7 @@ fn enqueue_client(
     phone: Option<&str>,
     email: Option<&str>,
     notes: Option<&str>,
+    anonymous: bool,
 ) -> Result<String> {
     let name = name.trim();
     let phone = phone.map(str::trim).filter(|value| !value.is_empty());
@@ -1407,6 +1442,9 @@ fn enqueue_client(
     }
     if let Some(notes) = notes.filter(|value| !value.trim().is_empty()) {
         p.insert("notes".into(), json!(notes));
+    }
+    if anonymous {
+        p.insert("anonymous".into(), json!(true));
     }
     store.enqueue("client.create", &id, Value::Object(p))?;
     Ok(id)

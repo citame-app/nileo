@@ -92,6 +92,12 @@ type NewAppointmentProps = {
   onCreated?: (appointment: Appointment) => void;
 };
 
+const CLIENT_MODES = [
+  { mode: "existing", label: "walkin.client.existing" },
+  { mode: "new", label: "walkin.client.new" },
+  { mode: "none", label: "walkin.client.anonymous" },
+] as const;
+
 export function NewAppointmentSheet({ open, ownStaffId, ...props }: NewAppointmentProps) {
   if (!open) return null;
   const initial = {
@@ -173,7 +179,9 @@ function AppointmentDraft({
     subjectKey:
       values.clientMode === "existing"
         ? values.clientId
-        : `walkin:${values.newName}:${values.newPhone}`,
+        : values.clientMode === "none"
+          ? "walkin:anonymous"
+          : `walkin:${values.newName}:${values.newPhone}`,
     clientId: values.clientMode === "existing" ? values.clientId || undefined : undefined,
     series: cadence !== "none",
   });
@@ -364,7 +372,7 @@ function AppointmentDraft({
       if (previous) return api().appointments.create(previous);
       if (!intake.ready) throw new Error("Complete the current forms");
       if (grouped) {
-        const main = buildWalkInRequest({ ...values, startsAt });
+        const main = buildWalkInRequest({ ...values, startsAt }, t("walkin.client.anonymous"));
         const others = guests.map(guestRequest);
         if (others.some((guest) => guest === null)) throw new Error("Complete every person");
         const result = await api().appointments.createGroup({
@@ -413,7 +421,7 @@ function AppointmentDraft({
         ...intake.payload,
         ...(peak.data.review ? { peakPriceReview: peak.data.review } : {}),
         ...(peak.data.combination ? { combination: peak.data.combination } : {}),
-        ...buildWalkInRequest({ ...values, startsAt }),
+        ...buildWalkInRequest({ ...values, startsAt }, t("walkin.client.anonymous")),
         ...(values.clientMode === "existing" && values.clientId && attendeeId
           ? { attendeeId }
           : {}),
@@ -531,7 +539,10 @@ function AppointmentDraft({
     )
       return;
     if (cadence !== "none" && !reviewed) {
-      const { id: _id, ...booking } = buildWalkInRequest({ ...values, startsAt });
+      const { id: _id, ...booking } = buildWalkInRequest(
+        { ...values, startsAt },
+        t("walkin.client.anonymous"),
+      );
       const input = {
         ...intake.payload,
         ...booking,
@@ -576,13 +587,37 @@ function AppointmentDraft({
       }}
       title={t("walkin.title")}
       description={t("walkin.description")}
+      // Reception checks the rest of the day while filling this in.
+      dimBackground={false}
       footer={
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
           <p className="text-sm sm:mr-auto" aria-live="polite">
-            {chosen.length === 0 && chosenStaff && offered.length > 0 ? (
+            {checkout && (
+              <span className="block tabular-nums">
+                <strong>{t("walkin.checkout", { time: displayEnd(checkout) })}</strong>
+                {endsAt !== checkout && (
+                  <span className="text-muted">
+                    {" "}
+                    · <span>{t("walkin.freeAt", { time: displayEnd(endsAt) })}</span>
+                  </span>
+                )}
+              </span>
+            )}
+            <span className="text-muted">{t("walkin.footerTotal")}</span>{" "}
+            <span className="font-semibold tabular-nums">
+              {t("walkin.total", {
+                duration: formatDuration(totalMinutes, locale),
+                price: formatMoney(
+                  totalCents,
+                  (chosen[0] ?? offered[0])?.currency ?? "EUR",
+                  locale,
+                ),
+              })}
+            </span>
+            {chosen.length === 0 && chosenStaff && offered.length > 0 && (
               <button
                 type="button"
-                className="min-h-11 font-medium underline underline-offset-4"
+                className="block min-h-11 font-medium underline underline-offset-4"
                 onClick={() => {
                   servicesRef.current?.focus();
                   servicesRef.current?.scrollIntoView?.({ block: "start" });
@@ -590,27 +625,6 @@ function AppointmentDraft({
               >
                 {t("walkin.selectServices")}
               </button>
-            ) : (
-              <>
-                {checkout && (
-                  <span className="block tabular-nums">
-                    <strong>{t("walkin.checkout", { time: displayEnd(checkout) })}</strong>
-                    {endsAt !== checkout && (
-                      <span className="text-muted">
-                        {" "}
-                        · <span>{t("walkin.freeAt", { time: displayEnd(endsAt) })}</span>
-                      </span>
-                    )}
-                  </span>
-                )}
-                <span className="text-muted">{t("walkin.footerTotal")} </span>
-                <span className="font-semibold tabular-nums">
-                  {t("walkin.total", {
-                    duration: formatDuration(totalMinutes, locale),
-                    price: formatMoney(totalCents, chosen[0]?.currency ?? "EUR", locale),
-                  })}
-                </span>
-              </>
             )}
           </p>
           <Button
@@ -675,19 +689,17 @@ function AppointmentDraft({
         <fieldset className="space-y-3">
           <legend className="mb-1 text-sm font-medium">{t("walkin.client")}</legend>
           <div className="flex gap-2">
-            {(["existing", "new"] as const).map((mode) => (
+            {CLIENT_MODES.map(({ mode, label }) => (
               <label key={mode} className="relative flex-1">
                 <Radio
                   name="client-mode"
                   className="peer absolute inset-0 m-0 size-full cursor-pointer opacity-0"
                   checked={values.clientMode === mode}
                   onChange={() => set("clientMode", mode)}
-                  aria-label={t(
-                    mode === "existing" ? "walkin.client.existing" : "walkin.client.new",
-                  )}
+                  aria-label={t(label)}
                 />
-                <span className="flex min-h-11 items-center justify-center rounded-md border border-line-strong text-sm font-medium peer-checked:border-accent peer-checked:bg-accent-soft peer-checked:text-accent-soft-fg peer-focus-visible:outline-3 peer-focus-visible:outline-ring">
-                  {t(mode === "existing" ? "walkin.client.existing" : "walkin.client.new")}
+                <span className="flex min-h-11 items-center justify-center rounded-md border border-line-strong px-1 text-center text-sm font-medium peer-checked:border-accent peer-checked:bg-accent-soft peer-checked:text-accent-soft-fg peer-focus-visible:outline-3 peer-focus-visible:outline-ring">
+                  {t(label)}
                 </span>
               </label>
             ))}
@@ -754,6 +766,8 @@ function AppointmentDraft({
                 </fieldset>
               )}
             </>
+          ) : values.clientMode === "none" ? (
+            <p className="text-sm text-muted">{t("walkin.client.anonymousHint")}</p>
           ) : (
             <>
               <TextField
@@ -774,34 +788,6 @@ function AppointmentDraft({
             </>
           )}
         </fieldset>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <TextField
-            label={t("walkin.date")}
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            error={errors.time ? errorText("time") : undefined}
-          />
-          <TextField
-            ref={timeRef}
-            label={t("walkin.time")}
-            type="time"
-            step={granularity * 60}
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-            hint={t("walkin.timeHint", { minutes: granularity })}
-          />
-          <TextField
-            type="time"
-            label={t("walkin.endTime")}
-            value={endTime}
-            readOnly={!editableEnd}
-            disabled={!startsAt}
-            onChange={(e) => setManualEnd({ key: endKey, time: e.target.value })}
-            error={invalidEnd ? t("walkin.endInvalid") : undefined}
-          />
-        </div>
 
         <SelectField
           label={t("walkin.staff")}
@@ -868,6 +854,34 @@ function AppointmentDraft({
             </p>
           )}
         </fieldset>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField
+            label={t("walkin.date")}
+            type="date"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            error={errors.time ? errorText("time") : undefined}
+          />
+          <TextField
+            ref={timeRef}
+            label={t("walkin.time")}
+            type="time"
+            step={granularity * 60}
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+            hint={t("walkin.timeHint", { minutes: granularity })}
+          />
+          <TextField
+            type="time"
+            label={t("walkin.endTime")}
+            value={endTime}
+            readOnly={!editableEnd}
+            disabled={!startsAt}
+            onChange={(e) => setManualEnd({ key: endKey, time: e.target.value })}
+            error={invalidEnd ? t("walkin.endInvalid") : undefined}
+          />
+        </div>
 
         {combinationId && offeredTimes.isError && (
           <ErrorState error={offeredTimes.error} onRetry={() => void offeredTimes.refetch()} />

@@ -178,6 +178,8 @@ const clientCreate = z.object({
     phone: z.string().trim().min(3).max(LIMITS.phone).optional(),
     email: z.email().max(LIMITS.email).optional(),
     notes: z.string().max(LIMITS.notes).optional(),
+    /** The profile stands for a visit booked without a client. */
+    anonymous: z.literal(true).optional(),
   }),
 });
 
@@ -631,6 +633,8 @@ export const syncClientSchema = z.object({
   notes: z.string().nullable(),
   controlsVersion: z.number().int().positive().optional(),
   groupNames: z.array(z.string().min(1)).optional(),
+  /** Stands for a visit booked without a client: the directory and the pickers leave it out. */
+  anonymous: z.literal(true).optional(),
   createdAt: instantSchema,
   updatedAt: instantSchema,
 });

@@ -70,6 +70,20 @@ describe("buildWalkInRequest", () => {
     });
   });
 
+  test("an appointment without a client needs no name and is marked anonymous", () => {
+    const values = {
+      ...base,
+      clientMode: "none" as const,
+      clientId: "",
+      newName: "ignored",
+      newPhone: "+54 9 11 5555-0000",
+    };
+    expect(validateWalkIn(values)).toEqual({});
+    const request = buildWalkInRequest(values, "No client");
+    expect(request.client).toEqual({ name: "No client", anonymous: true });
+    expect(request.clientId).toBeUndefined();
+  });
+
   test("sends a trimmed message to the client only when one is written", () => {
     expect(buildWalkInRequest({ ...base, clientMessage: "  Come early " }).clientMessage).toBe(
       "Come early",

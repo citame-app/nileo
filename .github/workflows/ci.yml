@@ -311,7 +311,7 @@ jobs:
           E2E_CALENDAR_FIXTURE: "true"
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/calendar
       - if: matrix.part == 'promotions'
-        uses: grafana/setup-k6-action@028f4093bd657dad286be8f4e983cda9b1f8ec4b # v1
+        uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1
       - name: Booking contention on a fresh database
         if: matrix.part == 'promotions'
         run: |

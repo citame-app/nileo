@@ -18,26 +18,31 @@ export function GiftBalanceChecker({ mode }: { mode: CommerceMode }) {
   const money = (value: number) => formatMoney(value, "EUR", locale);
   return (
     <form
+      aria-label={t("gift.check")}
       className="space-y-3 rounded-xl border border-line bg-surface p-4"
       onSubmit={(event) => {
         event.preventDefault();
         check.mutate();
       }}
     >
-      <h3 className="font-semibold">{t("gift.check")}</h3>
-      <TextField
-        label={t("gift.code")}
-        value={code}
-        autoComplete="off"
-        maxLength={80}
-        onChange={(event) => {
-          setCode(event.target.value);
-          check.reset();
-        }}
-      />
-      <Button type="submit" variant="secondary" disabled={!online || check.isPending}>
-        {t("gift.check")}
-      </Button>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-48 flex-1 sm:max-w-md">
+          {" "}
+          <TextField
+            label={t("gift.code")}
+            value={code}
+            autoComplete="off"
+            maxLength={80}
+            onChange={(event) => {
+              setCode(event.target.value);
+              check.reset();
+            }}
+          />
+        </div>
+        <Button type="submit" variant="secondary" disabled={!online || check.isPending}>
+          {t("gift.check")}
+        </Button>
+      </div>
       {check.isError && (
         <p role="alert" className="text-danger-fg">
           {t("gift.checkError")}

@@ -700,7 +700,12 @@ async function resolveClient(
   }
   const [created] = await tx
     .insert(clientProfile)
-    .values({ name: inline.name, email: inline.email, phone: inline.phone })
+    .values({
+      name: inline.name,
+      email: inline.email,
+      phone: inline.phone,
+      ...(inline.anonymous ? { contactDetails: { anonymous: true as const } } : {}),
+    })
     .returning({ id: clientProfile.id });
   if (!created) throw new Error("Client insert returned no row");
   return created.id;

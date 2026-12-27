@@ -43,12 +43,19 @@ pub(super) fn group_client(clients: &[(String, String)], name: &str) -> Option<G
             == key
     });
     match (matches.next(), matches.next()) {
-        (Some((id, _)), None) => id
-            .parse()
-            .ok()
-            .map(GroupClient::ClientId)
-            .or(Some(GroupClient::Client { name })),
-        _ => Some(GroupClient::Client { name }),
+        (Some((id, _)), None) => {
+            id.parse()
+                .ok()
+                .map(GroupClient::ClientId)
+                .or(Some(GroupClient::Client {
+                    name,
+                    anonymous: false,
+                }))
+        }
+        _ => Some(GroupClient::Client {
+            name,
+            anonymous: false,
+        }),
     }
 }
 
@@ -130,6 +137,7 @@ impl Root {
             .filter(|_| self.status.connectivity == Connectivity::Online);
         let tz = self.tz;
         let clients = self.clients.clone();
+        let no_client = self.t(Key::NoClient).to_owned();
         let Overlay::New(form) = &mut self.overlay else {
             return;
         };
@@ -165,6 +173,10 @@ impl Root {
         };
         let main = match form.client_id.as_deref() {
             Some(id) => id.parse().ok().map(GroupClient::ClientId),
+            None if form.no_client => Some(GroupClient::Client {
+                name: no_client,
+                anonymous: true,
+            }),
             None => group_client(&[], form.new_client.read(cx).text()),
         };
         let Some(main) = main else {
@@ -364,12 +376,16 @@ mod tests {
         );
         assert_eq!(
             group_client(&clients, "Eva"),
-            Some(GroupClient::Client { name: "Eva".into() })
+            Some(GroupClient::Client {
+                name: "Eva".into(),
+                anonymous: false,
+            })
         );
         assert_eq!(
             group_client(&clients, "Luis"),
             Some(GroupClient::Client {
-                name: "Luis".into()
+                name: "Luis".into(),
+                anonymous: false,
             })
         );
         assert_eq!(group_client(&clients, "   "), None);

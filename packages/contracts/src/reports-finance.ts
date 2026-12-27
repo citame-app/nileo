@@ -107,6 +107,31 @@ export const reportTipsSchema = z.object({
 });
 export type ReportTips = z.infer<typeof reportTipsSchema>;
 
+/* Income per professional and payment method ---------------------------------------------- */
+
+export const reportStaffMethodSchema = z.object({
+  method: z.string(),
+  /** Name of a counter method the salon added; null for the built-in ones. */
+  methodLabel: z.string().nullable(),
+  netCents: z.number().int(),
+});
+export const reportStaffMethodsRowSchema = z.object({
+  /** Null when neither the receipt nor the line names a professional. */
+  staffId: idSchema.nullable(),
+  displayName: z.string().nullable(),
+  totalCents: z.number().int(),
+  /** Collected minus refunded, one amount per entry of `methods`, in the same order. */
+  netCents: z.array(z.number().int()),
+});
+export const reportStaffMethodsSchema = z.object({
+  from: localDateSchema,
+  to: localDateSchema,
+  totalCents: z.number().int(),
+  methods: z.array(reportStaffMethodSchema),
+  rows: z.array(reportStaffMethodsRowSchema),
+});
+export type ReportStaffMethods = z.infer<typeof reportStaffMethodsSchema>;
+
 /* Clients at risk ------------------------------------------------------------------------- */
 
 /** A client is at risk when the time since the last visit exceeds this multiple of their average interval. */

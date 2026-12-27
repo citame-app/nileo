@@ -12,7 +12,15 @@ import { api } from "~/lib/api/instance";
 import { addDaysLocal, formatDateWithYear, formatMoney } from "~/lib/format";
 import { downloadCsv } from "../commerce/csv";
 import { FinancialBreakdown } from "../commerce/financial-breakdowns";
-import { discountsCsv, fiscalCsv, receivablesCsv, tipsCsv, vatRate } from "./finance-logic";
+import { paymentMethodName } from "../commerce/payment-method";
+import {
+  discountsCsv,
+  fiscalCsv,
+  receivablesCsv,
+  staffMethodsCsv,
+  tipsCsv,
+  vatRate,
+} from "./finance-logic";
 
 type Filters = { from: string; to: string; staffId?: string };
 
@@ -71,6 +79,9 @@ export function FinancialReports({
       </form>
       <div id="report-fiscal">
         <FiscalReport filters={filters} />
+      </div>
+      <div id="report-staff-methods">
+        <StaffMethodsReport filters={filters} />
       </div>
       <div id="report-tips">
         <TipsReport filters={filters} />
@@ -203,6 +214,66 @@ export function FiscalReport({ filters }: { filters: Filters }) {
           )}
         </div>
       )}
+    </Loading>
+  );
+}
+
+export function StaffMethodsReport({ filters }: { filters: Filters }) {
+  const { t, locale } = useI18n();
+  const money = (cents: number) => formatMoney(cents, "EUR", locale);
+  const query = useQuery({
+    queryKey: ["admin", "report", "staff-methods", filters],
+    queryFn: () => api().admin.staffMethodsReport(filters),
+  });
+  return (
+    <Loading query={query}>
+      {(report) => {
+        const name = (method: (typeof report.methods)[number]) =>
+          paymentMethodName(t, method.method, method.methodLabel);
+        return (
+          <div className="space-y-3">
+            <FinancialBreakdown
+              headingLevel="h3"
+              title={t("reports.staffMethods.title")}
+              basis={t("reports.staffMethods.help")}
+              empty={t("reports.staffMethods.empty")}
+              labelColumn={t("reports.fin.staff")}
+              stackWhenNarrow
+              columns={[...report.methods.map(name), t("reports.staffMethods.total")]}
+              rows={[
+                ...report.rows.map((row) => ({
+                  key: row.staffId ?? "none",
+                  label: row.displayName ?? t("reports.fin.noStaff"),
+                  values: [...row.netCents, row.totalCents].map(money),
+                })),
+                ...(report.rows.length > 1
+                  ? [
+                      {
+                        key: "total",
+                        label: t("reports.staffMethods.total"),
+                        values: [
+                          ...report.methods.map((method) => method.netCents),
+                          report.totalCents,
+                        ].map(money),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+            {report.rows.length > 0 && (
+              <ExportButton
+                label={t("reports.staffMethods.export")}
+                onClick={() =>
+                  downloadCsv(
+                    staffMethodsCsv(report, name),
+                    `income-by-method-${report.from}-${report.to}.csv`,
+                  )
+                }
+              />
+            )}
+          </div>
+        );
+      }}
     </Loading>
   );
 }

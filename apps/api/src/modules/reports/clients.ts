@@ -5,6 +5,7 @@ import {
 } from "@sob/contracts";
 import type { Database } from "@sob/db";
 import { sql } from "drizzle-orm";
+import { identifiedClient } from "../clients/anonymous";
 import { groupName } from "../clients/groups";
 import {
   checkoutReportScope,
@@ -83,7 +84,7 @@ export function reportClients(db: Database, query: ReportQuery): Promise<ReportC
         )
         select profile.id as "clientId", profile.name, ranked.net_cents as "netCents"
         from ranked join client_profile profile on profile.id = ranked.profile_id
-        where profile.deleted_at is null
+        where profile.deleted_at is null and ${identifiedClient(sql`profile.contact_details`)}
         order by ranked.net_cents desc, profile.name, profile.id
         limit ${REPORT_CLIENT_COLLECTIONS_LIMIT}
       `);

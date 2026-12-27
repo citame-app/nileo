@@ -4,10 +4,13 @@ import { expectNoHorizontalScroll } from "./admin-helpers";
 import { expectNoSeriousA11yViolations, signInThroughUi } from "./helpers";
 import { addCustomItem, reviewReceipt } from "./pos-helpers";
 
-async function openRewards(page: Page) {
-  await page.goto("/admin/commerce");
-  await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
-  await page.getByRole("button", { name: "Loyalty & promotions", exact: true }).click();
+/** Buttons on wide screens, a "Section" select on phones. */
+async function openLoyalty(page: Page) {
+  const button = page.getByRole("button", { name: "Loyalty", exact: true });
+  const select = page.getByRole("combobox", { name: "Section", exact: true });
+  await expect(button.or(select).filter({ visible: true }).first()).toBeVisible();
+  if (await select.isVisible()) await select.selectOption({ label: "Loyalty" });
+  else await button.click();
 }
 async function newCustomerSale(page: Page, description: string, clientId: string) {
   await page.getByRole("button", { name: "New sale", exact: true }).click();
@@ -75,18 +78,15 @@ for (const scheme of ["light", "dark"] as const) {
             })
           ).ok(),
         ).toBe(true);
-        await signInThroughUi(page, fixture.ownerEmail, "/admin/commerce");
-        await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
-        await page.getByRole("button", { name: "Loyalty & promotions", exact: true }).click();
+        await signInThroughUi(page, fixture.ownerEmail, "/admin/commerce?view=rewards");
+        await openLoyalty(page);
         await page.getByLabel("Discount value per point (EUR)", { exact: true }).fill("0.10");
         await page
           .getByRole("checkbox", { name: "Enable earning and redeeming points", exact: true })
           .check();
         await page.getByRole("button", { name: "Save points program", exact: true }).click();
         await expect(page.getByText("Points program saved", { exact: true })).toBeVisible();
-        await page
-          .getByLabel("Search customer for points", { exact: true })
-          .fill(fixture.clientEmail);
+        await page.getByLabel("Search client", { exact: true }).fill(fixture.clientEmail);
         await page.getByLabel("Customer points account", { exact: true }).selectOption(client.id);
         await page.getByLabel("Points to add or remove", { exact: true }).fill("100");
         await page
@@ -96,15 +96,15 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(page.getByText("Point adjustment recorded", { exact: true })).toBeVisible();
         await expectNoHorizontalScroll(page);
         await expectNoSeriousA11yViolations(page, `loyalty program ${scheme}`);
-        await page
-          .getByRole("navigation", { name: "Sales & register" })
-          .getByRole("button", { name: "New sale", exact: true })
-          .click();
+        await page.goto("/admin/commerce");
         const description = `Loyalty visit ${crypto.randomUUID()}`;
         const saleId = await newCustomerSale(page, description, client.id);
         created.push(saleId);
         const receipt = page.getByRole("region", { name: "Receipt", exact: true });
-        await receipt.locator("summary").filter({ hasText: "Loyalty & promotions" }).click();
+        await receipt
+          .locator("summary")
+          .filter({ hasText: /^Loyalty$/ })
+          .click();
         await receipt.getByLabel("Reward type", { exact: true }).selectOption("points");
         await receipt.getByLabel("Points to use", { exact: true }).fill("100");
         await receipt.getByRole("button", { name: "Preview discount", exact: true }).click();
@@ -121,7 +121,7 @@ for (const scheme of ["light", "dark"] as const) {
           data: {},
         });
         await signInThroughUi(page, fixture.clientEmail, "/account/rewards");
-        await page.getByRole("button", { name: "Loyalty & promotions", exact: true }).click();
+        await openLoyalty(page);
         const available = page
           .locator("dl > div")
           .filter({ has: page.getByText("Available points", { exact: true }) })
@@ -160,7 +160,7 @@ for (const scheme of ["light", "dark"] as const) {
           availablePoints: before.availablePoints + 100,
           reservedPoints: 0,
         });
-        await openRewards(page);
+        await page.goto("/admin/marketing?tab=promotions");
         const offer = `Welcome offer ${crypto.randomUUID()}`;
         const code = `WELCOME_${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
         await page.getByRole("button", { name: "New promotion", exact: true }).click();
@@ -174,17 +174,17 @@ for (const scheme of ["light", "dark"] as const) {
         await expect(page.getByText("Promotion saved", { exact: true })).toBeVisible();
         await expectNoHorizontalScroll(page);
         await expectNoSeriousA11yViolations(page, `promotion editor ${scheme}`);
-        await page
-          .getByRole("navigation", { name: "Sales & register" })
-          .getByRole("button", { name: "New sale", exact: true })
-          .click();
+        await page.goto("/admin/commerce");
         const promoSale = await newCustomerSale(
           page,
           `Promotion visit ${crypto.randomUUID()}`,
           client.id,
         );
         created.push(promoSale);
-        await receipt.locator("summary").filter({ hasText: "Loyalty & promotions" }).click();
+        await receipt
+          .locator("summary")
+          .filter({ hasText: /^Loyalty$/ })
+          .click();
         await receipt.getByLabel("Promotion code", { exact: true }).fill(code);
         await receipt.getByRole("button", { name: "Preview discount", exact: true }).click();
         await expect(receipt.getByText("Save €10 · New total €90", { exact: true })).toBeVisible();

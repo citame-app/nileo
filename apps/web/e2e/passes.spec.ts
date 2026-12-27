@@ -53,7 +53,7 @@ for (const scheme of ["light", "dark"] as const) {
         }
         if (!booking) throw new Error("No free fixture slot");
         await signInAs(page, OWNER_EMAIL, "/admin/commerce");
-        await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
+        await page.goto("/admin/commerce?view=rewards");
         await openPassSection(page, "Packages");
         await page.getByRole("button", { name: "Manage plans", exact: true }).click();
         await page.getByRole("button", { name: "New plan", exact: true }).click();
@@ -127,7 +127,7 @@ for (const scheme of ["light", "dark"] as const) {
           .getByRole("dialog")
           .getByRole("button", { name: "Close panel", exact: true })
           .click();
-        await page.getByRole("button", { name: "Gifts and passes", exact: true }).click();
+        await page.goto("/admin/commerce?view=rewards");
         await openPassSection(page, "Packages");
         await page.getByLabel("Search package name", { exact: true }).fill(label);
         await page.getByRole("button", { name: "View pass", exact: true }).click();

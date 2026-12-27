@@ -169,6 +169,36 @@ function network(calls: Call[]) {
         },
       };
     },
+    [`GET ${api}/admin/reports/fiscal*`]: {
+      body: {
+        from: "2026-12-01",
+        to: "2026-12-31",
+        timezone: "Europe/Madrid",
+        source: "none",
+        rates: [],
+        byKind: [],
+        totals: { baseCents: 0, taxCents: 0, totalCents: 0, documents: 0 },
+        replacements: 0,
+      },
+    },
+    [`GET ${api}/admin/reports/staff-methods*`]: (request: Request) => {
+      record("GET", request);
+      return {
+        body: {
+          from: "2026-12-01",
+          to: "2026-12-31",
+          totalCents: 13000,
+          methods: [
+            { method: "cash", methodLabel: null, netCents: 8000 },
+            { method: "external_other", methodLabel: "Bizum", netCents: 5000 },
+          ],
+          rows: [
+            { staffId, displayName: "Eva", totalCents: 9000, netCents: [4000, 5000] },
+            { staffId: null, displayName: null, totalCents: 4000, netCents: [4000, 0] },
+          ],
+        },
+      };
+    },
     [`GET ${api}/admin/reports/clients*`]: (request: Request) => ({
       body: {
         from: "2026-12-01",
@@ -326,6 +356,27 @@ describe("business", () => {
     await app.press("id:open-team-report");
     await app.waitFor("id:staff-chart");
     expect(app.texts()).toContain("Eva");
+  });
+
+  test("the income of each professional is split by payment method", async () => {
+    const calls: Call[] = [];
+    const app = await openMore(calls);
+    await app.press("id:open-finance");
+    await app.waitFor("id:finance-tab-income");
+    await app.press("id:finance-tab-income");
+    await app.waitFor("id:finance-income-total");
+    const texts = app.texts();
+    expect(texts).toContain("130,00\u00a0€");
+    expect(texts).toContain("Eva");
+    expect(texts).toContain("Efectivo 40,00\u00a0€ · Bizum 50,00\u00a0€");
+    // A method without income is left out of the professional's line.
+    expect(texts).toContain("Sin profesional");
+    expect(texts).toContain("Efectivo 40,00\u00a0€");
+    expect(
+      calls.some((call) =>
+        call.url.includes("/admin/reports/staff-methods?from=2026-12-01&to=2026-12-31"),
+      ),
+    ).toBe(true);
   });
 
   test("replies to a published review with the version shown", async () => {

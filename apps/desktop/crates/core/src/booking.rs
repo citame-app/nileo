@@ -68,6 +68,8 @@ struct Contact {
     name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     phone: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    anonymous: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -381,7 +383,7 @@ impl BookingTerms {
     pub fn prepare(
         store: &Store,
         new: NewAppointment,
-        inline: Option<(&str, Option<&str>)>,
+        inline: Option<crate::ops::InlineClient>,
     ) -> Result<Self> {
         Self::prepare_reviewed(store, new, inline, None)
     }
@@ -389,17 +391,18 @@ impl BookingTerms {
     pub fn prepare_reviewed(
         store: &Store,
         new: NewAppointment,
-        inline: Option<(&str, Option<&str>)>,
+        inline: Option<crate::ops::InlineClient>,
         combination: Option<&FixedCombinationReview>,
     ) -> Result<Self> {
         let generation = store.verified_reviewed_generation()?;
         let client = match inline {
-            Some((name, phone)) => {
-                validate_contact(name, phone)?;
+            Some(inline) => {
+                validate_contact(inline.name, inline.phone)?;
                 BookingClient::Inline {
                     client: Contact {
-                        name: name.to_owned(),
-                        phone: phone.map(str::to_owned),
+                        name: inline.name.to_owned(),
+                        phone: inline.phone.map(str::to_owned),
+                        anonymous: inline.anonymous,
                     },
                 }
             }

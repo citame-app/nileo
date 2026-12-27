@@ -138,7 +138,7 @@ export function GlobalSearch({
     .map((item) => ({
       key: `section:${item.section}`,
       title: t(`admin.nav.${item.section}` as TranslationKey),
-      link: { to: item.to },
+      link: { to: item.to, ...(item.search ? { search: item.search } : {}) },
     }))
     .filter((item) => !query || matches(item.title, query));
 
@@ -155,7 +155,6 @@ export function GlobalSearch({
     add(t("pos.transactions"), "transactions");
     if (access.manageCash) add(t("pos.registers"), "cash");
     if (access.readInventory) {
-      add(t("inventory.title"), "inventory");
       add(t("inventory.report.low"), "inventory", "stock");
       add(t("inventory.orders.title"), "inventory", "orders");
       add(t("inventory.expiry.tab"), "inventory", "expiry");

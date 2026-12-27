@@ -37,7 +37,7 @@ import {
 
 /** Pixels per minute: 30 minutes is ~48px, tall enough to read and to tap. */
 /** Grid scale for each row density. */
-const PX_PER_MINUTE = { normal: 1.6, compact: 1.15 } as const;
+const PX_PER_MINUTE = { normal: 1.6, compact: 1 } as const;
 const MIN_BLOCK_PX = 24;
 const ICONS = { clock: ClockIcon, check: CheckIcon, slash: SlashIcon, alert: AlertIcon };
 
@@ -74,6 +74,27 @@ export interface CalendarGridProps {
   density?: CalendarDensity;
   /** The viewer handles payments: cards show the price and whether it is still due. */
   billing?: boolean;
+}
+
+/** Room the one-line time-off label needs, in pixels. */
+const TIME_OFF_LABEL_PX = 15;
+/** From this height a short card has a line of its own for the service. */
+const STACKED_CARD_PX = 51;
+
+/**
+ * How far to push the time-off label down so appointments drawn on top do not hide it: the first
+ * stretch with room for one line. Stays at the top when the whole absence is covered.
+ */
+export function freeLabelOffset(
+  box: { top: number; height: number },
+  covering: { top: number; height: number }[],
+): number {
+  let at = box.top;
+  for (const block of [...covering].sort((a, b) => a.top - b.top)) {
+    if (block.top >= at + TIME_OFF_LABEL_PX) break;
+    at = Math.max(at, block.top + block.height);
+  }
+  return at + TIME_OFF_LABEL_PX <= box.top + box.height ? at - box.top : 0;
 }
 
 /** "Pau Serra" -> "Pau S.": enough to recognise someone on a one-line card. */
@@ -465,15 +486,27 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
 
                 {offs.map((o) => {
                   const box = clip(o.startsAt, o.endsAt);
+                  const offset = box
+                    ? freeLabelOffset(
+                        box,
+                        blocks.map((block) => ({
+                          top: block.startMinutes * pxPerMinute,
+                          height: Math.max(block.durationMinutes * pxPerMinute, MIN_BLOCK_PX),
+                        })),
+                      )
+                    : 0;
                   return (
                     box && (
                       <div
                         key={o.id}
                         data-kind="time-off"
-                        className="pointer-events-none absolute inset-x-0 overflow-hidden border-y border-line-strong bg-[repeating-linear-gradient(135deg,var(--surface-sunken)_0_8px,var(--border)_8px_10px)] px-2 py-1 text-xs font-medium text-fg"
+                        className="pointer-events-none absolute inset-x-0 overflow-hidden border-y border-line-strong bg-[repeating-linear-gradient(135deg,var(--surface-sunken)_0_8px,var(--border)_8px_10px)] px-2 text-xs font-medium text-fg"
                         style={{ top: box.top, height: box.height }}
                       >
-                        <span className="calendar-time-off-label">
+                        <span
+                          className="calendar-time-off-label"
+                          style={offset ? { marginTop: offset } : undefined}
+                        >
                           {t("calendar.grid.timeOff", { reason: o.reason ? `: ${o.reason}` : "" })}
                         </span>
                       </div>
@@ -549,6 +582,7 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
                         data-overbooked={appointment.overbooked || undefined}
                         data-compact={compact || undefined}
                         data-short={short || undefined}
+                        data-stacked={(short && px >= STACKED_CARD_PX) || undefined}
                         data-dragging={dragging || undefined}
                         style={
                           {
@@ -614,7 +648,9 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
                           {compact ? shortName(who) : who}
                         </span>{" "}
                         <span className="calendar-card-services line-clamp-2">
-                          {(compact || short) && <span aria-hidden="true">· </span>}
+                          {(compact || (short && px < STACKED_CARD_PX)) && (
+                            <span aria-hidden="true">· </span>
+                          )}
                           {entry.services.join(", ")}
                         </span>{" "}
                         {bill && !bill.unpriced && bill.totalCents > 0 && (

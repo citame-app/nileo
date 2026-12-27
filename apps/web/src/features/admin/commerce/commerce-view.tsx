@@ -100,9 +100,6 @@ export function CommerceView({
     { value: "sale", label: t("pos.sale") },
     { value: "transactions", label: t("pos.transactions") },
     ...(permissions.manageCash ? [{ value: "cash" as const, label: t("pos.registers") }] : []),
-    ...(permissions.readInventory
-      ? [{ value: "inventory" as const, label: t("inventory.title") }]
-      : []),
     {
       value: "accounting",
       label: t(permissions.financialReports ? "accounting.title" : "accounting.own"),
@@ -110,22 +107,24 @@ export function CommerceView({
     ...(permissions.financialReports
       ? [{ value: "payouts" as const, label: t("payouts.title") }]
       : []),
-    { value: "rewards", label: t("rewards.title") },
   ];
   return (
     <div className="commerce-workbench">
-      <nav className="commerce-section-nav" aria-label={t("commerce.title")}>
-        {entries.map((entry) => (
-          <button
-            type="button"
-            key={entry.value}
-            aria-pressed={active === entry.value}
-            onClick={() => navigate(entry.value)}
-          >
-            {entry.label}
-          </button>
-        ))}
-      </nav>
+      {/* Inventory and gifts have their own entry in the main navigation and their own tabs. */}
+      {active !== "inventory" && active !== "rewards" && (
+        <nav className="commerce-section-nav" aria-label={t("commerce.title")}>
+          {entries.map((entry) => (
+            <button
+              type="button"
+              key={entry.value}
+              aria-pressed={active === entry.value}
+              onClick={() => navigate(entry.value)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </nav>
+      )}
       {mountSale && (
         <div hidden={active !== "sale"}>
           <PointOfSale

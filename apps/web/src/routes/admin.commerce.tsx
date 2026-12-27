@@ -1,4 +1,4 @@
-import { idSchema } from "@sob/contracts";
+import { idSchema, permissionsFor } from "@sob/contracts";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { PageHeading } from "~/components/pages";
 import {
@@ -56,9 +56,16 @@ function SalesPage() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   if (!session) return null;
+  const { readInventory } = permissionsFor(session.user.role, session.accessPreset);
   return (
     <div className="view-commerce">
-      <PageHeading title={t("commerce.title")} lead={t("commerce.lead")} />
+      {search.view === "inventory" && readInventory ? (
+        <PageHeading title={t("inventory.title")} />
+      ) : search.view === "rewards" ? (
+        <PageHeading title={t("rewards.title")} />
+      ) : (
+        <PageHeading title={t("commerce.title")} lead={t("commerce.lead")} />
+      )}
       <CommerceView
         role={session.user.role}
         userId={session.user.id}

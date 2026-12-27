@@ -1077,14 +1077,23 @@ business.finance.title:
   en: Financial reports
   es: Informes financieros
 business.finance.row:
-  en: Tax by rate, tips, discounts and pending payments
-  es: Impuestos por tipo, propinas, descuentos y pendientes de cobro
+  en: Tax by rate, income by professional, tips, discounts and pending payments
+  es: Impuestos por tipo, ingresos por profesional, propinas, descuentos y pendientes de cobro
 business.finance.copyCsv:
   en: Copy CSV
   es: Copiar CSV
 business.finance.copied:
   en: CSV copied. Paste it in a spreadsheet.
   es: CSV copiado. Pégalo en una hoja de cálculo.
+business.finance.income:
+  en: Income
+  es: Ingresos
+business.finance.incomeTotal:
+  en: Collected minus refunds
+  es: Cobrado menos devoluciones
+business.finance.byMethod:
+  en: By payment method
+  es: Por método de pago
 business.finance.tips:
   en: Tips
   es: Propinas

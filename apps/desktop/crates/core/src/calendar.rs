@@ -409,16 +409,38 @@ fn client_names(store: &Store) -> Result<HashMap<String, String>> {
         .collect())
 }
 
-/// Ids and display names of every client the user can book right now (mirror plus queued).
+/// A queued profile that only stands for a visit booked without a client.
+fn is_anonymous(payload: &serde_json::Value) -> bool {
+    payload["anonymous"] == true
+}
+
+/// The name of a profile an appointment can be booked for right now (mirror plus queued), also when
+/// it only stands for a visit without a client.
+pub(crate) fn bookable_client_name(store: &Store, id: &str) -> Result<Option<String>> {
+    let mut names = client_names(store)?;
+    overlay(store, &mut HashMap::new(), &mut names)?;
+    let merged = store
+        .clients()?
+        .iter()
+        .any(|client| client.id == id && client.merged_into_id.is_some());
+    Ok(names.remove(id).filter(|_| !merged))
+}
+
+/// Ids and display names of every client to choose from right now (mirror plus queued).
 pub fn known_clients(store: &Store) -> Result<Vec<(String, String)>> {
     let mut names = client_names(store)?;
     overlay(store, &mut HashMap::new(), &mut names)?;
-    for alias in store
+    for hidden in store
         .clients()?
         .into_iter()
-        .filter(|c| c.merged_into_id.is_some())
+        .filter(|c| c.merged_into_id.is_some() || c.anonymous)
     {
-        names.remove(&alias.id);
+        names.remove(&hidden.id);
+    }
+    for entry in store.calendar_outbox()? {
+        if entry.kind == "client.create" && is_anonymous(&entry.payload) {
+            names.remove(&entry.entity_id);
+        }
     }
     let mut v: Vec<_> = names.into_iter().collect();
     v.sort_by(|a, b| {
@@ -452,6 +474,7 @@ pub fn directory_clients(store: &Store) -> Result<ClientDirectory> {
     let (active, historical): (Vec<_>, Vec<_>) = store
         .clients()?
         .into_iter()
+        .filter(|client| !client.anonymous)
         .partition(|client| client.merged_into_id.is_none());
     let mut clients: HashMap<_, _> = active
         .into_iter()
@@ -483,7 +506,7 @@ pub fn directory_clients(store: &Store) -> Result<ClientDirectory> {
     for entry in store.calendar_outbox()? {
         let payload = &entry.payload;
         match entry.kind.as_str() {
-            "client.create" => {
+            "client.create" if !is_anonymous(payload) => {
                 if let (Some(name), Some(at)) = (
                     str_of(payload, "name"),
                     DateTime::parse_from_rfc3339(&entry.created_at).ok(),
@@ -498,6 +521,7 @@ pub fn directory_clients(store: &Store) -> Result<ClientDirectory> {
                         notes: str_of(payload, "notes"),
                         controls_version: None,
                         group_names: Some(Vec::new()),
+                        anonymous: false,
                         created_at: at.with_timezone(&Utc),
                         updated_at: at.with_timezone(&Utc),
                     });

@@ -447,7 +447,12 @@ pub const GROUP_BOOKING_MAX: usize = 8;
 #[serde(rename_all = "camelCase")]
 pub enum GroupClient {
     ClientId(uuid::Uuid),
-    Client { name: String },
+    Client {
+        name: String,
+        /// The visit has no client; the name is only what the calendar shows.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        anonymous: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -560,11 +565,22 @@ mod tests {
         assert_eq!(json["clientId"], id.to_string());
         assert!(json.get("client").is_none());
         let new = GroupGuest {
-            client: GroupClient::Client { name: "Ana".into() },
+            client: GroupClient::Client {
+                name: "Ana".into(),
+                anonymous: false,
+            },
             ..known
         };
         let json = serde_json::to_value(&new).unwrap();
-        assert_eq!(json["client"]["name"], "Ana");
+        assert_eq!(json["client"], serde_json::json!({"name": "Ana"}));
+        let nobody = GroupClient::Client {
+            name: "No client".into(),
+            anonymous: true,
+        };
+        assert_eq!(
+            serde_json::to_value(&nobody).unwrap(),
+            serde_json::json!({"client": {"name": "No client", "anonymous": true}})
+        );
         let request = GroupBooking {
             id,
             starts_at: "2026-12-10T10:00:00Z".parse().unwrap(),

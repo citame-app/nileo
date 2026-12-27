@@ -5,12 +5,18 @@ import type {
   ReportFiscalDocumentKind,
   ReportFiscalSource,
   ReportQuery,
+  ReportStaffMethods,
   ReportTips,
 } from "@sob/contracts";
 import type { Database } from "@sob/db";
 import { sql } from "drizzle-orm";
 import type { Tx } from "../../tx";
 import { completedRefundStatus } from "../commerce/money";
+import {
+  checkoutReportScope,
+  externallyCollectedMovement,
+  recordedCheckoutMovements,
+} from "../commerce/report-movements";
 import { reportDateScope } from "./service";
 
 const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
@@ -230,6 +236,123 @@ export async function reportTips(db: Database, query: ReportQuery): Promise<Repo
     receipts: out.reduce((s, r) => s + r.receipts, 0),
     rows: out,
   };
+}
+
+/* Income per professional and payment method ---------------------------------------------- */
+
+/**
+ * Payments minus refunds recorded in the period, by professional and method. Each movement is
+ * shared across its receipt in proportion to what every professional sold there; the tip belongs
+ * to the receipt's professional. Gift cards, passes and other centres' balances are left out: that
+ * money came in when they were sold.
+ */
+export async function reportStaffMethods(
+  db: Database,
+  query: ReportQuery,
+): Promise<ReportStaffMethods> {
+  const { fromAt, toAt } = await reportDateScope(db, query);
+  return db.transaction(async (tx) => {
+    const movements = sql`(${recordedCheckoutMovements(
+      fromAt,
+      toAt,
+      checkoutReportScope(query.staffId),
+    )})`;
+    const recorded = await tx.execute<{
+      checkout_id: string;
+      method: string;
+      method_label: string | null;
+      amount: string | number;
+      refund: boolean;
+    }>(sql`
+      select checkout_id, method, method_label, amount, refund from ${movements} movements
+      where ${externallyCollectedMovement}
+      order by checkout_id, refund, amount
+    `);
+    const shares = recorded.length
+      ? await tx.execute<{
+          checkout_id: string;
+          staff_id: string | null;
+          display_name: string | null;
+          weight: string | number;
+        }>(sql`
+          with collected as (
+            select distinct checkout_id from ${movements} movements
+            where ${externallyCollectedMovement}
+          ), sold as (
+            select c.id as checkout_id, coalesce(l.staff_id, c.staff_id) as staff_id,
+              l.quantity * l.unit_amount_cents::bigint - l.discount_cents as cents
+            from collected join checkout c on c.id = collected.checkout_id
+            join checkout_line l on l.checkout_id = c.id
+            union all
+            select c.id, c.staff_id, c.tip_cents::bigint
+            from collected join checkout c on c.id = collected.checkout_id
+          )
+          select sold.checkout_id, sold.staff_id, max(sp.display_name) as display_name,
+            sum(sold.cents)::bigint as weight
+          from sold left join staff_profile sp on sp.id = sold.staff_id
+          group by sold.checkout_id, sold.staff_id
+          order by sold.checkout_id, sum(sold.cents) desc, sold.staff_id
+        `)
+      : [];
+    const byCheckout = new Map<string, (typeof shares)[number][]>();
+    for (const share of shares)
+      byCheckout.set(share.checkout_id, [...(byCheckout.get(share.checkout_id) ?? []), share]);
+
+    type Method = ReportStaffMethods["methods"][number];
+    const methods = new Map<string, Method>();
+    const people = new Map<
+      string,
+      { staffId: string | null; displayName: string | null; byMethod: Map<string, number> }
+    >();
+    for (const movement of recorded) {
+      const parts = byCheckout.get(movement.checkout_id) ?? [];
+      const weights = parts.map((part) => Math.max(0, num(part.weight)));
+      const split = weights.some((weight) => weight > 0)
+        ? allocateCents(num(movement.amount), weights)
+        : parts.map((_, index) => (index === 0 ? num(movement.amount) : 0));
+      const key = JSON.stringify([movement.method, movement.method_label]);
+      parts.forEach((part, index) => {
+        if (query.staffId && part.staff_id !== query.staffId) return;
+        const cents = (movement.refund ? -1 : 1) * (split[index] ?? 0);
+        if (!cents) return;
+        const method = methods.get(key) ?? {
+          method: movement.method,
+          methodLabel: movement.method_label,
+          netCents: 0,
+        };
+        method.netCents += cents;
+        methods.set(key, method);
+        const person = people.get(part.staff_id ?? "") ?? {
+          staffId: part.staff_id,
+          displayName: part.display_name,
+          byMethod: new Map<string, number>(),
+        };
+        person.byMethod.set(key, (person.byMethod.get(key) ?? 0) + cents);
+        people.set(part.staff_id ?? "", person);
+      });
+    }
+    const columns = [...methods.entries()].sort(
+      ([a, left], [b, right]) => right.netCents - left.netCents || a.localeCompare(b),
+    );
+    const rows = [...people.values()]
+      .map(({ staffId, displayName, byMethod }) => ({
+        staffId,
+        displayName,
+        totalCents: [...byMethod.values()].reduce((sum, cents) => sum + cents, 0),
+        netCents: columns.map(([key]) => byMethod.get(key) ?? 0),
+      }))
+      .sort(
+        (a, b) =>
+          b.totalCents - a.totalCents || (a.displayName ?? "").localeCompare(b.displayName ?? ""),
+      );
+    return {
+      from: query.from,
+      to: query.to,
+      totalCents: rows.reduce((sum, row) => sum + row.totalCents, 0),
+      methods: columns.map(([, method]) => method),
+      rows,
+    };
+  }, snapshot);
 }
 
 /* Discounts --------------------------------------------------------------------------------- */

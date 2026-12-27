@@ -110,6 +110,7 @@ import {
   reportReceivablesSchema,
   reportStaffWorkSchema,
   reportSummarySchema,
+  reportStaffMethodsSchema,
   reportTipsSchema,
   reportTrendSchema,
   reviewedSalonSettingsSchema,
@@ -594,6 +595,8 @@ export function createEndpoints(client: ApiClient) {
         client.get("/admin/reports/trend", reportTrendSchema, { query, signal }),
       fiscalReport: (query: { from: string; to: string }) =>
         client.get("/admin/reports/fiscal", reportFiscalSchema, { query }),
+      staffMethodsReport: (query: { from: string; to: string; staffId?: string }) =>
+        client.get("/admin/reports/staff-methods", reportStaffMethodsSchema, { query }),
       tipsReport: (query: { from: string; to: string; staffId?: string }) =>
         client.get("/admin/reports/tips", reportTipsSchema, { query }),
       discountsReport: (query: { from: string; to: string; staffId?: string }) =>

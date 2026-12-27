@@ -180,6 +180,12 @@ describe("AppointmentDrawer", () => {
     expect(within(dialog).getByText(/11:00 AM/)).toBeInTheDocument();
   });
 
+  test("the calendar stays readable behind the appointment", async () => {
+    open();
+    await screen.findByRole("dialog");
+    expect(document.querySelector(".bg-scrim")).toBeNull();
+  });
+
   test("a cancelled appointment shows the reason and the message sent to the client", async () => {
     open({
       appointment: {

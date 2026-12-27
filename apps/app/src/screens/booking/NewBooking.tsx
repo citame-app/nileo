@@ -1,9 +1,10 @@
 /**
- * A new appointment, booked by the salon: who it is for (an existing client or a new one, or one
- * of the client's family), what (services one by one, or a fixed-price combination), with whom,
- * and a free time of the chosen day (or another time, inside the minimum notice), optionally
- * repeated weekly or monthly, then a summary to confirm. One page that unfolds as it is filled,
- * so the receptionist never loses sight of the earlier choices.
+ * A new appointment, booked by the salon: who it is for (an existing client, a new one, one of the
+ * client's family, or nobody in particular), what (services one by one, or a fixed-price
+ * combination), with whom, and a free time of the chosen day (or another time, inside the minimum
+ * notice), optionally repeated weekly or monthly, then a summary to confirm. One page that unfolds as it is filled,
+ * so the receptionist never loses sight of the earlier choices, with the total and the button to
+ * book always at the bottom.
  */
 
 import { ApiError } from "@sob/api-client";
@@ -15,7 +16,17 @@ import type {
   ServiceCombination,
 } from "@sob/contracts";
 import { CLIENT_MESSAGE_MAX, GROUP_BOOKING_MAX, withStaffPrices } from "@sob/contracts";
-import { computed, effect, resource, Scroll, signal, Text, View } from "nsh";
+import {
+  computed,
+  effect,
+  keyboardFrame,
+  resource,
+  safeAreaInsets,
+  Scroll,
+  signal,
+  Text,
+  View,
+} from "nsh";
 import { Button, Input, NavPage } from "nsh/base";
 import { t } from "nsh/i18n";
 import { Haptics } from "nsh/mobile";
@@ -62,7 +73,8 @@ import {
   zonedStart,
 } from "./parts";
 
-type ClientMode = "existing" | "new";
+/** `none`: a visit booked without a client (a walk-in who gives no details). */
+type ClientMode = "existing" | "new" | "none";
 /** Another person of a group booking: a client found or created by name and phone. */
 export interface Guest {
   key: string;
@@ -144,6 +156,7 @@ export function NewBooking(props: {
   serviceIds?: string[];
 }) {
   const nav = useNav();
+  const insets = safeAreaInsets();
   const canSeeAll = () => permissions()?.allCalendars === true;
 
   // Client.
@@ -467,7 +480,8 @@ export function NewBooking(props: {
     guests.set(guests().map((guest) => (guest.key === key ? { ...guest, ...patch } : guest)));
     failure.set(null);
   }
-  const clientReady = () => client() !== null || (mode() === "new" && newName().trim().length > 0);
+  const clientReady = () =>
+    client() !== null || mode() === "none" || (mode() === "new" && newName().trim().length > 0);
   function repeating() {
     return repeat() && !comboId();
   }
@@ -479,6 +493,7 @@ export function NewBooking(props: {
       const member = attendee();
       return { clientId: existing.id, ...(member ? { attendeeId: member.id } : {}) };
     }
+    if (mode() === "none") return { client: { name: t("booking.noClient"), anonymous: true } };
     const phone = newPhone().trim();
     return { client: { name: newName().trim(), ...(phone ? { phone } : {}) } };
   }
@@ -686,36 +701,38 @@ export function NewBooking(props: {
               options={[
                 { value: "existing", label: t("booking.existingClient") },
                 { value: "new", label: t("booking.newClient") },
+                { value: "none", label: t("booking.noClient") },
               ]}
               value={mode()}
               onChange={(value) => mode.set(value)}
             />
-            <If
-              when={mode() === "existing"}
-              else={
-                <View class="gap-3">
-                  <Input
-                    testID="client-name"
-                    class={INPUT}
-                    value={newName()}
-                    onChange={(e) => newName.set(e.value)}
-                    placeholder={t("booking.clientName")}
-                    autoCapitalize="words"
-                    autoCorrect={false}
-                    autoComplete="name"
-                  />
-                  <Input
-                    testID="client-phone"
-                    class={INPUT}
-                    value={newPhone()}
-                    onChange={(e) => newPhone.set(e.value)}
-                    placeholder={t("booking.clientPhone")}
-                    keyboardType="phone-pad"
-                    autoComplete="tel"
-                  />
-                </View>
-              }
-            >
+            <If when={mode() === "none"}>
+              <Text class="px-1 text-sm text-muted-foreground">{t("booking.noClientHint")}</Text>
+            </If>
+            <If when={mode() === "new"}>
+              <View class="gap-3">
+                <Input
+                  testID="client-name"
+                  class={INPUT}
+                  value={newName()}
+                  onChange={(e) => newName.set(e.value)}
+                  placeholder={t("booking.clientName")}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  autoComplete="name"
+                />
+                <Input
+                  testID="client-phone"
+                  class={INPUT}
+                  value={newPhone()}
+                  onChange={(e) => newPhone.set(e.value)}
+                  placeholder={t("booking.clientPhone")}
+                  keyboardType="phone-pad"
+                  autoComplete="tel"
+                />
+              </View>
+            </If>
+            <If when={mode() === "existing"}>
               <View class="gap-3">
                 <Input
                   testID="client-search"
@@ -1186,7 +1203,9 @@ export function NewBooking(props: {
           <SectionTitle>{t("booking.summary")}</SectionTitle>
           <Card class="gap-2 p-4">
             <Text class="text-lg font-semibold text-foreground">
-              {attendee()?.name ?? client()?.name ?? newName().trim()}
+              {attendee()?.name ??
+                client()?.name ??
+                (mode() === "none" ? t("booking.noClient") : newName().trim())}
             </Text>
             <If when={attendee()}>
               <Text class="text-sm text-muted-foreground">
@@ -1229,23 +1248,63 @@ export function NewBooking(props: {
                 {t("booking.seriesSummary", { count: count() })}
               </Text>
             </If>
-            <View class="mt-2 flex-row items-end justify-between border-t border-border pt-3">
-              <Text class="text-sm text-muted-foreground">
-                {t("booking.duration", { duration: formatDuration(totalMinutes()) })}
-              </Text>
-              <View class="items-end">
-                <Text testID="total" class="text-xl font-display font-semibold text-foreground">
-                  {formatMoney(totalCents(), currency(), displayLocale())}
-                </Text>
-                <If when={surcharge()}>
-                  <Text class="text-xs text-warning-fg">{t("booking.peakIncluded")}</Text>
-                </If>
-              </View>
-            </View>
           </Card>
         </View>
       )}
     </If>
+  );
+
+  const footer = (
+    <View
+      class="gap-3 border-t border-border bg-card px-4 pt-3"
+      style={{ paddingBottom: 12 + (keyboardFrame().height > 0 ? 0 : insets().bottom) }}
+    >
+      <If when={chosenServices().length > 0}>
+        <View class="flex-row items-end justify-between">
+          <View>
+            <Text class="text-sm font-semibold text-foreground">{t("booking.total")}</Text>
+            <Text class="text-sm text-muted-foreground">
+              {t("booking.duration", { duration: formatDuration(totalMinutes()) })}
+            </Text>
+          </View>
+          <View class="items-end">
+            <Text testID="total" class="text-xl font-display font-semibold text-foreground">
+              {formatMoney(totalCents(), currency(), displayLocale())}
+            </Text>
+            <If when={surcharge()}>
+              <Text class="text-xs text-warning-fg">{t("booking.peakIncluded")}</Text>
+            </If>
+          </View>
+        </View>
+      </If>
+      <If when={failure()}>
+        <Notice text={failure() ?? ""} />
+      </If>
+      <If when={overbookOffer()}>
+        {(at) => (
+          <View class="gap-2">
+            <Notice tone="warning" text={t("booking.overbook.body")} />
+            <ActionButton
+              testID="book-anyway"
+              tone="danger"
+              label={t("booking.overbook.confirm")}
+              busy={busy()}
+              onPress={() => void book(at())}
+            />
+          </View>
+        )}
+      </If>
+      <ActionButton
+        testID="book"
+        label={t("booking.book")}
+        busy={busy()}
+        disabled={!ready()}
+        onPress={() => void book()}
+      />
+      <If when={!ready() && !busy()}>
+        <Text class="text-center text-sm text-muted-foreground">{missingHint()}</Text>
+      </If>
+    </View>
   );
 
   return (
@@ -1378,36 +1437,8 @@ export function NewBooking(props: {
             </View>
           </If>
           {summary}
-          <View class="gap-3 pt-6">
-            <If when={failure()}>
-              <Notice text={failure() ?? ""} />
-            </If>
-            <If when={overbookOffer()}>
-              {(at) => (
-                <View class="gap-2">
-                  <Notice tone="warning" text={t("booking.overbook.body")} />
-                  <ActionButton
-                    testID="book-anyway"
-                    tone="danger"
-                    label={t("booking.overbook.confirm")}
-                    busy={busy()}
-                    onPress={() => void book(at())}
-                  />
-                </View>
-              )}
-            </If>
-            <ActionButton
-              testID="book"
-              label={t("booking.book")}
-              busy={busy()}
-              disabled={!ready()}
-              onPress={() => void book()}
-            />
-            <If when={!ready() && !busy()}>
-              <Text class="text-center text-sm text-muted-foreground">{missingHint()}</Text>
-            </If>
-          </View>
         </Scroll>
+        {footer}
       </Screen>
     </NavPage>
   );

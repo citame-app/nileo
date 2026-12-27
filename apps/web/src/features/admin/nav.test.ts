@@ -21,6 +21,8 @@ describe("adminNavFor", () => {
       "calendar",
       "waitlist",
       "commerce",
+      "inventory",
+      "rewards",
       "clients",
       "messages",
       "services",
@@ -37,6 +39,8 @@ describe("adminNavFor", () => {
       "calendar",
       "waitlist",
       "commerce",
+      "inventory",
+      "rewards",
       "clients",
       "messages",
       "staff",
@@ -77,6 +81,20 @@ test("operators can reach the sales register, clients cannot", () => {
   expect(sectionOfPath("/admin/commerce")).toBe("commerce");
   expect(adminGuard("/admin/commerce", "staff")).toEqual({ type: "allow" });
   expect(adminGuard("/admin/commerce", "client").type).toBe("redirect");
+});
+test("inventory and gifts are sections of their own that open inside the sales page", () => {
+  const nav = adminNavFor("owner");
+  expect(nav.find((item) => item.section === "inventory")).toEqual({
+    section: "inventory",
+    to: "/admin/commerce",
+    search: { view: "inventory" },
+  });
+  expect(nav.find((item) => item.section === "rewards")?.search).toEqual({ view: "rewards" });
+  expect(sectionOfPath("/admin/commerce", { view: "inventory" })).toBe("inventory");
+  expect(sectionOfPath("/admin/commerce", { view: "rewards" })).toBe("rewards");
+  expect(sectionOfPath("/admin/commerce", { view: "cash" })).toBe("commerce");
+  expect(sectionOfPath("/admin/clients", { view: "inventory" })).toBe("clients");
+  expect(adminNavFor("staff", "restricted").map((item) => item.section)).not.toContain("inventory");
 });
 test("access presets expose permitted sections without granting owner account or settings control", () => {
   expect(adminNavFor("staff", "manager").map((item) => item.section)).toContain("services");
