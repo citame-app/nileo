@@ -305,9 +305,6 @@
   min-height: 0;
   overflow: hidden;
   width: 0;
-  margin: 1.25rem;
-  border: 1px solid var(--calendar-line);
-  border-radius: calc(0.875rem * var(--radius-scale, 1));
   background: var(--surface);
 }
 .calendar-mini {
@@ -1117,9 +1114,6 @@
   body:has(.calendar-workbench) .admin-account-tools {
     top: 0.375rem;
   }
-  .calendar-main {
-    margin: var(--space-xs);
-  }
   .calendar-toolbar {
     min-height: 0;
     padding: var(--space-3xs) var(--space-xs);
@@ -1184,9 +1178,6 @@
   .calendar-create span {
     display: none;
   }
-  .calendar-main {
-    margin: var(--space-md);
-  }
 }
 @media (max-width: 1023px) {
   .calendar-page-header {
@@ -1248,10 +1239,6 @@
   }
 }
 @media (max-width: 767px) {
-  .calendar-main {
-    margin: var(--space-xs);
-    border-radius: calc(0.75rem * var(--radius-scale, 1));
-  }
   .calendar-toolbar {
     flex-wrap: wrap;
     gap: var(--space-xs);
