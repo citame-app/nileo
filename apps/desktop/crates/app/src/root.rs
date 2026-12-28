@@ -6180,11 +6180,7 @@ impl Render for Root {
                             .children(self.render_centre_menu(cx))
                     } else {
                         let main_viewport = gpui::size(
-                            (content_viewport.width
-                                - self.rail_width()
-                                - shell::PAGE_GUTTER * 2.
-                                - px(2.))
-                            .max(px(0.)),
+                            (content_viewport.width - self.rail_width()).max(px(0.)),
                             content_viewport.height,
                         );
                         let calendar = div()
@@ -6192,13 +6188,7 @@ impl Render for Root {
                             .flex_col()
                             .flex_1()
                             .min_h_0()
-                            .mx(shell::PAGE_GUTTER)
-                            .mb(px(16.))
-                            .rounded(theme::radius_xl())
-                            .border_1()
-                            .border_color(theme::line())
                             .bg(theme::panel())
-                            .shadow_sm()
                             .overflow_hidden()
                             .when(self.calendar_read_failed, |frame| {
                                 frame.child(self.render_calendar_read_error(

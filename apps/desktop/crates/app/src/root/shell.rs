@@ -980,6 +980,8 @@ impl Root {
             .gap_2()
             .px(PAGE_GUTTER)
             .pb_2()
+            .border_b_1()
+            .border_color(theme::line())
             .child(self.button(
                 "today",
                 self.t(Key::Today),

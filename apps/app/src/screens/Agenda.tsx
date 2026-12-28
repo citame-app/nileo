@@ -329,7 +329,7 @@ export function Agenda() {
       refreshing={refreshing()}
       onRefresh={refresh}
       style={{ flex: 1 }}
-      contentClass="p-4 gap-3"
+      contentClass="pb-4"
       empty={() => <EmptyState title={t("agenda.emptyTitle")} message={t("agenda.emptyMessage")} />}
     >
       {(row) => (
@@ -371,14 +371,9 @@ export function Agenda() {
           <If
             when={row().kind === "day"}
             else={
-              <If
-                when={row().kind === "free"}
-                else={<View class="px-4 pb-3">{card(appointment)}</View>}
-              >
-                <View class="px-4 pb-3">
-                  <View class="rounded-(--radius-xl) border border-dashed border-border px-4 py-3">
-                    <Text class="text-sm text-muted-foreground">{t("agenda.dayFree")}</Text>
-                  </View>
+              <If when={row().kind === "free"} else={card(appointment)}>
+                <View class="border-b border-dashed border-border px-4 py-3">
+                  <Text class="text-sm text-muted-foreground">{t("agenda.dayFree")}</Text>
                 </View>
               </If>
             }
@@ -525,7 +520,7 @@ function BlockedCard(props: { entry: TimeOff; staffName?: string }) {
       accessibilityLabel={[when(), t("agenda.blocked"), props.entry.reason, props.staffName]
         .filter(Boolean)
         .join(", ")}
-      class="flex-row overflow-hidden rounded-(--radius-xl) border border-dashed border-border bg-muted"
+      class="flex-row overflow-hidden border-b border-dashed border-border bg-muted"
     >
       <View class="w-28 justify-center py-3 pl-3">
         <Text class="text-sm font-semibold text-muted-foreground">{when()}</Text>
@@ -562,7 +557,7 @@ function AppointmentCard(props: {
       testID={`appointment-${a().id}`}
       onPress={props.onPress}
       accessibilityLabel={`${formatTime(a().startsAt, displayLocale(), timeZone())}, ${a().clientName}, ${a().serviceNames.join(", ")}, ${awaiting() ? t("approvals.pending") : statusLabel(a().status)}`}
-      class={`flex-row overflow-hidden rounded-(--radius-xl) border bg-card active:bg-muted ${awaiting() ? "border-dashed border-warning-fg" : "border-border"}`}
+      class={`flex-row overflow-hidden border-b bg-card active:bg-muted ${awaiting() ? "border-dashed border-warning-fg" : "border-border"}`}
     >
       <View class="w-1.5 bg-primary" style={color() ? { backgroundColor: color() } : undefined} />
       <View class="w-20 items-start gap-0.5 py-3 pl-3">
