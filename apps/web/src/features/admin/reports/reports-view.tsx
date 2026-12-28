@@ -37,15 +37,17 @@ import { formatChange, percentChange, previousRange, trendPoints } from "./finan
 import { formatRate, hasOccupancyMinutes, reportToCsv, sortBy } from "./logic";
 import { type ReportsSearch, rangeError, resolveRange } from "./range";
 import { StaffOccupancy } from "./staff-occupancy";
+import { RankList, ReportPanel, ReportSection } from "./report-ui";
 import { StaffWorkReport } from "./staff-work";
 
-const topHelper = createColumnHelper<DataTableFeatures, ReportSummary["topServices"][number]>();
-const staffHelper = createColumnHelper<DataTableFeatures, ReportSummary["perStaff"][number]>();
 const breakdownHelper = createColumnHelper<DataTableFeatures, ReportBreakdownRow>();
 const breakdownStatuses = ["booked", "completed", "cancelled", "no_show"] as const;
 const promotionBreakdownKinds = [...reportBreakdownKinds, "promotion"] as const;
 type BreakdownKind = ReportBreakdownKind | "promotion";
 const BREAKDOWN_PAGE_SIZE = 15;
+// Ranked by what each list is about: services by how often, the team by revenue.
+const TOP_SORT: SortingState = [{ id: "count", desc: true }];
+const STAFF_SORT: SortingState = [{ id: "revenue", desc: true }];
 const RevenueChart = lazy(() =>
   import("./charts").then((module) => ({ default: module.RevenueChart })),
 );
@@ -145,8 +147,6 @@ export function ReportsView({
     queryFn: () => api().admin.clientReport(scoped),
     enabled: visible && problem === null && showClients,
   });
-  const [topSort, setTopSort] = useState<SortingState>([{ id: "count", desc: true }]);
-  const [staffSort, setStaffSort] = useState<SortingState>([{ id: "revenue", desc: true }]);
 
   const denied =
     query.error instanceof ApiError && (query.error.status === 401 || query.error.status === 403);
@@ -159,86 +159,23 @@ export function ReportsView({
 
   const topRows = useMemo(
     () =>
-      sortBy(report?.topServices ?? [], topSort, {
+      sortBy(report?.topServices ?? [], TOP_SORT, {
         count: (r) => r.count,
         revenue: (r) => r.revenueCents,
         name: (r) => r.name.toLowerCase(),
       }),
-    [report, topSort],
+    [report],
   );
   const staffRows = useMemo(
     () =>
-      sortBy(report?.perStaff ?? [], staffSort, {
+      sortBy(report?.perStaff ?? [], STAFF_SORT, {
         appointments: (r) => r.appointments,
         revenue: (r) => r.revenueCents,
         name: (r) => r.displayName.toLowerCase(),
         noShows: (r) => r.byStatus.no_show,
         rate: (r) => r.noShowRate ?? -1,
       }),
-    [report, staffSort],
-  );
-
-  const topColumns = useMemo(
-    () =>
-      topHelper.columns([
-        topHelper.accessor("name", {
-          id: "name",
-          header: t("reports.col.service"),
-          meta: { cardTitle: true },
-        }),
-        topHelper.accessor("count", {
-          id: "count",
-          header: t("reports.col.count"),
-          meta: { numeric: true },
-        }),
-        topHelper.accessor("revenueCents", {
-          id: "revenue",
-          header: t("reports.col.revenue"),
-          meta: { numeric: true },
-          cell: (c) => {
-            const { count, unpricedServices } = c.row.original;
-            if (unpricedServices === count) return t("reports.revenue.noKnownPrice");
-            const amount = formatMoney(c.getValue(), currency, locale);
-            return unpricedServices
-              ? `${amount} · ${t("reports.revenue.pendingCount", { count: unpricedServices })}`
-              : amount;
-          },
-        }),
-      ]),
-    [t, locale, currency],
-  );
-  const staffColumns = useMemo(
-    () =>
-      staffHelper.columns([
-        staffHelper.accessor("displayName", {
-          id: "name",
-          header: t("reports.col.staff"),
-          meta: { cardTitle: true },
-        }),
-        staffHelper.accessor("appointments", {
-          id: "appointments",
-          header: t("reports.col.appointments"),
-          meta: { numeric: true },
-        }),
-        staffHelper.accessor((r) => r.byStatus.no_show, {
-          id: "noShows",
-          header: t("reports.col.noShows"),
-          meta: { numeric: true },
-        }),
-        staffHelper.accessor("noShowRate", {
-          id: "rate",
-          header: t("reports.col.noShowRate"),
-          meta: { numeric: true },
-          cell: (c) => formatRate(c.getValue(), locale),
-        }),
-        staffHelper.accessor("revenueCents", {
-          id: "revenue",
-          header: t("reports.col.revenue"),
-          meta: { numeric: true },
-          cell: (c) => formatMoney(c.getValue(), currency, locale),
-        }),
-      ]),
-    [t, locale, currency],
+    [report],
   );
 
   function exportCsv() {
@@ -275,81 +212,92 @@ export function ReportsView({
   /** Change against the previous period of the same length, once it has loaded. */
   const change = (current: number | null, prior: number | null | undefined) =>
     prior === undefined ? undefined : formatChange(percentChange(current, prior), locale);
-  const tiles: {
+  const overview = showBusinessOverview ? report?.businessOverview : undefined;
+  type Tile = {
     label: string;
     value: string;
-    hint?: string;
+    warning?: string;
     change?: string | null;
-    primary?: boolean;
-  }[] = totals
-    ? [
-        {
-          label: t("reports.tile.appointments"),
-          value: String(totals.appointments),
-          change: change(totals.appointments, before?.totals.appointments),
-          primary: true,
-        },
-        {
-          label: t("reports.tile.completed"),
-          value: String(totals.byStatus.completed),
-          change: change(totals.byStatus.completed, before?.totals.byStatus.completed),
-        },
-        {
-          label: t("reports.tile.revenue"),
-          value: money(totals.revenueCents),
-          hint: totals.unpricedServices
-            ? t("reports.revenue.pending", { count: totals.unpricedServices })
-            : t("reportsUx.revenueHint"),
-          change: change(totals.revenueCents, before?.totals.revenueCents),
-          primary: true,
-        },
-        {
-          label: t("reports.tile.noShowRate"),
-          value: formatRate(totals.noShowRate, locale),
-          hint: totals.noShowRate === null ? t("reports.tile.noShowRate.none") : undefined,
-          change: change(totals.noShowRate, before ? before.totals.noShowRate : undefined),
-        },
-        ...(showBusinessOverview && report?.businessOverview
-          ? [
-              {
-                label: t("reports.overview.visitingClients"),
-                value: String(report.businessOverview.visitingClients),
-                change: change(
-                  report.businessOverview.visitingClients,
-                  overviewBefore?.visitingClients,
-                ),
-              },
-              {
-                label: t("reports.overview.occupancy"),
-                value: formatRate(report.businessOverview.occupancyRate, locale),
-                change: change(
-                  report.businessOverview.occupancyRate,
-                  overviewBefore ? overviewBefore.occupancyRate : undefined,
-                ),
-                primary: true,
-              },
+    /** Rising is bad news (no-shows): the colours swap. */
+    inverse?: boolean;
+  };
+  const billed: Tile | undefined = totals && {
+    label: t("reports.tile.revenue"),
+    value: money(totals.revenueCents),
+    warning: totals.unpricedServices
+      ? t("reports.revenue.pendingCount", { count: totals.unpricedServices })
+      : undefined,
+    change: change(totals.revenueCents, before?.totals.revenueCents),
+  };
+  const appointments: Tile | undefined = totals && {
+    label: t("reports.tile.appointments"),
+    value: String(totals.appointments),
+    change: change(totals.appointments, before?.totals.appointments),
+  };
+  const completed: Tile | undefined = totals && {
+    label: t("reports.tile.completed"),
+    value: String(totals.byStatus.completed),
+    change: change(totals.byStatus.completed, before?.totals.byStatus.completed),
+  };
+  const noShows: Tile | undefined = totals && {
+    label: t("reports.tile.noShowRate"),
+    value: formatRate(totals.noShowRate, locale),
+    change: change(totals.noShowRate, before ? before.totals.noShowRate : undefined),
+    inverse: true,
+  };
+  /** The four figures that answer "how are we doing?"; the rest sit in one quiet row. */
+  const [primary, secondary]: [Tile[], Tile[]] =
+    totals && billed && appointments && completed && noShows
+      ? overview
+        ? [
+            [
               {
                 label: t("reports.overview.netCollections"),
-                value: formatMoney(report.businessOverview.netCollectedCents, "EUR", locale),
-                hint: t("reports.overview.moneyOnly"),
+                value: formatMoney(overview.netCollectedCents, "EUR", locale),
+                change: change(overview.netCollectedCents, overviewBefore?.netCollectedCents),
+              },
+              appointments,
+              {
+                label: t("reports.overview.occupancy"),
+                value: formatRate(overview.occupancyRate, locale),
                 change: change(
-                  report.businessOverview.netCollectedCents,
-                  overviewBefore?.netCollectedCents,
+                  overview.occupancyRate,
+                  overviewBefore ? overviewBefore.occupancyRate : undefined,
                 ),
-                primary: true,
+              },
+              noShows,
+            ],
+            [
+              billed,
+              completed,
+              {
+                label: t("reports.overview.visitingClients"),
+                value: String(overview.visitingClients),
+                change: change(overview.visitingClients, overviewBefore?.visitingClients),
               },
               {
                 label: t("reports.overview.lowStock"),
-                value: String(report.businessOverview.lowStockProducts),
-                hint: t("reports.overview.centreStock"),
+                value: String(overview.lowStockProducts),
               },
-            ]
-          : []),
-      ]
-    : [];
+            ],
+          ]
+        : [[billed, appointments, completed, noShows], []]
+      : [[], []];
+
+  const occupancyRate = (row: ReportSummary["perStaff"][number]) =>
+    row.occupancy ? formatRate(row.occupancy.occupancyRate, locale) : undefined;
+  const totalOccupancy = report?.perStaff.reduce(
+    (sum, row) => ({
+      reserved: sum.reserved + (row.occupancy?.reservedMinutes ?? 0),
+      available:
+        sum.available +
+        Math.max(0, (row.occupancy?.scheduledMinutes ?? 0) - (row.occupancy?.blockedMinutes ?? 0)),
+    }),
+    { reserved: 0, available: 0 },
+  );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <ReportFilterBar
         search={search}
         onSearchChange={onSearchChange}
@@ -421,11 +369,13 @@ export function ReportsView({
                   downloadCsv(clientCollectionsReportCsv(collections), "client-net-collections");
               }}
             />
-            <div id="report-ranking">
-              <ClientRanking filters={scoped} />
-            </div>
-            <div id="report-at-risk">
-              <ClientsAtRisk />
+            <div className="space-y-3">
+              <div id="report-ranking">
+                <ClientRanking filters={scoped} />
+              </div>
+              <div id="report-at-risk">
+                <ClientsAtRisk />
+              </div>
             </div>
           </>
         ))}
@@ -447,49 +397,44 @@ export function ReportsView({
       {report && !problem && (
         <>
           {/* a labelled group of figures, not a form fieldset */}
-          <div id="report-kpis" role="group" aria-label={t("reports.tiles")}>
-            {/* The main figures first and larger; the rest in a compact row. */}
+          <div id="report-kpis" role="group" aria-label={t("reports.tiles")} className="space-y-3">
             <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {[
-                ...tiles.filter((tile) => tile.primary),
-                ...tiles.filter((tile) => !tile.primary),
-              ].map((tile) => (
-                <div
-                  key={tile.label}
-                  className={
-                    tile.primary
-                      ? "rounded-xl border border-line bg-surface p-4"
-                      : "rounded-xl border border-line bg-sunken p-3"
-                  }
-                >
+              {primary.map((tile) => (
+                <div key={tile.label} className="rounded-xl border border-line bg-surface p-4">
                   <dt className="text-sm text-muted">{tile.label}</dt>
-                  <dd
-                    className={
-                      tile.primary
-                        ? "mt-1 font-display text-3xl font-semibold tabular-nums"
-                        : "mt-1 font-display text-xl font-semibold tabular-nums"
-                    }
-                  >
+                  <dd className="mt-1 font-display text-2xl font-semibold tabular-nums sm:text-3xl">
                     {tile.value}
                   </dd>
-                  {tile.hint && (
-                    <dd className="mt-0.5 font-sans text-xs text-muted">{tile.hint}</dd>
-                  )}
                   {tile.change !== undefined && (
-                    <dd className="mt-1 font-sans text-xs">
-                      <ChangePill change={tile.change} />
+                    <dd className="mt-1.5 text-xs">
+                      <ChangePill change={tile.change} inverse={tile.inverse} />
                     </dd>
+                  )}
+                  {tile.warning && (
+                    <dd className="mt-1 text-xs font-medium text-warning-fg">{tile.warning}</dd>
                   )}
                 </div>
               ))}
             </dl>
+            {secondary.length > 0 && (
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 lg:grid-cols-4">
+                {secondary.map((tile) => (
+                  <div key={tile.label} className="min-w-0">
+                    <dt className="text-xs text-muted">{tile.label}</dt>
+                    <dd className="inline font-semibold tabular-nums">{tile.value}</dd>
+                    {tile.change !== undefined && (
+                      <dd className="ms-2 inline">
+                        <ChangePill change={tile.change} inverse={tile.inverse} bare />
+                      </dd>
+                    )}
+                    {tile.warning && (
+                      <dd className="text-xs font-medium text-warning-fg">{tile.warning}</dd>
+                    )}
+                  </div>
+                ))}
+              </dl>
+            )}
           </div>
-
-          {trend.data && (
-            <div id="report-trend">
-              <TrendSection trend={trend.data} />
-            </div>
-          )}
 
           {report.totals.appointments === 0 ? (
             <EmptyState
@@ -560,61 +505,88 @@ export function ReportsView({
                 </ChartFrame>
               </div>
 
-              {report.appointmentBreakdown && (
-                <AppointmentBreakdown
-                  breakdown={report.appointmentBreakdown}
-                  promotionBreakdown={report.promotionBreakdown}
-                />
-              )}
+              <div className="grid gap-4 lg:grid-cols-2">
+                <ReportPanel id="top-services" title={t("reports.top.title")}>
+                  <RankList
+                    label={t("reports.top.title")}
+                    empty={t("reports.top.empty")}
+                    rows={topRows.map((row) => ({
+                      key: row.name,
+                      name: row.name,
+                      amount: row.count,
+                      detail: [
+                        `${row.count} ${t("reports.col.count").toLowerCase()}`,
+                        row.unpricedServices && row.unpricedServices < row.count
+                          ? t("reports.revenue.pendingCount", { count: row.unpricedServices })
+                          : undefined,
+                      ]
+                        .filter(Boolean)
+                        .join(" · "),
+                      value:
+                        row.unpricedServices === row.count
+                          ? t("reports.revenue.noKnownPrice")
+                          : money(row.revenueCents),
+                    }))}
+                  />
+                </ReportPanel>
+                <ReportPanel id="by-staff" title={t("reports.team.title")}>
+                  <RankList
+                    label={t("reports.staff.title")}
+                    empty={t("reports.staff.empty")}
+                    rows={staffRows.map((row) => ({
+                      key: row.staffId,
+                      name: row.displayName,
+                      amount: row.revenueCents,
+                      value: money(row.revenueCents),
+                      detail: [
+                        `${row.appointments} ${t("reports.col.appointments").toLowerCase()}`,
+                        row.noShowRate
+                          ? `${formatRate(row.noShowRate, locale)} ${t("reports.col.noShows").toLowerCase()}`
+                          : undefined,
+                        occupancyRate(row) &&
+                          `${occupancyRate(row)} ${t("reports.occupancy.rate").toLowerCase()}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · "),
+                    }))}
+                  />
+                </ReportPanel>
+              </div>
+            </>
+          )}
 
+          {trend.data && (
+            <div id="report-trend">
+              <TrendSection trend={trend.data} />
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {report.totals.appointments > 0 && report.appointmentBreakdown && (
+              <AppointmentBreakdown
+                breakdown={report.appointmentBreakdown}
+                promotionBreakdown={report.promotionBreakdown}
+              />
+            )}
+            {report.totals.appointments > 0 && (
               <div id="report-outcomes">
                 <AppointmentOutcomes
                   filters={{ ...range, staffId: search.staff, currency: report.currency }}
+                  count={report.totals.byStatus.cancelled + report.totals.byStatus.no_show}
                 />
               </div>
-
-              <section className="space-y-2" aria-labelledby="top-services">
-                <h2 id="top-services" className="text-heading">
-                  {t("reports.top.title")}
-                </h2>
-                <DataTable
-                  label={t("reports.top.title")}
-                  columns={topColumns}
-                  data={topRows}
-                  getRowId={(r) => r.name}
-                  total={topRows.length}
-                  page={1}
-                  pageSize={Math.max(topRows.length, 1)}
-                  paginate={false}
-                  sorting={topSort}
-                  onSortingChange={setTopSort}
-                  onPageChange={() => {}}
-                  empty={<p className="text-muted">{t("reports.top.empty")}</p>}
-                />
-              </section>
-
-              <section className="space-y-2" aria-labelledby="by-staff">
-                <h2 id="by-staff" className="text-heading">
-                  {t("reports.staff.title")}
-                </h2>
-                <DataTable
-                  label={t("reports.staff.title")}
-                  columns={staffColumns}
-                  data={staffRows}
-                  getRowId={(r) => r.staffId}
-                  total={staffRows.length}
-                  page={1}
-                  pageSize={Math.max(staffRows.length, 1)}
-                  paginate={false}
-                  sorting={staffSort}
-                  onSortingChange={setStaffSort}
-                  onPageChange={() => {}}
-                  empty={<p className="text-muted">{t("reports.staff.empty")}</p>}
-                />
-              </section>
-            </>
-          )}
-          {hasOccupancy && <StaffOccupancy staff={report.perStaff} />}
+            )}
+            {hasOccupancy && (
+              <StaffOccupancy
+                staff={report.perStaff}
+                rate={
+                  totalOccupancy && totalOccupancy.available > 0
+                    ? formatRate(totalOccupancy.reserved / totalOccupancy.available, locale)
+                    : undefined
+                }
+              />
+            )}
+          </div>
           {visible && report.perStaff.length === 1 && report.perStaff[0] && (
             <StaffWorkReport
               staffId={report.perStaff[0].staffId}
@@ -631,33 +603,36 @@ export function ReportsView({
 }
 
 /**
- * One format for every comparison with the previous period of the same length: a pill with an
- * arrow and "… vs. periodo anterior", or the same pill with "— sin periodo anterior" when there
- * is nothing to compare with.
+ * The change against the previous period of the same length: an arrow and a percentage, green
+ * when it is good news. The words "vs previous period" are there for screen readers only.
  */
-function ChangePill({ change }: { change: string | null }) {
+function ChangePill({
+  change,
+  inverse = false,
+  bare = false,
+}: {
+  change: string | null;
+  inverse?: boolean;
+  bare?: boolean;
+}) {
   const { t } = useI18n();
-  if (change === null) {
-    return (
-      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-muted">
-        {t("reports.change.none")}
-      </span>
-    );
-  }
+  // Nothing to compare with: say nothing rather than add a line to read.
+  if (change === null) return <span className="sr-only">{t("reports.change.none")}</span>;
   const down = change.startsWith("-") || change.startsWith("−");
   const flat = !down && !change.startsWith("+");
+  const good = inverse ? down : !down;
+  const tone = flat
+    ? "bg-sunken text-muted"
+    : good
+      ? "bg-success-soft text-success-fg"
+      : "bg-danger-soft text-danger-fg";
   return (
     <span
-      className={
-        flat
-          ? "inline-flex rounded-full bg-sunken px-2 py-0.5 tabular-nums text-muted"
-          : down
-            ? "inline-flex rounded-full bg-danger-soft px-2 py-0.5 tabular-nums text-danger-fg"
-            : "inline-flex rounded-full bg-success-soft px-2 py-0.5 tabular-nums text-success-fg"
-      }
+      className={`inline-flex items-center gap-0.5 rounded-full tabular-nums ${bare ? `bg-transparent text-xs font-medium ${tone.split(" ")[1]}` : `px-2 py-0.5 ${tone}`}`}
     >
       <span aria-hidden="true">{flat ? "" : down ? "▼ " : "▲ "}</span>
-      {t("reports.change.vsPrevious", { change })}
+      {change}
+      <span className="sr-only"> {t("reports.change.suffix")}</span>
     </span>
   );
 }
@@ -768,10 +743,7 @@ function AppointmentBreakdown({
   );
   const page = Math.min(requestedPage, Math.max(1, Math.ceil(rows.length / BREAKDOWN_PAGE_SIZE)));
   return (
-    <section className="space-y-2" aria-labelledby="appointments-breakdown">
-      <h2 id="appointments-breakdown" className="text-heading">
-        {t("reports.breakdown.title")}
-      </h2>
+    <ReportSection id="appointments-breakdown" title={t("reports.breakdown.title")}>
       <DataTable
         label={t("reports.breakdown.title")}
         columns={columns}
@@ -807,6 +779,6 @@ function AppointmentBreakdown({
           />
         }
       />
-    </section>
+    </ReportSection>
   );
 }

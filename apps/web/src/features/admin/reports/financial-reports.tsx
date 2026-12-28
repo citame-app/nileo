@@ -13,6 +13,7 @@ import { addDaysLocal, formatDateWithYear, formatMoney } from "~/lib/format";
 import { downloadCsv } from "../commerce/csv";
 import { FinancialBreakdown } from "../commerce/financial-breakdowns";
 import { paymentMethodName } from "../commerce/payment-method";
+import { ReportSection } from "./report-ui";
 import {
   discountsCsv,
   fiscalCsv,
@@ -43,7 +44,7 @@ export function FinancialReports({
   const [professional, setProfessional] = useState(initial.staffId ?? "");
   const [filters, setFilters] = useState<Filters>(initial);
   return (
-    <section className="space-y-6" aria-label={t("reports.fiscal.title")}>
+    <div className="space-y-3">
       <form
         hidden={hideFilters}
         className="flex flex-wrap items-end gap-3"
@@ -92,7 +93,7 @@ export function FinancialReports({
       <div id="report-receivables">
         <ReceivablesReport filters={filters} />
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -129,11 +130,27 @@ export function FiscalReport({ filters }: { filters: Filters }) {
   return (
     <Loading query={query}>
       {(report) => (
-        <div className="space-y-3">
+        <ReportSection
+          title={t("reports.fiscal.title")}
+          headline={report.rates.length ? money(report.totals.taxCents) : undefined}
+          info={t("reports.fiscal.help")}
+          empty={report.rates.length === 0}
+          actions={
+            report.source !== "none" && (
+              <ExportButton
+                label={t("reports.fiscal.export")}
+                onClick={() =>
+                  downloadCsv(fiscalCsv(report), `fiscal-vat-${report.from}-${report.to}.csv`)
+                }
+              />
+            )
+          }
+        >
           <FinancialBreakdown
+            bare
             headingLevel="h3"
             title={t("reports.fiscal.title")}
-            basis={t("reports.fiscal.help")}
+            basis=""
             empty={t("reports.fiscal.source.none")}
             labelColumn={t("reports.fiscal.rate")}
             columns={[
@@ -144,7 +161,7 @@ export function FiscalReport({ filters }: { filters: Filters }) {
             ]}
             summary={
               report.source !== "none" && (
-                <p className="text-sm">{t(`reports.fiscal.source.${report.source}`)}</p>
+                <p className="text-sm text-muted">{t(`reports.fiscal.source.${report.source}`)}</p>
               )
             }
             rows={[
@@ -204,15 +221,7 @@ export function FiscalReport({ filters }: { filters: Filters }) {
               {t("reports.fiscal.replacements", { count: report.replacements })}
             </p>
           )}
-          {report.source !== "none" && (
-            <ExportButton
-              label={t("reports.fiscal.export")}
-              onClick={() =>
-                downloadCsv(fiscalCsv(report), `fiscal-vat-${report.from}-${report.to}.csv`)
-              }
-            />
-          )}
-        </div>
+        </ReportSection>
       )}
     </Loading>
   );
@@ -231,11 +240,28 @@ export function StaffMethodsReport({ filters }: { filters: Filters }) {
         const name = (method: (typeof report.methods)[number]) =>
           paymentMethodName(t, method.method, method.methodLabel);
         return (
-          <div className="space-y-3">
+          <ReportSection
+            title={t("reports.staffMethods.title")}
+            headline={report.rows.length ? money(report.totalCents) : undefined}
+            info={t("reports.staffMethods.help")}
+            empty={report.rows.length === 0}
+            actions={
+              <ExportButton
+                label={t("reports.staffMethods.export")}
+                onClick={() =>
+                  downloadCsv(
+                    staffMethodsCsv(report, name),
+                    `income-by-method-${report.from}-${report.to}.csv`,
+                  )
+                }
+              />
+            }
+          >
             <FinancialBreakdown
+              bare
               headingLevel="h3"
               title={t("reports.staffMethods.title")}
-              basis={t("reports.staffMethods.help")}
+              basis=""
               empty={t("reports.staffMethods.empty")}
               labelColumn={t("reports.fin.staff")}
               stackWhenNarrow
@@ -260,18 +286,7 @@ export function StaffMethodsReport({ filters }: { filters: Filters }) {
                   : []),
               ]}
             />
-            {report.rows.length > 0 && (
-              <ExportButton
-                label={t("reports.staffMethods.export")}
-                onClick={() =>
-                  downloadCsv(
-                    staffMethodsCsv(report, name),
-                    `income-by-method-${report.from}-${report.to}.csv`,
-                  )
-                }
-              />
-            )}
-          </div>
+          </ReportSection>
         );
       }}
     </Loading>
@@ -288,11 +303,23 @@ export function TipsReport({ filters }: { filters: Filters }) {
   return (
     <Loading query={query}>
       {(report) => (
-        <div className="space-y-3">
+        <ReportSection
+          title={t("reports.tips.title")}
+          headline={report.rows.length ? money(report.totalCents) : undefined}
+          info={t("reports.tips.help")}
+          empty={report.rows.length === 0}
+          actions={
+            <ExportButton
+              label={t("reports.tips.export")}
+              onClick={() => downloadCsv(tipsCsv(report), `tips-${report.from}-${report.to}.csv`)}
+            />
+          }
+        >
           <FinancialBreakdown
+            bare
             headingLevel="h3"
             title={t("reports.tips.title")}
-            basis={t("reports.tips.help")}
+            basis=""
             empty={t("reports.tips.empty")}
             labelColumn={t("reports.fin.staff")}
             columns={[
@@ -300,26 +327,13 @@ export function TipsReport({ filters }: { filters: Filters }) {
               t("reports.tips.receipts"),
               t("reports.tips.average"),
             ]}
-            summary={
-              report.rows.length > 0 && (
-                <p className="text-sm">
-                  {t("reports.tips.total", { amount: money(report.totalCents) })}
-                </p>
-              )
-            }
             rows={report.rows.map((r) => ({
               key: r.staffId ?? "none",
               label: r.displayName ?? t("reports.fin.noStaff"),
               values: [money(r.tipsCents), String(r.receipts), money(r.averageCents)],
             }))}
           />
-          {report.rows.length > 0 && (
-            <ExportButton
-              label={t("reports.tips.export")}
-              onClick={() => downloadCsv(tipsCsv(report), `tips-${report.from}-${report.to}.csv`)}
-            />
-          )}
-        </div>
+        </ReportSection>
       )}
     </Loading>
   );
@@ -336,24 +350,28 @@ export function DiscountsReport({ filters }: { filters: Filters }) {
   return (
     <Loading query={query}>
       {(report) => (
-        <div className="space-y-4">
+        <ReportSection
+          title={t("reports.discounts.title")}
+          headline={report.receipts > 0 ? money(report.totalCents) : undefined}
+          info={t("reports.discounts.help")}
+          empty={report.receipts === 0}
+          actions={
+            <ExportButton
+              label={t("reports.discounts.export")}
+              onClick={() =>
+                downloadCsv(discountsCsv(report), `discounts-${report.from}-${report.to}.csv`)
+              }
+            />
+          }
+        >
           <FinancialBreakdown
+            bare
             headingLevel="h3"
             title={t("reports.discounts.title")}
-            basis={t("reports.discounts.help")}
+            basis=""
             empty={t("reports.discounts.empty")}
             labelColumn={t("reports.discounts.source")}
             columns={amountColumns}
-            summary={
-              report.receipts > 0 && (
-                <p className="text-sm">
-                  {t("reports.discounts.total", {
-                    amount: money(report.totalCents),
-                    count: report.receipts,
-                  })}
-                </p>
-              )
-            }
             rows={report.bySource.map((r) => ({
               key: r.source,
               label: t(`reports.discounts.source.${r.source}`),
@@ -409,15 +427,7 @@ export function DiscountsReport({ filters }: { filters: Filters }) {
               }))}
             />
           )}
-          {report.receipts > 0 && (
-            <ExportButton
-              label={t("reports.discounts.export")}
-              onClick={() =>
-                downloadCsv(discountsCsv(report), `discounts-${report.from}-${report.to}.csv`)
-              }
-            />
-          )}
-        </div>
+        </ReportSection>
       )}
     </Loading>
   );
@@ -447,20 +457,32 @@ export function ReceivablesReport({ filters }: { filters: Filters }) {
   return (
     <Loading query={query}>
       {(report) => (
-        <div className="space-y-3">
+        <ReportSection
+          title={t("reports.receivables.title")}
+          headline={report.rows.length ? money(report.totalCents) : undefined}
+          info={t("reports.receivables.help")}
+          empty={report.rows.length === 0}
+          actions={
+            <ExportButton
+              label={t("reports.receivables.export")}
+              onClick={() =>
+                downloadCsv(receivablesCsv(report), `receivables-${report.from}-${report.to}.csv`)
+              }
+            />
+          }
+        >
           <FinancialBreakdown
+            bare
             headingLevel="h3"
             title={t("reports.receivables.title")}
-            basis={t("reports.receivables.help")}
+            basis=""
             empty={t("reports.receivables.empty")}
             labelColumn={t("reports.receivables.age")}
             columns={[t("reports.receivables.amount"), t("reports.discounts.lines")]}
             summary={
-              report.rows.length > 0 && (
-                <p className="text-sm">
-                  {t("reports.receivables.total", { amount: money(report.totalCents) })}
-                  {report.unknownAmounts > 0 &&
-                    ` ${t("reports.receivables.unknownCount", { count: report.unknownAmounts })}`}
+              report.unknownAmounts > 0 && (
+                <p className="text-sm text-muted">
+                  {t("reports.receivables.unknownCount", { count: report.unknownAmounts })}
                 </p>
               )
             }
@@ -500,15 +522,7 @@ export function ReceivablesReport({ filters }: { filters: Filters }) {
               }))}
             />
           )}
-          {report.rows.length > 0 && (
-            <ExportButton
-              label={t("reports.receivables.export")}
-              onClick={() =>
-                downloadCsv(receivablesCsv(report), `receivables-${report.from}-${report.to}.csv`)
-              }
-            />
-          )}
-        </div>
+        </ReportSection>
       )}
     </Loading>
   );

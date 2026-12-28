@@ -15,28 +15,34 @@ import { ErrorState } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
 import { api } from "~/lib/api/instance";
 import { formatDateWithYear, formatTime, localDateOf } from "~/lib/format";
+import { ReportSection } from "./report-ui";
 
 const columns = createColumnHelper<DataTableFeatures, ReportOutcomeRow>();
 
-export function AppointmentOutcomes({ filters }: { filters: ReportQuery }) {
+export function AppointmentOutcomes({
+  filters,
+  count,
+}: {
+  filters: ReportQuery;
+  /** Cancellations plus no-shows in the period, shown while the list is folded. */
+  count?: number;
+}) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<ReportOutcome>("cancelled");
   return (
-    <details
-      className="rounded-xl border border-line bg-surface p-4"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+    <ReportSection
+      title={t("reports.outcomes.title")}
+      headline={count === undefined ? undefined : String(count)}
+      empty={count === 0}
+      lazy
     >
-      <summary className="cursor-pointer text-heading">{t("reports.outcomes.title")}</summary>
-      {open && (
-        <OutcomeTable
-          key={JSON.stringify([filters.from, filters.to, filters.staffId, filters.currency])}
-          filters={filters}
-          status={status}
-          onStatusChange={setStatus}
-        />
-      )}
-    </details>
+      <OutcomeTable
+        key={JSON.stringify([filters.from, filters.to, filters.staffId, filters.currency])}
+        filters={filters}
+        status={status}
+        onStatusChange={setStatus}
+      />
+    </ReportSection>
   );
 }
 

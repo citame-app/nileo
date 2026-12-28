@@ -156,3 +156,13 @@ export async function switchLocale(page: Page, label: "Español" | "English") {
   await radio.check();
   if (inMenu) await page.keyboard.press("Escape");
 }
+
+/** Opens a folded report card (Informes) by its heading; leaves an open one as it is. */
+export async function openReport(page: Page, name: string) {
+  const details = page
+    .locator("details")
+    .filter({ has: page.getByRole("heading", { name, exact: true }) })
+    .first();
+  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open)))
+    await details.locator("summary").click();
+}

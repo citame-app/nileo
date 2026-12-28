@@ -132,10 +132,14 @@ describe("ReportsView", () => {
     };
     open();
     const tiles = await screen.findByRole("group", { name: "Summary" });
-    await waitFor(() => expect(within(tiles).getByText("+50% vs previous period")).toBeVisible());
+    // The arrow and the figure are in sight; "vs previous period" is read out, not printed.
+    await waitFor(() => expect(tiles).toHaveTextContent("+50% vs previous period"));
     // Completed 1 -> 2 and revenue 10 000 -> 25 000.
-    expect(within(tiles).getByText("+100% vs previous period")).toBeVisible();
-    expect(within(tiles).getByText("+150% vs previous period")).toBeVisible();
+    expect(tiles).toHaveTextContent("+100% vs previous period");
+    expect(tiles).toHaveTextContent("+150% vs previous period");
+    // No-shows 50% -> 33%: a falling rate is good news, so it is green although it goes down.
+    const noShows = within(tiles).getByText("No-show rate").parentElement;
+    expect(noShows?.querySelector(".text-success-fg")).toHaveTextContent(/33%/);
     expect(await screen.findByText("Last 12 months")).toBeVisible();
     expect(
       screen.getByText(
@@ -183,6 +187,11 @@ describe("ReportsView", () => {
     };
     open();
     const table = await screen.findByRole("table", { name: "Team occupancy" });
+    // Folded until opened, with the overall rate in sight.
+    const card = screen.getByRole("region", { name: "Team occupancy" });
+    expect(card.querySelector("summary")).toHaveTextContent("0%");
+    expect(within(table).getByRole("cell", { name: "0%" })).not.toBeVisible();
+    fireEvent.click(within(card).getByRole("heading", { name: "Team occupancy" }));
     expect(within(table).getByRole("cell", { name: "0%" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Export CSV" })).toBeEnabled();
   });
@@ -194,16 +203,14 @@ describe("ReportsView", () => {
       { serviceId: ANA, name: "Free care", count: 1, revenueCents: 0 },
     ];
     open();
-    expect(
-      await screen.findByText(
-        "Service prices awaiting confirmation (1). Amounts exclude these services.",
-      ),
-    ).toBeVisible();
-    const table = screen.getByRole("table", { name: "Top services" });
-    const imported = within(table).getByRole("row", { name: /Imported care/ });
-    const free = within(table).getByRole("row", { name: /Free care/ });
-    expect(within(imported).getByText("Price pending")).toBeVisible();
-    expect(within(free).getByRole("cell", { name: /^€\s*0$/ })).toBeVisible();
+    const tiles = await screen.findByRole("group", { name: "Summary" });
+    expect(within(tiles).getByText("1 awaiting a price")).toBeVisible();
+    const list = screen.getByRole("list", { name: "Top services" });
+    const [imported, free] = within(list).getAllByRole("listitem");
+    expect(imported).toHaveTextContent("Imported care");
+    expect(within(imported!).getByText("Price pending")).toBeVisible();
+    expect(free).toHaveTextContent("Free care");
+    expect(within(free!).getByText(/^€\s*0$/)).toBeVisible();
   });
 
   test("shows and exports unique client counts for the selected period and team member", async () => {
@@ -228,8 +235,8 @@ describe("ReportsView", () => {
       `/api/admin/reports/clients?from=2026-02-17&to=2026-03-18&staffId=${ANA}`,
     ]);
     expect(screen.getByRole("button", { name: "Export CSV" })).toBeEnabled();
-    const groupTable = screen.getByRole("table", { name: "Clients by group" });
-    expect(within(groupTable).getByRole("row", { name: "vip 2" })).toBeVisible();
+    const groups = screen.getByRole("list", { name: "Clients by group" });
+    expect(within(groups).getAllByRole("listitem")[0]).toHaveTextContent("vip2");
     expect(screen.getByRole("button", { name: "Export groups CSV" })).toBeEnabled();
     expect(clientGroupReportCsv(clientReport.groups)).toBe(
       "group,clients\r\nvip,2\r\n'=group,1\r\n",
@@ -237,8 +244,10 @@ describe("ReportsView", () => {
     expect(clientReportCsv(clientReport)).toBe(
       "date,new_clients,returning_clients\r\n2026-03-09,3,2\r\n",
     );
-    const frequencyTable = screen.getByRole("table", { name: "Clients by visit frequency" });
-    expect(within(frequencyTable).getByRole("row", { name: "3 or more visits 3" })).toBeVisible();
+    const frequency = screen.getByRole("list", { name: "Clients by visit frequency" });
+    expect(within(frequency).getAllByRole("listitem")[2]).toHaveTextContent("3 or more visits3");
+    // Two or more visits: the clients who came back.
+    expect(screen.getByText("Came back (2+ visits)").nextElementSibling).toHaveTextContent("3");
     function checkFilename(this: HTMLAnchorElement) {
       expect(this.download).toBe("client-frequency-2026-02-17-2026-03-18.csv");
     }
@@ -258,11 +267,8 @@ describe("ReportsView", () => {
       click.mockRestore();
       createUrl.mockRestore();
     }
-    const collections = screen.getByRole("table", { name: "Top 10 clients by net collections" });
-    expect(
-      within(collections).getByRole("rowheader", { name: "=example, customer" }),
-    ).toBeVisible();
-    expect(within(collections).getByRole("cell")).toHaveTextContent("€95");
+    const collections = screen.getByRole("list", { name: "Top 10 clients by net collections" });
+    expect(within(collections).getByRole("listitem")).toHaveTextContent("=example, customer€95");
     const collectionsClick = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
       function checkFilename(this: HTMLAnchorElement) {
         expect(this.download).toBe("client-net-collections-2026-02-17-2026-03-18.csv");
@@ -305,7 +311,8 @@ describe("ReportsView", () => {
     expect(summary.getByText("Planned occupancy").parentElement?.textContent).toContain("70%");
     expect(summary.getByText("Net collected").parentElement?.textContent).toContain("-€150");
     expect(summary.getByText("Products low in stock").parentElement?.textContent).toContain("6");
-    expect(summary.getByText("Current stock across the centre")).toBeTruthy();
+    // The method behind each figure is not printed under it.
+    expect(summary.queryByText("Current stock across the centre")).toBeNull();
   });
 
   test("operational reports never display financial overview data without access", async () => {
@@ -344,13 +351,13 @@ describe("ReportsView", () => {
     expect(within(table).getByText(/15,000|15\.000/)).toBeInTheDocument();
   });
 
-  test("top services and the per-staff breakdown are tables", async () => {
+  test("top services and the team are ranked lists with their figures", async () => {
     open();
-    const top = await screen.findByRole("table", { name: "Top services" });
-    expect(within(top).getByText("Haircut")).toBeInTheDocument();
-    const staff = screen.getByRole("table", { name: "By team member" });
-    expect(within(staff).getByText("Ana")).toBeInTheDocument();
-    expect(within(staff).getByText("33%")).toBeInTheDocument();
+    const top = await screen.findByRole("list", { name: "Top services" });
+    expect(within(top).getByText("Haircut")).toBeVisible();
+    const staff = screen.getByRole("list", { name: "By team member" });
+    expect(within(staff).getByText("Ana")).toBeVisible();
+    expect(within(staff).getByText(/33% no-shows/)).toBeVisible();
   });
 
   test("switches appointment breakdowns and shows an empty add-on group", async () => {

@@ -1,5 +1,4 @@
 export const reportsFinanceEn = {
-  "reports.change.vsPrevious": "{change} vs previous period",
   "reports.change.none": "— no previous period",
   "reports.trend.title": "Last 12 months",
   "reports.trend.summary":
@@ -57,13 +56,11 @@ export const reportsFinanceEn = {
   "reports.tips.amount": "Tips",
   "reports.tips.receipts": "Receipts with a tip",
   "reports.tips.average": "Average",
-  "reports.tips.total": "Total tips: {amount}",
   "reports.tips.empty": "No tips in this period",
   "reports.tips.export": "Export tips CSV",
   "reports.discounts.title": "Discounts",
   "reports.discounts.help":
     "Discounts on receipts settled in the period, by origin, professional and item. A reward is taken from the receipt's discount first; the rest is manual or from the client's profile.",
-  "reports.discounts.total": "Total discounted: {amount} on {count} receipts",
   "reports.discounts.source": "Origin",
   "reports.discounts.source.manual": "Manual or client discount",
   "reports.discounts.source.promotion": "Promotion",
@@ -97,7 +94,6 @@ export const reportsFinanceEn = {
   "reports.receivables.unknown": "Price pending",
   "reports.receivables.fee.late_cancellation": "Late cancellation fee",
   "reports.receivables.fee.no_show": "No-show fee",
-  "reports.receivables.total": "Total pending: {amount}",
   "reports.receivables.unknownCount": "{count} items still have no final price.",
   "reports.receivables.empty": "Nothing pending in this period",
   "reports.receivables.export": "Export receivables CSV",
@@ -132,7 +128,6 @@ export const reportsFinanceEn = {
 } as const;
 
 export const reportsFinanceEsES: Record<keyof typeof reportsFinanceEn, string> = {
-  "reports.change.vsPrevious": "{change} vs. periodo anterior",
   "reports.change.none": "— sin periodo anterior",
   "reports.trend.title": "Últimos 12 meses",
   "reports.trend.summary":
@@ -190,13 +185,11 @@ export const reportsFinanceEsES: Record<keyof typeof reportsFinanceEn, string> =
   "reports.tips.amount": "Propinas",
   "reports.tips.receipts": "Tiques con propina",
   "reports.tips.average": "Media",
-  "reports.tips.total": "Total de propinas: {amount}",
   "reports.tips.empty": "No hay propinas en este periodo",
   "reports.tips.export": "Exportar CSV de propinas",
   "reports.discounts.title": "Descuentos",
   "reports.discounts.help":
     "Descuentos de los tiques cobrados en el periodo, por origen, profesional y artículo. La recompensa se descuenta primero; el resto es manual o de la ficha de cliente.",
-  "reports.discounts.total": "Total descontado: {amount} en {count} tiques",
   "reports.discounts.source": "Origen",
   "reports.discounts.source.manual": "Manual o de la ficha",
   "reports.discounts.source.promotion": "Promoción",
@@ -230,7 +223,6 @@ export const reportsFinanceEsES: Record<keyof typeof reportsFinanceEn, string> =
   "reports.receivables.unknown": "Precio pendiente",
   "reports.receivables.fee.late_cancellation": "Tasa de cancelación",
   "reports.receivables.fee.no_show": "Tasa por inasistencia",
-  "reports.receivables.total": "Total pendiente: {amount}",
   "reports.receivables.unknownCount": "{count} conceptos aún no tienen precio final.",
   "reports.receivables.empty": "No hay nada pendiente en este periodo",
   "reports.receivables.export": "Exportar CSV de pendientes",

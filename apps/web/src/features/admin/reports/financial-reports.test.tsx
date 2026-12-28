@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { renderApp } from "../../../../test/render";
 import { FinancialReports } from "./financial-reports";
 
@@ -133,11 +133,29 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
+/** Opens a folded report card by its heading and returns the card. */
+const cardOf = (name: string) => {
+  // The first region is the card; the scrollable table inside carries the same name.
+  const [card] = screen.getAllByRole("region", { name });
+  if (!card) throw new Error(`No report card named ${name}`);
+  return card;
+};
+const openCard = (name: string) => {
+  const card = cardOf(name);
+  fireEvent.click(within(card).getByRole("heading", { name }));
+  return card;
+};
+
 test("shows VAT by rate, tips, discounts and aged receivables for the chosen dates", async () => {
   renderApp(<FinancialReports initial={{ from: "2026-02-01", to: "2026-02-28" }} />, {
     locale: "es-ES",
   });
   const fiscal = await screen.findByRole("table", { name: "Informe fiscal por tipo de IVA" });
+  // Folded: the VAT due is in sight, the table only once opened.
+  const fiscalCard = cardOf("Informe fiscal por tipo de IVA");
+  expect(fiscalCard.querySelector("summary")?.textContent?.replace(/\s/g, " ")).toContain("21 €");
+  expect(fiscal).not.toBeVisible();
+  openCard("Informe fiscal por tipo de IVA");
   const rate = within(fiscal).getByRole("row", { name: /21 %/ });
   expect(
     within(rate)
@@ -150,11 +168,16 @@ test("shows VAT by rate, tips, discounts and aged receivables for the chosen dat
   expect(
     screen.getByText("1 facturas completas que sustituyen a simplificadas no se suman de nuevo."),
   ).toBeVisible();
-  expect(await screen.findByRole("table", { name: "Propinas por profesional" })).toBeVisible();
-  expect(screen.getByText(/Total de propinas: 8/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Exportar CSV fiscal" })).toBeVisible();
+  const tips = await screen.findByRole("table", { name: "Propinas por profesional" });
+  const tipsCard = cardOf("Propinas por profesional");
+  expect(tipsCard.querySelector("summary")?.textContent?.replace(/\s/g, " ")).toContain("8 €");
+  openCard("Propinas por profesional");
+  expect(tips).toBeVisible();
   const methods = await screen.findByRole("table", {
     name: "Ingresos por profesional y método de pago",
   });
+  openCard("Ingresos por profesional y método de pago");
   expect(within(methods).getByRole("columnheader", { name: "Bizum" })).toBeVisible();
   const cells = (name: RegExp) =>
     within(within(methods).getByRole("row", { name }))
@@ -163,11 +186,14 @@ test("shows VAT by rate, tips, discounts and aged receivables for the chosen dat
   expect(cells(/^Ana/)).toEqual(["65 €", "0 €", "65 €"]);
   expect(cells(/^Total/)).toEqual(["95 €", "30 €", "125 €"]);
   const promotions = await screen.findByRole("table", { name: "Por promoción" });
+  openCard("Descuentos");
   expect(within(promotions).getByText("Primavera (SPRING)")).toBeVisible();
   const detail = await screen.findByRole("table", { name: "Detalle" });
+  openCard("Pendiente de cobro");
   expect(within(detail).getByText("Tasa por inasistencia")).toBeVisible();
   expect(within(detail).getByText("Precio pendiente")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Exportar CSV fiscal" })).toBeEnabled();
+  // The method behind each report is one click away, not printed under the title.
+  expect(screen.getAllByRole("button", { name: "¿Cómo se calcula?" }).length).toBeGreaterThan(0);
   expect(urls).toContain("/api/admin/reports/fiscal?from=2026-02-01&to=2026-02-28");
   expect(urls).toContain("/api/admin/reports/receivables?from=2025-02-28&to=2026-02-28");
 });

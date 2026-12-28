@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import { DownloadIcon } from "~/components/ui/icons";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
+import { ReportSection } from "./report-ui";
 import { api } from "~/lib/api/instance";
 import { formatDateWithYear } from "~/lib/format";
 import { downloadCsv } from "../commerce/csv";
@@ -17,15 +17,10 @@ const linkClass =
 /** Clients overdue for their usual visit, and waitlist entries that never turned into a booking. */
 export function ClientsAtRisk() {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
   return (
-    <details
-      className="rounded-xl border border-line bg-surface p-4"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary className="cursor-pointer text-heading">{t("reports.atRisk.title")}</summary>
-      {open && <AtRiskBody />}
-    </details>
+    <ReportSection title={t("reports.atRisk.title")} lazy>
+      <AtRiskBody />
+    </ReportSection>
   );
 }
 

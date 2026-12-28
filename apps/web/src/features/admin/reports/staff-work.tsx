@@ -7,6 +7,7 @@ import { Button } from "~/components/ui/button";
 import { DataTable, type DataTableFeatures } from "~/components/ui/data-table";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
+import { InfoHint } from "./report-ui";
 import { api } from "~/lib/api/instance";
 import { formatDateWithYear, formatDuration, formatTime, localDateOf } from "~/lib/format";
 import { formatRate, OCCUPANCY_MINUTES, sortBy } from "./logic";
@@ -110,7 +111,7 @@ export function StaffWorkReport({
       <h2 id={id} className="text-heading">
         {t("reports.work.title")}
       </h2>
-      <p className="text-sm text-muted">{t("reports.work.basis")}</p>
+      <InfoHint>{t("reports.work.basis")}</InfoHint>
       <fieldset className="commerce-section-nav" aria-labelledby={id}>
         {(["selected", "upcoming"] as const).map((mode) => (
           <button

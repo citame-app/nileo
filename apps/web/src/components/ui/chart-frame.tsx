@@ -39,7 +39,8 @@ export function ChartFrame({
           <h3 id={titleId} className="font-display text-lg font-semibold">
             {title}
           </h3>
-          <p className="mt-0.5 text-sm text-muted">{summary}</p>
+          {/* The figures are in sight; the sentence is for screen readers and the table toggle. */}
+          <p className="sr-only">{summary}</p>
         </div>
         {!empty && (
           <Button

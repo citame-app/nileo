@@ -14,6 +14,8 @@ Staff and owners can receive the calendar inbox notices (new, rescheduled and ca
 
 The web's typed API client moved to the shared `@sob/api-client` package so the upcoming Nileo app can use it. It also accepts a bearer token provider, which is asked again once after a 401 before the request is retried. The web keeps signing in with its session cookie.
 
+**Reports** has a new layout. Each tab opens with four key figures and their change against the previous period. Rankings with bars replace the tables of services, team, top clients and visit frequency. Every other report is a folded card that shows its total and opens on request. Reports with nothing in the period take one line. Explanations sit behind **How is this calculated?**, and amounts of zero are hidden. The report index is gone, and the **Financial reports** tab is now **Money**.
+
 Desktop shows a recovery message when the local calendar cannot be read and pauses calendar edits until it can load again.
 
 The API checks OAuth signatures against the restored public keys before serving traffic. Startup validates keys assigned to MCP and Desktop without creating replacements and logs a structured error if the check fails.

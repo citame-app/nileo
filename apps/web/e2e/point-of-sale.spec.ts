@@ -10,7 +10,7 @@ import {
   STYLIST_A,
   salonDate,
 } from "./admin-helpers";
-import { expectNoSeriousA11yViolations, signInThroughUi } from "./helpers";
+import { expectNoSeriousA11yViolations, openReport, signInThroughUi } from "./helpers";
 import {
   addCustomItem,
   closeBasket,
@@ -177,6 +177,8 @@ test("the team occupancy report shows scheduled capacity and exports it", async 
   const route = `/admin/reports?preset=custom&from=${from}&to=${to}`;
   await signInThroughUi(page, fixture.ownerEmail, route);
   const report = page.getByRole("region", { name: "Team occupancy" });
+  // Folded with its overall rate in sight: open it to read the minutes.
+  await openReport(page, "Team occupancy");
   await expect(
     report.getByText("Reserved in shift").filter({ visible: true }).first(),
   ).toBeVisible();
@@ -284,9 +286,9 @@ test("client collections report shows and exports net payments", async ({ page }
     .getByRole("navigation", { name: "Reports" })
     .getByRole("button", { name: "Clients" })
     .click();
-  const ranking = page.getByRole("table", { name: "Top 10 clients by net collections" });
-  const row = ranking.getByRole("row").filter({ hasText: clientName });
-  await expect(row.getByRole("cell")).toHaveText("€123.45");
+  const ranking = page.getByRole("list", { name: "Top 10 clients by net collections" });
+  const row = ranking.getByRole("listitem").filter({ hasText: clientName });
+  await expect(row).toContainText("€123.45");
 
   const refund = await page.request.post(`/api/admin/commerce/payments/${payment.id}/refunds`, {
     headers,
@@ -294,7 +296,7 @@ test("client collections report shows and exports net payments", async ({ page }
   });
   expect(refund.status(), await refund.text()).toBe(201);
 
-  await expect(row.getByRole("cell")).toHaveText("€100");
+  await expect(row).toContainText("€100");
   await expectNoHorizontalScroll(page);
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export net collections CSV" }).click();
@@ -309,6 +311,7 @@ test("client collections report shows and exports net payments", async ({ page }
   await page.getByRole("link", { name: "Client sales report" }).click();
   await expect(page).toHaveURL(new RegExp(`client=${clientId}`));
   await expect(page.getByRole("heading", { name: clientName })).toBeVisible();
+  await openReport(page, "Settled amounts by sale family");
   const byFamily = page.getByRole("table", { name: "Settled amounts by sale family" });
   const saleRow = byFamily.getByRole("row").filter({ hasText: "Custom items" });
   await expect(saleRow.getByRole("cell").first()).toHaveText("€123.45");
@@ -337,6 +340,7 @@ test("client collections report shows and exports net payments", async ({ page }
   await expect(professionalSelect).toHaveValue(professional ?? "");
   await page.goBack();
   await expect(professionalSelect).toHaveValue("");
+  await openReport(page, "Settled amounts by sale family");
   await expect(saleRow.getByRole("cell").first()).toHaveText("€123.45");
   await page.getByRole("link", { name: "Back to client profile" }).click();
   await expect(page.getByRole("heading", { name: clientName })).toBeVisible();

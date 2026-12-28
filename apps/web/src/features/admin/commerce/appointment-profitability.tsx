@@ -3,6 +3,7 @@ import type { AppointmentProfitabilityRow, SalesReportQuery } from "@sob/contrac
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
+import { ChevronDownIcon } from "~/components/ui/icons";
 import { TextField } from "~/components/ui/field";
 import { ErrorState, Skeleton } from "~/components/ui/states";
 import { useToast } from "~/components/ui/toast";
@@ -28,23 +29,32 @@ export function AppointmentProfitability({
   const [open, setOpen] = useState((paging?.page ?? 1) > 1);
   const [editing, setEditing] = useState(false);
   return (
-    <section className="space-y-3">
+    <section className="min-w-0 rounded-xl border border-line bg-surface">
       <Button
         type="button"
-        variant="secondary"
+        variant="ghost"
         aria-expanded={open}
         disabled={editing}
         onClick={() => setOpen(!open)}
+        className="min-h-14 w-full justify-start gap-3 rounded-xl px-4 text-base font-semibold text-fg"
       >
+        <ChevronDownIcon
+          aria-hidden="true"
+          width={18}
+          height={18}
+          className={`shrink-0 text-muted transition-transform ${open ? "" : "-rotate-90"}`}
+        />
         {t("accounting.profitability.title")}
       </Button>
       {open && (
-        <ProfitabilityRows
-          range={range}
-          headingLevel={headingLevel}
-          paging={paging}
-          setEditing={setEditing}
-        />
+        <div className="min-w-0 space-y-3 border-t border-line px-4 pt-3 pb-4">
+          <ProfitabilityRows
+            range={range}
+            headingLevel={headingLevel}
+            paging={paging}
+            setEditing={setEditing}
+          />
+        </div>
       )}
     </section>
   );

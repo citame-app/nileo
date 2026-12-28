@@ -6,16 +6,19 @@ import type {
 } from "@sob/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { DownloadIcon } from "~/components/ui/icons";
 import { TextField } from "~/components/ui/field";
 import { SelectField } from "~/components/ui/select-field";
 import { EmptyState, ErrorState, Skeleton, useOnline } from "~/components/ui/states";
+import type { TranslationKey } from "~/i18n";
 import { useI18n } from "~/i18n/react";
 import { adminStaffQuery } from "~/lib/admin-queries";
 import { api } from "~/lib/api/instance";
 import { addDaysLocal, formatMoney, localDateOf } from "~/lib/format";
 import { presetRange } from "../reports/logic";
+import { InfoHint, RankList, ReportSection } from "../reports/report-ui";
 import { AppointmentProfitability } from "./appointment-profitability";
 import { downloadCsv } from "./csv";
 import {
@@ -556,6 +559,7 @@ export function SalesReport({
     refetchInterval: 30_000,
   });
   const money = (value: number) => formatMoney(value, "EUR", locale);
+  const methodsId = useId();
   const applyRange = (start: string, end: string) => {
     // With the shared filters the hidden select may be stale: keep the professional chosen above.
     const staffId = hideFilters ? filters?.staffId : professional || undefined;
@@ -594,7 +598,6 @@ export function SalesReport({
           {t("accounting.backToClient")}
         </Link>
       )}
-      <p className="text-sm text-muted">{t("accounting.reportHelp")}</p>
       <form
         hidden={hideFilters}
         className="flex flex-wrap items-end gap-3"
@@ -634,8 +637,6 @@ export function SalesReport({
         <Button type="submit">{t("accounting.load")}</Button>
         {!hideFilters && next30}
       </form>
-      {/* The shared report filters only look back, so the forecast keeps its own shortcut. */}
-      {hideFilters && next30}
       {staff.isError && !staff.data && (
         <ErrorState error={staff.error} onRetry={() => void staff.refetch()} />
       )}
@@ -645,264 +646,332 @@ export function SalesReport({
         <ErrorState error={report.error} onRetry={() => void report.refetch()} />
       ) : (
         <>
-          <Button
-            variant="secondary"
-            onClick={() =>
-              downloadCsv(
-                [
-                  ...(report.data.client ? [["client_id", report.data.client.id], []] : []),
-                  ["from", "to", "timezone", "metric", "amount_cents", "currency"],
-                  ...Object.entries({
-                    collected: report.data.collectedCents,
-                    refunds: report.data.refundedCents,
-                    net_collections: report.data.netCollectedCents,
-                    settled_sales: report.data.soldCents,
-                    included_tax_at_sale: report.data.includedTaxCents,
-                    settled_tips: report.data.tipsCents,
-                    known_product_cost_at_sale: report.data.productCostCents,
-                    gift_value_applied: report.data.storedValueAppliedCents,
-                    gift_value_returned: report.data.storedValueReturnedCents,
-                    gift_value_issued: report.data.giftValueIssuedCents,
-                    prepaid_visits_face_applied: report.data.prepaidAppliedCents,
-                    prepaid_visits_face_returned: report.data.prepaidReturnedCents,
-                    prepaid_visits_allocated: report.data.prepaidAllocatedCents,
-                    prepaid_visits_allocation_returned: report.data.prepaidAllocationReturnedCents,
-                    membership_access_fees: report.data.membershipAccessFeesCents,
-                    booking_fees: report.data.bookingFeesCents,
-                  }).map(([metric, value]) => [
-                    report.data.from,
-                    report.data.to,
-                    report.data.timezone,
-                    metric,
-                    value,
-                    "EUR",
-                  ]),
-                  [],
-                  ["method", "tender_applied_cents", "tender_returned_cents", "currency"],
-                  ...report.data.methods.map((method) => [
-                    method.label ?? method.method,
-                    method.collectedCents,
-                    method.refundedCents,
-                    "EUR",
-                  ]),
-                  [],
-                  [
-                    "cash_session_id",
-                    "opened_at",
-                    "closed_at",
-                    "opening_cents",
-                    "expected_cents",
-                    "counted_cents",
-                    "difference_cents",
-                    "currency",
-                  ],
-                  ...report.data.cashSessions.map((session) => [
-                    session.id,
-                    session.openedAt,
-                    session.closedAt,
-                    session.openingCents,
-                    session.expectedCents,
-                    session.countedCents,
-                    session.differenceCents,
-                    "EUR",
-                  ]),
-                  ...(report.data.settledByFamily
-                    ? [
-                        [],
-                        ["sale_family", "settled_amount_cents", "included_tax_cents", "currency"],
-                        ...report.data.settledByFamily.map((row) => [
-                          row.family,
-                          row.amountCents,
-                          row.taxCents,
-                          "EUR",
-                        ]),
-                      ]
-                    : []),
-                  ...(report.data.promotionCollections
-                    ? [
-                        [],
-                        [
-                          "promotion_name",
-                          "promotion_code",
-                          "collected_cents",
-                          "refunded_cents",
-                          "net_cents",
-                          "currency",
-                        ],
-                        ...report.data.promotionCollections.map((row) => [
-                          row.name,
-                          row.code,
-                          row.collectedCents,
-                          row.refundedCents,
-                          row.netCents,
-                          "EUR",
-                        ]),
-                      ]
-                    : []),
-                  ...(report.data.settledByItem
-                    ? [
-                        [],
-                        [
-                          "sale_family",
-                          "item_id",
-                          "item_name",
-                          "quantity",
-                          "settled_amount_cents",
-                          "included_tax_cents",
-                          "currency",
-                        ],
-                        ...report.data.settledByItem.map((row) => [
-                          row.family,
-                          row.itemId,
-                          row.name,
-                          row.quantity,
-                          row.amountCents,
-                          row.taxCents,
-                          "EUR",
-                        ]),
-                      ]
-                    : []),
-                  ...(report.data.revenueForecast
-                    ? [
-                        [],
-                        ["forecast_as_of", report.data.revenueForecast.asOf],
-                        [
-                          "forecast_date",
-                          "currency",
-                          "appointment_lines",
-                          "scheduled_service_value_cents",
-                        ],
-                        ...report.data.revenueForecast.rows.map((row) => [
-                          row.date,
-                          row.currency,
-                          row.appointmentLines,
-                          row.amountCents,
-                        ]),
-                      ]
-                    : []),
-                ],
-                report.data.client
-                  ? `client-sales-${report.data.client.id}-${report.data.from}-${report.data.to}.csv`
-                  : `financial-summary-${report.data.from}-${report.data.to}.csv`,
-              )
-            }
-          >
-            {t("accounting.export")}
-          </Button>
-          <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              ["accounting.collected", report.data.collectedCents],
-              ["accounting.refunded", report.data.refundedCents],
-              ["accounting.net", report.data.netCollectedCents],
-              ["accounting.sold", report.data.soldCents],
-              ["accounting.tax", report.data.includedTaxCents],
-              ["accounting.tips", report.data.tipsCents],
-              ["accounting.cost", report.data.productCostCents],
-              ["gift.storedApplied", report.data.storedValueAppliedCents],
-              ["gift.storedReturned", report.data.storedValueReturnedCents],
-              ["gift.issued", report.data.giftValueIssuedCents],
-              ["passes.nominalApplied", report.data.prepaidAppliedCents],
-              ["passes.nominalReturned", report.data.prepaidReturnedCents],
-              ["passes.allocatedApplied", report.data.prepaidAllocatedCents],
-              ["passes.allocatedReturned", report.data.prepaidAllocationReturnedCents],
-              ["passes.fees", report.data.membershipAccessFeesCents],
-              ["protection.feesReport", report.data.bookingFeesCents],
-            ].map(([label, value]) => (
-              <div key={label} className="rounded-xl border border-line bg-surface p-4">
-                <dt className="text-sm text-muted">{t(label as "accounting.collected")}</dt>
-                <dd className="mt-1 font-display text-xl">{money(Number(value))}</dd>
-              </div>
-            ))}
-          </dl>
-          <p className="text-sm text-muted">
-            {t("accounting.unknown", { count: report.data.unknownCostLines })}
-          </p>
-          {report.data.revenueForecast && (
-            <ScheduledRevenue
-              key={JSON.stringify([
-                "forecast",
-                report.data.from,
-                report.data.to,
-                range.staffId,
-                clientId,
-              ])}
-              forecast={report.data.revenueForecast}
-              headingLevel={clientId ? "h3" : "h4"}
-              timezone={report.data.timezone}
-            />
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <InfoHint>{t("accounting.reportHelp")}</InfoHint>
+            <div className="flex flex-wrap gap-2">
+              {hideFilters && next30}
+              <Button variant="secondary" onClick={() => exportSales(report.data)}>
+                <DownloadIcon />
+                {t("accounting.export")}
+              </Button>
+            </div>
+          </div>
+          <SalesFigures data={report.data} />
+          {report.data.methods.length > 0 && (
+            <section
+              aria-labelledby={methodsId}
+              className="rounded-xl border border-line bg-surface p-4 sm:p-5"
+            >
+              <h3 id={methodsId} className="mb-4 font-display text-lg font-semibold">
+                {t("reports.money.byMethod")}
+              </h3>
+              <RankList
+                label={t("reports.money.byMethod")}
+                empty=""
+                rows={report.data.methods.map((method) => ({
+                  key: `${method.method}:${method.label ?? ""}`,
+                  name: paymentMethodName(t, method.method, method.label),
+                  amount: method.collectedCents - method.refundedCents,
+                  value: money(method.collectedCents),
+                  detail: method.refundedCents
+                    ? `${t(method.method === "gift_card" ? "gift.storedReturned" : "accounting.refunded")}: ${money(method.refundedCents)}`
+                    : undefined,
+                }))}
+              />
+            </section>
           )}
-          {report.data.appointmentProfitability && (
-            <AppointmentProfitability
-              key={JSON.stringify(["profitability", range])}
-              range={range}
-              paging={marginPaging}
-              headingLevel={clientId ? "h3" : "h4"}
-            />
-          )}
-          {report.data.settledByFamily && (
-            <SalesFamilies
-              rows={report.data.settledByFamily}
-              headingLevel={clientId ? "h3" : "h4"}
-            />
-          )}
-          {report.data.promotionCollections && (
-            <PromotionCollections
-              rows={report.data.promotionCollections}
-              headingLevel={clientId ? "h3" : "h4"}
-            />
-          )}
-          {report.data.settledByItem && (
-            <SalesItems
-              key={JSON.stringify([report.data.from, report.data.to, range.staffId, clientId])}
-              rows={report.data.settledByItem}
-              headingLevel={clientId ? "h3" : "h4"}
-            />
-          )}
-          <ul className="divide-y divide-line">
-            {report.data.methods.map((method) => (
-              <li
-                key={`${method.method}:${method.label ?? ""}`}
-                className="flex flex-wrap justify-between gap-3 py-2"
-              >
-                <span>{paymentMethodName(t, method.method, method.label)}</span>
-                <span>
-                  {t(method.method === "gift_card" ? "gift.storedApplied" : "accounting.collected")}
-                  : {money(method.collectedCents)} ·{" "}
-                  {t(method.method === "gift_card" ? "gift.storedReturned" : "accounting.refunded")}
-                  : {money(method.refundedCents)}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {!clientId && <h4 className="font-semibold">{t("accounting.cashHistory")}</h4>}
-          {!clientId && range.staffId && (
-            <p className="text-sm text-muted">{t("accounting.cashTeam")}</p>
-          )}
-          <ul className="divide-y divide-line">
-            {report.data.cashSessions.map((session) => (
-              <li key={session.id} className="flex flex-wrap justify-between gap-3 py-3">
-                <div>
-                  <p>
-                    {t("accounting.opened")}:{" "}
-                    {new Intl.DateTimeFormat(locale, {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                      timeZone: report.data.timezone,
-                    }).format(new Date(session.openedAt))}
-                  </p>
-                  <p className="text-sm text-muted">
-                    {session.closedAt ? t("accounting.closed") : t("commerce.registerOpen")}
-                  </p>
-                </div>
-                <p>
-                  {t("accounting.difference")}:{" "}
-                  {session.differenceCents === null ? "—" : money(session.differenceCents)}
-                </p>
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-3">
+            {report.data.revenueForecast && (
+              <ScheduledRevenue
+                key={JSON.stringify([
+                  "forecast",
+                  report.data.from,
+                  report.data.to,
+                  range.staffId,
+                  clientId,
+                ])}
+                forecast={report.data.revenueForecast}
+                headingLevel={clientId ? "h3" : "h4"}
+                timezone={report.data.timezone}
+              />
+            )}
+            {report.data.appointmentProfitability && (
+              <AppointmentProfitability
+                key={JSON.stringify(["profitability", range])}
+                range={range}
+                paging={marginPaging}
+                headingLevel={clientId ? "h3" : "h4"}
+              />
+            )}
+            {report.data.settledByFamily && (
+              <SalesFamilies
+                rows={report.data.settledByFamily}
+                headingLevel={clientId ? "h3" : "h4"}
+              />
+            )}
+            {report.data.promotionCollections && (
+              <PromotionCollections
+                rows={report.data.promotionCollections}
+                headingLevel={clientId ? "h3" : "h4"}
+              />
+            )}
+            {report.data.settledByItem && (
+              <SalesItems
+                key={JSON.stringify([report.data.from, report.data.to, range.staffId, clientId])}
+                rows={report.data.settledByItem}
+                headingLevel={clientId ? "h3" : "h4"}
+              />
+            )}
+            {!clientId && (
+              <CashHistory
+                sessions={report.data.cashSessions}
+                timezone={report.data.timezone}
+                teamFiltered={Boolean(range.staffId)}
+              />
+            )}
+          </div>
         </>
       )}
     </section>
+  );
+}
+
+type SalesData = Awaited<ReturnType<ReturnType<typeof api>["accounting"]["sales"]>>;
+
+function exportSales(data: SalesData) {
+  downloadCsv(
+    [
+      ...(data.client ? [["client_id", data.client.id], []] : []),
+      ["from", "to", "timezone", "metric", "amount_cents", "currency"],
+      ...Object.entries({
+        collected: data.collectedCents,
+        refunds: data.refundedCents,
+        net_collections: data.netCollectedCents,
+        settled_sales: data.soldCents,
+        included_tax_at_sale: data.includedTaxCents,
+        settled_tips: data.tipsCents,
+        known_product_cost_at_sale: data.productCostCents,
+        gift_value_applied: data.storedValueAppliedCents,
+        gift_value_returned: data.storedValueReturnedCents,
+        gift_value_issued: data.giftValueIssuedCents,
+        prepaid_visits_face_applied: data.prepaidAppliedCents,
+        prepaid_visits_face_returned: data.prepaidReturnedCents,
+        prepaid_visits_allocated: data.prepaidAllocatedCents,
+        prepaid_visits_allocation_returned: data.prepaidAllocationReturnedCents,
+        membership_access_fees: data.membershipAccessFeesCents,
+        booking_fees: data.bookingFeesCents,
+      }).map(([metric, value]) => [data.from, data.to, data.timezone, metric, value, "EUR"]),
+      [],
+      ["method", "tender_applied_cents", "tender_returned_cents", "currency"],
+      ...data.methods.map((method) => [
+        method.label ?? method.method,
+        method.collectedCents,
+        method.refundedCents,
+        "EUR",
+      ]),
+      [],
+      [
+        "cash_session_id",
+        "opened_at",
+        "closed_at",
+        "opening_cents",
+        "expected_cents",
+        "counted_cents",
+        "difference_cents",
+        "currency",
+      ],
+      ...data.cashSessions.map((session) => [
+        session.id,
+        session.openedAt,
+        session.closedAt,
+        session.openingCents,
+        session.expectedCents,
+        session.countedCents,
+        session.differenceCents,
+        "EUR",
+      ]),
+      ...(data.settledByFamily
+        ? [
+            [],
+            ["sale_family", "settled_amount_cents", "included_tax_cents", "currency"],
+            ...data.settledByFamily.map((row) => [
+              row.family,
+              row.amountCents,
+              row.taxCents,
+              "EUR",
+            ]),
+          ]
+        : []),
+      ...(data.promotionCollections
+        ? [
+            [],
+            [
+              "promotion_name",
+              "promotion_code",
+              "collected_cents",
+              "refunded_cents",
+              "net_cents",
+              "currency",
+            ],
+            ...data.promotionCollections.map((row) => [
+              row.name,
+              row.code,
+              row.collectedCents,
+              row.refundedCents,
+              row.netCents,
+              "EUR",
+            ]),
+          ]
+        : []),
+      ...(data.settledByItem
+        ? [
+            [],
+            [
+              "sale_family",
+              "item_id",
+              "item_name",
+              "quantity",
+              "settled_amount_cents",
+              "included_tax_cents",
+              "currency",
+            ],
+            ...data.settledByItem.map((row) => [
+              row.family,
+              row.itemId,
+              row.name,
+              row.quantity,
+              row.amountCents,
+              row.taxCents,
+              "EUR",
+            ]),
+          ]
+        : []),
+      ...(data.revenueForecast
+        ? [
+            [],
+            ["forecast_as_of", data.revenueForecast.asOf],
+            ["forecast_date", "currency", "appointment_lines", "scheduled_service_value_cents"],
+            ...data.revenueForecast.rows.map((row) => [
+              row.date,
+              row.currency,
+              row.appointmentLines,
+              row.amountCents,
+            ]),
+          ]
+        : []),
+    ],
+    data.client
+      ? `client-sales-${data.client.id}-${data.from}-${data.to}.csv`
+      : `financial-summary-${data.from}-${data.to}.csv`,
+  );
+}
+
+/**
+ * The money of the period: four figures in sight, and every other amount only when it is not
+ * zero, so a salon that sells no gift cards never reads six rows of "€0".
+ */
+function SalesFigures({ data }: { data: SalesData }) {
+  const { t, locale } = useI18n();
+  const money = (value: number) => formatMoney(value, "EUR", locale);
+  const primary: [TranslationKey, number][] = [
+    ["accounting.net", data.netCollectedCents],
+    ["accounting.collected", data.collectedCents],
+    ["accounting.refunded", data.refundedCents],
+    ["accounting.tax", data.includedTaxCents],
+  ];
+  const others = (
+    [
+      ["accounting.sold", data.soldCents],
+      ["accounting.tips", data.tipsCents],
+      ["accounting.cost", data.productCostCents],
+      ["gift.storedApplied", data.storedValueAppliedCents],
+      ["gift.storedReturned", data.storedValueReturnedCents],
+      ["gift.issued", data.giftValueIssuedCents],
+      ["passes.nominalApplied", data.prepaidAppliedCents],
+      ["passes.nominalReturned", data.prepaidReturnedCents],
+      ["passes.allocatedApplied", data.prepaidAllocatedCents],
+      ["passes.allocatedReturned", data.prepaidAllocationReturnedCents],
+      ["passes.fees", data.membershipAccessFeesCents],
+      ["protection.feesReport", data.bookingFeesCents],
+    ] as [TranslationKey, number][]
+  ).filter(([, value]) => value !== 0);
+  return (
+    <div className="space-y-3">
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {primary.map(([label, value], index) => (
+          <div key={label} className="rounded-xl border border-line bg-surface p-4">
+            <dt className="text-sm text-muted">{t(label)}</dt>
+            <dd
+              className={`mt-1 font-display font-semibold tabular-nums ${index === 0 ? "text-2xl sm:text-3xl" : "text-xl sm:text-2xl"}`}
+            >
+              {money(value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {others.length > 0 && (
+        <dl
+          aria-label={t("reports.money.otherAmounts")}
+          className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 lg:grid-cols-4"
+        >
+          {others.map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-xs text-muted">{t(label)}</dt>
+              <dd className="font-semibold tabular-nums">{money(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {data.unknownCostLines > 0 && (
+        <p className="text-sm font-medium text-warning-fg">
+          {t("accounting.unknown", { count: data.unknownCostLines })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function CashHistory({
+  sessions,
+  timezone,
+  teamFiltered,
+}: {
+  sessions: SalesData["cashSessions"];
+  timezone: string;
+  teamFiltered: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const money = (value: number) => formatMoney(value, "EUR", locale);
+  return (
+    <ReportSection
+      title={t("accounting.cashHistory")}
+      headline={String(sessions.length)}
+      info={teamFiltered ? t("accounting.cashTeam") : undefined}
+      empty={sessions.length === 0}
+    >
+      <ul className="divide-y divide-line">
+        {sessions.map((session) => (
+          <li key={session.id} className="flex flex-wrap justify-between gap-3 py-3">
+            <div>
+              <p>
+                {t("accounting.opened")}:{" "}
+                {new Intl.DateTimeFormat(locale, {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                  timeZone: timezone,
+                }).format(new Date(session.openedAt))}
+              </p>
+              <p className="text-sm text-muted">
+                {session.closedAt ? t("accounting.closed") : t("commerce.registerOpen")}
+              </p>
+            </div>
+            <p>
+              {t("accounting.difference")}:{" "}
+              {session.differenceCents === null ? "—" : money(session.differenceCents)}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </ReportSection>
   );
 }

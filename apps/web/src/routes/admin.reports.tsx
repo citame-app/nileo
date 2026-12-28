@@ -2,8 +2,7 @@ import { canViewBusinessOverview, permissionsFor } from "@sob/contracts";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { PageHeading } from "~/components/pages";
-import { AccountingView, SalesReport } from "~/features/admin/commerce/accounting-view";
-import { ReportCatalog } from "~/features/admin/reports/catalog";
+import { SalesReport } from "~/features/admin/commerce/accounting-view";
 import { ChainReport } from "~/features/admin/reports/chain-report";
 import { ReportFilterBar } from "~/features/admin/reports/filter-bar";
 import { FinancialReports } from "~/features/admin/reports/financial-reports";
@@ -99,49 +98,38 @@ function ReportsPage() {
       search: (current) => ({ ...next, section: current.section, marginPage: undefined }),
       replace: true,
     });
+  const tabLabel = (value: ReportSection) =>
+    t(
+      value === "overview"
+        ? "pos.overview"
+        : value === "clients"
+          ? "reports.clients"
+          : value === "financial"
+            ? "reports.tab.money"
+            : value === "chain"
+              ? "chain.tab"
+              : "accounting.commissions",
+    );
   return (
-    <div className="view-reports">
-      <PageHeading title={t("reports.title")} lead={t(all ? "reports.lead" : "reports.leadOwn")} />
-      <nav className="commerce-section-nav" aria-label={t("reports.title")}>
-        {sections.map((value) => (
-          <button
-            type="button"
-            key={value}
-            aria-pressed={section === value}
-            onClick={() => {
-              setVisited((current) => new Set([...current, section]));
-              void navigate({ search: (current) => ({ ...current, section: value }) });
-            }}
-          >
-            {t(
-              value === "overview"
-                ? "pos.overview"
-                : value === "clients"
-                  ? "reports.clients"
-                  : value === "financial"
-                    ? "pos.financialReports"
-                    : value === "chain"
-                      ? "chain.tab"
-                      : "accounting.commissions",
-            )}
-          </button>
-        ))}
-      </nav>
-      <ReportCatalog
-        sections={sections}
-        access={permissions}
-        onOpen={(target, anchor) => {
-          setVisited((current) => new Set([...current, section]));
-          void navigate({ search: (current) => ({ ...current, section: target }) }).then(() => {
-            if (anchor) {
-              window.setTimeout(
-                () => document.getElementById(anchor)?.scrollIntoView({ block: "start" }),
-                150,
-              );
-            }
-          });
-        }}
-      />
+    <div className="view-reports space-y-4">
+      <PageHeading title={t("reports.title")} lead={all ? undefined : t("reports.leadOwn")} />
+      {sections.length > 1 && (
+        <nav className="commerce-section-nav" aria-label={t("reports.title")}>
+          {sections.map((value) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={section === value}
+              onClick={() => {
+                setVisited((current) => new Set([...current, section]));
+                void navigate({ search: (current) => ({ ...current, section: value }) });
+              }}
+            >
+              {tabLabel(value)}
+            </button>
+          ))}
+        </nav>
+      )}
       {commissionsMoved && (
         <p role="status" className="rounded-lg border border-line bg-sunken p-3 text-sm">
           {t("reportsUx.commissionsMovedNotice")}{" "}
@@ -173,23 +161,20 @@ function ReportsPage() {
         />
       </div>
       {(section === "financial" || visited.has("financial")) && permissions.financialReports && (
-        <div hidden={section !== "financial"} className="space-y-6">
+        <div hidden={section !== "financial"} className="space-y-4">
           <ReportFilterBar
             search={search}
             onSearchChange={setSearch}
             range={financialRange}
             showStaff
           />
-          <div id="report-sales" />
           {/* Sibling keys must differ: a shared key left a stale copy on screen after a range change. */}
-          <AccountingView
+          <SalesReport
             key={JSON.stringify(["sales", financialRange.from, financialRange.to, search.staff])}
-            role="owner"
-            section="reports"
-            sharedFilters
-            salesFilters={{ ...financialRange, staffId: search.staff }}
-            onApplySalesFilters={applyFinancialFilters}
+            filters={{ ...financialRange, staffId: search.staff }}
+            onApply={applyFinancialFilters}
             marginPaging={marginPaging}
+            hideFilters
           />
           <FinancialReports
             key={JSON.stringify(["fiscal", financialRange.from, financialRange.to, search.staff])}

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { DataTable, type DataTableFeatures } from "~/components/ui/data-table";
 import { useI18n } from "~/i18n/react";
 import { formatRate, OCCUPANCY_MINUTES, sortBy } from "./logic";
+import { ReportSection } from "./report-ui";
 
 type StaffRow = ReportSummary["perStaff"][number];
 const helper = createColumnHelper<DataTableFeatures, StaffRow>();
@@ -15,7 +16,7 @@ const sortGetters: Record<string, (row: StaffRow) => string | number> = {
   ),
 };
 
-export function StaffOccupancy({ staff }: { staff: StaffRow[] }) {
+export function StaffOccupancy({ staff, rate }: { staff: StaffRow[]; rate?: string }) {
   const { t, locale } = useI18n();
   const [sorting, setSorting] = useState<SortingState>([{ id: "occupancyRate", desc: true }]);
   const rows = useMemo(() => sortBy(staff, sorting, sortGetters), [staff, sorting]);
@@ -48,11 +49,12 @@ export function StaffOccupancy({ staff }: { staff: StaffRow[] }) {
 
   const title = t("reports.occupancy.title");
   return (
-    <section className="space-y-2" aria-labelledby="staff-occupancy">
-      <h2 id="staff-occupancy" className="text-heading">
-        {title}
-      </h2>
-      <p className="text-sm text-muted">{t("reports.occupancy.help")}</p>
+    <ReportSection
+      id="staff-occupancy"
+      title={title}
+      headline={rate}
+      info={t("reports.occupancy.help")}
+    >
       <DataTable
         label={title}
         columns={columns}
@@ -66,6 +68,6 @@ export function StaffOccupancy({ staff }: { staff: StaffRow[] }) {
         sorting={sorting}
         onSortingChange={setSorting}
       />
-    </section>
+    </ReportSection>
   );
 }

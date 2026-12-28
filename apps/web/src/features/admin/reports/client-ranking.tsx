@@ -8,6 +8,7 @@ import { DownloadIcon } from "~/components/ui/icons";
 import { SelectField } from "~/components/ui/select-field";
 import { ErrorState } from "~/components/ui/states";
 import { useI18n } from "~/i18n/react";
+import { InfoHint, ReportSection } from "./report-ui";
 import { api } from "~/lib/api/instance";
 import { formatDateWithYear, formatMoney } from "~/lib/format";
 
@@ -21,20 +22,13 @@ export function ClientRanking({
   filters: Pick<ReportQuery, "from" | "to" | "staffId">;
 }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
   return (
-    <details
-      className="rounded-xl border border-line bg-surface p-4"
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary className="cursor-pointer text-heading">{t("reports.ranking.title")}</summary>
-      {open && (
-        <RankingTable
-          key={JSON.stringify([filters.from, filters.to, filters.staffId])}
-          filters={filters}
-        />
-      )}
-    </details>
+    <ReportSection title={t("reports.ranking.title")} lazy>
+      <RankingTable
+        key={JSON.stringify([filters.from, filters.to, filters.staffId])}
+        filters={filters}
+      />
+    </ReportSection>
   );
 }
 
@@ -95,7 +89,7 @@ function RankingTable({ filters }: { filters: Pick<ReportQuery, "from" | "to" | 
   if (filters.staffId) exportParams.set("staffId", filters.staffId);
   return (
     <div className="mt-4 space-y-3">
-      <p className="text-sm text-muted">{t("reports.ranking.basis")}</p>
+      <InfoHint>{t("reports.ranking.basis")}</InfoHint>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <SelectField
           label={t("reports.ranking.sort")}

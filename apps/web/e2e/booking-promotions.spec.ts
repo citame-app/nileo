@@ -4,6 +4,7 @@ import { RECURRING_FIXTURE as fixture } from "../../api/test/recurring-values";
 import { expectNoHorizontalScroll } from "./admin-helpers";
 import {
   expectNoSeriousA11yViolations,
+  openReport,
   pickFirstTime,
   pickProfessional,
   signInThroughUi,
@@ -255,6 +256,7 @@ for (const scheme of ["light", "dark"] as const)
         const reportPath = `/admin/reports?preset=custom&from=${day}&to=${day}&staff=${staff.id}`;
         await signInThroughUi(page, fixture.ownerEmail, reportPath);
         const breakdown = page.getByRole("region", { name: "Appointment breakdown" });
+        await openReport(page, "Appointment breakdown");
         await breakdown.getByRole("combobox", { name: "Group by" }).selectOption("promotion");
         const offerLabel = `${terms.name} (${code})`;
         await expect(
@@ -283,6 +285,7 @@ for (const scheme of ["light", "dark"] as const)
           .addCookies([{ name: "sob_locale", value: "es-ES", url: fixture.baseURL }]);
         await page.reload();
         const localized = page.getByRole("region", { name: "Desglose de citas" });
+        await openReport(page, "Desglose de citas");
         await localized.getByRole("combobox", { name: "Agrupar por" }).selectOption("promotion");
         await expectNoHorizontalScroll(page);
         await expectNoSeriousA11yViolations(page, `booking promotion report ${scheme}`);
@@ -312,7 +315,7 @@ for (const scheme of ["light", "dark"] as const)
             })
           ).status(),
         ).toBe(201);
-        await page.getByRole("button", { name: "Informes económicos", exact: true }).click();
+        await page.getByRole("button", { name: "Dinero", exact: true }).click();
         const financial = page.getByRole("region", { name: "Ventas y cobros", exact: true });
         // One filter bar at the top of Informes applies to every report as it changes.
         await page.getByRole("textbox", { name: "Desde", exact: true }).fill(paymentDate);
@@ -321,6 +324,9 @@ for (const scheme of ["light", "dark"] as const)
           .getByRole("combobox", { name: "Integrante del equipo", exact: true })
           .selectOption(staff.id);
         const mobile = info.project.name === "mobile";
+        // Each report is folded with its total in sight.
+        await openReport(page, "Cobros por promoción de reserva");
+        await openReport(page, "Ventas liquidadas por artículo y plan");
         const collections = financial.getByRole(mobile ? "list" : "table", {
           name: "Cobros por promoción de reserva",
         });
@@ -376,6 +382,7 @@ for (const scheme of ["light", "dark"] as const)
         expect(bookedForForecast.status(), await bookedForForecast.text()).toBe(201);
         forecastVisit = await bookedForForecast.json();
         await financial.getByRole("button", { name: "Próximos 30 días" }).click();
+        await openReport(page, "Previsión de ingresos de la agenda");
         const forecast = financial.getByRole(mobile ? "list" : "table", {
           name: "Previsión de ingresos de la agenda",
         });
@@ -400,6 +407,7 @@ for (const scheme of ["light", "dark"] as const)
           `"${day}","EUR","${(baseline?.appointmentLines ?? 0) + 1}","${(baseline?.amountCents ?? 0) + 10000}"`,
         );
         await page.reload();
+        await openReport(page, "Previsión de ingresos de la agenda");
         await expect(
           forecast
             .getByRole(mobile ? "listitem" : "row")
@@ -407,6 +415,8 @@ for (const scheme of ["light", "dark"] as const)
             .first(),
         ).toBeVisible();
         await switchLocale(page, "English");
+        await openReport(page, "Collections by booking promotion");
+        await openReport(page, "Settled sales by item and plan");
         const english = page.getByRole(mobile ? "list" : "table", {
           name: "Collections by booking promotion",
         });
@@ -420,6 +430,7 @@ for (const scheme of ["light", "dark"] as const)
         await expectNoSeriousA11yViolations(page, `booking promotion collections EN ${scheme}`);
         await english.screenshot({ path: info.outputPath("promotion-collections-en.png") });
         await page.getByRole("button", { name: "Next 30 days" }).click();
+        await openReport(page, "Revenue forecast from bookings");
         const englishForecast = page.getByRole(mobile ? "list" : "table", {
           name: "Revenue forecast from bookings",
         });

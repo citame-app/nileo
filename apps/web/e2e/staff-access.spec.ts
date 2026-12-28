@@ -123,7 +123,7 @@ for (const scheme of ["light", "dark"] as const) {
         await page.goto("/admin/commerce?view=accounting");
         await expect(page).toHaveURL(/\/admin\/reports\?.*section=financial/);
         await expect(
-          page.getByRole("region", { name: "Financial reports & commissions", exact: true }),
+          page.getByRole("region", { name: "Sales and collections", exact: true }),
         ).toBeVisible();
         expect((await page.request.post("/api/admin/staff-accounts", { data: {} })).status()).toBe(
           403,
