@@ -324,3 +324,25 @@ test("a processing card announces its visible timing before the visible booking 
   expect(screen.getByRole("button", { name: /Lucia.*Haircut.*Processing:.*Booked/ })).toBeVisible();
   expect(screen.getByRole("button", { name: /Lucia/ })).toHaveTextContent(/AM Booked/);
 });
+
+test("phone targets reserve 44px and adjacent appointments use separate lanes", () => {
+  const original = window.matchMedia;
+  window.matchMedia = (query) =>
+    ({
+      ...original.call(window, query),
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {},
+    }) as MediaQueryList;
+  try {
+    const first = appt("first", ANA, "14:00");
+    first.endsAt = "2026-03-09T14:25:00.000Z";
+    const next = appt("second", ANA, "14:25");
+    const { container } = renderApp(<CalendarGrid {...base} appointments={[first, next]} />);
+    const blocks = [...container.querySelectorAll<HTMLElement>("[data-block]")];
+    expect(blocks[0]?.style.height).toBe("44px");
+    expect(blocks.map((b) => b.style.width)).toEqual(["50%", "50%"]);
+  } finally {
+    window.matchMedia = original;
+  }
+});

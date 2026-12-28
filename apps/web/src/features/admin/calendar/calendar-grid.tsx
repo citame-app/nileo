@@ -38,7 +38,17 @@ import {
 /** Pixels per minute: 30 minutes is ~48px, tall enough to read and to tap. */
 /** Grid scale for each row density. */
 const PX_PER_MINUTE = { normal: 1.6, compact: 1 } as const;
-const MIN_BLOCK_PX = 24;
+function useMinimumBlockHeight() {
+  const [height, setHeight] = useState(24);
+  useEffect(() => {
+    const phone = window.matchMedia("(max-width: 767px), (pointer: coarse)");
+    const sync = () => setHeight(phone.matches ? 44 : 24);
+    sync();
+    phone.addEventListener("change", sync);
+    return () => phone.removeEventListener("change", sync);
+  }, []);
+  return height;
+}
 const ICONS = { clock: ClockIcon, check: CheckIcon, slash: SlashIcon, alert: AlertIcon };
 
 export interface GridColumn {
@@ -146,6 +156,7 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
     showCancelled,
   } = props;
   const { t, locale } = useI18n();
+  const minBlockPx = useMinimumBlockHeight();
   const pxPerMinute = PX_PER_MINUTE[props.density ?? "normal"];
   const visible = useMemo(
     () => appointments.filter((a) => showCancelled || a.status !== "cancelled"),
@@ -319,14 +330,14 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
           timeZone,
           gridStart,
           column.date,
-          MIN_BLOCK_PX / pxPerMinute,
+          minBlockPx / pxPerMinute,
         );
         const cancelled = layoutBlocks(
           entries.filter((e) => e.appointment.status === "cancelled"),
           timeZone,
           gridStart,
           column.date,
-          MIN_BLOCK_PX / pxPerMinute,
+          minBlockPx / pxPerMinute,
         ).map((block) => ({ ...block, lane: 0, lanes: 1 }));
         return {
           column,
@@ -336,7 +347,7 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
           offs: groupedOffs.get(column.staffId) ?? [],
         };
       }),
-    [columns, indexed, groupedWindows, groupedOffs, timeZone, gridStart, pxPerMinute],
+    [columns, indexed, groupedWindows, groupedOffs, timeZone, gridStart, pxPerMinute, minBlockPx],
   );
 
   return (
@@ -491,7 +502,7 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
                         box,
                         blocks.map((block) => ({
                           top: block.startMinutes * pxPerMinute,
-                          height: Math.max(block.durationMinutes * pxPerMinute, MIN_BLOCK_PX),
+                          height: Math.max(block.durationMinutes * pxPerMinute, minBlockPx),
                         })),
                       )
                     : 0;
@@ -549,7 +560,7 @@ export const CalendarGrid = memo(function CalendarGrid(props: CalendarGridProps)
                       to: formatTime(range.endsAt, timeZone, locale),
                     }),
                   );
-                  const px = Math.max(block.durationMinutes * pxPerMinute, MIN_BLOCK_PX);
+                  const px = Math.max(block.durationMinutes * pxPerMinute, minBlockPx);
                   const compact = px < 42;
                   // Four lines (time, client, service, price) need about 76px; shorter cards use two lines.
                   const short = !compact && px < 76;
