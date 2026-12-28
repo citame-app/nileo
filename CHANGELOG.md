@@ -18,6 +18,8 @@ The web's typed API client moved to the shared `@sob/api-client` package so the 
 
 A new **Aurora** theme has Sora headings over Inter text, black pill buttons and blurred coral, yellow and cyan ribbons behind glass bars, with springy presses. Themes can now ask for these `effects`: `pill`, `glass`, `motion` and a `glow` of up to three colours. Web draws all four. The app draws round controls, glass cards, springy buttons and colour bands. Desktop draws round controls. Sora joins the theme fonts.
 
+Desktop moves to GPUI Kit 1.2.0 and GPUI Fast 0.1.25. Native Shell stays at 0.11.1, its latest release.
+
 A new **Lagoon** theme (Laguna) has white surfaces, a deep teal accent and Inter type. It is available in light and dark on web, desktop and the app.
 
 Desktop shows a recovery message when the local calendar cannot be read and pauses calendar edits until it can load again.
