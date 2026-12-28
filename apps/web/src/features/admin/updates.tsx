@@ -30,6 +30,8 @@ const schema = z.discriminatedUnion("enabled", [
       "failed",
       "complete",
     ]),
+    channel: z.enum(["stable", "main", "manual"]).optional(),
+    mainSupported: z.boolean().optional(),
     automatic: z.boolean(),
     hour: z.number(),
     backup: z.boolean(),
@@ -40,7 +42,7 @@ type Status = Extract<z.infer<typeof schema>, { enabled: true }>;
 type Action =
   | { action: "check" }
   | { action: "install"; version: string; backup: boolean }
-  | { action: "schedule"; automatic: boolean; hour: number };
+  | { action: "schedule"; automatic: boolean; hour: number; channel?: string };
 
 function running(status: Status) {
   return ["backup", "deploying", "verifying", "rollback"].includes(status.phase);
@@ -113,15 +115,25 @@ export function UpdateSheet({ status, open, setOpen, offline }: Controls & { sta
   const busy = running(status);
   const disabled = busy || offline || command.isPending;
   const { latest } = status;
+  const [selection, setSelection] = useState<string>();
+  const channel = selection ?? status.channel;
+  const isCommit = latest?.startsWith("sha-");
   return (
     <Sheet
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next && !command.isPending) command.reset();
+        if (!next && !command.isPending) {
+          command.reset();
+          setSelection(undefined);
+        }
       }}
       title={t("updates.title")}
-      description={t("updates.installed", { version: status.current, provider: status.provider })}
+      description={
+        status.current.startsWith("sha-")
+          ? "main · " + status.current.slice(4, 12) + " · " + status.provider
+          : t("updates.installed", { version: status.current, provider: status.provider })
+      }
     >
       <div className="space-y-5">
         <div role="status" className="rounded-md bg-sunken p-4 font-medium">
@@ -152,17 +164,21 @@ export function UpdateSheet({ status, open, setOpen, offline }: Controls & { sta
         {latest && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <strong>v{latest}</strong>
+              <strong>{isCommit ? latest.slice(4, 12) : "v" + latest}</strong>
               <a
                 className="text-accent-text underline"
-                href={`https://github.com/citame-app/nileo/releases/tag/v${latest}`}
+                href={
+                  isCommit
+                    ? "https://github.com/citame-app/nileo/commit/" + latest.slice(4)
+                    : `https://github.com/citame-app/nileo/releases/tag/v${latest}`
+                }
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 {t("updates.notes")}
               </a>
             </div>
-            {!busy && (
+            {!busy && !isCommit && (
               <form
                 key={latest}
                 onSubmit={(event) => {
@@ -201,36 +217,62 @@ export function UpdateSheet({ status, open, setOpen, offline }: Controls & { sta
           onChange={() => {
             if (command.isSuccess) command.reset();
           }}
-          key={String(status.automatic) + status.hour}
+          key={String(status.automatic) + status.hour + status.channel}
           onSubmit={(event) => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
             command.mutate({
               action: "schedule",
-              automatic: form.has("automatic"),
-              hour: Number(form.get("hour")),
+              ...(channel ? { channel } : {}),
+              automatic: channel ? channel !== "manual" : form.has("automatic"),
+              hour: Number(form.get("hour") ?? status.hour),
             });
           }}
         >
-          <label className="flex min-h-11 items-center gap-3">
-            <Checkbox
-              name="automatic"
-              defaultChecked={status.automatic}
-              disabled={disabled || (!status.backup && !status.automatic)}
-            />
-            {t("updates.automatic")}
-          </label>
-          {!status.backup && <p className="text-sm text-muted">{t("updates.needsBackup")}</p>}
-          <label className="block space-y-2">
-            <span>{t("updates.hour")}</span>
-            <NativeSelect name="hour" defaultValue={status.hour} disabled={disabled}>
-              {Array.from({ length: 24 }, (_, h) => (
-                <option key={h} value={h}>
-                  {String(h).padStart(2, "0")}:00
+          {channel ? (
+            <label className="block space-y-2">
+              <span>{t("updates.channel")}</span>
+              <NativeSelect
+                name="channel"
+                value={channel}
+                disabled={disabled}
+                onChange={(event) => setSelection(event.target.value)}
+              >
+                <option value="manual">{t("updates.manual")}</option>
+                <option value="stable" disabled={!status.backup}>
+                  {t("updates.stable")}
                 </option>
-              ))}
-            </NativeSelect>
-          </label>
+                {status.mainSupported && (
+                  <option value="main" disabled={!status.backup}>
+                    {t("updates.main")}
+                  </option>
+                )}
+              </NativeSelect>
+            </label>
+          ) : (
+            <label className="flex min-h-11 items-center gap-3">
+              <Checkbox
+                name="automatic"
+                defaultChecked={status.automatic}
+                disabled={disabled || (!status.backup && !status.automatic)}
+              />
+              {t("updates.automatic")}
+            </label>
+          )}
+          {channel === "main" && <p className="text-sm text-muted">{t("updates.mainHint")}</p>}
+          {!status.backup && <p className="text-sm text-muted">{t("updates.needsBackup")}</p>}
+          {(!channel || channel === "stable") && (
+            <label className="block space-y-2">
+              <span>{t("updates.hour")}</span>
+              <NativeSelect name="hour" defaultValue={status.hour} disabled={disabled}>
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>
+                    {String(h).padStart(2, "0")}:00
+                  </option>
+                ))}
+              </NativeSelect>
+            </label>
+          )}
           <Button
             type="submit"
             variant="secondary"

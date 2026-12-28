@@ -312,6 +312,8 @@ export function createApp(input: AppDeps, initializedAuth?: ReturnType<typeof cr
   // rotation. Both probes stay outside every limiter.
   app.get("/ready", async (c) => {
     c.header("x-nileo-version", version);
+    const sha = process.env.NILEO_BUILD_REVISION;
+    if (sha && /^[a-f0-9]{40}$/.test(sha)) c.header("x-nileo-revision", sha);
     c.header("cache-control", "no-store");
     if (draining) return c.json({ status: "draining" }, 503);
     const report = await checkReady(deps, deps.readyTimeoutMs);

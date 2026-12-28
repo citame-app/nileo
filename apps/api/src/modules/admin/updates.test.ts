@@ -89,6 +89,7 @@ test("validated actions reach only the configured endpoint", async () => {
     for (const invalid of [
       { action: "install", version: "v1.2.3", backup: true },
       { action: "schedule", automatic: true, hour: 24 },
+      { action: "schedule", automatic: true, hour: 3, channel: "untrusted" },
       { action: "check", url: endpoint },
     ])
       expect((await post(invalid)).status).toBe(400);
@@ -98,6 +99,7 @@ test("validated actions reach only the configured endpoint", async () => {
       { action: "check" },
       { action: "install", version: "1.2.4", backup: true },
       { action: "schedule", automatic: true, hour: 0 },
+      { action: "schedule", automatic: true, hour: 3, channel: "main" },
     ]) {
       remote.mockResolvedValueOnce(Response.json({ ...status, secret: token }));
       const response = await (body ? post(body) : t.app.request(path, { headers: { cookie } }));

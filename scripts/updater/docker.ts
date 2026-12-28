@@ -1,6 +1,6 @@
 import { closeSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { PreflightError } from "./controller";
+import { PreflightError, revision } from "./controller";
 
 type Env = Record<string, string | undefined>;
 
@@ -55,10 +55,11 @@ export async function deployDocker(env: Env, version: string): Promise<void> {
   try {
     const { dir, prod, compose } = installation(env);
     if (
-      version.length > 128 ||
-      !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(
-        version,
-      )
+      !revision(version) &&
+      (version.length > 128 ||
+        !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(
+          version,
+        ))
     ) {
       throw new Error("Expected a fixed Nileo release version");
     }

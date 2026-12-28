@@ -124,3 +124,14 @@ test("automatic installs require a backup provider and rollback errors are local
   expect(panel.getByLabelText("Update automatically every day")).toBeDisabled();
   expect(panel.getByRole("alert")).toHaveTextContent("The previous version is running again.");
 });
+
+test("owner can follow tested main pushes without a daily hour", async () => {
+  const view = setup((body) => ({ ...available, channel: "manual", mainSupported: true, ...body }));
+  const panel = await openUpdates();
+  fireEvent.change(panel.getByLabelText("Update channel"), { target: { value: "main" } });
+  expect(panel.queryByLabelText(/UTC/)).toBeNull();
+  fireEvent.click(panel.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(view.posts).toEqual([{ action: "schedule", automatic: true, hour: 3, channel: "main" }]),
+  );
+});

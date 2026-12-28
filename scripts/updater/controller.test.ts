@@ -121,3 +121,19 @@ test("an accepted async deployment that never switched versions is not a verifie
   expect(c.status().error).toBe("unconfirmed");
   expect(f.calls).toEqual(["backup", "1.1.0"]);
 });
+
+test("main applies a tested SHA once without waiting for the daily window and survives restart", async () => {
+  const { ops, calls, open } = fixture();
+  const sha = "sha-" + "e".repeat(40);
+  Object.assign(ops, { main: async () => sha });
+  const c = open();
+  c.schedule(true, 3, "main");
+  await c.tick(new Date("2026-01-01T10:00Z"));
+  const next = open();
+  await next.tick(new Date("2026-01-01T10:05Z"));
+  expect(calls).toEqual(["backup", sha]);
+  expect(next.status().channel).toBe("main");
+  next.schedule(false, 3, "manual");
+  await next.tick(new Date("2026-01-02T03:00Z"));
+  expect(calls).toHaveLength(2);
+});

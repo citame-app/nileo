@@ -1,3 +1,7 @@
+export type Channel = "stable" | "main" | "manual";
+export function revision(value: unknown): value is string {
+  return typeof value === "string" && /^sha-[a-f0-9]{40}$/.test(value);
+}
 export function stable(value: unknown): value is string {
   return (
     typeof value === "string" &&
@@ -29,6 +33,7 @@ export class PreflightError extends Error {}
 type Phase =
   "idle" | "available" | "backup" | "deploying" | "verifying" | "rollback" | "failed" | "complete";
 export type State = {
+  channel?: Channel;
   phase: Phase;
   current: string;
   latest: string | null;
@@ -39,7 +44,8 @@ export type State = {
 };
 export type Operations = {
   provider: string;
-  current(): Promise<string>;
+  main?: () => Promise<string | null>;
+  current(main?: boolean): Promise<string>;
   latest(): Promise<string | null>;
   backup?: () => Promise<void>;
   deploy(version: string): Promise<void>;
@@ -68,33 +74,60 @@ export class Controller {
   }
   private change(patch: Partial<State>) {
     const next = { ...this.state, ...patch };
+    if (patch.automatic === false) next.channel = "manual";
     this.ops.save(next);
     this.state = next;
   }
+  get channel(): Channel {
+    return this.state.channel ?? (this.state.automatic ? "stable" : "manual");
+  }
+  private candidate() {
+    return this.channel === "main" ? this.ops.main!() : this.ops.latest();
+  }
+  private eligible(v: string, current: string) {
+    return this.channel === "main" ? revision(v) && v !== current : newer(v, current);
+  }
   status() {
     const { lastDay, ...visible } = this.state;
-    return { ...visible, enabled: true, provider: this.ops.provider, backup: !!this.ops.backup };
+    return {
+      ...visible,
+      channel: this.channel,
+      mainSupported: !!this.ops.main,
+      enabled: true,
+      provider: this.ops.provider,
+      backup: !!this.ops.backup,
+    };
   }
-  schedule(automatic: boolean, hour: number) {
+  schedule(automatic: boolean, hour: number, channel: Channel = automatic ? "stable" : "manual") {
     if (
       this.busy ||
+      automatic !== (channel !== "manual") ||
+      (channel === "main" && !this.ops.main) ||
       !Number.isInteger(hour) ||
       hour < 0 ||
       hour > 23 ||
       (automatic && !this.ops.backup)
     )
       throw Error("Invalid schedule");
-    this.change({ automatic, hour });
+    this.change({
+      automatic,
+      hour,
+      channel,
+      ...(channel !== this.channel
+        ? { latest: null, ...(this.state.phase === "available" ? { phase: "idle" as const } : {}) }
+        : {}),
+    });
   }
   async check(manual = false) {
     if (this.busy) return;
     this.busy = true;
     try {
-      const current = await this.ops.current();
-      if (!stable(current)) throw Error("Unknown installation");
+      const current = await this.ops.current(this.channel === "main");
+      if (!stable(current) && !(this.channel === "main" && revision(current)))
+        throw Error("Unknown installation");
       if (this.state.current !== current) this.change({ current, latest: null });
-      const candidate = await this.ops.latest();
-      const latest = candidate && newer(candidate, current) ? candidate : null;
+      const candidate = await this.candidate();
+      const latest = candidate && this.eligible(candidate, current) ? candidate : null;
       const retain = !manual && this.state.phase === "failed" && this.state.error !== "check";
       this.change({
         current,
@@ -118,8 +151,7 @@ export class Controller {
       s.automatic &&
       s.phase === "available" &&
       s.latest &&
-      s.hour === now.getUTCHours() &&
-      s.lastDay !== day
+      (this.channel === "main" || (s.hour === now.getUTCHours() && s.lastDay !== day))
     ) {
       this.change({ lastDay: day });
       await this.install(s.latest, true);
@@ -129,7 +161,8 @@ export class Controller {
     if (
       this.busy ||
       version !== this.state.latest ||
-      !newer(version, this.state.current) ||
+      !this.eligible(version, this.state.current) ||
+      (this.channel === "main" && !backup) ||
       (backup && !this.ops.backup) ||
       ["interrupted", "unconfirmed", "rollback_failed"].includes(this.state.error ?? "")
     )
@@ -143,7 +176,10 @@ export class Controller {
     const previous = this.state.current;
     this.change({ phase: backup ? "backup" : "deploying", error: null });
     try {
-      if ((await this.ops.latest()) !== version || (await this.ops.current()) !== previous)
+      if (
+        (await this.candidate()) !== version ||
+        (await this.ops.current(this.channel === "main")) !== previous
+      )
         throw Error("Stale");
     } catch {
       this.change({ phase: "failed", error: "check", latest: null });
@@ -152,7 +188,7 @@ export class Controller {
     try {
       if (backup) await this.ops.backup!();
     } catch {
-      this.change({ phase: "failed", error: "backup" });
+      this.change({ phase: "failed", error: "backup", automatic: false });
       return;
     }
     this.change({ phase: "deploying" });
@@ -169,7 +205,7 @@ export class Controller {
       // Queued deployments can start after our deadline. Never call the old instance a rollback.
       if (
         this.ops.provider !== "docker" &&
-        (await this.ops.current().catch(() => null)) !== version
+        (await this.ops.current(this.channel === "main").catch(() => null)) !== version
       ) {
         this.change({ phase: "failed", error: "unconfirmed", automatic: false, latest: null });
         return;

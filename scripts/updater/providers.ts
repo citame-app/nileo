@@ -1,3 +1,4 @@
+import { revision } from "./controller";
 type Settings = Record<string, string | undefined>;
 
 function checkStack(file: unknown) {
@@ -23,7 +24,10 @@ function pin(environment: unknown, version: string) {
 }
 
 export async function deployProvider(env: Settings, version: string): Promise<void> {
-  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version))
+  if (
+    !(env.NILEO_UPDATE_PROVIDER !== "cloudflare" && revision(version)) &&
+    !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)
+  )
     throw new Error("Expected a stable release version");
   function setting(key: string) {
     const value = env[key];

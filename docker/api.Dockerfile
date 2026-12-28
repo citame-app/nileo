@@ -17,6 +17,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -
 ENV NODE_ENV=production
 COPY --from=installer --chown=bun:bun /app .
 COPY LICENSE /app/LICENSE
+ARG NILEO_BUILD_REVISION
+ENV NILEO_BUILD_REVISION=$NILEO_BUILD_REVISION
 USER bun
 EXPOSE 3000
 CMD ["bun", "apps/api/src/index.ts"]

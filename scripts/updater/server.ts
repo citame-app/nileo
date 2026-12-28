@@ -13,12 +13,45 @@ export async function latest(get: Get = fetch) {
   if (!res.ok) throw Error("Release check failed");
   return releaseVersion(await res.json());
 }
-export async function readVersion(url: string, get: Get = fetch) {
+export async function latestMain(get: Get = fetch) {
+  const base = "https://api.github.com/repos/citame-app/nileo";
+  const [head, runs] = await Promise.all([
+    get(base + "/commits/main", options()),
+    get(base + "/actions/workflows/publish.yml/runs?branch=main&event=push&per_page=1", options()),
+  ]);
+  if (!head.ok || !runs.ok) throw Error("Main check failed");
+  const { sha } = (await head.json()) as { sha: string };
+  const run = (
+    (await runs.json()) as {
+      workflow_runs: Array<{
+        head_sha: string;
+        head_branch: string;
+        event: string;
+        status: string;
+        conclusion: string;
+        path: string;
+        head_repository: { full_name: string };
+      }>;
+    }
+  ).workflow_runs[0];
+  if (typeof sha !== "string" || !/^([a-f0-9]{40})$/.test(sha)) throw Error("Invalid SHA");
+  return run?.head_sha === sha &&
+    run.head_branch === "main" &&
+    run.event === "push" &&
+    run.path === ".github/workflows/publish.yml" &&
+    run.head_repository?.full_name === "citame-app/nileo" &&
+    run.status === "completed" &&
+    run.conclusion === "success"
+    ? "sha-" + sha
+    : null;
+}
+export async function readVersion(url: string, get: Get = fetch, main = false) {
   const res = await get(url, options());
   const version = res.headers.get("x-nileo-version");
   if (!res.ok || !stable(version) || ((await res.json()) as { status: string }).status !== "ready")
     throw Error("Installation unavailable");
-  return version;
+  const sha = res.headers.get("x-nileo-revision");
+  return main && sha && /^[a-f0-9]{40}$/.test(sha) ? "sha-" + sha : version;
 }
 
 export function handler(controller: Controller, token: string) {
@@ -45,11 +78,13 @@ export function handler(controller: Controller, token: string) {
       }
       if (
         body.action === "schedule" &&
-        count === 3 &&
+        ((count === 3 && body.channel === undefined) ||
+          (count === 4 &&
+            (body.channel === "stable" || body.channel === "main" || body.channel === "manual"))) &&
         typeof body.automatic === "boolean" &&
         typeof body.hour === "number"
       ) {
-        controller.schedule(body.automatic, body.hour);
+        controller.schedule(body.automatic, body.hour, body.channel);
         return reply(200);
       }
       if (

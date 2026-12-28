@@ -6,17 +6,21 @@ import { DomainError } from "../../errors";
 import { errorBody, parseOrThrow, readJson } from "../../http";
 
 const version = z.string().regex(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+const channel = z.enum(["manual", "stable", "main"]).optional();
+const installed = z.union([version, z.string().regex(/^sha-[0-9a-f]{40}$/)]);
 const hour = z.number().int().min(0).max(23);
 const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("check") }),
   z.strictObject({ action: z.literal("install"), version, backup: z.boolean() }),
-  z.strictObject({ action: z.literal("schedule"), automatic: z.boolean(), hour }),
+  z.strictObject({ action: z.literal("schedule"), automatic: z.boolean(), hour, channel }),
 ]);
 const status = z.object({
   enabled: z.literal(true),
   provider: z.string().min(1),
-  current: version,
-  latest: version.nullable(),
+  channel,
+  mainSupported: z.boolean().optional(),
+  current: installed,
+  latest: installed.nullable(),
   phase: z.enum([
     "idle",
     "available",

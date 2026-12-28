@@ -42,3 +42,36 @@ test("only a healthy instance with a valid version and an official release count
   expect(await latest(res(404, ""))).toBeNull();
   await expect(latest(res(403, ""))).rejects.toThrow();
 });
+
+test("main only accepts the current upstream push after publication succeeds", async () => {
+  const { latestMain } = await import("./server");
+  const sha = "a".repeat(40);
+  const run = {
+    head_sha: sha,
+    head_branch: "main",
+    event: "push",
+    status: "completed",
+    conclusion: "success",
+    path: ".github/workflows/publish.yml",
+    head_repository: { full_name: "citame-app/nileo" },
+  };
+  const get = async (url: string) =>
+    Response.json(url.includes("/actions/") ? { workflow_runs: [run] } : { sha });
+  expect(await latestMain(get)).toBe("sha-" + sha);
+  run.conclusion = "failure";
+  expect(await latestMain(get)).toBeNull();
+  run.conclusion = "success";
+  run.head_sha = "b".repeat(40);
+  expect(await latestMain(get)).toBeNull();
+});
+
+test("main verifies exact builds, while stable uses the package version", async () => {
+  const sha = "c".repeat(40);
+  const ready = async () =>
+    Response.json(
+      { status: "ready" },
+      { headers: { "x-nileo-version": "0.1.0", "x-nileo-revision": sha } },
+    );
+  expect(await readVersion("http://api/ready", ready, true)).toBe("sha-" + sha);
+  expect(await readVersion("http://api/ready", ready)).toBe("0.1.0");
+});

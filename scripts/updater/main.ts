@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { isAbsolute } from "node:path";
-import { Controller, type State } from "./controller";
-import { handler, latest, readVersion } from "./server";
+import { revision, Controller, type State } from "./controller";
+import { handler, latest, latestMain, readVersion } from "./server";
 import { backupDocker, deployDocker } from "./docker";
 import { deployProvider } from "./providers";
 
@@ -29,7 +29,7 @@ if (
   )
 )
   throw Error("Invalid readiness URL");
-const current = () => readVersion(probe.href);
+const current = (main = false) => readVersion(probe.href, fetch, main);
 const db = new Database(file, { create: true });
 db.exec(
   "PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS controller(id INTEGER PRIMARY KEY,scope TEXT NOT NULL,state TEXT NOT NULL); COMMIT",
@@ -46,6 +46,7 @@ const controller = new Controller(
     provider,
     current,
     latest,
+    main: provider === "cloudflare" ? undefined : () => latestMain(),
     backup: hook
       ? async () => {
           const child = Bun.spawn([hook], {
@@ -64,7 +65,7 @@ const controller = new Controller(
     async verify(version) {
       const deadline = Date.now() + (provider === "cloudflare" ? 30 : 10) * 60000;
       do {
-        if ((await current().catch(() => null)) === version) return true;
+        if ((await current(revision(version)).catch(() => null)) === version) return true;
         await Bun.sleep(5000);
       } while (Date.now() < deadline);
       return false;
@@ -87,7 +88,7 @@ Bun.serve({
 let checked = -1;
 function tick() {
   const now = new Date();
-  const hour = Math.floor(now.getTime() / 3600000);
+  const hour = Math.floor(now.getTime() / (controller.channel === "main" ? 300000 : 3600000));
   if (hour === checked) return;
   checked = hour;
   void controller.tick(now).catch(() => console.error("Update check failed"));

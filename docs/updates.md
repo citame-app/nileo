@@ -89,3 +89,27 @@ when provider APIs or the Compose layout change.
 
 Run `bun test scripts/updater` to exercise the controller with synthetic
 releases, simulated provider calls and a temporary SQLite database.
+
+## Update channels
+
+Update the standalone controller as well as the API and web app. Open **Updates**
+as owner, select a channel and save. Older controllers retain the daily checkbox.
+
+- **Manual** checks for stable releases and waits for an explicit installation.
+- **Stable** installs newer releases at the selected UTC hour.
+- **Development · main** checks every five minutes. The head of upstream main
+  must match the latest push to the CI and Docker publication workflow and
+  that run must have succeeded. Pending, superseded and failed builds are
+  skipped. Several pushes can therefore result in one deployment.
+
+Both automatic options require a verified backup program or Docker backup
+directory. Existing daily schedules remain stable. Switching channels does
+not downgrade the database. Returning to stable waits for a newer release.
+
+Main requires a Compose provider with access to the official GHCR images
+tagged with sha- and the full commit ID. Configure registry access on the
+deployment host. Cloudflare Workers support stable releases only.
+The API readiness response includes the build revision for these images.
+The controller checks that revision even when two builds share the same
+package version. Keep previous images available for rollback. Database
+restoration remains a separate operator action.

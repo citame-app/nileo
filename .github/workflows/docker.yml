@@ -31,6 +31,7 @@ jobs:
           context: .
           file: docker/${{ matrix.service }}.Dockerfile
           platforms: linux/${{ matrix.arch }}
+          build-args: NILEO_BUILD_REVISION=${{ github.sha }}
           load: true
           tags: ${{ env.IMAGE }}
           labels: |
