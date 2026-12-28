@@ -10,7 +10,14 @@ import { z } from "zod";
 import { derivePalette, paletteSourceSchema } from "./theme-derive";
 import catalogue from "./themes.catalogue.json" with { type: "json" };
 
-export const THEME_FONTS = ["nunito-sans", "lora", "inter", "dm-sans", "playfair-display"] as const;
+export const THEME_FONTS = [
+  "nunito-sans",
+  "lora",
+  "inter",
+  "dm-sans",
+  "playfair-display",
+  "sora",
+] as const;
 export type ThemeFont = (typeof THEME_FONTS)[number];
 
 const color = z.string().regex(/^#[0-9a-f]{6}$/);
@@ -44,6 +51,22 @@ export const themePaletteSchema = z.strictObject({
 export type ThemePalette = z.infer<typeof themePaletteSchema>;
 
 const radius = z.number().int().min(0).max(32);
+
+/**
+ * How a theme feels beyond colour, type and corners. Each app draws what its platform can:
+ * - `pill`: buttons, fields, tabs and chips are fully round;
+ * - `glass`: bars, menus and dialogs are translucent over a blur of what is behind them;
+ * - `motion`: presses spring and new content rises in (never when reduced motion is asked for);
+ * - `glow`: up to three colours washed softly behind the page.
+ */
+const effectsShape = {
+  pill: z.boolean(),
+  glass: z.boolean(),
+  motion: z.boolean(),
+  glow: z.array(color).max(3),
+};
+export const themeEffectsSchema = z.strictObject(effectsShape);
+export type ThemeEffects = z.infer<typeof themeEffectsSchema>;
 export const themeSchema = z
   .strictObject({
     id: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/),
@@ -56,6 +79,7 @@ export const themeSchema = z
       displayWeight: z.number().int().min(400).max(700),
     }),
     radius: z.strictObject({ sm: radius, md: radius, lg: radius, xl: radius }),
+    effects: themeEffectsSchema,
     light: themePaletteSchema.optional(),
     dark: themePaletteSchema.optional(),
   })
@@ -71,6 +95,7 @@ const DEFAULT_FONTS = {
   displayWeight: 400,
 } as const satisfies ThemeDefinition["fonts"];
 const DEFAULT_RADIUS = { sm: 4, md: 6, lg: 8, xl: 12 } as const;
+const DEFAULT_EFFECTS: ThemeEffects = { pill: false, glass: false, motion: false, glow: [] };
 
 /** What a theme file holds: only the id, the name and three colours per mode are required. */
 export const themeSourceSchema = z
@@ -94,6 +119,14 @@ export const themeSourceSchema = z
         xl: radius.optional(),
       })
       .optional(),
+    effects: z
+      .strictObject({
+        pill: effectsShape.pill.optional(),
+        glass: effectsShape.glass.optional(),
+        motion: effectsShape.motion.optional(),
+        glow: effectsShape.glow.optional(),
+      })
+      .optional(),
     light: paletteSourceSchema.optional(),
     dark: paletteSourceSchema.optional(),
   })
@@ -108,6 +141,7 @@ export function completeTheme(input: unknown): ThemeDefinition {
     name: source.name,
     fonts: { ...DEFAULT_FONTS, ...source.fonts },
     radius: { ...DEFAULT_RADIUS, ...source.radius },
+    effects: { ...DEFAULT_EFFECTS, ...source.effects },
     ...(source.light ? { light: derivePalette(source.light) } : {}),
     ...(source.dark ? { dark: derivePalette(source.dark) } : {}),
   });

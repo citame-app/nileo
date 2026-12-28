@@ -920,7 +920,7 @@ impl Root {
             .items_center()
             .gap(px(2.))
             .p(px(3.))
-            .rounded(theme::radius_md() + px(3.))
+            .rounded(theme::radius_control() + px(3.))
             .bg(theme::line_soft())
     }
 
@@ -937,7 +937,7 @@ impl Root {
             .px_3()
             .flex()
             .items_center()
-            .rounded(theme::radius_md())
+            .rounded(theme::radius_control())
             .text_sm()
             .cursor_pointer()
             .when(selected, |item| {

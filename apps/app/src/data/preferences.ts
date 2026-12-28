@@ -3,7 +3,7 @@
  * dark or the system's appearance, and the language. Applied at launch, before the first frame
  * that shows the user's data.
  */
-import { DEFAULT_THEME_ID, findTheme } from "@sob/contracts";
+import { DEFAULT_THEME_ID, findTheme, type ThemeEffects } from "@sob/contracts";
 import { locale, Storage, setColorScheme, setTheme, signal } from "nsh";
 import { setLocale } from "nsh/i18n";
 import { toNshTheme } from "../theme/tokens";
@@ -24,11 +24,19 @@ const DEFAULTS: Stored = { themeId: DEFAULT_THEME_ID, appearance: "system", lang
 export const themeId = signal(DEFAULTS.themeId);
 export const appearance = signal<Appearance>(DEFAULTS.appearance);
 export const language = signal<Language>(DEFAULTS.language);
+/** What the chosen theme draws beyond its colours: round controls, glass, motion and a glow. */
+export const themeEffects = signal<ThemeEffects>({
+  pill: false,
+  glass: false,
+  motion: false,
+  glow: [],
+});
 
 function applyTheme(id: string) {
   const theme = findTheme(id) ?? findTheme(DEFAULT_THEME_ID);
   // The default is `nsh.json`'s theme already; only another needs setting.
   setTheme(theme && theme.id !== DEFAULT_THEME_ID ? toNshTheme(theme) : null);
+  if (theme) themeEffects.set(theme.effects);
   // A theme with one palette only is meant to be seen in it (a dark-only theme stays dark).
   const only = theme && !(theme.light && theme.dark) ? (theme.dark ? "dark" : "light") : null;
   setColorScheme(only ?? appearance());

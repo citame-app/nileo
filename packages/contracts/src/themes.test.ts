@@ -44,8 +44,8 @@ const PAIRS = [
 ] as const;
 
 describe("themes", () => {
-  test("ships eleven themes: the default first, then light ones, then dark-only ones", () => {
-    expect(THEMES).toHaveLength(11);
+  test("ships thirteen themes: the default first, then light ones, then dark-only ones", () => {
+    expect(THEMES).toHaveLength(13);
     expect(THEMES[0]?.id).toBe(DEFAULT_THEME_ID);
     const [first, ...others] = THEMES;
     expect(first?.light && first.dark).toBeTruthy();
@@ -72,6 +72,7 @@ describe("themes", () => {
     });
     expect(theme.fonts.text).toBe("nunito-sans");
     expect(theme.radius.md).toBe(6);
+    expect(theme.effects).toEqual({ pill: false, glass: false, motion: false, glow: [] });
     for (const palette of [theme.light, theme.dark]) {
       if (!palette) throw new Error("Missing palette");
       for (const [fg, bg, minimum] of PAIRS.filter(([, , m]) => m > 3))
@@ -86,6 +87,27 @@ describe("themes", () => {
         dark: { bg: "#101010", fg: "#eeeeee", accent: "#3355aa", rail: "#000000" },
       }).dark?.rail,
     ).toBe("#000000");
+  });
+
+  test("a theme can ask for round controls, glass, motion and a glow of up to three colours", () => {
+    const base = { id: "brillo", name: { es: "Brillo", en: "Glow" } };
+    const light = { bg: "#ffffff", fg: "#111111", accent: "#111111" };
+    const theme = completeTheme({
+      ...base,
+      fonts: { display: "sora" },
+      effects: { pill: true, glass: true, glow: ["#00d4e3", "#f2c40a"] },
+      light,
+    });
+    expect(theme.fonts.display).toBe("sora");
+    expect(theme.effects).toEqual({
+      pill: true,
+      glass: true,
+      motion: false,
+      glow: ["#00d4e3", "#f2c40a"],
+    });
+    const glow = ["#000000", "#111111", "#222222", "#333333"];
+    expect(() => completeTheme({ ...base, effects: { glow }, light })).toThrow();
+    expect(() => completeTheme({ ...base, effects: { blur: true }, light })).toThrow();
   });
 
   test("every theme file in the folder is registered, under its own name", () => {

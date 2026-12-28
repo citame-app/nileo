@@ -17,6 +17,12 @@
       "lg": 8,
       "xl": 12
     },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
+    },
     "light": {
       "bg": "#fbfaf6",
       "surface": "#ffffff",
@@ -88,6 +94,12 @@
       "lg": 16,
       "xl": 24
     },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
+    },
     "light": {
       "bg": "#faf5ee",
       "surface": "#fffdf9",
@@ -116,6 +128,87 @@
     }
   },
   {
+    "id": "aurora",
+    "name": {
+      "es": "Aurora",
+      "en": "Aurora"
+    },
+    "fonts": {
+      "display": "sora",
+      "text": "inter",
+      "baseSize": 16,
+      "displayWeight": 600
+    },
+    "radius": {
+      "sm": 10,
+      "md": 14,
+      "lg": 20,
+      "xl": 28
+    },
+    "effects": {
+      "pill": true,
+      "glass": true,
+      "motion": true,
+      "glow": [
+        "#00d4e3",
+        "#f2c40a",
+        "#f04a5e"
+      ]
+    },
+    "light": {
+      "bg": "#fcfcfd",
+      "surface": "#ffffff",
+      "surfaceSunken": "#f3f4f6",
+      "border": "#e7e8ec",
+      "borderStrong": "#878789",
+      "fg": "#111214",
+      "fgMuted": "#5c5f68",
+      "accent": "#111214",
+      "accentHover": "#2c2e33",
+      "accentFg": "#ffffff",
+      "accentText": "#00737e",
+      "accentSoft": "#dcf8fb",
+      "accentSoftFg": "#00525a",
+      "ring": "#008c99",
+      "dangerSoft": "#f7e7e8",
+      "dangerFg": "#c62828",
+      "successSoft": "#e7efe9",
+      "successFg": "#2c7730",
+      "warningSoft": "#f3eadf",
+      "warningFg": "#975a00",
+      "rail": "#fafafb",
+      "railFg": "#111214",
+      "railMuted": "#5c5f68",
+      "railActive": "#dcf8fb"
+    },
+    "dark": {
+      "bg": "#0c0d10",
+      "surface": "#15171c",
+      "surfaceSunken": "#08090b",
+      "border": "#2a2d35",
+      "borderStrong": "#818284",
+      "fg": "#f5f6f8",
+      "fgMuted": "#aeb2bc",
+      "accent": "#f5f6f8",
+      "accentHover": "#d9dce2",
+      "accentFg": "#111111",
+      "accentText": "#4fe3ef",
+      "accentSoft": "#0e3a40",
+      "accentSoftFg": "#c4f6fa",
+      "ring": "#22d3e6",
+      "dangerSoft": "#351315",
+      "dangerFg": "#e08989",
+      "successSoft": "#132617",
+      "successFg": "#8cb88e",
+      "warningSoft": "#31210c",
+      "warningFg": "#d5ad73",
+      "rail": "#101216",
+      "railFg": "#f5f6f8",
+      "railMuted": "#aeb2bc",
+      "railActive": "#0e3a40"
+    }
+  },
+  {
     "id": "coral",
     "name": {
       "es": "Coral",
@@ -132,6 +225,12 @@
       "md": 8,
       "lg": 12,
       "xl": 16
+    },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
     },
     "light": {
       "bg": "#fff7f2",
@@ -161,6 +260,83 @@
     }
   },
   {
+    "id": "laguna",
+    "name": {
+      "es": "Laguna",
+      "en": "Lagoon"
+    },
+    "fonts": {
+      "display": "inter",
+      "text": "inter",
+      "baseSize": 16,
+      "displayWeight": 700
+    },
+    "radius": {
+      "sm": 8,
+      "md": 10,
+      "lg": 14,
+      "xl": 20
+    },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
+    },
+    "light": {
+      "bg": "#fbfcfc",
+      "surface": "#ffffff",
+      "surfaceSunken": "#f3f6f6",
+      "border": "#e4e9e9",
+      "borderStrong": "#868b8d",
+      "fg": "#111a1e",
+      "fgMuted": "#5d6a70",
+      "accent": "#0e5b53",
+      "accentHover": "#0a443e",
+      "accentFg": "#ffffff",
+      "accentText": "#0d6159",
+      "accentSoft": "#e0f2ef",
+      "accentSoftFg": "#0a4b44",
+      "ring": "#13877a",
+      "dangerSoft": "#f6e7e7",
+      "dangerFg": "#c62828",
+      "successSoft": "#e7efe8",
+      "successFg": "#2c7730",
+      "warningSoft": "#f2eade",
+      "warningFg": "#975a00",
+      "rail": "#f7f9f9",
+      "railFg": "#1b262b",
+      "railMuted": "#56636a",
+      "railActive": "#ddf0ec"
+    },
+    "dark": {
+      "bg": "#0e1615",
+      "surface": "#16211f",
+      "surfaceSunken": "#0a100f",
+      "border": "#2a3a37",
+      "borderStrong": "#808685",
+      "fg": "#f1f6f5",
+      "fgMuted": "#a8b9b5",
+      "accent": "#5fd3c0",
+      "accentHover": "#88e1d2",
+      "accentFg": "#111111",
+      "accentText": "#7fdfcf",
+      "accentSoft": "#163f39",
+      "accentSoftFg": "#c8f1e9",
+      "ring": "#5fd3c0",
+      "dangerSoft": "#361a19",
+      "dangerFg": "#e08989",
+      "successSoft": "#152d1b",
+      "successFg": "#8cb88e",
+      "warningSoft": "#322810",
+      "warningFg": "#d5ad73",
+      "rail": "#111a19",
+      "railFg": "#e8efed",
+      "railMuted": "#a8b9b5",
+      "railActive": "#163f39"
+    }
+  },
+  {
     "id": "lavanda",
     "name": {
       "es": "Lavanda",
@@ -177,6 +353,12 @@
       "md": 10,
       "lg": 14,
       "xl": 20
+    },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
     },
     "light": {
       "bg": "#f8f6fc",
@@ -222,6 +404,12 @@
       "md": 8,
       "lg": 10,
       "xl": 14
+    },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
     },
     "light": {
       "bg": "#f3f7fa",
@@ -294,6 +482,12 @@
       "lg": 16,
       "xl": 24
     },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
+    },
     "light": {
       "bg": "#ffffff",
       "surface": "#ffffff",
@@ -365,6 +559,12 @@
       "lg": 6,
       "xl": 8
     },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
+    },
     "light": {
       "bg": "#f5f7f4",
       "surface": "#ffffff",
@@ -409,6 +609,12 @@
       "md": 6,
       "lg": 10,
       "xl": 14
+    },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
     },
     "dark": {
       "bg": "#111a15",
@@ -455,6 +661,12 @@
       "lg": 10,
       "xl": 14
     },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
+    },
     "dark": {
       "bg": "#141414",
       "surface": "#1e1d1b",
@@ -500,6 +712,12 @@
       "lg": 14,
       "xl": 18
     },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
+    },
     "dark": {
       "bg": "#1a1320",
       "surface": "#251e2b",
@@ -544,6 +762,12 @@
       "md": 3,
       "lg": 4,
       "xl": 6
+    },
+    "effects": {
+      "pill": false,
+      "glass": false,
+      "motion": false,
+      "glow": []
     },
     "dark": {
       "bg": "#0f1420",

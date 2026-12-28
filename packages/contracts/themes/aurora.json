@@ -1,0 +1,49 @@
+{
+  "$schema": "./theme.schema.json",
+  "id": "aurora",
+  "name": { "es": "Aurora", "en": "Aurora" },
+  "fonts": { "display": "sora", "text": "inter", "baseSize": 16, "displayWeight": 600 },
+  "radius": { "sm": 10, "md": 14, "lg": 20, "xl": 28 },
+  "effects": {
+    "pill": true,
+    "glass": true,
+    "motion": true,
+    "glow": ["#00d4e3", "#f2c40a", "#f04a5e"]
+  },
+  "light": {
+    "bg": "#fcfcfd",
+    "surface": "#ffffff",
+    "surfaceSunken": "#f3f4f6",
+    "border": "#e7e8ec",
+    "fg": "#111214",
+    "fgMuted": "#5c5f68",
+    "accent": "#111214",
+    "accentHover": "#2c2e33",
+    "accentText": "#00737e",
+    "accentSoft": "#dcf8fb",
+    "accentSoftFg": "#00525a",
+    "ring": "#008c99",
+    "rail": "#fafafb",
+    "railFg": "#111214",
+    "railMuted": "#5c5f68",
+    "railActive": "#dcf8fb"
+  },
+  "dark": {
+    "bg": "#0c0d10",
+    "surface": "#15171c",
+    "surfaceSunken": "#08090b",
+    "border": "#2a2d35",
+    "fg": "#f5f6f8",
+    "fgMuted": "#aeb2bc",
+    "accent": "#f5f6f8",
+    "accentHover": "#d9dce2",
+    "accentText": "#4fe3ef",
+    "accentSoft": "#0e3a40",
+    "accentSoftFg": "#c4f6fa",
+    "ring": "#22d3e6",
+    "rail": "#101216",
+    "railFg": "#f5f6f8",
+    "railMuted": "#aeb2bc",
+    "railActive": "#0e3a40"
+  }
+}

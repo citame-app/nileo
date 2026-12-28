@@ -37,7 +37,8 @@
             "lora",
             "inter",
             "dm-sans",
-            "playfair-display"
+            "playfair-display",
+            "sora"
           ]
         },
         "text": {
@@ -47,7 +48,8 @@
             "lora",
             "inter",
             "dm-sans",
-            "playfair-display"
+            "playfair-display",
+            "sora"
           ]
         },
         "baseSize": {
@@ -85,6 +87,29 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 32
+        }
+      },
+      "additionalProperties": false
+    },
+    "effects": {
+      "type": "object",
+      "properties": {
+        "pill": {
+          "type": "boolean"
+        },
+        "glass": {
+          "type": "boolean"
+        },
+        "motion": {
+          "type": "boolean"
+        },
+        "glow": {
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^#[0-9a-f]{6}$"
+          }
         }
       },
       "additionalProperties": false

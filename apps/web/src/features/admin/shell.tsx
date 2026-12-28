@@ -149,7 +149,7 @@ export function AdminShell({
 
         <nav
           aria-label={`${t("admin.nav.label")} (mobile)`}
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+          className="admin-tabbar fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
         >
           <ul className="mx-auto flex max-w-xl">
             {updates.status && (

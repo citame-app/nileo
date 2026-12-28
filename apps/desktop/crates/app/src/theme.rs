@@ -28,6 +28,8 @@ pub struct Theme {
     text_font: &'static str,
     base_size: f32,
     radius: [f32; 4],
+    /// Buttons and segmented choices are fully round (`effects.pill`).
+    pill: bool,
 }
 
 fn family(id: &str) -> &'static str {
@@ -37,6 +39,7 @@ fn family(id: &str) -> &'static str {
         "lora" => "Lora",
         "playfair-display" => "Playfair Display",
         "nunito-sans" => "Nunito Sans",
+        "sora" => "Sora",
         other => panic!("unknown theme font {other}"),
     }
 }
@@ -55,6 +58,7 @@ fn parse(value: &Value) -> Theme {
         text_font: family(&text(&value["fonts"]["text"])),
         base_size: number(&value["fonts"]["baseSize"]),
         radius: ["sm", "md", "lg", "xl"].map(|size| number(&value["radius"][size])),
+        pill: value["effects"]["pill"].as_bool().unwrap_or(false),
     }
 }
 
@@ -198,6 +202,10 @@ pub fn radius_lg() -> Pixels {
 pub fn radius_xl() -> Pixels {
     corner(3, 16.)
 }
+/// Buttons and segmented choices: fully round in a `pill` theme, else the medium corner.
+pub fn radius_control() -> Pixels {
+    if active().pill { px(999.) } else { radius_md() }
+}
 
 /// The font files the themes name, in regular and bold (Latin; SIL Open Font License).
 pub fn fonts() -> Vec<Cow<'static, [u8]>> {
@@ -217,6 +225,8 @@ pub fn fonts() -> Vec<Cow<'static, [u8]>> {
         font!("dm-sans-700"),
         font!("playfair-display-400"),
         font!("playfair-display-700"),
+        font!("sora-400"),
+        font!("sora-700"),
     ]
 }
 
@@ -413,8 +423,8 @@ mod tests {
     }
 
     #[test]
-    fn eleven_themes_ship_with_their_own_fonts_and_corners() {
-        assert_eq!(all().len(), 11);
+    fn thirteen_themes_ship_with_their_own_fonts_and_corners() {
+        assert_eq!(all().len(), 13);
         assert_eq!(choices(true)[0].id, DEFAULT_ID);
         assert_eq!(
             choices(true)
@@ -435,10 +445,20 @@ mod tests {
     }
 
     #[test]
+    fn a_pill_theme_rounds_its_controls_fully() {
+        set_theme("aurora");
+        assert_eq!(display_font().as_ref(), "Sora");
+        assert_eq!(text_font().as_ref(), "Inter");
+        assert_eq!(radius_control(), px(999.));
+        set_theme(DEFAULT_ID);
+        assert_eq!(radius_control(), radius_md());
+    }
+
+    #[test]
     fn a_regular_and_a_bold_file_ship_for_every_font_family() {
         // The test platform has no real text system; the screenshots cover the rendering.
         let files = fonts();
-        assert_eq!(files.len(), 10);
+        assert_eq!(files.len(), 12);
         for file in files {
             assert!(matches!(&file[..4], [0, 1, 0, 0] | b"OTTO"));
         }

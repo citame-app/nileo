@@ -1,0 +1,43 @@
+{
+  "$schema": "./theme.schema.json",
+  "id": "laguna",
+  "name": { "es": "Laguna", "en": "Lagoon" },
+  "fonts": { "display": "inter", "text": "inter", "baseSize": 16, "displayWeight": 700 },
+  "radius": { "sm": 8, "md": 10, "lg": 14, "xl": 20 },
+  "light": {
+    "bg": "#fbfcfc",
+    "surface": "#ffffff",
+    "surfaceSunken": "#f3f6f6",
+    "border": "#e4e9e9",
+    "fg": "#111a1e",
+    "fgMuted": "#5d6a70",
+    "accent": "#0e5b53",
+    "accentHover": "#0a443e",
+    "accentText": "#0d6159",
+    "accentSoft": "#e0f2ef",
+    "accentSoftFg": "#0a4b44",
+    "ring": "#13877a",
+    "rail": "#f7f9f9",
+    "railFg": "#1b262b",
+    "railMuted": "#56636a",
+    "railActive": "#ddf0ec"
+  },
+  "dark": {
+    "bg": "#0e1615",
+    "surface": "#16211f",
+    "surfaceSunken": "#0a100f",
+    "border": "#2a3a37",
+    "fg": "#f1f6f5",
+    "fgMuted": "#a8b9b5",
+    "accent": "#5fd3c0",
+    "accentHover": "#88e1d2",
+    "accentText": "#7fdfcf",
+    "accentSoft": "#163f39",
+    "accentSoftFg": "#c8f1e9",
+    "ring": "#5fd3c0",
+    "rail": "#111a19",
+    "railFg": "#e8efed",
+    "railMuted": "#a8b9b5",
+    "railActive": "#163f39"
+  }
+}

@@ -5,18 +5,30 @@
  */
 
 import type { JSX } from "nsh";
-import { Text, View } from "nsh";
+import { colorScheme, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "nsh/i18n";
 import type { FailureKind } from "../data/api";
 import { failureKind } from "../data/api";
+import { themeEffects } from "../data/preferences";
 import { initials } from "../format";
 import { SectionShown } from "../nav";
+import { glowImage } from "../theme/tokens";
+
+/** A press that springs: the button sinks a little under the finger and bounces back. */
+const PRESS = "active:scale-95 transition-transform duration-200";
 
 type Children = { children?: JSX.Element };
 
 export function Screen(props: Children & { class?: string }) {
-  return <View class={`flex-1 bg-background ${props.class ?? ""}`}>{props.children}</View>;
+  return (
+    <View
+      class={`flex-1 bg-background ${props.class ?? ""}`}
+      style={{ backgroundImage: glowImage(themeEffects().glow, colorScheme() === "dark") }}
+    >
+      {props.children}
+    </View>
+  );
 }
 
 /** The system header's colours on phones (`headerClass` of every page): the page's own, not the
@@ -30,7 +42,10 @@ export function PageTitle(props: { children: string }) {
 
 export function Card(props: Children & { class?: string }) {
   return (
-    <View class={`rounded-(--radius-xl) border border-border bg-card ${props.class ?? ""}`}>
+    <View
+      class={`rounded-(--radius-xl) border border-border ${themeEffects().glass ? "bg-card/75" : "bg-card"} ${props.class ?? ""}`}
+      style={themeEffects().glass ? { backdropFilter: "blur(20px)" } : undefined}
+    >
       {props.children}
     </View>
   );
@@ -76,7 +91,7 @@ export function ActionButton(props: {
       onPress={props.onPress}
       busy={props.busy}
       disabled={props.disabled || props.busy}
-      class={`min-h-12 flex-row items-center justify-center rounded-(--radius-lg) px-5 focus-visible:ring-2 focus-visible:ring-ring ${tone().box} ${props.class ?? ""}`}
+      class={`min-h-12 flex-row items-center justify-center rounded-(--radius-control) px-5 focus-visible:ring-2 focus-visible:ring-ring ${themeEffects().motion ? PRESS : ""} ${tone().box} ${props.class ?? ""}`}
     >
       <Text class={`text-base font-semibold ${tone().label}`}>
         {props.busy ? t("common.working") : props.label}
@@ -245,14 +260,14 @@ export function Segmented<T extends string>(props: {
   onChange: (value: T) => void;
 }) {
   return (
-    <View class="flex-row rounded-(--radius-lg) bg-muted p-1" role="radiogroup">
+    <View class="flex-row rounded-(--radius-control) bg-muted p-1" role="radiogroup">
       <Each of={props.options}>
         {(option) => (
           <Button
             role="radio"
             selected={props.value === option().value}
             onPress={() => props.onChange(option().value)}
-            class="flex-1 items-center rounded-(--radius-md) py-2 selected:bg-card"
+            class={`flex-1 items-center rounded-(--radius-control) py-2 selected:bg-card ${themeEffects().motion ? "transition-colors duration-200" : ""}`}
           >
             <Text
               class={`text-sm ${props.value === option().value ? "font-semibold text-foreground" : "text-muted-foreground"}`}

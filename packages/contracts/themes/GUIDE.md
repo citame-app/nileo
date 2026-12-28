@@ -40,12 +40,28 @@ concreto, escríbelo y se respeta tal cual. Por ejemplo, `"rail": "#0b1d16"`.
 También son opcionales:
 
 - `fonts`:
-  - `display` y `text`, que pueden ser `nunito-sans`, `lora`, `inter`, `dm-sans` o `playfair-display`;
+  - `display` y `text`, que pueden ser `nunito-sans`, `lora`, `inter`, `dm-sans`, `playfair-display` o `sora`;
   - `baseSize`, de 14 a 18;
   - `displayWeight`, de 400 a 700.
 - `radius`: las esquinas `sm`, `md`, `lg` y `xl` en píxeles, de 0 a 32.
 
+- `effects`, todos desactivados si no los pones:
+  - `pill`: botones, campos, pestañas y selectores con las esquinas del todo redondas;
+  - `glass`: barras, menús y diálogos translúcidos sobre un desenfoque de lo que hay detrás;
+  - `motion`: los botones rebotan al pulsarlos y el contenido nuevo entra subiendo (nunca si la
+    persona pide movimiento reducido);
+  - `glow`: hasta tres colores que se dibujan detrás de la página como cintas desenfocadas.
+
 Si no los pones, se usan las fuentes y las esquinas de Nileo.
+
+Cada app dibuja los efectos que su plataforma permite:
+
+| Efecto   | Web | Móvil                                 | Escritorio |
+| -------- | --- | ------------------------------------- | ---------- |
+| `pill`   | Sí  | Sí                                    | Sí         |
+| `glass`  | Sí  | Tarjetas                              | No         |
+| `motion` | Sí  | Pulsación de los botones              | No         |
+| `glow`   | Sí  | Bandas de color, sin desenfoque       | No         |
 
 ## 3. Generar el catálogo
 

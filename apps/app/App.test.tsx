@@ -11,6 +11,18 @@ describe("signed out", () => {
     expect(app.spanStyle("id:sign-in-title >> text:Nileo").fontFamily).toBe("DM Sans");
   });
 
+  test("draws Aurora with Sora headings, round buttons and its glow", async () => {
+    const app = await open("./App.tsx", {
+      locale: "es-ES",
+      storage: { "citame.preferences": JSON.stringify({ themeId: "aurora" }) },
+    });
+    await app.waitFor("text:Continuar");
+    expect(app.spanStyle("id:sign-in-title >> text:Nileo").fontFamily).toBe("Sora");
+    expect(app.spanStyle("text:Dirección de Nileo de tu salón").fontFamily).toBe("Inter");
+    const corners = app.viewStyle("id:sign-in")?.cornerRadii ?? [];
+    expect(Math.min(...corners)).toBeGreaterThanOrEqual(999);
+  });
+
   test("asks for the salon's address", async () => {
     const app = await open("./App.tsx", { locale: "es-ES" });
     await app.waitFor("text:Continuar");

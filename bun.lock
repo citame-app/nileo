@@ -59,6 +59,7 @@
         "@fontsource-variable/lora": "6.0.1",
         "@fontsource-variable/nunito-sans": "6.0.1",
         "@fontsource-variable/playfair-display": "6.0.1",
+        "@fontsource-variable/sora": "6.0.1",
         "@sob/api-client": "workspace:*",
         "@sob/contracts": "workspace:*",
         "@tanstack/react-query": "5.108.11",
@@ -411,6 +412,8 @@
     "@fontsource-variable/nunito-sans": ["@fontsource-variable/nunito-sans@6.0.1", "", {}, "sha512-znB7P3ArJb5l6/SrgANmiKfgpjWi4ky2CC74OztSQitK/FG3HfFbwa3j+JcnbgXniGBsJFgG1y87RZYNwfcPhw=="],
 
     "@fontsource-variable/playfair-display": ["@fontsource-variable/playfair-display@6.0.1", "", {}, "sha512-B4OlQd9TevJ37IcT9n5Bdxh5UCnnALbQ2v+c5GLtAiblL0QptKZ6oMN5LpZQt3qZygaCP2vzSXKiXNd66GtylQ=="],
+
+    "@fontsource-variable/sora": ["@fontsource-variable/sora@6.0.1", "", {}, "sha512-2lR01TEB80A3p6GrdMnoKtjLsKVXVmaZgHQOK6ARSz0o7HJ+IWPdOIwbgRO+X+LP1508+PIUVCoa4oqBqkYOpw=="],
 
     "@happy-dom/global-registrator": ["@happy-dom/global-registrator@21.0.4", "", { "dependencies": { "@types/node": ">=20.0.0", "happy-dom": "^21.0.4" } }, "sha512-Bbr0hW9hhDhBf3Jp0EyDlkCbFgbr0z2jd3BMKYOYW+fOkPM4Nx195GMXyCtRCGEgoNn6i09FabXrSkNFm2ONzg=="],
 

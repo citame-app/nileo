@@ -22,7 +22,10 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4} className="z-50">
-          <Menu.Popup className="min-w-44 rounded-lg border border-line bg-surface p-1 shadow-md outline-none">
+          <Menu.Popup
+            data-slot="menu-content"
+            className="min-w-44 rounded-lg border border-line bg-surface p-1 shadow-md outline-none"
+          >
             {items.map((item) => (
               <Menu.Item
                 key={item.label}

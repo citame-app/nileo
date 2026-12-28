@@ -16,6 +16,10 @@ The web's typed API client moved to the shared `@sob/api-client` package so the 
 
 **Reports** has a new layout. Each tab opens with four key figures and their change against the previous period. Rankings with bars replace the tables of services, team, top clients and visit frequency. Every other report is a folded card that shows its total and opens on request. Reports with nothing in the period take one line. Explanations sit behind **How is this calculated?**, and amounts of zero are hidden. The report index is gone, and the **Financial reports** tab is now **Money**.
 
+A new **Aurora** theme has Sora headings over Inter text, black pill buttons and blurred coral, yellow and cyan ribbons behind glass bars, with springy presses. Themes can now ask for these `effects`: `pill`, `glass`, `motion` and a `glow` of up to three colours. Web draws all four. The app draws round controls, glass cards, springy buttons and colour bands. Desktop draws round controls. Sora joins the theme fonts.
+
+A new **Lagoon** theme (Laguna) has white surfaces, a deep teal accent and Inter type. It is available in light and dark on web, desktop and the app.
+
 Desktop shows a recovery message when the local calendar cannot be read and pauses calendar edits until it can load again.
 
 The API checks OAuth signatures against the restored public keys before serving traffic. Startup validates keys assigned to MCP and Desktop without creating replacements and logs a structured error if the check fails.
